@@ -35,6 +35,7 @@ def build(out: Path) -> Path:
         shutil.copytree(REPO / "gen", pkg / "gen", ignore=IGNORE)
         shutil.copy2(REPO / "requirements.txt", root / "requirements.txt")
         shutil.copy2(REPO / "README.md", root / "README.md")
+        shutil.copy2(REPO / "LICENSE", root / "LICENSE")
         pyproject = (REPO / "pyproject.toml").read_text()
         pyproject = pyproject.replace('dmt = "dmt_entry:main"', 'dmt = "dmt.dmt_entry:main"')
         head, _, _ = pyproject.partition("[tool.setuptools]")
