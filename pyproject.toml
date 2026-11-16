@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dmt-modeling"
+version = "0.1.0"
+description = "dmt: the data model as code. Compile, plan and deploy warehouse schemas with constraints and referential integrity."
+readme = "README.md"
+requires-python = ">=3.11"
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+snowflake = ["snowflake-connector-python>=3.12"]
+bigquery = ["google-cloud-bigquery>=3.25"]
+redshift = ["redshift_connector>=2.1"]
+databricks = ["databricks-sql-connector>=3.4"]
+sqlserver = ["pyodbc>=5.1"]
+oracle = ["oracledb>=2.4"]
+all = [
+  "snowflake-connector-python>=3.12", "google-cloud-bigquery>=3.25",
+  "redshift_connector>=2.1", "databricks-sql-connector>=3.4",
+  "pyodbc>=5.1", "oracledb>=2.4",
+]
+
+[project.scripts]
+dmt = "dmt_entry:main"
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+# The components under gen/ are data found by path (decision D1), not
+# importable packages. Only the entry module is a Python module; use an
+# editable install of this checkout, or tools/build_wheel.py for a
+# self-contained wheel.
+[tool.setuptools]
+py-modules = ["dmt_entry"]
+
+[tool.setuptools.package-dir]
+"" = "tools"

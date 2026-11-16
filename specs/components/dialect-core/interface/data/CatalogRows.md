@@ -1,0 +1,28 @@
+# Catalog rows
+
+`introspection_queries` returns a dict mapping each query name below to
+SQL whose result columns have exactly these names; a caller runs each and
+passes `build_catalog` a dict of the same names to lists of row dicts.
+Schema and table values are compared case-insensitively against the
+requested schemas.
+
+| Query | Columns |
+| --- | --- |
+| `tables` | `table_schema`, `table_name`, `comment` |
+| `columns` | `table_schema`, `table_name`, `column_name`, `ordinal_position`, `data_type` (full physical text, e.g. `VARCHAR(20)`), `is_nullable` (`YES`/`NO` or bool), `column_default`, `comment`, `is_identity` (`YES`/`NO` or bool) |
+| `key_constraints` | `table_schema`, `table_name`, `constraint_name`, `constraint_type` (`PRIMARY KEY` or `UNIQUE`), `column_name`, `ordinal_position` |
+| `foreign_keys` | `table_schema`, `table_name`, `constraint_name`, `column_name`, `ordinal_position`, `ref_schema`, `ref_table`, `ref_column`, `on_delete`, `on_update` |
+| `checks` | `table_schema`, `table_name`, `constraint_name`, `check_clause` |
+| `indexes` | `table_schema`, `table_name`, `index_name`, `is_unique`, `column_name`, `ordinal_position` |
+
+`build_catalog` returns a `Manifest` with `project_name` `null` and one
+`table` node per `tables` row, unique id `table.<relation_key>`, columns
+in `ordinal_position` order with `type` = `logical_type(data_type)`
+(or the normalized physical text when that raises), `meta.physical_type`
+= `normalize_physical(data_type)`, `nullable`, `default` =
+`normalize_default(column_default)`, `identity`, `description` from
+`comment` (`""` when null); keys, foreign keys (`ref_unique_id`
+`table.<ref relation key>`, actions lower-cased with spaces as `_`,
+`no_action` for null), checks and indexes grouped by name and ordered
+by `ordinal_position`. A query name missing from `rows` contributes
+nothing.

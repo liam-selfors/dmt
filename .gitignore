@@ -7,3 +7,6 @@ target/
 dmt_packages/
 logs/
 .DS_Store
+dist/
+build/
+*.egg-info/

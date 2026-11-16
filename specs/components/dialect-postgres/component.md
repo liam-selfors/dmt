@@ -1,0 +1,54 @@
+---
+id: comp-dialect-postgres
+title: PostgreSQL Dialect
+status: draft
+owners: [dmt-core]
+depends_on: [comp-dialect-core]
+realizes: [P-MULTI-PLATFORM-DDL, P-REFERENTIAL-INTEGRITY, P-SAFE-MIGRATION]
+uses_var: [VAR-DMT-TEST-POSTGRES-DSN]
+sealed: false
+---
+
+# PostgreSQL Dialect
+
+## Purpose
+
+Renders dmt models as PostgreSQL DDL with every constraint natively enforced, maps logical types to PostgreSQL types and back, and reads a PostgreSQL schema's actual tables, columns, keys, foreign keys, checks, indexes and comments from pg_catalog so it can be compared with the model.
+
+## Scope
+
+**In scope:** the postgres dialect: capabilities, types, DDL overrides, physical options, pg_catalog introspection, default normalization.
+
+**Out of scope:** connecting (connectors); PostGIS geography; partitioned tables.
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

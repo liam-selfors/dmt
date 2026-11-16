@@ -1,0 +1,53 @@
+---
+id: comp-dialect-snowflake
+title: Snowflake Dialect
+status: draft
+owners: [dmt-core]
+depends_on: [comp-dialect-core]
+realizes: [P-MULTI-PLATFORM-DDL, P-REFERENTIAL-INTEGRITY, P-SAFE-MIGRATION]
+sealed: false
+---
+
+# Snowflake Dialect
+
+## Purpose
+
+Renders dmt models as Snowflake DDL, declaring primary, unique and foreign keys as informational (optionally RELY) constraints because Snowflake does not enforce them, maps logical types to Snowflake types and back, and reads a Snowflake schema's tables, columns, keys and comments through INFORMATION_SCHEMA and SHOW commands.
+
+## Scope
+
+**In scope:** the snowflake dialect: capabilities, types, DDL overrides, physical options, introspection queries.
+
+**Out of scope:** connecting (connectors); hybrid tables, dynamic tables, masking and row access policies.
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

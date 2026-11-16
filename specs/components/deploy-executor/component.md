@@ -1,0 +1,53 @@
+---
+id: comp-deploy-executor
+title: Deploy Executor
+status: draft
+owners: [dmt-core]
+depends_on: [comp-migration-planner, comp-connectors, comp-dialect-core, comp-manifest-types, comp-dmt-logging]
+realizes: [P-SAFE-MIGRATION]
+sealed: false
+---
+
+# Deploy Executor
+
+## Purpose
+
+Applies a plan to a target safely: refuses destructive plans unless allowed, holds a per-project deploy lock so two applies never interleave, runs hooks and steps in one transaction where the platform supports transactional DDL, records every apply in an audit table together with the applied manifest that later diffs use as the previous state, and reports each step's outcome.
+
+## Scope
+
+**In scope:** destructive gating, audit tables, the deploy lock, hooks, transactional and sequential execution, step results, reading the previous manifest, breaking a stale lock.
+
+**Out of scope:** planning (migration-planner); writing run_results.json (deploy-task).
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

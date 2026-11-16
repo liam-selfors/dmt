@@ -1,0 +1,53 @@
+---
+id: comp-deploy-task
+title: Deploy Task
+status: draft
+owners: [dmt-core]
+depends_on: [comp-compile-task, comp-connectors, comp-catalog-introspector, comp-migration-planner, comp-deploy-executor, comp-integrity-tests, comp-selector-engine, comp-state-compare, comp-dialect-core, comp-manifest-types]
+realizes: [P-SAFE-MIGRATION, P-REFERENTIAL-INTEGRITY, P-MULTI-PLATFORM-DDL, P-GOVERNANCE, P-DBT-INTEROP]
+sealed: false
+---
+
+# Deploy Task
+
+## Purpose
+
+Implements the dmt verbs that touch a warehouse (debug, plan, apply, test, unlock): it checks the configuration and connection, compiles the project, reads the target's catalog and previous applied state, plans and safely applies migrations, runs integrity tests, and writes plan and run-result artifacts with CI-friendly exit codes.
+
+## Scope
+
+**In scope:** the five verbs, offline planning, state directories, saved-plan staleness checks, run_results.json, console output.
+
+**Out of scope:** the individual steps (their components).
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

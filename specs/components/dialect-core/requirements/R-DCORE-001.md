@@ -1,0 +1,3 @@
+# R-DCORE-001
+
+**R-DCORE-001** — `resolve_enforcement(node, caps, strict=...)` MUST resolve every constraint of the node (R-DCORE-002 lists them) to a mode: a requested `auto` becomes `caps.defaults[kind]`; a requested `native` or `informational` is kept when listed in `caps.modes[kind]`, else an error `<name>: <mode> enforcement of <kind> is not supported on <dialect>` is appended and the mode is `test`; a requested `test` stays `test`. When `strict` is true, every constraint resolving to `test` MUST add the error `<name>: <kind> can only be enforced by dmt test on <dialect> (strict_constraints)`.

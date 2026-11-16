@@ -1,0 +1,53 @@
+---
+id: comp-interop-task
+title: Interop Task
+status: draft
+owners: [dmt-core]
+depends_on: [comp-compile-task, comp-connectors, comp-catalog-introspector, comp-reverse-engineer, comp-ddl-importer, comp-dbt-exporter, comp-dbt-importer, comp-dialect-registry]
+realizes: [P-REVERSE-ENGINEER, P-DBT-INTEROP]
+sealed: false
+---
+
+# Interop Task
+
+## Purpose
+
+Implements the dmt verbs that move models in and out of dmt: importing an existing warehouse schema or DDL files as model files, exporting dbt sources, tests and contracts, and showing which dbt models build on each dmt table.
+
+## Scope
+
+**In scope:** the import and dbt verbs, their flags, defaults, console output and exit codes.
+
+**Out of scope:** the conversions themselves (their components).
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

@@ -1,0 +1,3 @@
+# R-ORA-005
+
+**R-ORA-005** — `introspection_queries(schemas)` MUST return the six `CatalogRows.md` queries over `ALL_TABLES`, `ALL_TAB_COLUMNS` (with `data_type` rebuilt as `VARCHAR2(<char_length> CHAR)` when `char_used = 'C'`, `NUMBER(p[,s])`, `RAW(n)`, and `is_identity` from `identity_column`), `ALL_TAB_COMMENTS`, `ALL_COL_COMMENTS`, `ALL_CONSTRAINTS` with `ALL_CONS_COLUMNS` (types `P`, `U`, `R`, and `C` excluding system-generated `IS NOT NULL` checks, using `search_condition_vc`), and `ALL_INDEXES` with `ALL_IND_COLUMNS` excluding indexes that back constraints. Owners are matched with `UPPER(owner) IN (<upper-cased schema literals>)`.

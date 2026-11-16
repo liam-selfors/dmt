@@ -1,0 +1,117 @@
+{
+  "spec_bundle_hash": "sha256:4e5cddba4a450c815f667b14176668340f977715a418033b7f3bdd1a9d2ccade",
+  "model_pin": "claude-cli:claude-opus-5-5",
+  "prompt_version": "v11",
+  "retry_feedback": null,
+  "pipeline_version": "v1",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@1.0.0",
+    "verifier": "verifier-orchestrator@2.0.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-11-16T22:03:15Z",
+  "verification_run_id": "model-file-loader-attempt-0",
+  "verification_report": {
+    "component_id": "comp-model-file-loader",
+    "criteria": [
+      {
+        "id": "AC-LOAD-001",
+        "covers": "R-LOAD-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-LOAD-002",
+        "covers": "R-LOAD-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-LOAD-003",
+        "covers": "R-LOAD-003",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-LOAD-004",
+        "covers": "R-LOAD-004",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-LOAD-005",
+        "covers": "R-LOAD-005",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-LOAD-006",
+        "covers": "R-LOAD-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      }
+    ],
+    "requirement_results": {
+      "R-LOAD-001": "pass",
+      "R-LOAD-002": "pass",
+      "R-LOAD-003": "pass",
+      "R-LOAD-004": "pass",
+      "R-LOAD-005": "pass",
+      "R-LOAD-006": "pass"
+    },
+    "interface_drift": false,
+    "mutation_score": 1.0,
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-model-file-loader",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "flagged": false,
+    "matches": [],
+    "allowed": [],
+    "unused_allowlist_entries": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  }
+}

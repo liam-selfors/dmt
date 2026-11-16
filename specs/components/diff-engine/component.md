@@ -1,0 +1,53 @@
+---
+id: comp-diff-engine
+title: Diff Engine
+status: draft
+owners: [dmt-core]
+depends_on: [comp-manifest-types, comp-type-system]
+realizes: [P-SAFE-MIGRATION, P-REVERSE-ENGINEER]
+sealed: false
+---
+
+# Diff Engine
+
+## Purpose
+
+Compares the desired model (a manifest) with a target's actual state (a catalog) and lists every difference as a classified change (tables, columns, types, nullability, defaults, comments, keys, foreign keys, checks, indexes, grants and physical options), never proposing to drop a table dmt did not deploy.
+
+## Scope
+
+**In scope:** matching tables and columns (including renames), type, nullability, default and comment comparison, structural constraint matching, grants and physical options via the previous manifest, change classification.
+
+**Out of scope:** ordering and rendering SQL (migration-planner); choosing enforcement modes (dialect-core).
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

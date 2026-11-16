@@ -1,0 +1,3 @@
+# R-TSQL-006
+
+**R-TSQL-006** — `introspection_queries(schemas)` MUST return the six `CatalogRows.md` queries over `sys.tables`, `sys.schemas`, `sys.columns`, `sys.types` (with `data_type` rebuilt as e.g. `NVARCHAR(20)` from `max_length` halved for `nchar`/`nvarchar`, `MAX` for -1, and precision/scale for decimals), `sys.default_constraints`, `sys.key_constraints` with `sys.index_columns`, `sys.foreign_keys` with `sys.foreign_key_columns`, `sys.check_constraints`, `sys.indexes` (excluding primary key, unique constraint and heap entries) and `sys.extended_properties` (`MS_Description`) for comments.

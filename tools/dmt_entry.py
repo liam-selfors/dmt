@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""dmt_entry.py: the console entry point behind the `dmt` command.
+
+HAND-AUTHORED REPO TOOL, not a spec-driven component (hotdocs
+SPEC_GUIDELINES.md section 1, `tools/`). It does one thing: find the
+`dmt-cli` component under a `gen/` directory, load it by path, and hand
+it argv together with the tool root every component falls back to when
+loading its dependencies (glossary "Dependency loading", decision D1).
+
+Two layouts are supported:
+- a checkout installed with `pip install -e .`: this file is
+  `<repo>/tools/dmt_entry.py` and the components are `<repo>/gen/`;
+- a built wheel (tools/build_wheel.py): this file is
+  `<site-packages>/dmt/dmt_entry.py` and the components are
+  `<site-packages>/dmt/gen/`.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+
+
+def _tool_root() -> Path | None:
+    for candidate in (_HERE, _HERE.parent):
+        if (candidate / "gen" / "dmt-cli" / "dmt_cli.py").is_file():
+            return candidate
+    return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    root = _tool_root()
+    if root is None:
+        print(
+            "dmt: the dmt-cli component is missing from this installation "
+            f"(looked for gen/dmt-cli next to {_HERE}). Reinstall dmt.",
+            file=sys.stderr,
+        )
+        return 3
+    path = root / "gen" / "dmt-cli" / "dmt_cli.py"
+    spec = importlib.util.spec_from_file_location("dmt_cli", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["dmt_cli"] = module
+    spec.loader.exec_module(module)
+    args = sys.argv[1:] if argv is None else argv
+    return int(module.main(args, tool_root=str(root)) or 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

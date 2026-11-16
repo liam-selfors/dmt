@@ -1,0 +1,53 @@
+---
+id: comp-migration-planner
+title: Migration Planner
+status: draft
+owners: [dmt-core]
+depends_on: [comp-diff-engine, comp-dependency-graph, comp-dialect-core, comp-manifest-types]
+realizes: [P-SAFE-MIGRATION, P-MULTI-PLATFORM-DDL, P-REFERENTIAL-INTEGRITY]
+sealed: false
+---
+
+# Migration Planner
+
+## Purpose
+
+Turns the differences between a manifest and a target's catalog into an ordered, dialect-rendered deployment plan: it resolves every constraint's enforcement mode, validates physical options, orders schema, table, column, constraint, index, comment, grant and drop statements so each one's prerequisites exist, defers foreign keys that close a cycle, falls back to a table rebuild when the platform cannot alter in place, and records each step's change classification.
+
+## Scope
+
+**In scope:** enforcement and physical validation, phase ordering, cycle deferral, rebuild fallback, selection filtering, plan.json and plan.sql.
+
+**Out of scope:** executing statements (deploy-executor); computing differences (diff-engine).
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

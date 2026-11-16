@@ -1,0 +1,3 @@
+# R-DCORE-005
+
+**R-DCORE-005** — `BaseDialect` MUST implement every hook and renderer of `interface/data/DialectProtocol.md` exactly as its tables state, with `name` `"ansi"`, `variant` `None` and the `Capabilities` of `interface/data/Capabilities.md`. `RESERVED` is a class attribute: a frozenset of upper-case words containing at least `SELECT FROM WHERE TABLE ORDER GROUP USER COLUMN CONSTRAINT PRIMARY FOREIGN KEY REFERENCES CHECK DEFAULT INDEX CREATE DROP ALTER INSERT UPDATE DELETE JOIN UNION ALL AND OR NOT NULL AS ON IN IS BY TO WITH VALUES INTO DESC ASC CASE WHEN THEN ELSE END DISTINCT HAVING LIMIT GRANT UNIQUE`.

@@ -1,0 +1,32 @@
+# `ChangeSet` and `Change`
+
+Dataclasses, fields in this order:
+
+```json
+{"changes": [{"kind": "alter_column_type", "unique_id": "entity.shop.orders",
+              "relation_key": "core.orders", "classification": "safe",
+              "column": "amount", "constraint": null, "constraint_kind": null,
+              "detail": {"from_type": "DECIMAL(10,2)", "to_type": "DECIMAL(12,2)",
+                         "change": "widening"},
+              "message": "widen core.orders.amount from DECIMAL(10,2) to DECIMAL(12,2)"}],
+ "unmanaged": ["core.legacy_table"],
+ "warnings": []}
+```
+
+| `kind` | Class | `detail` |
+| --- | --- | --- |
+| `create_table` | additive | `{}` |
+| `drop_table` | destructive | `{}` (`unique_id` is the catalog table's) |
+| `rename_table` | safe | `{"from": <old name>, "to": <new name>}` |
+| `rebuild_table` | destructive | `{"reason": <text>}` |
+| `add_column` | additive | `{"requires_empty_table": bool}` |
+| `drop_column` | destructive | `{}` |
+| `rename_column` | safe | `{"from", "to"}` |
+| `alter_column_type` | safe when widening, else destructive | `{"from_type", "to_type", "change"}` |
+| `alter_column_nullable` | safe | `{"nullable": bool}` |
+| `alter_column_default` | safe | `{"from", "to"}` |
+| `alter_table_comment`, `alter_column_comment` | safe | `{"from", "to"}` |
+| `add_constraint` | additive | `{"mode": <mode>}` |
+| `drop_constraint` | safe | `{"name": <catalog name>}` |
+| `add_index` / `drop_index` | safe | `{}` / `{"name"}` |
+| `grant` / `revoke` | safe | `{"privilege", "role"}` |

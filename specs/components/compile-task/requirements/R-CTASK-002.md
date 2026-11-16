@@ -1,0 +1,3 @@
+# R-CTASK-002
+
+**R-CTASK-002** — `build_context` MUST configure `dmt-logging` (format from `--log-format`, else `VAR-DMT-LOG-FORMAT`, level from `--log-level`, stream stderr, file `<target_dir>/dmt.log`), load the project with `project-config` `load_project(project_dir, cli_vars=<parsed --vars>)`, and when `needs_target`, load the target with `load_target` and the dialect with `dialect-registry` `get_dialect(target.type, quoting=project.quoting["identifier"])`, filling `project.defaults` `schema` and `audit_schema` from the target schema when null. A `ConfigError` MUST be printed to stderr and make `main` return 3.

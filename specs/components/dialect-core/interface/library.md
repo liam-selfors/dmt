@@ -1,0 +1,17 @@
+# Library
+
+```
+resolve_enforcement(node: Node, capabilities: Capabilities, *, strict: bool = False) -> ResolvedEnforcement
+accepted_value_checks(node: Node) -> list
+sql_string(value: str) -> str
+class Capabilities
+class ResolvedEnforcement
+class BaseDialect
+class EnforcementError(ValueError)
+class UnsupportedOperation(ValueError)
+```
+
+`Capabilities` and `ResolvedEnforcement` are dataclasses with the fields
+of their data documents. `BaseDialect(*, quoting: bool = False)`
+implements `interface/data/DialectProtocol.md` for ANSI SQL; `quoting`
+is the project's `quoting.identifier`. `Node` is `manifest-types`'.

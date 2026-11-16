@@ -1,0 +1,53 @@
+---
+id: comp-reverse-engineer
+title: Reverse Engineer
+status: draft
+owners: [dmt-core]
+depends_on: [comp-manifest-types, comp-model-schema]
+realizes: [P-REVERSE-ENGINEER]
+sealed: false
+---
+
+# Reverse Engineer
+
+## Purpose
+
+Turns a catalog (an existing schema read from a warehouse or parsed from DDL) into model files in dmt's format, one file per table, with columns, keys, foreign keys as refs, checks, indexes and comments, so the files compile back to the same structure.
+
+## Scope
+
+**In scope:** catalog to model-file YAML, name case folding, constraint name retention, writing files without clobbering.
+
+**Out of scope:** reading the warehouse (catalog-introspector) or DDL (ddl-importer).
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

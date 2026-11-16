@@ -27,19 +27,19 @@ Components are a flat namespace; the layers below are for reading only.
 | compile | `state-compare` | Node-level comparison of two manifests (new / modified / removed). | `manifest-types` |
 | compile | `selector-engine` | dbt-style `--select`/`--exclude` evaluation. | `dependency-graph`, `state-compare`, `manifest-types` |
 | compile | `package-manager` | `packages.yml` install and lock. | `project-config` |
-| compile | `model-linter` | Configurable governance rules over a manifest. | `manifest-types`, `type-system` |
+| compile | `model-linter` | Configurable governance rules over a manifest. | `manifest-types` |
 | dialect | `dialect-core` | Dialect protocol, capability matrix, enforcement resolution, shared SQL rendering helpers. | `manifest-types`, `type-system` |
 | dialect | `dialect-postgres`, `dialect-duckdb`, `dialect-snowflake`, `dialect-bigquery`, `dialect-redshift`, `dialect-databricks`, `dialect-tsql`, `dialect-oracle` | One adapter family each: type mapping, DDL, introspection queries, integrity-test SQL. | `dialect-core` |
-| dialect | `dialect-registry` | Maps an adapter type to its dialect object. | every `dialect-*` above |
+| dialect | `dialect-registry` | Maps an adapter type to its dialect object. | `dialect-postgres`, `dialect-duckdb`, `dialect-snowflake`, `dialect-bigquery`, `dialect-redshift`, `dialect-databricks`, `dialect-tsql`, `dialect-oracle` |
 | runtime | `connectors` | Opens a DB-API connection for a target; uniform execute/fetch. | `project-config`, `dmt-logging` |
-| runtime | `catalog-introspector` | Reads a target's actual state into a Catalog. | `connectors`, `dialect-registry`, `manifest-types` |
+| runtime | `catalog-introspector` | Reads a target's actual state into a Catalog. | `connectors`, `dialect-core`, `manifest-types` |
 | runtime | `diff-engine` | Manifest vs Catalog → classified ChangeSet. | `manifest-types`, `type-system` |
-| runtime | `migration-planner` | ChangeSet → ordered, dialect-rendered Plan. | `diff-engine`, `dependency-graph`, `dialect-registry`, `manifest-types` |
-| runtime | `deploy-executor` | Applies a Plan: lock, audit, run results. | `connectors`, `migration-planner`, `dialect-registry`, `dmt-logging` |
-| runtime | `integrity-tests` | Builds and runs integrity tests; reports results. | `connectors`, `dialect-registry`, `manifest-types` |
-| interop | `reverse-engineer` | Catalog → model files. | `manifest-types` |
-| interop | `ddl-importer` | DDL text → Catalog (via sqlglot). | `manifest-types`, `type-system` |
-| interop | `dbt-exporter` | Manifest → dbt sources and model contract YAML. | `manifest-types`, `dialect-registry` |
+| runtime | `migration-planner` | ChangeSet → ordered, dialect-rendered Plan. | `diff-engine`, `dependency-graph`, `dialect-core`, `manifest-types` |
+| runtime | `deploy-executor` | Applies a Plan: lock, audit, run results. | `migration-planner`, `connectors`, `dialect-core`, `manifest-types`, `dmt-logging` |
+| runtime | `integrity-tests` | Builds and runs integrity tests; reports results. | `dialect-core`, `manifest-types` |
+| interop | `reverse-engineer` | Catalog → model files. | `manifest-types`, `model-schema` |
+| interop | `ddl-importer` | DDL text → Catalog (via sqlglot). | `manifest-types`, `dialect-registry` |
+| interop | `dbt-exporter` | Manifest → dbt sources and model contract YAML. | `manifest-types`, `dialect-core` |
 | interop | `dbt-importer` | dbt `manifest.json` → lineage overlay. | — |
 | erd | `erd-graph` | Manifest (+ plan, + dbt lineage) → ERD graph. | `manifest-types` |
 | erd | `erd-layout` | Deterministic layered layout of an ERD graph. | `erd-graph` |
@@ -48,11 +48,11 @@ Components are a flat namespace; the layers below are for reading only.
 | erd | `erd-viewer-interact` | Viewer JS: search, focus, filters, overlays, export. | — |
 | erd | `docs-site` | Static docs site with embedded graph, catalog pages and viewer. | `erd-graph`, `erd-layout`, `erd-viewer-render`, `erd-viewer-interact`, `manifest-types` |
 | erd | `docs-server` | Local HTTP server for the docs site. | — |
-| tasks | `compile-task` | `parse`, `compile`, `ls`, `lint`, `deps` verbs. | `project-config`, `model-compiler`, `selector-engine`, `model-linter`, `package-manager`, `manifest-types`, `dmt-logging` |
-| tasks | `deploy-task` | `debug`, `plan`, `apply`, `test` verbs. | `compile-task`, `connectors`, `catalog-introspector`, `migration-planner`, `deploy-executor`, `integrity-tests`, `dialect-registry` |
-| tasks | `interop-task` | `import`, `dbt` verbs. | `compile-task`, `catalog-introspector`, `connectors`, `reverse-engineer`, `ddl-importer`, `dbt-exporter`, `dbt-importer` |
-| tasks | `docs-task` | `docs`, `erd` verbs. | `compile-task`, `docs-site`, `docs-server`, `erd-exporters`, `erd-graph`, `erd-layout`, `dbt-importer` |
-| tasks | `conformance-task` | `conformance` verb: scratch-schema round trip. | `deploy-task` |
+| tasks | `compile-task` | `parse`, `compile`, `ls`, `lint`, `deps` verbs. | `project-config`, `model-file-loader`, `model-schema`, `model-compiler`, `selector-engine`, `state-compare`, `model-linter`, `package-manager`, `manifest-types`, `dialect-registry`, `dialect-core`, `dmt-logging` |
+| tasks | `deploy-task` | `debug`, `plan`, `apply`, `test` verbs. | `compile-task`, `connectors`, `catalog-introspector`, `migration-planner`, `deploy-executor`, `integrity-tests`, `selector-engine`, `state-compare`, `dialect-core`, `manifest-types` |
+| tasks | `interop-task` | `import`, `dbt` verbs. | `compile-task`, `connectors`, `catalog-introspector`, `reverse-engineer`, `ddl-importer`, `dbt-exporter`, `dbt-importer`, `dialect-registry` |
+| tasks | `docs-task` | `docs`, `erd` verbs. | `compile-task`, `connectors`, `catalog-introspector`, `docs-site`, `docs-server`, `erd-graph`, `erd-exporters`, `dbt-importer`, `selector-engine`, `migration-planner` |
+| tasks | `conformance-task` | `conformance` verb: scratch-schema round trip. | `compile-task`, `connectors`, `catalog-introspector`, `migration-planner`, `deploy-executor`, `integrity-tests`, `dialect-core`, `manifest-types` |
 | entry | `dmt-init` | `init` verb: project scaffold. | — |
 | entry | `dmt-cli` | The `dmt` command: routes verbs to task `main`s by path. | — |
 

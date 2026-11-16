@@ -1,0 +1,3 @@
+# R-DTASK-004
+
+**R-DTASK-004** — `dmt plan` MUST compile (`compile-task` `compile_context`; diagnostics printed and 1 returned on failure), obtain the catalog (an empty catalog when `--offline`, else `catalog-introspector` `introspect(conn, dialect, schemas_for(manifest, extra=[]), database=target.database)`), the previous manifest (`--state` via `state-compare` `load_state`, else `deploy-executor` `read_previous` unless offline), call `migration-planner` `plan`, write it with `write_plan` to the target directory, and print `render_sql` followed by `Plan: <a> to add, <s> safe, <d> destructive` (or `No changes.`). A `PlanError` prints its messages and returns 1; otherwise 0.

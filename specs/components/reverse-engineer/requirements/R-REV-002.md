@@ -1,0 +1,3 @@
+# R-REV-002
+
+**R-REV-002** — A foreign key MUST be written with `columns`, `references: ref('<target name>')`, `referenced_columns`, and `on_delete`/`on_update` when not `no_action`, where the target is the catalog node its `ref_unique_id` names. A foreign key whose target is not in the catalog MUST still be written with the target's table name and add nothing else.

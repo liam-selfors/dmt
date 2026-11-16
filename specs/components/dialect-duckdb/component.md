@@ -1,0 +1,53 @@
+---
+id: comp-dialect-duckdb
+title: DuckDB Dialect
+status: draft
+owners: [dmt-core]
+depends_on: [comp-dialect-core]
+realizes: [P-MULTI-PLATFORM-DDL, P-REFERENTIAL-INTEGRITY, P-SAFE-MIGRATION]
+sealed: false
+---
+
+# DuckDB Dialect
+
+## Purpose
+
+Renders dmt models as DuckDB DDL for local development and CI, maps logical types to DuckDB types and back, emulates identity columns with sequences, and reads a DuckDB database's actual tables, columns, keys, checks, indexes and comments from DuckDB's catalog functions.
+
+## Scope
+
+**In scope:** the duckdb dialect: capabilities, types, sequence-backed identity, DDL overrides, catalog introspection, default normalization.
+
+**Out of scope:** connecting (connectors); MotherDuck-specific features.
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

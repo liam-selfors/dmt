@@ -1,0 +1,3 @@
+# R-DTASK-005
+
+**R-DTASK-005** — `dmt apply` MUST build the plan as `dmt plan` does (online), or, with `--plan FILE`, read it with `read_plan` and refuse with 2 and `plan is stale: re-run dmt plan` when its steps' SQL differ from a freshly computed plan's; then call `deploy-executor` `apply` with the manifest, `audit_schema`, `allow_destructive`, the project's hooks and `break_lock`; print one line per step `<index> <status> <description>` and a final `Apply complete: <n> step(s)` or `Apply failed at step <i>: <message>`; write `run_results.json`; return 0, 1 (a step failed), or 2 (refused, with the refusal message on stderr).

@@ -92,3 +92,17 @@ Canonical vocabulary for this project's specs: every spec uses these terms as de
   and nothing else. An acceptance criterion that says "a minimal project
   "<name>"" means exactly this file; any further keys it lists are added
   to it.
+- **Audit tables** — the two tables dmt itself keeps in a target's audit
+  schema: `dmt_audit` (one row per apply, holding the applied manifest
+  of a successful apply) and `dmt_deploy_lock` (the deploy lock). They
+  are never part of a manifest, never diffed, dropped or reported as
+  unmanaged.
+- **Previous manifest** — the manifest recorded by the most recent
+  successful apply of the same project to the same target (read from
+  `dmt_audit`), or the manifest of a `--state` directory; `None` before
+  the first apply. Its entities are the relations dmt manages there.
+- **Change classification** — `additive` (creates something new; no
+  existing data or reader is affected), `safe` (alters existing objects
+  without losing data, e.g. widening a type, adding or dropping a
+  constraint, renaming via `renamed_from`), or `destructive` (see
+  "Destructive change").

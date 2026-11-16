@@ -1,0 +1,3 @@
+# R-PLAN-003
+
+**R-PLAN-003** — Steps MUST be emitted in the phase order of `interface/data/Plan.md`: `create_schema` (one `dialect.create_schema` per distinct schema and database of entities being created, sorted); `drop_constraint` (foreign keys first, including the catalog foreign keys of every table being dropped or rebuilt); `rename` (tables, then columns); `create_table` (in `dependency-graph` `deploy_order`); `alter_column` (column additions and alterations, entities in deploy order); `rebuild`; `add_constraint` (primary and unique keys, checks, then foreign keys, then deferred foreign keys); `index`; `metadata`; `drop` (indexes, then columns, then tables).

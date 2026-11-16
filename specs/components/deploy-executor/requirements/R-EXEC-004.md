@@ -1,0 +1,3 @@
+# R-EXEC-004
+
+**R-EXEC-004** — After acquiring the lock, `apply` MUST insert a `dmt_audit` row with status `running`, then run `hooks_start` statements, the plan steps in index order, and (only if all succeeded) `hooks_end` statements. When `dialect.capabilities.transactional_ddl` is true, hooks and steps run between `connection.begin()` and `commit()`; on an error everything is rolled back and every executed step is reported `rolled_back` except the failing one (`error`); later steps are `skipped`. Otherwise statements run one by one, earlier steps stay `success`, the failing one is `error` and later ones `skipped`.
