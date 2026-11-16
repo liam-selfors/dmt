@@ -33,7 +33,7 @@ Components are a flat namespace; the layers below are for reading only.
 | dialect | `dialect-registry` | Maps an adapter type to its dialect object. | `dialect-postgres`, `dialect-duckdb`, `dialect-snowflake`, `dialect-bigquery`, `dialect-redshift`, `dialect-databricks`, `dialect-tsql`, `dialect-oracle` |
 | runtime | `connectors` | Opens a DB-API connection for a target; uniform execute/fetch. | `project-config`, `dmt-logging` |
 | runtime | `catalog-introspector` | Reads a target's actual state into a Catalog. | `connectors`, `dialect-core`, `manifest-types` |
-| runtime | `diff-engine` | Manifest vs Catalog → classified ChangeSet. | `manifest-types`, `type-system` |
+| runtime | `diff-engine` | Manifest vs Catalog → classified ChangeSet. | `manifest-types`, `type-system`, `dialect-core` |
 | runtime | `migration-planner` | ChangeSet → ordered, dialect-rendered Plan. | `diff-engine`, `dependency-graph`, `dialect-core`, `manifest-types` |
 | runtime | `deploy-executor` | Applies a Plan: lock, audit, run results. | `migration-planner`, `connectors`, `dialect-core`, `manifest-types`, `dmt-logging` |
 | runtime | `integrity-tests` | Builds and runs integrity tests; reports results. | `dialect-core`, `manifest-types` |
@@ -44,8 +44,8 @@ Components are a flat namespace; the layers below are for reading only.
 | erd | `erd-graph` | Manifest (+ plan, + dbt lineage) → ERD graph. | `manifest-types` |
 | erd | `erd-layout` | Deterministic layered layout of an ERD graph. | `erd-graph` |
 | erd | `erd-exporters` | Mermaid, DBML, PlantUML, DOT, SVG. | `erd-graph`, `erd-layout` |
-| erd | `erd-viewer-render` | Viewer JS: SVG scene, pan/zoom, minimap. | — |
-| erd | `erd-viewer-interact` | Viewer JS: search, focus, filters, overlays, export. | — |
+| erd | `erd-viewer-render` | Viewer JS: SVG scene, pan/zoom, minimap. | `erd-graph`, `erd-layout` |
+| erd | `erd-viewer-interact` | Viewer JS: search, focus, filters, overlays, export. | `erd-graph`, `erd-layout`, `erd-viewer-render` |
 | erd | `docs-site` | Static docs site with embedded graph, catalog pages and viewer. | `erd-graph`, `erd-layout`, `erd-viewer-render`, `erd-viewer-interact`, `manifest-types` |
 | erd | `docs-server` | Local HTTP server for the docs site. | — |
 | tasks | `compile-task` | `parse`, `compile`, `ls`, `lint`, `deps` verbs. | `project-config`, `model-file-loader`, `model-schema`, `model-compiler`, `selector-engine`, `state-compare`, `model-linter`, `package-manager`, `manifest-types`, `dialect-registry`, `dialect-core`, `dmt-logging` |

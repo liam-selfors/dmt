@@ -3,7 +3,7 @@ id: comp-erd-viewer-render
 title: ERD Viewer Rendering
 status: draft
 owners: [dmt-core]
-depends_on: []
+depends_on: [comp-erd-graph, comp-erd-layout]
 realizes: [P-ERD-EXPLORATION]
 sealed: false
 ---

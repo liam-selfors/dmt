@@ -1,0 +1,97 @@
+{
+  "spec_bundle_hash": "sha256:f3d8d0cc37d85e11a8e2a7e093f114747d63155a00900a7e28b8c63258d52a70",
+  "model_pin": "claude-cli:claude-opus-5-5",
+  "prompt_version": "v10",
+  "retry_feedback": null,
+  "pipeline_version": "v1",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@1.0.0",
+    "verifier": "verifier-orchestrator@2.0.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-11-16T23:04:28Z",
+  "verification_run_id": "dmt-cli-attempt-0",
+  "verification_report": {
+    "component_id": "comp-dmt-cli",
+    "criteria": [
+      {
+        "id": "AC-CLI-001",
+        "covers": "R-CLI-001",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-CLI-002",
+        "covers": "R-CLI-002",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-CLI-003",
+        "covers": "R-CLI-003",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      }
+    ],
+    "requirement_results": {
+      "R-CLI-001": "pass",
+      "R-CLI-002": "pass",
+      "R-CLI-003": "pass"
+    },
+    "interface_drift": false,
+    "mutation_score": 0.8571428571428571,
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-dmt-cli",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "risk_tier": "high",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
+        "line": 7
+      }
+    ],
+    "allowed": [],
+    "unused_allowlist_entries": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  }
+}
