@@ -1,0 +1,53 @@
+---
+id: comp-manifest-types
+title: Manifest Types
+status: draft
+owners: [dmt-core]
+depends_on: []
+realizes: [P-MODEL-AS-CODE]
+sealed: false
+---
+
+# Manifest Types
+
+## Purpose
+
+Defines the in-memory shape of a compiled model (nodes, columns, keys, constraints, indexes, grants) shared by every dmt component, its lossless JSON form as written to target/manifest.json, the metadata block every dmt artifact carries, and the node checksum used to detect modified nodes.
+
+## Scope
+
+**In scope:** the data classes, JSON round trip, artifact metadata, reading and writing manifest files, node checksums, relation keys, the dmt version string.
+
+**Out of scope:** building a manifest from model files (model-compiler); validating model semantics.
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

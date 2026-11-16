@@ -1,0 +1,3 @@
+# R-CFG-003
+
+**R-CFG-003** — `render_text` MUST render `text` as a Jinja template whose context is exactly `env_var`, `var` and (when `target` is given) `target`, as specified in `interface/data/JinjaContext.md`: `env_var(name)` with no default raises `ConfigError` with message `environment variable <name> is not set` when unset; `var(name)` looks up `cli_vars` first, then project `vars`, then the default, and raises `ConfigError` `undefined var <name>` when none applies; `target` exposes `name` (the target name), `type`, `schema`, `database`, `threads`, `profile_name` and every credential key except the secret keys listed in `interface/data/JinjaContext.md`. Any other Jinja error MUST raise `ConfigError` with path `source_name` and the Jinja message.

@@ -1,0 +1,53 @@
+---
+id: comp-model-compiler
+title: Model Compiler
+status: draft
+owners: [dmt-core]
+depends_on: [comp-model-file-loader, comp-model-schema, comp-type-system, comp-manifest-types, comp-project-config]
+realizes: [P-MODEL-AS-CODE]
+sealed: false
+---
+
+# Model Compiler
+
+## Purpose
+
+Turns a project's model files into one validated Manifest: applies folder config and defaults, expands domains, templates and column shorthands, resolves every ref and source to a unique id, canonicalizes types, and checks every key, foreign key, check and name, reporting each problem as a diagnostic at its file and line.
+
+## Scope
+
+**In scope:** the compile pipeline from RawDocuments to Manifest, all semantic validation, diagnostics with stable codes.
+
+**Out of scope:** dialect-specific validation of physical options and enforcement (compile-task with the target dialect), writing manifest.json (compile-task).
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

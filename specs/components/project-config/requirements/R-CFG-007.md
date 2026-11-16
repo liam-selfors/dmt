@@ -1,0 +1,3 @@
+# R-CFG-007
+
+**R-CFG-007** — `folder_config(project, package, rel_dir)` MUST return the merged config for a model file in directory `rel_dir` (relative to its model path, `""` for the top, `/`-separated) of `package`: walk `project.models[package]`, then each successive path segment of `rel_dir` as a nested key, collecting every key that starts with `+` (returned without the `+`). Deeper levels override shallower for scalar keys; `tags` lists concatenate from shallow to deep without duplicates; `meta` mappings merge with deeper keys winning. A segment with no nested mapping stops the walk. An unknown `+` key MUST raise `ConfigError` naming it.

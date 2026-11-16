@@ -1,0 +1,49 @@
+---
+id: P-MODEL-AS-CODE
+title: The Data Model Is Code
+status: draft
+owners: [dmt-core]
+---
+
+# The Data Model Is Code
+
+## Purpose
+
+A warehouse's tables, columns, keys and constraints are declared in
+version-controlled YAML and compiled into one resolved, validated
+manifest, the way dbt compiles a project, so every change to the model is
+a reviewable diff and every error is caught before anything touches a
+warehouse.
+
+## Scope
+
+In scope: project and profile loading, Jinja rendering, model-file
+validation, reference resolution, domains, templates, packages, the
+manifest artifact, selectors. Out of scope: transformation logic (dbt's
+job).
+
+## Capability scenarios
+
+### CS-MAC-001
+Covers: P-MODEL-AS-CODE
+Kind: generated-test
+
+```gherkin
+Given a project whose model files declare an entity "customer" with
+  primary key customer_id and an entity "orders" whose customer_id
+  column references ref('customer')
+When "dmt compile" runs in that project
+Then it exits 0 and target/manifest.json contains both entities and a
+  foreign key from orders.customer_id to customer.customer_id
+```
+
+### CS-MAC-002
+Covers: P-MODEL-AS-CODE
+Kind: generated-test
+
+```gherkin
+Given a project in which an entity references ref('missing_entity')
+When "dmt compile" runs
+Then it exits 1, writes no manifest, and the error names the model file,
+  its line, and "missing_entity"
+```

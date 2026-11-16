@@ -1,0 +1,54 @@
+---
+id: comp-project-config
+title: Project Config
+status: draft
+owners: [dmt-core]
+depends_on: [comp-dmt-logging]
+realizes: [P-MODEL-AS-CODE, P-DBT-INTEROP]
+uses_var: [VAR-DMT-PROFILES-DIR, VAR-DMT-TARGET]
+sealed: false
+---
+
+# Project Config
+
+## Purpose
+
+Loads a dmt project's dmt_project.yml and the selected target from profiles.yml, exactly as its interface data documents define them, renders Jinja in configuration and model text with env_var, var and target, and computes the folder-scoped config that applies to a model file's directory.
+
+## Scope
+
+**In scope:** dmt_project.yml loading and validation, profile and target resolution including the ~/.dbt fallback, Jinja rendering, folder config merging, registering credentials as secrets.
+
+**Out of scope:** model file discovery (model-file-loader), packages.yml (package-manager), opening connections.
+
+## Definitions
+
+No deltas from `specs/glossary.md`.
+
+## Behavior
+
+See `requirements/`.
+
+## Interfaces
+
+See `interface/`.
+
+## Data
+
+See `interface/data/`.
+
+## Acceptance criteria
+
+See `acceptance/`.
+
+## Non-functional constraints
+
+See `constraints.md`.
+
+## Open questions
+
+None.
+
+## Change log
+
+- Initial draft.

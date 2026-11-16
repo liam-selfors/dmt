@@ -1,0 +1,3 @@
+[llm]
+provider = "claude-cli"
+model = "claude-opus-5-5"

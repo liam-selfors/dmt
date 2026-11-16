@@ -1,0 +1,9 @@
+/.hotdocs/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+target/
+dmt_packages/
+logs/
+.DS_Store
