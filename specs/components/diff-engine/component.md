@@ -3,7 +3,7 @@ id: comp-diff-engine
 title: Diff Engine
 status: draft
 owners: [dmt-core]
-depends_on: [comp-manifest-types, comp-type-system]
+depends_on: [comp-manifest-types, comp-type-system, comp-dialect-core]
 realizes: [P-SAFE-MIGRATION, P-REVERSE-ENGINEER]
 sealed: false
 ---
