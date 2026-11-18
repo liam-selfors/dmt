@@ -1,3 +1,3 @@
 # R-LAY-005
 
-**R-LAY-005** — For `LR`, layer `i` MUST sit at x = sum of widths and gaps of layers before it, nodes stacked vertically with the node gap and vertically centred against the tallest layer of their component; `TB` swaps axes. Positions and `width`/`height` follow `interface/data/Layout.md`.
+**R-LAY-005** — Node positions and the component and layout bounds MUST be computed exactly as the "Placement" rules of `interface/data/Layout.md` state, components then being stacked per R-LAY-004 (LR: each later component offset in y by the previous heights plus 80; TB: in x by widths plus 80), with `width`/`height` the overall bounds.

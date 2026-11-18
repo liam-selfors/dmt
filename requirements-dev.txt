@@ -5,4 +5,4 @@
 -r requirements.txt
 # hotdocs, pinned to its main branch (an editable checkout under .venv/src,
 # because hotdocs' components are files it loads by path).
--e git+https://github.com/liam-selfors/hotdocs.git@65af689ebf16793cf871c0f323f1e2ef4d85c684#egg=hotdocs
+-e git+https://github.com/liam-selfors/hotdocs.git@23b1e64b88225666ecbf1f42c519eb5b0fb76895#egg=hotdocs
