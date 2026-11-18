@@ -6,13 +6,13 @@
   "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
-    "generated_test": "generated_test@1.0.0",
-    "verifier": "verifier-orchestrator@2.0.0",
+    "generated_test": "generated_test@1.1.0",
+    "verifier": "verifier-orchestrator@2.2.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
     "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-16T23:23:00Z",
+  "generated_at": "2026-11-18T16:11:34Z",
   "verification_run_id": "manifest-types-attempt-0",
   "verification_report": {
     "component_id": "comp-manifest-types",
@@ -21,49 +21,85 @@
         "id": "AC-MAN-001",
         "covers": "R-MAN-001",
         "kind": "generated-test",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        },
         "result": "pass"
       },
       {
         "id": "AC-MAN-002",
         "covers": "R-MAN-002",
         "kind": "generated-test",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        },
         "result": "pass"
       },
       {
         "id": "AC-MAN-003",
         "covers": "R-MAN-003",
         "kind": "generated-test",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        },
         "result": "pass"
       },
       {
         "id": "AC-MAN-004",
         "covers": "R-MAN-004",
         "kind": "generated-test",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        },
         "result": "pass"
       },
       {
         "id": "AC-MAN-005",
         "covers": "R-MAN-005",
         "kind": "generated-test",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        },
         "result": "pass"
       },
       {
         "id": "AC-MAN-006",
         "covers": "R-MAN-006",
         "kind": "generated-test",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        },
         "result": "pass"
       },
       {
         "id": "AC-MAN-007",
         "covers": "R-MAN-007",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -77,6 +113,7 @@
     },
     "interface_drift": false,
     "mutation_score": 0.9722222222222222,
+    "mutation_error": null,
     "overall": "pass"
   },
   "license_scan": {

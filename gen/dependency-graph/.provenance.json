@@ -6,13 +6,13 @@
   "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
-    "generated_test": "generated_test@1.0.0",
-    "verifier": "verifier-orchestrator@2.0.0",
+    "generated_test": "generated_test@1.1.0",
+    "verifier": "verifier-orchestrator@2.2.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
     "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-16T23:25:06Z",
+  "generated_at": "2026-11-18T16:13:11Z",
   "verification_run_id": "dependency-graph-attempt-0",
   "verification_report": {
     "component_id": "comp-dependency-graph",
@@ -21,61 +21,61 @@
         "id": "AC-GRAPH-001",
         "covers": "R-GRAPH-001",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       },
       {
         "id": "AC-GRAPH-002",
         "covers": "R-GRAPH-002",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       },
       {
         "id": "AC-GRAPH-003",
         "covers": "R-GRAPH-003",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       },
       {
         "id": "AC-GRAPH-004",
         "covers": "R-GRAPH-004",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       },
       {
         "id": "AC-GRAPH-005",
         "covers": "R-GRAPH-005",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -86,7 +86,8 @@
       "R-GRAPH-005": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 1.0,
+    "mutation_score": 0.9629629629629629,
+    "mutation_error": null,
     "overall": "pass"
   },
   "license_scan": {

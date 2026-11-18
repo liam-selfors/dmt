@@ -6,13 +6,13 @@
   "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
-    "generated_test": "generated_test@1.0.0",
-    "verifier": "verifier-orchestrator@2.0.0",
+    "generated_test": "generated_test@1.1.0",
+    "verifier": "verifier-orchestrator@2.2.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
     "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-16T23:10:08Z",
+  "generated_at": "2026-11-18T16:07:45Z",
   "verification_run_id": "dmt-logging-attempt-0",
   "verification_report": {
     "component_id": "comp-dmt-logging",
@@ -21,85 +21,85 @@
         "id": "AC-LOG-001",
         "covers": "R-LOG-001",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       },
       {
         "id": "AC-LOG-002",
         "covers": "R-LOG-002",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       },
       {
         "id": "AC-LOG-003",
         "covers": "R-LOG-003",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       },
       {
         "id": "AC-LOG-004",
         "covers": "R-LOG-004",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       },
       {
         "id": "AC-LOG-005",
         "covers": "R-LOG-005",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       },
       {
         "id": "AC-LOG-006",
         "covers": "R-LOG-006",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       },
       {
         "id": "AC-LOG-007",
         "covers": "R-LOG-007",
         "kind": "generated-test",
-        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        }
+        },
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -113,6 +113,7 @@
     },
     "interface_drift": false,
     "mutation_score": 0.8518518518518519,
+    "mutation_error": null,
     "overall": "pass"
   },
   "license_scan": {

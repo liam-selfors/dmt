@@ -1,12 +1,8 @@
-"""AC-INIT-002: scaffold("shop", <tmp>/shop) creates the documented files.
-
-The test parses the created YAML as plain text. It deliberately avoids importing
-any third-party YAML package, and uses a minimal indentation-based mapping
-reader for the nested profiles.yml structure.
-"""
-
-import os
+# hotdocs-criterion: sha256:cfa6057f74339f7eeee5759c3987c2f04b9423c0eb117e2c01c9663fc416ae18
 import re
+from pathlib import Path
+
+import yaml
 
 import dmt_init
 
@@ -20,107 +16,84 @@ EXPECTED = [
 ]
 
 
-def _strip_comment(line):
-    out = []
-    quote = None
-    for ch in line:
-        if quote:
-            out.append(ch)
-            if ch == quote:
-                quote = None
-            continue
-        if ch in ("'", '"'):
-            quote = ch
-            out.append(ch)
-            continue
-        if ch == "#":
-            break
-        out.append(ch)
-    return "".join(out).rstrip()
+def _norm(p):
+    return str(p).replace("\\", "/")
 
 
-def _unquote(value):
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-        return value[1:-1]
-    return value
+def _named(container, name):
+    """Find a named item in either a mapping keyed by name or a list of
+    mappings carrying a `name` key."""
+    if isinstance(container, dict):
+        if name in container:
+            return container[name]
+        for value in container.values():
+            if isinstance(value, dict) and value.get("name") == name:
+                return value
+        return None
+    if isinstance(container, list):
+        for item in container:
+            if isinstance(item, dict) and item.get("name") == name:
+                return item
+            if isinstance(item, dict) and len(item) == 1 and name in item:
+                return item[name]
+    return None
 
 
-def _parse_mappings(text):
-    """Parse nested block mappings (ignores list items) into dicts."""
-    root = {}
-    stack = [(-1, root)]
-    for raw in text.splitlines():
-        line = _strip_comment(raw)
-        if not line.strip() or line.strip() == "---":
-            continue
-        indent = len(line) - len(line.lstrip(" "))
-        body = line.strip()
-        if body.startswith("- "):
-            continue
-        m = re.match(r"^([^:]+?):(\s+(.*))?$", body)
-        if not m:
-            continue
-        key = _unquote(m.group(1))
-        value = m.group(3)
-        while stack and stack[-1][0] >= indent:
-            stack.pop()
-        parent = stack[-1][1]
-        if value is None or value.strip() == "":
-            child = {}
-            parent[key] = child
-            stack.append((indent, child))
-        else:
-            parent[key] = _unquote(value)
-    return root
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _strings(v)
 
 
-def _read(path):
-    with open(path, "r", encoding="utf-8") as fh:
-        return fh.read()
+REF_CUSTOMER = re.compile(r"""ref\(\s*['"]customer['"]\s*\)""")
 
 
-def test_scaffold_creates_documented_files(tmp_path):
-    directory = os.path.join(str(tmp_path), "shop")
+def test_ac_init_002_scaffold_creates_expected_files(tmp_path):
+    target = tmp_path / "shop"
+    assert not target.exists()
 
-    result = dmt_init.scaffold("shop", directory)
+    result = dmt_init.scaffold("shop", str(target))
 
-    normalized = [str(p).replace("\\", "/") for p in result]
-    assert normalized == EXPECTED
-
+    assert [_norm(p) for p in result] == EXPECTED
+    assert target.is_dir()
     for rel in EXPECTED:
-        assert os.path.isfile(os.path.join(directory, *rel.split("/"))), rel
+        assert (target / rel).is_file(), rel
 
-    # dmt_project.yml
-    project_text = _read(os.path.join(directory, "dmt_project.yml"))
-    project = _parse_mappings(project_text)
-    assert project.get("name") == "shop"
-    assert str(project.get("config-version")) == "1"
+    loaded = {}
+    for rel in EXPECTED:
+        if rel.endswith(".yml") or rel.endswith(".yaml"):
+            text = (target / rel).read_text(encoding="utf-8")
+            loaded[rel] = yaml.safe_load(text)
 
-    # profiles.yml
-    profiles_text = _read(os.path.join(directory, "profiles.yml"))
-    profiles = _parse_mappings(profiles_text)
+    project = loaded["dmt_project.yml"]
+    assert isinstance(project, dict)
+    assert project["name"] == "shop"
+    assert project["config-version"] == 1
+
+    profiles = loaded["profiles.yml"]
+    assert isinstance(profiles, dict)
     dev = profiles["shop"]["outputs"]["dev"]
     assert dev["type"] == "duckdb"
     assert dev["schema"] == "main"
 
-    # models/example.yml
-    example_text = _read(os.path.join(directory, "models", "example.yml"))
-    content = "\n".join(_strip_comment(l) for l in example_text.splitlines())
-    assert re.search(r"\bcustomer\b", content)
-    assert re.search(r"\borders\b", content)
+    model = loaded["models/example.yml"]
+    assert isinstance(model, dict)
+    entities = model["entities"]
+    customer = _named(entities, "customer")
+    orders = _named(entities, "orders")
+    assert customer is not None, "customer entity not declared"
+    assert orders is not None, "orders entity not declared"
 
-    # The orders entity must come after (or alongside) customer declarations,
-    # and customer_id must reference ref('customer').
-    cid = content.find("customer_id")
-    assert cid != -1, "orders.customer_id not declared"
-    ref_match = re.search(r"""ref\(\s*['"]customer['"]\s*\)""", content[cid:])
-    assert ref_match, "customer_id does not reference ref('customer')"
-    segment_end = content.find("amount", cid)
-    if segment_end != -1:
-        assert cid + ref_match.start() < segment_end, (
-            "ref('customer') is not attached to customer_id"
-        )
-    # customer_id belongs to orders: orders is declared before customer_id
-    orders_pos = re.search(r"\borders\b", content).start()
-    assert orders_pos < cid
+    assert isinstance(orders, dict)
+    customer_id = _named(orders["columns"], "customer_id")
+    assert customer_id is not None, "orders.customer_id column not declared"
+    assert isinstance(customer_id, dict)
+    assert "references" in customer_id
+    refs = list(_strings(customer_id["references"]))
+    assert any(REF_CUSTOMER.search(s) for s in refs), customer_id["references"]

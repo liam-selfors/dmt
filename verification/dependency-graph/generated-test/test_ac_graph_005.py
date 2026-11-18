@@ -1,93 +1,70 @@
-import dependency_graph
-
+# hotdocs-criterion: sha256:e37dcb8635d297d5981b48fe646ef1bd5a7d8d5f4fcd0bf119f9d8d360f90bfe
 import importlib.util
 import sys
 from pathlib import Path
 
 import pytest
 
-
-def _tool_root():
-    here = Path(dependency_graph.__file__).resolve()
-    for parent in here.parents:
-        if parent.name == "gen":
-            return parent.parent
-    raise RuntimeError("no gen directory above dependency_graph")
+import dependency_graph
 
 
-def _load_manifest_types():
-    root = _tool_root()
-    base = root / "gen" / "manifest-types"
-    flat = base / "manifest_types.py"
-    pkg = base / "manifest_types" / "__init__.py"
-    name = "manifest_types_ac_graph_005"
-    if flat.exists():
-        spec = importlib.util.spec_from_file_location(name, str(flat))
-    elif pkg.exists():
-        spec = importlib.util.spec_from_file_location(
-            name, str(pkg), submodule_search_locations=[str(pkg.parent)]
-        )
-    else:
-        raise RuntimeError("manifest-types not found")
+def load_module(path, module_name):
+    spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
+    sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
 
 
-def _uid(n):
-    return "entity.s." + n
+def _load_manifest_types():
+    gen = next(
+        p for p in Path(dependency_graph.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    return load_module(path, "manifest_types")
 
 
-def _node_dict(name, refs):
-    fks = []
-    for r in refs:
-        fks.append(
-            {
-                "name": "fk_%s_%s" % (name, r),
-                "columns": [r + "_id"],
-                "ref_unique_id": _uid(r),
-                "referenced_columns": ["id"],
-                "on_delete": "no_action",
-                "on_update": "no_action",
-                "cardinality": "many_to_one",
-                "optional": False,
-                "enforcement": "auto",
-            }
-        )
-    columns = [
-        {
-            "name": "id",
-            "type": "bigint",
-            "nullable": False,
-            "default": None,
-            "identity": False,
-            "description": "",
-            "classification": None,
-            "tags": [],
-            "accepted_values": None,
-            "meta": {},
-            "renamed_from": None,
-        }
-    ]
-    for r in refs:
-        columns.append(
-            {
-                "name": r + "_id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
-        )
+def _column(name):
     return {
-        "unique_id": _uid(name),
+        "name": name,
+        "type": "bigint",
+        "nullable": False,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+
+
+def _fk(name, ref_unique_id):
+    return {
+        "name": "fk_" + name + "_ref",
+        "columns": ["ref_id"],
+        "ref_unique_id": ref_unique_id,
+        "referenced_columns": ["id"],
+        "on_delete": "no_action",
+        "on_update": "no_action",
+        "cardinality": "many_to_one",
+        "optional": False,
+        "enforcement": "auto",
+    }
+
+
+def _node(name, ref=None):
+    uid = "entity.s." + name
+    columns = [_column("id")]
+    fks = []
+    if ref is not None:
+        columns.append(_column("ref_id"))
+        fks.append(_fk(name, ref))
+    return {
+        "unique_id": uid,
         "resource_type": "entity",
         "package": "s",
         "name": name,
@@ -108,14 +85,27 @@ def _node_dict(name, refs):
         "physical": {},
         "grants": [],
         "renamed_from": None,
-        "original_file_path": "models/%s.yml" % name,
+        "original_file_path": "models/" + name + ".yml",
     }
+
+
+E0 = "entity.s.e0"
+E1 = "entity.s.e1"
+E2 = "entity.s.e2"
+E3 = "entity.s.e3"
+E4 = "entity.s.e4"
 
 
 @pytest.fixture
 def manifest():
     mt = _load_manifest_types()
-    spec = {"e0": ["e1"], "e1": ["e2"], "e2": ["e3"], "e3": ["e4"], "e4": []}
+    nodes = {
+        E0: _node("e0", E1),
+        E1: _node("e1", E2),
+        E2: _node("e2", E3),
+        E3: _node("e3", E4),
+        E4: _node("e4"),
+    }
     d = {
         "metadata": {
             "dmt_schema_version": 1,
@@ -127,32 +117,35 @@ def manifest():
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {_uid(n): _node_dict(n, refs) for n, refs in spec.items()},
+        "nodes": nodes,
     }
     return mt.manifest_from_dict(d)
 
 
-def test_neighborhood_up_one(manifest):
-    result = dependency_graph.neighborhood(manifest, [_uid("e2")], up=1, down=0)
-    assert list(result) == [_uid("e2"), _uid("e3")]
+def test_up_one(manifest):
+    assert list(dependency_graph.neighborhood(manifest, [E2], up=1, down=0)) == [E2, E3]
 
 
-def test_neighborhood_up_unlimited(manifest):
-    result = dependency_graph.neighborhood(manifest, [_uid("e2")], up=None, down=0)
-    assert list(result) == [_uid("e2"), _uid("e3"), _uid("e4")]
+def test_up_unlimited(manifest):
+    assert list(dependency_graph.neighborhood(manifest, [E2], up=None, down=0)) == [
+        E2,
+        E3,
+        E4,
+    ]
 
 
-def test_neighborhood_down_unlimited(manifest):
-    result = dependency_graph.neighborhood(manifest, [_uid("e2")], up=0, down=None)
-    assert list(result) == [_uid("e0"), _uid("e1"), _uid("e2")]
+def test_down_unlimited(manifest):
+    assert list(dependency_graph.neighborhood(manifest, [E2], up=0, down=None)) == [
+        E0,
+        E1,
+        E2,
+    ]
 
 
-def test_neighborhood_zero(manifest):
-    result = dependency_graph.neighborhood(manifest, [_uid("e2")], up=0, down=0)
-    assert list(result) == [_uid("e2")]
+def test_zero_zero(manifest):
+    assert list(dependency_graph.neighborhood(manifest, [E2], up=0, down=0)) == [E2]
 
 
-def test_neighborhood_unknown_id_raises(manifest):
+def test_unknown_id_raises(manifest):
     with pytest.raises(dependency_graph.GraphError):
         dependency_graph.neighborhood(manifest, ["entity.s.zz"])
-    assert issubclass(dependency_graph.GraphError, ValueError)

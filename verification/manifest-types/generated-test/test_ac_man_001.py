@@ -1,3 +1,4 @@
+# hotdocs-criterion: sha256:7feecb67ddc43212d314c0286bb6decb057e5061fd3db71eaa851dca3f733476
 import json
 
 import manifest_types
@@ -59,9 +60,9 @@ def _build_manifest():
         database=None,
         schema="core",
         source_name=None,
-        description="Orders",
+        description="",
         subject_area=None,
-        tags=["finance"],
+        tags=["sales"],
         owner=None,
         meta={},
         columns=[
@@ -93,11 +94,11 @@ def _build_manifest():
             ),
             mt.Column(
                 name="status",
-                type="varchar(10)",
+                type="text",
                 nullable=True,
                 default=None,
                 identity=False,
-                description="",
+                description="Order status",
                 classification=None,
                 tags=[],
                 accepted_values=["a", "b"],
@@ -120,13 +121,17 @@ def _build_manifest():
                 cardinality="many_to_one",
                 optional=False,
                 enforcement="auto",
-            )
+            ),
         ],
         checks=[
-            mt.Check(name="ck_orders_1", expression="order_id >= 0", enforcement="auto")
+            mt.Check(
+                name="ck_orders_1", expression="order_id >= 0", enforcement="auto"
+            ),
         ],
         indexes=[
-            mt.Index(name="ix_orders_customer_id", columns=["customer_id"], unique=False)
+            mt.Index(
+                name="ix_orders_customer_id", columns=["customer_id"], unique=False
+            ),
         ],
         physical={},
         grants=[mt.Grant(privilege="select", to=["analyst"])],
@@ -135,12 +140,7 @@ def _build_manifest():
     )
 
     return mt.Manifest(
-        metadata={
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000001",
-        },
+        metadata=mt.new_metadata(),
         project_name="shop",
         target_name="dev",
         adapter_type="duckdb",
@@ -152,38 +152,38 @@ def _build_manifest():
     )
 
 
-def test_manifest_round_trip_rebuilds_dataclasses_and_is_json_serializable():
+def test_ac_man_001_round_trip_rebuilds_dataclasses_and_is_json_serializable():
     m = _build_manifest()
 
     d = manifest_types.manifest_to_dict(m)
-    assert isinstance(d, dict)
-
-    # json.dumps must succeed on the plain-JSON dict
-    text = json.dumps(manifest_types.manifest_to_dict(m))
-    assert isinstance(text, str)
-
     result = manifest_types.manifest_from_dict(d)
 
+    # The round trip yields an equal manifest.
     assert result == m
-    assert isinstance(result, manifest_types.Manifest)
 
+    # Nodes are rebuilt as Node instances.
     nodes = field(result, "nodes")
     assert set(nodes.keys()) == {"entity.shop.customer", "entity.shop.orders"}
     for node in nodes.values():
         assert isinstance(node, manifest_types.Node)
 
+    # The foreign key is rebuilt as a ForeignKey instance.
     orders = nodes["entity.shop.orders"]
     fks = field(orders, "foreign_keys")
     assert len(fks) == 1
     assert isinstance(fks[0], manifest_types.ForeignKey)
+    assert field(fks[0], "ref_unique_id") == "entity.shop.customer"
 
-    # nested constraints rebuilt as their dataclasses too
+    # Other nested constraints are rebuilt as their dataclasses too.
     assert isinstance(field(orders, "primary_key"), manifest_types.KeyConstraint)
     assert isinstance(field(orders, "checks")[0], manifest_types.Check)
     assert isinstance(field(orders, "indexes")[0], manifest_types.Index)
     assert isinstance(field(orders, "grants")[0], manifest_types.Grant)
-    cols = field(orders, "columns")
-    assert all(isinstance(c, manifest_types.Column) for c in cols)
-    status = cols[2]
-    assert field(status, "accepted_values") == ["a", "b"]
-    assert field(status, "meta") == {"x": 1}
+    status_col = field(orders, "columns")[2]
+    assert isinstance(status_col, manifest_types.Column)
+    assert field(status_col, "accepted_values") == ["a", "b"]
+    assert field(status_col, "meta") == {"x": 1}
+
+    # The serialized form is plain JSON.
+    text = json.dumps(manifest_types.manifest_to_dict(m))
+    assert isinstance(text, str)

@@ -1,45 +1,52 @@
+# hotdocs-criterion: sha256:5d293d4d2c4c7ea7d57f35b06224cf17a6ce8bf0210361ca822dd468afa9f8a9
+import http.server
 import os
 import re
 import socketserver
 import subprocess
 import sys
 import threading
-import http.server
 import webbrowser
+from pathlib import Path
+
+import pytest
 
 import docs_server
 
 
-def _module_search_dir():
-    path = os.path.abspath(docs_server.__file__)
-    if os.path.basename(path) == "__init__.py":
-        return os.path.dirname(os.path.dirname(path))
-    return os.path.dirname(path)
+URL_RE = re.compile(r"^Serving docs at http://127\.0\.0\.1:(\d+)/$")
 
 
-def _make_docs_dir(tmp_path):
-    d = tmp_path / "site"
-    d.mkdir()
-    (d / "index.html").write_text("<html><body>docs</body></html>", encoding="utf-8")
-    return d
+def _import_root():
+    module_file = Path(docs_server.__file__).resolve()
+    if module_file.name == "__init__.py":
+        return module_file.parent.parent
+    return module_file.parent
 
 
-def test_run_prints_bound_url_flushed_and_does_not_open_browser(tmp_path, monkeypatch):
-    docs_dir = _make_docs_dir(tmp_path)
+def _make_site(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text("<html><body>hello</body></html>", encoding="utf-8")
+    return site
 
-    # Part 1: child process with stdout piped (not a terminal).
+
+def test_run_prints_bound_url_promptly_when_stdout_is_piped(tmp_path):
+    site = _make_site(tmp_path)
+    import_root = _import_root()
+
+    script = (
+        "import sys\n"
+        "sys.path.insert(0, " + repr(str(import_root)) + ")\n"
+        "import docs_server\n"
+        "docs_server.run(" + repr(str(site)) + ", port=0)\n"
+    )
+
     env = dict(os.environ)
     env.pop("PYTHONUNBUFFERED", None)
-    search = _module_search_dir()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = search + (os.pathsep + existing if existing else "")
-    code = (
-        "import sys\n"
-        "import docs_server\n"
-        "docs_server.run(sys.argv[1], port=0)\n"
-    )
+
     proc = subprocess.Popen(
-        [sys.executable, "-c", code, str(docs_dir)],
+        [sys.executable, "-c", script],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         stdin=subprocess.DEVNULL,
@@ -49,25 +56,21 @@ def test_run_prints_bound_url_flushed_and_does_not_open_browser(tmp_path, monkey
     result = {}
 
     def reader():
-        try:
-            result["line"] = proc.stdout.readline()
-        except Exception as exc:  # pragma: no cover
-            result["error"] = exc
+        result["line"] = proc.stdout.readline()
 
-    t = threading.Thread(target=reader, daemon=True)
-    t.start()
     try:
-        t.join(timeout=5)
+        t = threading.Thread(target=reader, daemon=True)
+        t.start()
+        t.join(5)
         still_running = proc.poll() is None
-        assert not t.is_alive(), "no stdout line received within 5 seconds"
-        line = result.get("line", b"").decode("utf-8", "replace").strip()
-        assert still_running, (
-            "child exited before line was read; stderr: "
-            + (proc.stderr.read().decode("utf-8", "replace") if proc.poll() is not None else "")
-        )
-        m = re.fullmatch(r"Serving docs at http://127\.0\.0\.1:(\d+)/", line)
-        assert m, "unexpected first stdout line: %r" % line
-        assert int(m.group(1)) > 0
+        assert "line" in result, "no stdout line received within 5 seconds while child is serving"
+        assert still_running, "child exited before/while printing; it should still be serving"
+        line = result["line"].decode("utf-8").rstrip("\r\n")
+        m = URL_RE.match(line)
+        assert m, "unexpected first stdout line: " + repr(line)
+        port = int(m.group(1))
+        assert port != 0
+        assert 0 < port < 65536
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -76,31 +79,49 @@ def test_run_prints_bound_url_flushed_and_does_not_open_browser(tmp_path, monkey
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait(timeout=5)
-        for stream in (proc.stdout, proc.stderr):
-            try:
-                stream.close()
-            except Exception:
-                pass
+        if proc.stdout is not None:
+            proc.stdout.close()
+        if proc.stderr is not None:
+            proc.stderr.close()
 
-    # Part 2: in-process run without open_browser; serve_forever raises KeyboardInterrupt.
+
+def test_run_does_not_open_browser_by_default(tmp_path, monkeypatch, capsys):
+    site = _make_site(tmp_path)
+
     calls = []
 
-    def fake_serve_forever(self, *args, **kwargs):
-        raise KeyboardInterrupt()
-
-    def record(*args, **kwargs):
-        calls.append((args, kwargs))
+    def fake_open(*args, **kwargs):
+        calls.append(("open", args, kwargs))
         return True
 
-    monkeypatch.setattr(socketserver.BaseServer, "serve_forever", fake_serve_forever)
-    monkeypatch.setattr(http.server.ThreadingHTTPServer, "serve_forever", fake_serve_forever, raising=False)
-    monkeypatch.setattr(webbrowser, "open", record)
-    monkeypatch.setattr(webbrowser, "open_new", record)
-    monkeypatch.setattr(webbrowser, "open_new_tab", record)
+    def fake_open_new(*args, **kwargs):
+        calls.append(("open_new", args, kwargs))
+        return True
+
+    def fake_open_new_tab(*args, **kwargs):
+        calls.append(("open_new_tab", args, kwargs))
+        return True
+
+    monkeypatch.setattr(webbrowser, "open", fake_open)
+    monkeypatch.setattr(webbrowser, "open_new", fake_open_new)
+    monkeypatch.setattr(webbrowser, "open_new_tab", fake_open_new_tab)
+
+    def interrupted_serve_forever(self, *args, **kwargs):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(socketserver.BaseServer, "serve_forever", interrupted_serve_forever)
+    monkeypatch.setattr(http.server.ThreadingHTTPServer, "serve_forever", interrupted_serve_forever)
 
     try:
-        docs_server.run(str(docs_dir), port=0)
+        docs_server.run(str(site), port=0)
     except KeyboardInterrupt:
-        pass
+        pytest.fail("run() let KeyboardInterrupt propagate instead of ending cleanly")
 
-    assert calls == [], "webbrowser.open was called without open_browser: %r" % calls
+    assert calls == [], "webbrowser was called without open_browser: " + repr(calls)
+
+    out = capsys.readouterr().out
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    assert lines, "run() printed nothing"
+    m = URL_RE.match(lines[0].rstrip("\r"))
+    assert m, "unexpected first stdout line: " + repr(lines[0])
+    assert int(m.group(1)) != 0

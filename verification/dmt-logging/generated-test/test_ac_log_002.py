@@ -1,3 +1,4 @@
+# hotdocs-criterion: sha256:0e6f4444b36e216fd7d7cccf0e3137f741591ffc3871fd129142a9c228ccd6ff
 import io
 import json
 from pathlib import Path
@@ -14,7 +15,7 @@ def _reset_logging():
     dmt_logging.reset()
 
 
-def test_ac_log_002_json_line_shape_and_order():
+def test_ac_log_002_json_line_shape_and_key_order():
     buf = io.StringIO()
     dmt_logging.configure(fmt="json", stream=buf)
 
@@ -22,8 +23,9 @@ def test_ac_log_002_json_line_shape_and_order():
 
     output = buf.getvalue()
     lines = [line for line in output.splitlines() if line.strip() != ""]
-    assert len(lines) == 1, f"expected exactly one line, got {output!r}"
-    assert len(output.splitlines()) == 1, f"expected exactly one line, got {output!r}"
+    assert len(lines) == 1, "expected exactly one line, got: " + repr(output)
+    assert output.endswith("\n") or output.count("\n") == 0
+    assert output.rstrip("\n").count("\n") == 0, "record must be a single line: " + repr(output)
 
     record = json.loads(lines[0])
     assert isinstance(record, dict)
@@ -42,9 +44,10 @@ def test_ac_log_002_json_line_shape_and_order():
     assert record["event"] == "compile.done"
     assert record["msg"] == "compiled 3 nodes"
     assert record["nodes"] == 3
-    assert isinstance(record["nodes"], int) and not isinstance(record["nodes"], bool)
     assert record["path"] == "/x"
-    assert record["invocation_id"] == dmt_logging.invocation_id()
 
     assert isinstance(record["ts"], str)
     assert record["ts"].endswith("Z")
+
+    assert isinstance(record["invocation_id"], str)
+    assert record["invocation_id"] == dmt_logging.invocation_id()

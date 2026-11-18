@@ -1,3 +1,4 @@
+# hotdocs-criterion: sha256:83feebf5fd72af7b1126e6c98ffd328b09861b2149b0ee46378fcb930b3bfd75
 import io
 import json
 
@@ -7,17 +8,19 @@ import dmt_logging
 
 
 @pytest.fixture(autouse=True)
-def _reset():
+def _reset_logging():
     dmt_logging.reset()
     yield
     dmt_logging.reset()
 
 
-def _lines(buf):
-    return [ln for ln in buf.getvalue().splitlines() if ln.strip()]
+def _single_record(buf):
+    lines = [line for line in buf.getvalue().splitlines() if line.strip()]
+    assert len(lines) == 1, "expected exactly one log line, got: " + repr(lines)
+    return json.loads(lines[0])
 
 
-def test_sensitive_field_names_redacted_case_insensitively_and_nested():
+def test_ac_log_006_sensitive_field_names_redacted_at_any_depth():
     buf = io.StringIO()
     dmt_logging.configure(fmt="json", stream=buf)
 
@@ -29,16 +32,25 @@ def test_sensitive_field_names_redacted_case_insensitively_and_nested():
         creds={"user": "u", "nested": {"token": "t1"}},
     )
 
-    lines = _lines(buf)
-    assert len(lines) == 1, lines
-    record = json.loads(lines[0])
+    record = _single_record(buf)
 
+    assert record["event"] == "e"
+    assert record["msg"] == "m"
+
+    # Top-level field name matched case-insensitively.
     assert record["Password"] == "***"
-    assert isinstance(record["creds"], dict)
-    assert record["creds"]["user"] == "u"
-    assert isinstance(record["creds"]["nested"], dict)
-    assert record["creds"]["nested"]["token"] == "***"
 
-    # The raw secret values never appear in the output line.
-    assert "p1" not in lines[0]
-    assert "t1" not in lines[0]
+    # Non-sensitive nested key is preserved.
+    creds = record["creds"]
+    assert isinstance(creds, dict)
+    assert creds["user"] == "u"
+
+    # Sensitive key nested at depth is redacted.
+    nested = creds["nested"]
+    assert isinstance(nested, dict)
+    assert nested["token"] == "***"
+
+    # Secret values must not leak anywhere in the line.
+    raw = buf.getvalue()
+    assert "p1" not in raw
+    assert "t1" not in raw
