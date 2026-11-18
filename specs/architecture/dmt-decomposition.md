@@ -29,7 +29,7 @@ Components are a flat namespace; the layers below are for reading only.
 | compile | `package-manager` | `packages.yml` install and lock. | `project-config` |
 | compile | `model-linter` | Configurable governance rules over a manifest. | `manifest-types` |
 | dialect | `dialect-core` | Dialect protocol, capability matrix, enforcement resolution, shared SQL rendering helpers. | `manifest-types`, `type-system` |
-| dialect | `dialect-postgres`, `dialect-duckdb`, `dialect-snowflake`, `dialect-bigquery`, `dialect-redshift`, `dialect-databricks`, `dialect-tsql`, `dialect-oracle` | One adapter family each: type mapping, DDL, introspection queries, integrity-test SQL. | `dialect-core` |
+| dialect | `dialect-postgres`, `dialect-duckdb`, `dialect-snowflake`, `dialect-bigquery`, `dialect-redshift`, `dialect-databricks`, `dialect-tsql`, `dialect-oracle` | One adapter family each: type mapping, DDL, introspection queries, integrity-test SQL. | `dialect-core`, `manifest-types` |
 | dialect | `dialect-registry` | Maps an adapter type to its dialect object. | `dialect-postgres`, `dialect-duckdb`, `dialect-snowflake`, `dialect-bigquery`, `dialect-redshift`, `dialect-databricks`, `dialect-tsql`, `dialect-oracle` |
 | runtime | `connectors` | Opens a DB-API connection for a target; uniform execute/fetch. | `project-config`, `dmt-logging` |
 | runtime | `catalog-introspector` | Reads a target's actual state into a Catalog. | `connectors`, `dialect-core`, `manifest-types` |

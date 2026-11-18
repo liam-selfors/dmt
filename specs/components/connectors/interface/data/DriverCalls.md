@@ -20,7 +20,10 @@ connections, `raw.autocommit = True` is set right after connecting;
 `begin` sets it `False`; `commit`/`rollback` call the raw method and then
 set it `True`. Snowflake does the same through the method
 `raw.autocommit(False)` / `raw.autocommit(True)`. DuckDB `begin` calls
-`raw.begin()` and `commit`/`rollback` the raw methods only. BigQuery:
+`raw.begin()` and `commit`/`rollback` the raw methods only; DuckDB
+statements MUST run on the raw connection itself (`raw.execute`, then
+`raw.description`/`raw.fetchall()`), never on `raw.cursor()`, which in
+DuckDB is a separate connection outside the open transaction. BigQuery:
 all three are no-ops.
 
 **Timing.** `duration_ms` is `int((time.monotonic() after − time.monotonic() before) × 1000)`.

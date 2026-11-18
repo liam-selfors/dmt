@@ -12,7 +12,7 @@ sources:
       - name: <entity>
         description: <text>     # only when non-empty
         tags: [...]             # only when non-empty
-        meta: {dmt: {unique_id: ..., owner: ..., subject_area: ...}}
+        meta: {dmt: {unique_id: ..., owner: ..., subject_area: ...}}  # owner, subject_area only when set
         data_tests: [...]       # table-level, only when non-empty
         columns:
           - name: <column>

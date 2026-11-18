@@ -3,7 +3,7 @@ id: comp-dialect-postgres
 title: PostgreSQL Dialect
 status: draft
 owners: [dmt-core]
-depends_on: [comp-dialect-core]
+depends_on: [comp-dialect-core, comp-manifest-types]
 realizes: [P-MULTI-PLATFORM-DDL, P-REFERENTIAL-INTEGRITY, P-SAFE-MIGRATION]
 uses_var: [VAR-DMT-TEST-POSTGRES-DSN]
 sealed: false

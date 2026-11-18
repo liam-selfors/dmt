@@ -1,0 +1,127 @@
+{
+  "spec_bundle_hash": "sha256:01875fd2a4f526280c392b22f3f0c931cf41717f0d6691a72b18ab870cdc9900",
+  "model_pin": "claude-cli:claude-opus-5-5",
+  "prompt_version": "v10",
+  "retry_feedback": null,
+  "pipeline_version": "v1",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@1.1.0",
+    "verifier": "verifier-orchestrator@2.2.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-11-18T17:20:28Z",
+  "verification_run_id": "connectors-attempt-0",
+  "verification_report": {
+    "component_id": "comp-connectors",
+    "criteria": [
+      {
+        "id": "AC-CONN-001",
+        "covers": "R-CONN-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CONN-002",
+        "covers": "R-CONN-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CONN-003",
+        "covers": "R-CONN-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CONN-004",
+        "covers": "R-CONN-004",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CONN-005",
+        "covers": "R-CONN-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CONN-006",
+        "covers": "R-CONN-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CONN-007",
+        "covers": "R-CONN-007",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CONN-008",
+        "covers": "R-CONN-008",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CONN-009",
+        "covers": "R-CONN-008",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CONN-010",
+        "covers": "R-CONN-008",
+        "kind": "generated-test",
+        "result": "pass"
+      }
+    ],
+    "requirement_results": {
+      "R-CONN-001": "pass",
+      "R-CONN-002": "pass",
+      "R-CONN-003": "pass",
+      "R-CONN-004": "pass",
+      "R-CONN-005": "pass",
+      "R-CONN-006": "pass",
+      "R-CONN-007": "pass",
+      "R-CONN-008": "pass"
+    },
+    "interface_drift": false,
+    "mutation_score": 0.9705882352941176,
+    "mutation_error": null,
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-connectors",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "risk_tier": "high",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
+        "line": 7
+      }
+    ],
+    "allowed": [],
+    "unused_allowlist_entries": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  }
+}
