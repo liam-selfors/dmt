@@ -1,6 +1,8 @@
 # Package Manager — Non-Functional Constraints
 
-- **Standard library only.** Git is run as the `git` executable via
+- **Third-party imports:** `PyYAML` only: `yaml.safe_load` to read and
+  `yaml.safe_dump(..., sort_keys=False)` to write; never a hand-written
+  YAML parser. Git is run as the `git` executable via
   `subprocess.run` with an argument list (never a shell string) and a
   300-second timeout per command.
 - **No credential leaks.** Any URL appearing in an error message has its

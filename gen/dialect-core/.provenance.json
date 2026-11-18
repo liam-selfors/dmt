@@ -1,0 +1,152 @@
+{
+  "spec_bundle_hash": "sha256:aa1f489f5e4827babc4a133ff4f8e9110a207a3c84939688e40aee083ae29f52",
+  "model_pin": "claude-cli:claude-opus-5-5",
+  "prompt_version": "v10",
+  "retry_feedback": null,
+  "pipeline_version": "v1",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@1.1.0",
+    "verifier": "verifier-orchestrator@2.2.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-11-18T18:03:13Z",
+  "verification_run_id": "dialect-core-attempt-0",
+  "verification_report": {
+    "component_id": "comp-dialect-core",
+    "criteria": [
+      {
+        "id": "AC-DCORE-001",
+        "covers": "R-DCORE-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-002",
+        "covers": "R-DCORE-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-003",
+        "covers": "R-DCORE-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-004",
+        "covers": "R-DCORE-004",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-005",
+        "covers": "R-DCORE-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-006",
+        "covers": "R-DCORE-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-007",
+        "covers": "R-DCORE-007",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-008",
+        "covers": "R-DCORE-008",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-009",
+        "covers": "R-DCORE-009",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-010",
+        "covers": "R-DCORE-005",
+        "kind": "generated-test",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        },
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-011",
+        "covers": "R-DCORE-005",
+        "kind": "generated-test",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        },
+        "result": "pass"
+      }
+    ],
+    "requirement_results": {
+      "R-DCORE-001": "pass",
+      "R-DCORE-002": "pass",
+      "R-DCORE-003": "pass",
+      "R-DCORE-004": "pass",
+      "R-DCORE-005": "pass",
+      "R-DCORE-006": "pass",
+      "R-DCORE-007": "pass",
+      "R-DCORE-008": "pass",
+      "R-DCORE-009": "pass"
+    },
+    "interface_drift": false,
+    "mutation_score": 0.8,
+    "mutation_error": null,
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-dialect-core",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "risk_tier": "high",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "risk_tier": "high",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
+        "line": 53
+      }
+    ],
+    "allowed": [],
+    "unused_allowlist_entries": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  }
+}
