@@ -1,32 +1,12 @@
+# hotdocs-criterion: sha256:fec78f333ede078a56b27093b13f73564034d631091a22950b2b0b9245ee2d70
+import importlib.util
+import sys
+from pathlib import Path
+
 import dependency_graph
 
-import importlib.util
-import os
-import sys
 
-
-def _tool_root():
-    path = os.path.abspath(dependency_graph.__file__)
-    d = os.path.dirname(path)
-    while True:
-        if os.path.basename(d) == "gen":
-            return os.path.dirname(d)
-        parent = os.path.dirname(d)
-        if parent == d:
-            raise RuntimeError("no gen directory above dependency_graph")
-        d = parent
-
-
-def _load(slug):
-    module_name = slug.replace("-", "_")
-    base = os.path.join(_tool_root(), "gen", slug)
-    flat = os.path.join(base, module_name + ".py")
-    pkg = os.path.join(base, module_name, "__init__.py")
-    path = flat if os.path.exists(flat) else pkg
-    if module_name in sys.modules:
-        existing = sys.modules[module_name]
-        if os.path.abspath(getattr(existing, "__file__", "") or "") == os.path.abspath(path):
-            return existing
+def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
@@ -38,11 +18,21 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _fk(name, ref):
+def _load_manifest_types():
+    gen = next(
+        p for p in Path(dependency_graph.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    return load_module(path, "manifest_types")
+
+
+def _fk(name, ref_unique_id):
     return {
         "name": name,
-        "columns": ["ref_id"],
-        "ref_unique_id": ref,
+        "columns": ["x_id"],
+        "ref_unique_id": ref_unique_id,
         "referenced_columns": ["id"],
         "on_delete": "no_action",
         "on_update": "no_action",
@@ -52,24 +42,7 @@ def _fk(name, ref):
     }
 
 
-def _column(name):
-    return {
-        "name": name,
-        "type": "bigint",
-        "nullable": False,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
-
-
-def _node(unique_id, resource_type, name, refs, source_name=None):
-    fks = [_fk("fk_%s_%d" % (name, i), r) for i, r in enumerate(refs)]
+def _node(unique_id, resource_type, name, source_name=None, foreign_keys=None):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -83,38 +56,66 @@ def _node(unique_id, resource_type, name, refs, source_name=None):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [_column("id"), _column("ref_id")],
-        "primary_key": {"name": "pk_" + name, "columns": ["id"], "enforcement": "auto"},
+        "columns": [],
+        "primary_key": None,
         "unique_keys": [],
-        "foreign_keys": fks,
+        "foreign_keys": list(foreign_keys or []),
         "checks": [],
         "indexes": [],
         "physical": {},
         "grants": [],
         "renamed_from": None,
-        "original_file_path": "models/%s.yml" % name,
+        "original_file_path": "models/" + name + ".yml",
     }
 
 
-def test_deploy_order_topological_with_smallest_id_tiebreak():
-    manifest_types = _load("manifest-types")
+def _build_manifest():
+    mt = _load_manifest_types()
     nodes = {
-        "entity.s.a": _node("entity.s.a", "entity", "a", ["entity.s.c"]),
-        "entity.s.b": _node("entity.s.b", "entity", "b", []),
-        "entity.s.c": _node("entity.s.c", "entity", "c", ["source.s.erp.t"]),
-        "entity.s.d": _node("entity.s.d", "entity", "d", ["entity.s.a", "entity.s.b"]),
-        "source.s.erp.t": _node("source.s.erp.t", "source", "t", [], source_name="erp"),
+        "entity.s.a": _node(
+            "entity.s.a", "entity", "a",
+            foreign_keys=[_fk("fk_a_c", "entity.s.c")],
+        ),
+        "entity.s.b": _node("entity.s.b", "entity", "b"),
+        "entity.s.c": _node(
+            "entity.s.c", "entity", "c",
+            foreign_keys=[_fk("fk_c_t", "source.s.erp.t")],
+        ),
+        "entity.s.d": _node(
+            "entity.s.d", "entity", "d",
+            foreign_keys=[
+                _fk("fk_d_a", "entity.s.a"),
+                _fk("fk_d_b", "entity.s.b"),
+            ],
+        ),
+        "source.s.erp.t": _node(
+            "source.s.erp.t", "source", "t", source_name="erp",
+        ),
     }
     d = {
-        "metadata": manifest_types.new_metadata(),
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
+        },
         "project_name": "s",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": nodes,
     }
-    m = manifest_types.manifest_from_dict(d)
+    return mt.manifest_from_dict(d)
 
-    result = dependency_graph.deploy_order(m)
 
-    assert list(result) == ["entity.s.b", "entity.s.c", "entity.s.a", "entity.s.d"]
+def _as_id(item):
+    if isinstance(item, str):
+        return item
+    return field(item, "unique_id")
+
+
+def test_ac_graph_002_deploy_order():
+    manifest = _build_manifest()
+    result = dependency_graph.deploy_order(manifest)
+    ids = [_as_id(x) for x in result]
+    assert ids == ["entity.s.b", "entity.s.c", "entity.s.a", "entity.s.d"]

@@ -1,3 +1,4 @@
+# hotdocs-criterion: sha256:33a9f3036f86b87f16602a1b24a2929a53cb403e271689de80ea472d1989562a
 import hashlib
 import json
 import os
@@ -11,32 +12,11 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _make_node(description):
-    return manifest_types.Node(
-        unique_id="entity.p.x",
-        resource_type="entity",
-        package="p",
-        name="x",
-        schema="core",
-        description=description,
-        columns=[manifest_types.Column(name="id", type="bigint", nullable=False)],
-        original_file_path="models/x.yml",
-    )
+DESCRIPTION = "Größe ✓"
+UID = "entity.p.x"
 
 
-def _make_manifest(node):
-    return manifest_types.Manifest(
-        metadata=manifest_types.new_metadata(),
-        project_name="p",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={node.unique_id: node},
-    )
-
-
-def test_ac_man_007_defaults_utf8_existing_dir_and_error_paths(tmp_path):
-    # Defaults
+def _build():
     col = manifest_types.Column(name="c", type="bigint")
     fk = manifest_types.ForeignKey(
         name="f",
@@ -45,7 +25,31 @@ def test_ac_man_007_defaults_utf8_existing_dir_and_error_paths(tmp_path):
         referenced_columns=["id"],
     )
     ix = manifest_types.Index(name="i", columns=["a"])
+    node = manifest_types.Node(
+        unique_id=UID,
+        resource_type="entity",
+        package="p",
+        name="x",
+        schema="core",
+        description=DESCRIPTION,
+        columns=[col],
+        foreign_keys=[fk],
+        indexes=[ix],
+        original_file_path="models/x.yml",
+    )
+    manifest = manifest_types.Manifest(
+        metadata=manifest_types.new_metadata(),
+        project_name="p",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={UID: node},
+    )
+    return col, fk, ix, node, manifest
 
+
+def test_ac_man_007_defaults(tmp_path):
+    col, fk, ix, node, manifest = _build()
     assert field(col, "nullable") is True
     assert field(col, "identity") is False
     assert field(fk, "optional") is False
@@ -54,39 +58,45 @@ def test_ac_man_007_defaults_utf8_existing_dir_and_error_paths(tmp_path):
     assert field(fk, "enforcement") == "auto"
     assert field(ix, "unique") is False
 
-    # UTF-8 output, written twice into an existing directory
-    text = "Größe ✓"
-    node = _make_node(text)
-    m = _make_manifest(node)
 
+def test_ac_man_007_write_utf8_existing_dir(tmp_path):
+    col, fk, ix, node, manifest = _build()
     existing = tmp_path / "existing"
-    os.makedirs(existing)
-    out_path = existing / "manifest.json"
-    manifest_types.write_manifest(m, str(out_path))
-    manifest_types.write_manifest(m, str(out_path))
-
-    data = out_path.read_bytes()
-    assert text.encode("utf-8") in data
+    existing.mkdir()
+    target = existing / "manifest.json"
+    manifest_types.write_manifest(manifest, str(target))
+    manifest_types.write_manifest(manifest, str(target))
+    assert target.is_file()
+    data = target.read_bytes()
+    assert DESCRIPTION.encode("utf-8") in data
     assert b"\\u" not in data
 
-    # Checksum over canonical, non-ASCII-escaped JSON
-    d = manifest_types.manifest_to_dict(m)
-    node_dict = dict(d["nodes"]["entity.p.x"])
+
+def test_ac_man_007_checksum_canonical_utf8(tmp_path):
+    col, fk, ix, node, manifest = _build()
+    d = manifest_types.manifest_to_dict(manifest)
+    node_dict = dict(d["nodes"][UID])
     node_dict.pop("original_file_path", None)
     canonical = json.dumps(
         node_dict, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
+    assert DESCRIPTION in canonical
     expected = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     assert manifest_types.node_checksum(node) == expected
 
-    # read_manifest errors carry the path
-    missing = str(tmp_path / "nope.json")
-    with pytest.raises(manifest_types.ManifestFormatError) as exc_info:
-        manifest_types.read_manifest(missing)
-    assert missing in str(exc_info.value)
 
+def test_ac_man_007_read_missing_file_error_has_path(tmp_path):
+    missing = tmp_path / "nope.json"
+    assert not missing.exists()
+    with pytest.raises(manifest_types.ManifestFormatError) as excinfo:
+        manifest_types.read_manifest(str(missing))
+    assert str(missing) in str(excinfo.value)
+
+
+def test_ac_man_007_read_bad_json_error_has_path(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text("{", encoding="utf-8")
-    with pytest.raises(manifest_types.ManifestFormatError) as exc_info:
+    with pytest.raises(manifest_types.ManifestFormatError) as excinfo:
         manifest_types.read_manifest(str(bad))
-    assert str(bad) in str(exc_info.value)
+    assert str(bad) in str(excinfo.value)
+    assert issubclass(manifest_types.ManifestFormatError, ValueError)

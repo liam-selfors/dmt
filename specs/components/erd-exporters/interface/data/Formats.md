@@ -11,12 +11,15 @@ with `<left>` `||` and `<right>` `o{` (many_to_one, optional), `|{`
 mandatory).
 
 **DBML**: per node `Table <schema>.<name> {` / `  <col> "<type>" [pk, not null, unique, note: '<desc>']` (only applicable settings, omitted brackets when none) / `  Note: '<desc>'` (when described) / `}` with a blank line between tables;
-then per edge `Ref <fk name>: <schema>.<source>.<col> > <schema>.<target>.<col>` (`.(c1, c2)` for composite keys).
+then per edge `Ref <fk name>: <schema>.<source>.<col> > <schema>.<target>.<col>` (composite keys write the columns as `(c1, c2)` in place of `<col>` on both sides, e.g. `Ref fk_x: core.a.(k1, k2) > core.b.(k1, k2)`).
 
 **PlantUML**: `@startuml`, `hide circle`, per node `entity "<name>" as <id-safe name> {` / key columns as `  * <col> : <type> <<PK>>` / `  --` / other columns (`  * ` when not nullable, `    ` otherwise) `<col> : <type>[ <<FK>>]` / `}`, per edge `<target> ||..<o{ | |{ | o| | ||> <source>`, `@enduml`.
 
-**DOT**: `digraph erd {`, `rankdir=LR; node [shape=plaintext];`, per node an HTML-table label (header row with the name, one row per column), per edge `"<source id>" -> "<target id>" [label="<fk name>"];`, `}`.
+**DOT**: `digraph erd {`, `rankdir=LR; node [shape=plaintext];`, per node an HTML-table label `<<table border="0" cellborder="1" cellspacing="0">` + a header row `<tr><td><b><name></b></td></tr>` + (when described) `<tr><td><i><description></i></td></tr>` + one `<tr><td><col> <type></td></tr>` per shown column + `</table>>`, per edge `"<source id>" -> "<target id>" [label="<fk name>"];`, `}`.
 
-**SVG**: `<svg xmlns="http://www.w3.org/2000/svg" width="W" height="H" viewBox="0 0 W H">` where `W` is the layout `width` + 40 and `H` the layout `height` + 40 (a 20-unit margin on every side); every coordinate below is a layout coordinate + 20, written as an integer.
-- Per node, in graph order: `<g class="node" data-id="<id>">` holding, when the node has a non-empty description, a `<title>` with the description first, then `<rect x="X" y="Y" width="w" height="h"/>` at the node's position, a header `<text>` with the name, and one `<text>` per shown column.
-- Per edge, in graph order: `<path class="edge" data-id="<id>" d="M x0 y0 L x1 y1 L x2 y2 ..."/>` through the edge's route points in order (single spaces, no commas), followed by a crow's-foot marker at the source end (many) and a bar at the target end (one).
+**SVG**: lines joined by `\n` with a trailing `\n`; every coordinate is a layout coordinate + 20 (a 20-unit margin on every side), written as an integer.
+- Line 1: `<svg xmlns="http://www.w3.org/2000/svg" width="W" height="H" viewBox="0 0 W H">` with `W` = layout `width` + 40 and `H` = layout `height` + 40.
+- Line 2: `<style>rect{fill:#fff;stroke:#333}text{font:12px sans-serif}.edge,.crowsfoot,.bar{fill:none;stroke:#555}</style>`.
+- Per node, in graph order, with `X`, `Y` its position + 20: `<g class="node" data-id="<id>">`; when described, `<title><description></title>`; `<rect x="X" y="Y" width="w" height="h"/>`; `<text x="X+8" y="Y+20"><name></text>`; for the i-th shown column (from 0) `<text x="X+8" y="Y+42+18i"><col> <type></text>`; `</g>`.
+- Per edge, in graph order, with route points `P0 … Pn` (each + 20): `<path class="edge" data-id="<id>" d="M x0 y0 L x1 y1 …"/>` (single spaces, no commas); then the crow's foot at the source end, with `(dx, dy)` the sign (−1, 0, 1) of each component of `P1 − P0` and tip `T = P0 + 12·(dx, dy)`: `<path class="crowsfoot" d="M Tx Ty L x0−6dy y0−6dx M Tx Ty L x0 y0 M Tx Ty L x0+6dy y0+6dx"/>`; then the bar at the target end, with `(bx, by)` the sign of each component of `Pn−1 − Pn` and `M = Pn + 8·(bx, by)`: `<path class="bar" d="M Mx−6by My−6bx L Mx+6by My+6bx"/>`.
+- Last line: `</svg>`.
