@@ -75,7 +75,10 @@ Canonical vocabulary for this project's specs: every spec uses these terms as de
   by file path, from `<repo_root>/gen/<slug>/` when that directory exists,
   otherwise from the same path under the tool root (the parent of the
   nearest directory named `gen` above the loading module's own file),
-  never by a bare `import` of the dependency's module name.
+  never by a bare `import` of the dependency's module name. The loader
+  builds the file name from the module name at run time (`module_name +
+  ".py"`), never as a literal `"<module>.py"` string, and its search for
+  a `gen` directory stops at the filesystem root.
 - **Target directory** — `<project>/<target-path>/` (default `target/`),
   where dmt writes its artifacts: `manifest.json` (compile), `plan.json`
   and `plan.sql` (plan), `run_results.json` (apply, test),
