@@ -1,0 +1,60 @@
+# Asset `static/viewer.js`
+
+Kind `javascript`. `data` is `{"graph": ErdGraph, "layouts": {"keys":
+Layout, "all": Layout, "none": Layout}}` (`erd-graph`, `erd-layout`).
+Numbers are written with JavaScript's `String(n)`. No export changes
+its arguments.
+
+```
+export function fitTransform(bounds, viewport, padding)
+export function visibleIds(layout, transform, viewport, margin)
+export function minimapRect(layout, transform, viewport)
+export function crowFoot(x, y, side, cardinality, optional)
+export function areaColor(name)
+export function changeClass(change)
+export function escapeXml(text)
+export function nodeSvg(node, pos, columnMode, cls)
+export function edgeSvg(edge, route)
+export function sceneSvg(data, state)
+export function minimapSvg(data, state)
+export function exportSvg(data, state)
+export function initialState(data, viewport)
+export function reduce(state, event, data)
+export function init(document)
+```
+
+Geometry: `interface/data/Geometry.md`; markup: `interface/data/Markup.md`.
+
+**State** is `{"mode", "transform": {"scale", "tx", "ty"}, "viewport":
+{"w", "h"}, "highlight": [ids], "visible": [ids] or null}`; `L` below is
+`data.layouts[state.mode]`. `initialState(data, viewport)` is `{"mode":
+"keys", "transform": fitTransform({"w": L.width, "h": L.height},
+viewport, 40), "viewport", "highlight": [], "visible": null}`.
+
+**`reduce(state, event, data)`** returns a new state; an unknown `type`
+returns an equal copy. With `s`, `tx`, `ty` the current transform and
+`vw`, `vh` the viewport:
+
+| `event` | New state |
+| --- | --- |
+| `{"type": "resize", "w", "h"}` | `viewport` `{w, h}` |
+| `{"type": "fit"}` | `transform` = `fitTransform({w: L.width, h: L.height}, viewport, 40)` |
+| `{"type": "fit", "ids"}` | `transform` = `fitTransform` of the bounding box `{x, y, w, h}` of those ids' positions in `L` (ids not in `L` ignored; none left: as `fit` without ids) |
+| `{"type": "wheel", "deltaY", "x", "y"}` | `f` = 1.1 when `deltaY < 0`, else 1/1.1; `s2` = `s·f` clamped to [0.05, 4]; `tx2 = x − (x − tx)·s2/s`, `ty2 = y − (y − ty)·s2/s` |
+| `{"type": "drag", "dx", "dy"}` | `tx + dx`, `ty + dy` |
+| `{"type": "center", "id"}` | with `p` its position in `L`: `tx = vw/2 − (p.x + p.w/2)·s`, `ty = vh/2 − (p.y + p.h/2)·s`; unknown id: unchanged |
+| `{"type": "minimap", "x", "y"}` | with `k` from `minimapRect`: `tx = vw/2 − (x/k)·s`, `ty = vh/2 − (y/k)·s` |
+| `{"type": "highlight", "ids"}` | `highlight` = the sorted distinct ids |
+| `{"type": "visible", "ids"}` | `visible` = the sorted distinct ids, or `null` for `null` |
+| `{"type": "columnMode", "mode"}` | `mode` when it is `keys`, `all` or `none`; else unchanged |
+
+**`init(document)`** reads `JSON.parse` of `#dmt-data`'s text as `data`,
+renders into `#dmt-erd` (a scene host and a minimap host), and feeds
+`reduce` from: `wheel` (`deltaY` and pointer offset), mouse drags, the
+host's size, minimap clicks, and `document` `CustomEvent`s named
+`dmt:viewer` whose `detail` is an event of the table. A click on a
+node dispatches `CustomEvent("dmt:select", {detail: {"id", "shift":
+shiftKey}})` on `document`; a `dmt:export` event downloads
+`exportSvg(data, state)` as `erd.svg`. After each change it schedules
+one `requestAnimationFrame` that sets the hosts' `innerHTML` to
+`sceneSvg` and `minimapSvg`. `init` holds no decision of its own.

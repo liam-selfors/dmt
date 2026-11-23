@@ -1,23 +1,27 @@
-# Explorer JavaScript API
+# Explorer query helpers
 
-Pure helpers on `DMT.query` (graphs are `erd-graph` `ErdGraph` objects;
-"neighbours" ignore edge direction):
+Graphs are `erd-graph` `ErdGraph` values; "neighbours" ignore edge
+direction. Every text written into HTML is escaped (`&`, `<`, `>`, `"`,
+`'` → `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`).
 
-| Function | Returns |
+| Export | Returns |
 | --- | --- |
-| `search(graph, text, limit = 20)` | up to `limit` results `{id, score, match, column}` for case-insensitive `text` (trimmed; empty → `[]`): score 100 name equals, 80 name starts with, 60 name contains, 40 a column name contains (`match` `column`, `column` set), 20 description contains; best per node; sorted by score descending then name |
+| `search(graph, text, limit)` | up to `limit` (default 20) results `{id, score, match, column}` for case-insensitive `text` (trimmed; empty → `[]`): score 100 name equals, 80 name starts with, 60 name contains (`match` `name`, `column` null), 40 a column name contains (`match` `column`, `column` its first such column), 20 description contains (`match` `description`); best per node; sorted by score descending then name |
 | `neighborhood(graph, ids, hops)` | sorted ids within `hops` undirected steps of `ids` (including them) |
-| `shortestPath(graph, a, b)` | ids from `a` to `b` along the fewest undirected edges, choosing the smallest id at each tie (breadth-first with sorted neighbours); `[]` when unreachable; `[a]` when `a === b` |
-| `applyFilters(graph, f)` | sorted ids of nodes matching every non-empty criterion of `f = {schemas, tags, subjectAreas, packages, changedOnly}` (arrays match any listed value; `changedOnly` keeps nodes with non-null `change`) |
-| `detailHtml(node, graph)` | HTML: `<h2>` name, schema/package line, description, a columns `<table>` (name, type, nullable, keys, classification), "References" and "Referenced by" lists of foreign keys with their mode, and dbt models when any; all text escaped |
-| `parseHash(hash)` / `formatHash(state)` | `"#focus=a&hops=2&q=x&path=a,b"` ⇄ `{focus: "a", hops: 2, q: "x", path: ["a", "b"]}`, values URI-encoded, keys in that order, absent keys omitted |
+| `shortestPath(graph, a, b)` | ids from `a` to `b` along the fewest undirected edges, breadth-first visiting neighbours in sorted order; `[]` when unreachable; `[a]` when `a === b` |
+| `applyFilters(graph, f)` | sorted ids of nodes matching every non-empty criterion of `f = {schemas, tags, subjectAreas, packages, changedOnly}` (missing keys are empty; arrays match any listed value; `changedOnly` true keeps nodes with non-null `change`) |
+| `filtersFrom(pairs)` | from `[key, value]` pairs of checked boxes: `{schemas, tags, subjectAreas, packages}` lists of the values in pair order and `changedOnly` true when a `changedOnly` pair is present; other keys ignored |
+| `resultsHtml(hits, graph)` | per hit `<li class="dmt-result" data-id="<id>"><name></li>`, with ` <small><column></small>` before `</li>` when `column` is set; joined with no separator |
+| `parseHash(hash)` / `formatHash(state)` | `"#focus=a&hops=2&q=x&path=a,b"` ⇄ `{focus: "a", hops: 2, q: "x", path: ["a", "b"]}`; values URI-component-encoded (each path id separately, joined by `,`); keys in that order; a key that is absent, `null`, `""` or `[]` is omitted; nothing to write → `""` |
 
-`DMT.createExplorer(viewer, graph, elements)` wires a viewer from
-`erd-viewer-render` to page elements `{search, results, filters,
-detail, columnMode}`: typing searches and lists results; choosing one
-focuses it (neighbourhood of `hops`, default 1, others dimmed and the
-view fitted to them); clicking a node shows `detailHtml`; shift-click on
-a second node highlights `shortestPath`; filter checkboxes call
-`setVisible(applyFilters(...))`; keys `/` focuses search, `f` fits,
-`Escape` clears focus, path and search; state is mirrored to
-`location.hash` with `formatHash` and restored from it on load.
+`detailHtml(node, graph)`: `<h2><name></h2><p class="dmt-sub"><schema> ·
+<package></p>`, then `<p><description></p>` when non-empty, then `<table
+class="dmt-cols"><tr><th>column</th><th>type</th><th>nullable</th><th>keys</th><th>classification</th></tr>`
+and per column `<tr><td><name></td><td><type></td><td>yes|no</td><td><keys></td><td><classification
+or ""></td></tr>` (`keys` the applying `PK`, `FK`, `UK` joined by a
+space), `</table>`; then, when any, `<h3>References</h3><ul>` with
+`<li><fk name> → <target name> (<mode or ->)</li>` per edge whose source
+is the node, `</ul>`; `<h3>Referenced by</h3><ul>` with `<li><fk name> ←
+<source name> (<mode or ->)</li>` per edge whose target is the node,
+`</ul>`; and `<h3>dbt</h3><ul>` with `<li><model></li>` per entry of
+`node.dbt.models`, `</ul>`. Edges are in graph order.

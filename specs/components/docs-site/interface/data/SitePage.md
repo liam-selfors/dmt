@@ -9,7 +9,8 @@
 - left sidebar: search box (`#dmt-search`), result list
   (`#dmt-results`), filters (`#dmt-filters`: schema, subject area, tag,
   package checkboxes, and "changed only" when a plan is given), column
-  mode selector (`#dmt-column-mode`: keys, all, none);
+  mode selector (`#dmt-column-mode`: keys, all, none), and an
+  `<button id="dmt-export">Export SVG</button>`;
 - tabs (`#tab-diagram`, `#tab-dictionary`, `#tab-constraints`, and
   `#tab-changes` only with a plan): the ERD viewer container
   (`#dmt-erd`); a dictionary table of every column (entity, column,
@@ -20,9 +21,10 @@
 
 Inline `<script type="application/json" id="dmt-data">` holds
 `{"graph": <ErdGraph>, "layouts": {"keys": ..., "all": ..., "none": ...},
-"plan": <plan or null>, "project": {...}}`, followed by inline scripts:
-`erd-viewer-render` `script()`, `erd-viewer-interact` `script()` and
-`page_script()`, which reads `#dmt-data`, creates the viewer and
-explorer, renders the tables and switches tabs and layouts.
+"plan": <plan or null>, "project": {...}}`, followed by three module
+scripts in this order, each `<script type="module">\n` + the asset text
++ `\ninit(document);\n</script>`: `erd-viewer-render` `asset_text()`,
+`erd-viewer-interact` `asset_text()`, then this component's
+`static/page.js`. The viewer listens before the explorer sends.
 
 `<out_dir>/graph.json` holds the same data object (pretty-printed).

@@ -3,8 +3,16 @@
 Covers: R-VREN-001
 Kind: generated-test
 
+Layout `L1`: `positions` a `{x: 0, y: 0, w: 240, h: 72}`, b `{x: 1000, y: 0, w: 240, h: 72}`, c `{x: -400, y: 0, w: 240, h: 72}`, `width` 640, `height` 480. `T1` is `{scale: 1, tx: 0, ty: 0}`.
+
 ```gherkin
-Given script() evaluated in node with vm.runInThisContext after setting globalThis.DMT = {keep: 1}
-When DMT.render.fitTransform({w: 1000, h: 500}, {w: 600, h: 400}), fitTransform({w: 10, h: 10}, {w: 600, h: 400}), areaColor("sales"), areaColor(null) and changeClass("added") are called
-Then DMT.keep is still 1; the first returns scale 0.52 with tx 40 and ty 70; the second scale 2; areaColor("sales") equals the formula value and areaColor(null) "#ffffff"; changeClass gives "chg-added"
+Given the asset run through asset_runner
+When fitTransform({w: 1000, h: 500}, {w: 600, h: 400}) and fitTransform({x: 100, y: 50, w: 200, h: 100}, {w: 600, h: 400}, 0) are called
+Then they return {scale: 0.52, tx: 40, ty: 70} and {scale: 2, tx: -100, ty: 0}
+
+When visibleIds(L1, T1, {w: 800, h: 600}) and visibleIds(L1, T1, {w: 800, h: 600}, 300) are called
+Then they return ["a"] and ["a", "b", "c"]
+
+When minimapRect(L1, {scale: 2, tx: -100, ty: -60}, {w: 400, h: 300}) is called
+Then it returns {k: 0.25, x: 12.5, y: 7.5, w: 50, h: 37.5}
 ```

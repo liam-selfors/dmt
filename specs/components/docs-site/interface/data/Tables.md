@@ -1,7 +1,7 @@
 # Server-rendered markup
 
 `index.html` carries the tables and filters already rendered, so the
-page reads without JavaScript; `page_script()` takes them over. Every
+page reads without JavaScript; `static/page.js` takes them over. Every
 cell and attribute text is HTML-escaped with `html.escape(str(v),
 quote=True)` (`None` → `""`).
 

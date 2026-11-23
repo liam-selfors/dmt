@@ -1,13 +1,11 @@
 # ERD Viewer Rendering — Non-Functional Constraints
 
-- **No third-party JavaScript.** Plain ES2020, no build step, no network
-  access; works offline from a `file://` page.
+- **No third-party JavaScript.** One ES module, no imports, no build
+  step, no network access; works offline from a `file://` page.
 - **Browsers:** current Chrome, Edge, Firefox and Safari.
-- **Performance.** Rendering 2000 nodes stays interactive: nodes outside
-  the viewport are skipped on redraw (culling), and redraws are batched
-  with `requestAnimationFrame`.
-- **Tests** run the module under `node` (v18+); the pure helpers MUST
-  NOT touch `document` or `window` at load time.
+- **Performance.** Rendering 2000 nodes stays interactive: only the ids
+  `visibleIds` returns are drawn (culling), and redraws are batched
+  with `requestAnimationFrame` in `init`.
 - **No Python imports of its dependencies.** `erd-graph` and
   `erd-layout` are dependencies only for the `ErdGraph` and `Layout`
-  shapes the JavaScript consumes; the module returns source text.
+  shapes the asset consumes.

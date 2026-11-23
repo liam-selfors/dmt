@@ -3,8 +3,22 @@
 Covers: R-VREN-003
 Kind: generated-test
 
+`D`: graph nodes a and b (names "a", "b", no columns, `subject_area` and `change` null), one edge; `layouts.keys`, `.all`, `.none` each `{positions: {a: {x: 0, y: 0, w: 240, h: 72}, b: {x: 360, y: 100, w: 240, h: 72}}, routes: {}, width: 640, height: 320}`. `V` is `{w: 720, h: 400}`; `S0` is `initialState(D, V)`. Numbers compare within 1e-9.
+
 ```gherkin
-Given the script source
-When it is inspected
-Then it contains requestAnimationFrame, the method names fit, zoom, panBy, center, highlight, setVisible, setLayout, getTransform, exportSvg and on, and "node --check" on the source (written to a .js file) succeeds
+Given the asset run through asset_runner
+When initialState(D, V) is called
+Then it is {mode: "keys", transform: {scale: 1, tx: 40, ty: 40}, viewport: {w: 720, h: 400}, highlight: [], visible: null}
+
+When reduce(S0, e, D) is called for each event e below
+Then the transform becomes:
+  {type: "drag", dx: 10, dy: -5} → tx 50, ty 35
+  {type: "wheel", deltaY: -1, x: 360, y: 200} → scale 1.1, tx 8, ty 24
+  {type: "center", id: "b"} → tx -120, ty 64; {type: "center", id: "zz"} → unchanged
+  {type: "fit", ids: ["b", "zz"]} → scale 2, tx -600, ty -72; {type: "fit", ids: ["zz"]} → S0's
+  {type: "minimap", x: 40, y: 20} → tx 200, ty 120
+And reduce of S0 with transform scale 4 and {type: "wheel", deltaY: -1, x: 5, y: 5} keeps scale 4, tx 40, ty 40
+And {type: "highlight", ids: ["b", "a", "b"]} gives highlight ["a", "b"]; {type: "visible", ids: ["b"]} visible ["b"]; {type: "visible", ids: null} visible null
+And {type: "columnMode", mode: "all"} gives mode "all"; mode "bogus" and {type: "nope"} give a state equal to S0; {type: "resize", w: 100, h: 50} gives viewport {w: 100, h: 50}
+And S0 is unchanged after every call
 ```
