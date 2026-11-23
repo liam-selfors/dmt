@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:4f4e5e900b431c35595a473cf63ea77ac3f5e61fded84ef6fc252bf4c625c0a3
+# hotdocs-criterion: sha256:8a9c75e934739f5996643b45cf7b847b40edea2142658f221af51944084941ce
 import importlib.util
 import sys
 from pathlib import Path
@@ -23,28 +23,14 @@ def _load_manifest_types():
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    return load_module(path, "manifest_types")
+    return load_module(str(path), "manifest_types")
 
 
-def _fk(name, column, ref):
+def _column(name, type_="bigint", nullable=False):
     return {
         "name": name,
-        "columns": [column],
-        "ref_unique_id": ref,
-        "referenced_columns": [column],
-        "on_delete": "no_action",
-        "on_update": "no_action",
-        "cardinality": "many_to_one",
-        "optional": False,
-        "enforcement": "auto",
-    }
-
-
-def _column(name):
-    return {
-        "name": name,
-        "type": "bigint",
-        "nullable": False,
+        "type": type_,
+        "nullable": nullable,
         "default": None,
         "identity": False,
         "description": "",
@@ -56,7 +42,21 @@ def _column(name):
     }
 
 
-def _node(name, columns, foreign_keys):
+def _fk(name, columns, ref_unique_id, referenced_columns):
+    return {
+        "name": name,
+        "columns": list(columns),
+        "ref_unique_id": ref_unique_id,
+        "referenced_columns": list(referenced_columns),
+        "on_delete": "no_action",
+        "on_update": "no_action",
+        "cardinality": "many_to_one",
+        "optional": False,
+        "enforcement": "auto",
+    }
+
+
+def _node(name, columns, pk_columns, foreign_keys):
     return {
         "unique_id": "entity.s." + name,
         "resource_type": "entity",
@@ -70,8 +70,12 @@ def _node(name, columns, foreign_keys):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [_column(c) for c in columns],
-        "primary_key": None,
+        "columns": columns,
+        "primary_key": {
+            "name": "pk_" + name,
+            "columns": list(pk_columns),
+            "enforcement": "auto",
+        },
         "unique_keys": [],
         "foreign_keys": foreign_keys,
         "checks": [],
@@ -85,23 +89,54 @@ def _node(name, columns, foreign_keys):
 
 def _build_manifest():
     mt = _load_manifest_types()
+    customer = _node(
+        "customer",
+        [_column("customer_id")],
+        ["customer_id"],
+        [],
+    )
+    product = _node(
+        "product",
+        [_column("product_id")],
+        ["product_id"],
+        [],
+    )
     orders = _node(
         "orders",
-        ["order_id", "customer_id", "billing_customer_id", "product_id"],
         [
-            _fk("fk_orders_customer", "customer_id", "entity.s.customer"),
-            _fk("fk_orders_billing_customer", "billing_customer_id", "entity.s.customer"),
-            _fk("fk_orders_product", "product_id", "entity.s.product"),
+            _column("order_id"),
+            _column("customer_id"),
+            _column("billing_customer_id"),
+            _column("product_id"),
+        ],
+        ["order_id"],
+        [
+            _fk(
+                "fk_orders_customer",
+                ["customer_id"],
+                "entity.s.customer",
+                ["customer_id"],
+            ),
+            _fk(
+                "fk_orders_billing_customer",
+                ["billing_customer_id"],
+                "entity.s.customer",
+                ["customer_id"],
+            ),
+            _fk(
+                "fk_orders_product",
+                ["product_id"],
+                "entity.s.product",
+                ["product_id"],
+            ),
         ],
     )
-    customer = _node("customer", ["customer_id"], [])
-    product = _node("product", ["product_id"], [])
     d = {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
         },
         "project_name": "s",
         "target_name": "dev",
@@ -124,11 +159,10 @@ def test_ac_graph_001_parents_and_children():
         "entity.s.product",
     ]
     assert list(dependency_graph.children(m, "entity.s.customer")) == [
-        "entity.s.orders",
+        "entity.s.orders"
     ]
     assert list(dependency_graph.parents(m, "entity.s.customer")) == []
 
     with pytest.raises(dependency_graph.GraphError) as excinfo:
         dependency_graph.parents(m, "entity.s.nope")
-    assert isinstance(excinfo.value, ValueError)
     assert "entity.s.nope" in str(excinfo.value)

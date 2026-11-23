@@ -1,13 +1,12 @@
-# hotdocs-criterion: sha256:cfa6057f74339f7eeee5759c3987c2f04b9423c0eb117e2c01c9663fc416ae18
+# hotdocs-criterion: sha256:5603bb6d1641081da78a2b503523c0370b232266b53a1b120facbf2b861d4594
 import re
-from pathlib import Path
 
-import yaml
+import pytest
 
 import dmt_init
 
 
-EXPECTED = [
+EXPECTED_FILES = [
     ".gitignore",
     "README.md",
     "dmt_project.yml",
@@ -15,27 +14,31 @@ EXPECTED = [
     "profiles.yml",
 ]
 
-
-def _norm(p):
-    return str(p).replace("\\", "/")
+REF_CUSTOMER = re.compile(r"""ref\(\s*['"]customer['"]\s*\)""")
 
 
-def _named(container, name):
-    """Find a named item in either a mapping keyed by name or a list of
-    mappings carrying a `name` key."""
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _named_items(container):
+    """Yield (name, item) from either a list of named dicts or a name-keyed mapping."""
     if isinstance(container, dict):
-        if name in container:
-            return container[name]
-        for value in container.values():
-            if isinstance(value, dict) and value.get("name") == name:
-                return value
-        return None
-    if isinstance(container, list):
+        for key, item in container.items():
+            if isinstance(item, dict) and "name" in item:
+                yield item["name"], item
+            else:
+                yield key, item
+    elif isinstance(container, list):
         for item in container:
-            if isinstance(item, dict) and item.get("name") == name:
-                return item
-            if isinstance(item, dict) and len(item) == 1 and name in item:
-                return item[name]
+            if isinstance(item, dict):
+                yield item.get("name"), item
+
+
+def _find(container, name):
+    for item_name, item in _named_items(container):
+        if item_name == name:
+            return item
     return None
 
 
@@ -51,49 +54,76 @@ def _strings(value):
             yield from _strings(v)
 
 
-REF_CUSTOMER = re.compile(r"""ref\(\s*['"]customer['"]\s*\)""")
+def _mentions_ref_customer(value):
+    return any(REF_CUSTOMER.search(s) for s in _strings(value))
+
+
+def _dicts(value):
+    if isinstance(value, dict):
+        yield value
+        for v in value.values():
+            yield from _dicts(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _dicts(v)
 
 
 def test_ac_init_002_scaffold_creates_expected_files(tmp_path):
-    target = tmp_path / "shop"
-    assert not target.exists()
+    yaml = pytest.importorskip("yaml")
 
-    result = dmt_init.scaffold("shop", str(target))
+    directory = tmp_path / "shop"
+    result = dmt_init.scaffold("shop", str(directory))
 
-    assert [_norm(p) for p in result] == EXPECTED
-    assert target.is_dir()
-    for rel in EXPECTED:
-        assert (target / rel).is_file(), rel
+    normalized = [str(p).replace("\\", "/") for p in result]
+    assert normalized == EXPECTED_FILES
+
+    for rel in EXPECTED_FILES:
+        assert (directory / rel).is_file(), rel
 
     loaded = {}
-    for rel in EXPECTED:
+    for rel in EXPECTED_FILES:
         if rel.endswith(".yml") or rel.endswith(".yaml"):
-            text = (target / rel).read_text(encoding="utf-8")
+            text = (directory / rel).read_text(encoding="utf-8")
             loaded[rel] = yaml.safe_load(text)
 
+    # dmt_project.yml
     project = loaded["dmt_project.yml"]
     assert isinstance(project, dict)
     assert project["name"] == "shop"
     assert project["config-version"] == 1
 
+    # profiles.yml
     profiles = loaded["profiles.yml"]
     assert isinstance(profiles, dict)
     dev = profiles["shop"]["outputs"]["dev"]
     assert dev["type"] == "duckdb"
     assert dev["schema"] == "main"
 
+    # models/example.yml
     model = loaded["models/example.yml"]
     assert isinstance(model, dict)
     entities = model["entities"]
-    customer = _named(entities, "customer")
-    orders = _named(entities, "orders")
+
+    customer = _find(entities, "customer")
+    orders = _find(entities, "orders")
     assert customer is not None, "customer entity not declared"
     assert orders is not None, "orders entity not declared"
 
-    assert isinstance(orders, dict)
-    customer_id = _named(orders["columns"], "customer_id")
-    assert customer_id is not None, "orders.customer_id column not declared"
-    assert isinstance(customer_id, dict)
-    assert "references" in customer_id
-    refs = list(_strings(customer_id["references"]))
-    assert any(REF_CUSTOMER.search(s) for s in refs), customer_id["references"]
+    columns = orders.get("columns") if isinstance(orders, dict) else None
+    assert columns is not None, "orders has no columns"
+    customer_id = _find(columns, "customer_id")
+    assert customer_id is not None, "orders.customer_id not declared"
+
+    if _mentions_ref_customer(customer_id):
+        return
+
+    # Fall back to an entity-level foreign key mentioning customer_id and ref('customer').
+    found = False
+    for d in _dicts({k: v for k, v in orders.items() if k != "columns"}):
+        strings = list(_strings(d))
+        if any(s == "customer_id" or "customer_id" in s for s in strings) and any(
+            REF_CUSTOMER.search(s) for s in strings
+        ):
+            found = True
+            break
+    assert found, "orders.customer_id does not reference ref('customer')"

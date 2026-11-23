@@ -1,4 +1,4 @@
-"""ERD graph: nodes and edges built from a manifest for diagrams and the docs viewer."""
+"""ERD graph: builds the entity-relationship graph used by diagrams and the docs viewer."""
 
 
 def _get(obj, key, default=None):
@@ -9,10 +9,7 @@ def _get(obj, key, default=None):
     return default if value is None else value
 
 
-def _relation_key(node):
-    database = _get(node, "database")
-    schema = _get(node, "schema")
-    name = _get(node, "name")
+def _relation_key(database, schema, name):
     if database:
         return "%s.%s.%s" % (database, schema, name)
     return "%s.%s" % (schema, name)
@@ -22,129 +19,143 @@ def _default_dbt():
     return {"sources": [], "models": []}
 
 
-def _build_node(node_id, node):
-    pk_cols = set(_get(_get(node, "primary_key"), "columns", []) if _get(node, "primary_key") is not None else [])
-    unique_cols = set()
-    for uk in _get(node, "unique_keys", []):
-        cols = _get(uk, "columns", [])
-        if len(cols) == 1:
-            unique_cols.add(cols[0])
-    fk_cols = set()
-    for fk in _get(node, "foreign_keys", []):
-        fk_cols.update(_get(fk, "columns", []))
-    columns = []
-    for col in _get(node, "columns", []):
-        name = _get(col, "name")
-        columns.append({
-            "name": name,
-            "type": _get(col, "type"),
-            "nullable": _get(col, "nullable", True),
-            "pk": name in pk_cols,
-            "fk": name in fk_cols,
-            "unique": name in unique_cols,
-            "description": _get(col, "description", ""),
-            "classification": _get(col, "classification"),
-        })
-    return {
-        "id": node_id,
-        "name": _get(node, "name"),
-        "schema": _get(node, "schema"),
-        "database": _get(node, "database"),
-        "package": _get(node, "package"),
-        "resource_type": _get(node, "resource_type"),
-        "relation_key": _relation_key(node),
-        "subject_area": _get(node, "subject_area"),
-        "tags": list(_get(node, "tags", [])),
-        "owner": _get(node, "owner"),
-        "description": _get(node, "description", ""),
-        "columns": columns,
-        "change": None,
-        "dbt": _default_dbt(),
-    }
-
-
 def build_graph(manifest, *, plan=None, dbt_links=None):
     manifest_nodes = _get(manifest, "nodes", {})
-    entries = []
-    for key, node in manifest_nodes.items():
-        entries.append((_get(node, "unique_id", key), node))
-    all_ids = set(node_id for node_id, _ in entries)
+    all_ids = set()
+    graph_inputs = []
+    for key, raw in manifest_nodes.items():
+        node_id = _get(raw, "unique_id", key)
+        all_ids.add(node_id)
+        if _get(raw, "resource_type") in ("entity", "source"):
+            graph_inputs.append((node_id, raw))
 
-    enforcement = {}
-    changes = {}
-    dropped = []
+    enforcement = _get(plan, "enforcement", {}) if plan is not None else {}
+    kinds_by_id = {}
+    dropped_nodes = []
     if plan is not None:
-        enforcement = plan.get("enforcement") or {}
-        for step in plan.get("steps") or []:
-            kind = step.get("kind")
-            uid = step.get("unique_id")
-            if kind == "create_table":
-                changes[uid] = "added"
-            elif changes.get(uid) != "added":
-                changes[uid] = "changed"
+        for step in _get(plan, "steps", []):
+            kind = _get(step, "kind")
+            kinds_by_id.setdefault(_get(step, "unique_id"), set()).add(kind)
             if kind == "drop_table":
-                dropped.append(step.get("relation_key"))
+                rk = _get(step, "relation_key")
+                parts = rk.split(".")
+                dropped_nodes.append({
+                    "id": "dropped:%s" % rk,
+                    "name": parts[-1],
+                    "schema": parts[-2],
+                    "database": None,
+                    "package": None,
+                    "resource_type": "entity",
+                    "relation_key": rk,
+                    "subject_area": None,
+                    "tags": [],
+                    "owner": None,
+                    "description": "",
+                    "columns": [],
+                    "change": "dropped",
+                    "dbt": _default_dbt(),
+                })
 
     nodes = []
     edges = []
-    for node_id, node in entries:
-        if _get(node, "resource_type") not in ("entity", "source"):
-            continue
-        out = _build_node(node_id, node)
-        out["change"] = changes.get(node_id)
-        nodes.append(out)
-        for fk in _get(node, "foreign_keys", []):
+    subject_areas = set()
+    schemas = set()
+    packages = set()
+    for node_id, raw in graph_inputs:
+        pk_cols = set(_get(_get(raw, "primary_key", {}), "columns", []))
+        unique_cols = set()
+        for uk in _get(raw, "unique_keys", []):
+            uk_cols = _get(uk, "columns", [])
+            if len(uk_cols) == 1:
+                unique_cols.add(uk_cols[0])
+        foreign_keys = _get(raw, "foreign_keys", [])
+        fk_cols = set()
+        for fk in foreign_keys:
+            fk_cols.update(_get(fk, "columns", []))
+
+        columns = []
+        for col in _get(raw, "columns", []):
+            col_name = _get(col, "name")
+            columns.append({
+                "name": col_name,
+                "type": _get(col, "type"),
+                "nullable": _get(col, "nullable", True),
+                "pk": col_name in pk_cols,
+                "fk": col_name in fk_cols,
+                "unique": col_name in unique_cols,
+                "description": _get(col, "description", ""),
+                "classification": _get(col, "classification"),
+            })
+
+        name = _get(raw, "name")
+        schema = _get(raw, "schema")
+        database = _get(raw, "database")
+        package = _get(raw, "package")
+        subject_area = _get(raw, "subject_area")
+
+        kinds = kinds_by_id.get(node_id, set())
+        if "create_table" in kinds:
+            change = "added"
+        elif kinds:
+            change = "changed"
+        else:
+            change = None
+
+        nodes.append({
+            "id": node_id,
+            "name": name,
+            "schema": schema,
+            "database": database,
+            "package": package,
+            "resource_type": _get(raw, "resource_type"),
+            "relation_key": _relation_key(database, schema, name),
+            "subject_area": subject_area,
+            "tags": list(_get(raw, "tags", [])),
+            "owner": _get(raw, "owner"),
+            "description": _get(raw, "description", ""),
+            "columns": columns,
+            "change": change,
+            "dbt": _default_dbt(),
+        })
+        if subject_area is not None:
+            subject_areas.add(subject_area)
+        if schema is not None:
+            schemas.add(schema)
+        if package is not None:
+            packages.add(package)
+
+        node_enforcement = _get(enforcement, node_id, {})
+        for fk in foreign_keys:
             target = _get(fk, "ref_unique_id")
             if target not in all_ids:
                 continue
-            name = _get(fk, "name")
+            fk_name = _get(fk, "name")
             edges.append({
-                "id": "%s|%s" % (node_id, name),
+                "id": "%s|%s" % (node_id, fk_name),
                 "source": node_id,
                 "target": target,
-                "name": name,
+                "name": fk_name,
                 "columns": list(_get(fk, "columns", [])),
                 "referenced_columns": list(_get(fk, "referenced_columns", [])),
                 "cardinality": _get(fk, "cardinality", "many_to_one"),
                 "optional": _get(fk, "optional", False),
-                "mode": (enforcement.get(node_id) or {}).get(name),
+                "mode": _get(node_enforcement, fk_name),
                 "change": None,
             })
 
-    for rkey in dropped:
-        parts = rkey.split(".")
-        nodes.append({
-            "id": "dropped:%s" % rkey,
-            "name": parts[-1],
-            "schema": parts[-2],
-            "database": None,
-            "package": None,
-            "resource_type": "entity",
-            "relation_key": rkey,
-            "subject_area": None,
-            "tags": [],
-            "owner": None,
-            "description": "",
-            "columns": [],
-            "change": "dropped",
-            "dbt": _default_dbt(),
-        })
-
+    nodes.extend(dropped_nodes)
     if dbt_links is not None:
-        for out in nodes:
-            if out["relation_key"] in dbt_links:
-                out["dbt"] = dbt_links[out["relation_key"]]
+        for node in nodes:
+            link = dbt_links.get(node["relation_key"])
+            if link is not None:
+                node["dbt"] = link
 
     nodes.sort(key=lambda n: n["id"])
     edges.sort(key=lambda e: e["id"])
-
-    def _distinct(field):
-        return sorted(set(n[field] for n in nodes if n[field] is not None))
-
     return {
         "nodes": nodes,
         "edges": edges,
-        "subject_areas": _distinct("subject_area"),
-        "schemas": _distinct("schema"),
-        "packages": _distinct("package"),
+        "subject_areas": sorted(subject_areas),
+        "schemas": sorted(schemas),
+        "packages": sorted(packages),
     }

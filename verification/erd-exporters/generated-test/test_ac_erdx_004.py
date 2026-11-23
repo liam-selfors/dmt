@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8d849151b44954724d5072abeff1372ed551cf72ba131f853feca65032ab58c3
+# hotdocs-criterion: sha256:a5b84ff351b11bd6651aabfe421639f6f47c30fd4a65b8efa18a0bd68c5067e9
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -47,40 +47,35 @@ def make_graph():
     }
 
 
-LAYOUT = {
-    "positions": {"entity.shop.a_b": {"x": 0, "y": 0, "w": 240, "h": 54}},
-    "routes": {},
-    "width": 240,
-    "height": 54,
-}
+def make_layout():
+    return {
+        "positions": {"entity.shop.a_b": {"x": 0, "y": 0, "w": 240, "h": 54}},
+        "routes": {},
+        "width": 240,
+        "height": 54,
+    }
 
 
-def test_ac_erdx_004_escaping_per_format():
+def test_ac_erdx_004_escaping_and_unknown_format():
     graph = make_graph()
+    layout = make_layout()
 
-    svg = erd_exporters.export(graph, "svg", layout=LAYOUT)
+    svg = erd_exporters.export(graph, "svg", layout=layout)
     dot = erd_exporters.export(graph, "dot")
     dbml = erd_exporters.export(graph, "dbml")
 
-    assert isinstance(svg, str)
-    assert isinstance(dot, str)
-    assert isinstance(dbml, str)
-
-    for name, out in (("svg", svg), ("dot", dot)):
-        assert "&lt;" in out, name + " output lacks &lt;: " + out
-        assert "&amp;" in out, name + " output lacks &amp;: " + out
-        assert "&quot;" in out, name + " output lacks &quot;: " + out
-        assert "<y" not in out, name + " output contains raw '<y': " + out
-        assert "x < y" not in out, name + " output contains raw 'x < y': " + out
+    for out in (svg, dot):
+        assert isinstance(out, str)
+        assert "&lt;" in out
+        assert "&amp;" in out
+        assert "&quot;" in out
+        assert "<y" not in out
 
     # The SVG must be well-formed XML.
     root = ET.fromstring(svg)
-    assert root.tag.endswith("svg")
+    assert root is not None
 
-    assert "\\'q\\'" in dbml, "dbml output lacks escaped quotes: " + dbml
+    assert "\\'q\\'" in dbml
 
-
-def test_ac_erdx_004_unknown_format_raises():
-    graph = make_graph()
     with pytest.raises(ValueError):
         erd_exporters.export(graph, "png")

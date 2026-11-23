@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:063f0086b90aa3488d2ac5b901611b7261e74793414964bd8b8aa5cb3b5684bd
+# hotdocs-criterion: sha256:67b41e32e7ac6d8eac94765a5583b38d16064b5a4a98b9144cd31517a4b5e348
 import importlib.util
 import sys
 from pathlib import Path
@@ -23,7 +23,7 @@ def _load_manifest_types():
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    return load_module(path, "manifest_types")
+    return load_module(str(path), "manifest_types")
 
 
 def _column(name, type_, nullable):
@@ -44,9 +44,9 @@ def _column(name, type_, nullable):
 
 def _node(name, columns, primary_key, foreign_keys):
     return {
-        "unique_id": "entity.a." + name,
+        "unique_id": "entity.shop." + name,
         "resource_type": "entity",
-        "package": "a",
+        "package": "shop",
         "name": name,
         "database": None,
         "schema": "core",
@@ -69,7 +69,8 @@ def _node(name, columns, primary_key, foreign_keys):
     }
 
 
-def _manifest_dict():
+def _manifest():
+    mt = _load_manifest_types()
     customer = _node(
         "customer",
         [_column("id", "bigint", False)],
@@ -84,7 +85,7 @@ def _manifest_dict():
             {
                 "name": "fk_orders_customer",
                 "columns": ["customer_id"],
-                "ref_unique_id": "entity.a.customer",
+                "ref_unique_id": "entity.shop.customer",
                 "referenced_columns": ["id"],
                 "on_delete": "no_action",
                 "on_update": "no_action",
@@ -94,53 +95,59 @@ def _manifest_dict():
             }
         ],
     )
-    return {
+    d = {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
             "invocation_id": "00000000-0000-0000-0000-000000000000",
         },
-        "project_name": "a",
+        "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
-            "entity.a.customer": customer,
-            "entity.a.orders": orders,
+            "entity.shop.customer": customer,
+            "entity.shop.orders": orders,
         },
     }
+    return mt.manifest_from_dict(d)
 
 
-def test_ac_erdg_003_dbt_links_populate_node_dbt():
-    manifest_types = _load_manifest_types()
-    manifest = manifest_types.manifest_from_dict(_manifest_dict())
+def _find_node(graph, unique_id):
+    for n in field(graph, "nodes"):
+        if field(n, "id") == unique_id:
+            return n
+    raise AssertionError("node not found: " + unique_id)
 
-    links = {
+
+def test_ac_erdg_003_dbt_links_applied_per_relation_key():
+    manifest = _manifest()
+    dbt_links = {
         "core.customer": {
             "sources": ["source.a.core.customer"],
             "models": ["model.a.stg"],
         }
     }
+    graph = erd_graph.build_graph(manifest, dbt_links=dbt_links)
 
-    graph = erd_graph.build_graph(manifest, dbt_links=links)
+    customer = _find_node(graph, "entity.shop.customer")
+    orders = _find_node(graph, "entity.shop.orders")
 
-    nodes = field(graph, "nodes")
-    by_id = {field(n, "id"): n for n in nodes}
-    assert "entity.a.customer" in by_id
-    assert "entity.a.orders" in by_id
+    assert field(customer, "relation_key") == "core.customer"
+    assert field(orders, "relation_key") == "core.orders"
 
-    customer_dbt = field(by_id["entity.a.customer"], "dbt")
-    assert field(customer_dbt, "sources") == ["source.a.core.customer"]
-    assert field(customer_dbt, "models") == ["model.a.stg"]
-    if isinstance(customer_dbt, dict):
-        assert customer_dbt == {
+    cdbt = field(customer, "dbt")
+    assert list(field(cdbt, "sources")) == ["source.a.core.customer"]
+    assert list(field(cdbt, "models")) == ["model.a.stg"]
+    if isinstance(cdbt, dict):
+        assert cdbt == {
             "sources": ["source.a.core.customer"],
             "models": ["model.a.stg"],
         }
 
-    orders_dbt = field(by_id["entity.a.orders"], "dbt")
-    assert field(orders_dbt, "sources") == []
-    assert field(orders_dbt, "models") == []
-    if isinstance(orders_dbt, dict):
-        assert orders_dbt == {"sources": [], "models": []}
+    odbt = field(orders, "dbt")
+    assert list(field(odbt, "sources")) == []
+    assert list(field(odbt, "models")) == []
+    if isinstance(odbt, dict):
+        assert odbt == {"sources": [], "models": []}

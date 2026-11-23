@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:6705e9098f8a815ac38979107a5bf556598d489533a462d03f941211de6164a0
+# hotdocs-criterion: sha256:73cc3e938ed2da2a98cd35ab3fd774c9ee0e60124b2e2367df4d320c7c5c0e09
 import erd_graph
 
 
@@ -74,9 +74,10 @@ def _column(node, name):
     return matches[0]
 
 
-def test_ac_erdg_004_defaults_omitted_and_null_fields():
+def test_ac_erdg_004_missing_and_null_fields_default_like_manifest_types():
     graph = erd_graph.build_graph(_manifest())
 
+    # Parent: id from manifest key, null description/tags defaulted
     parent = _node_by_id(graph, "entity.p.parent")
     assert field(parent, "id") == "entity.p.parent"
     assert field(parent, "description") == ""
@@ -85,19 +86,22 @@ def test_ac_erdg_004_defaults_omitted_and_null_fields():
     assert field(parent_id_col, "nullable") is True
     assert field(parent_id_col, "description") == ""
 
+    # Child: given values kept
     child = _node_by_id(graph, "entity.p.child")
     assert field(child, "description") == "Kids"
     assert list(field(child, "tags")) == ["pii"]
-    child_pid_col = _column(child, "pid")
-    assert field(child_pid_col, "nullable") is False
-    assert field(child_pid_col, "description") == "Parent"
+    pid_col = _column(child, "pid")
+    assert field(pid_col, "nullable") is False
+    assert field(pid_col, "description") == "Parent"
 
-    fk_a = _edge_by_id(graph, "entity.p.child|fk_a")
-    assert list(field(fk_a, "columns")) == []
-    assert list(field(fk_a, "referenced_columns")) == []
-    assert field(fk_a, "optional") is False
+    # fk_a: null lists and absent optional defaulted
+    edge_a = _edge_by_id(graph, "entity.p.child|fk_a")
+    assert list(field(edge_a, "columns")) == []
+    assert list(field(edge_a, "referenced_columns")) == []
+    assert field(edge_a, "optional") is False
 
-    fk_b = _edge_by_id(graph, "entity.p.child|fk_b")
-    assert list(field(fk_b, "columns")) == ["pid"]
-    assert list(field(fk_b, "referenced_columns")) == ["id"]
-    assert field(fk_b, "optional") is True
+    # fk_b: given values kept
+    edge_b = _edge_by_id(graph, "entity.p.child|fk_b")
+    assert list(field(edge_b, "columns")) == ["pid"]
+    assert list(field(edge_b, "referenced_columns")) == ["id"]
+    assert field(edge_b, "optional") is True

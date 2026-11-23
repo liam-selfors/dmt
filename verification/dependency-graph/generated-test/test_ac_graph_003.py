@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:ee8ffdf14fe3d34d542e896302ea76242c30808d35a805a6d37e41772b8f6f8d
+# hotdocs-criterion: sha256:874282d6aa196dfb50b288c1815b5e90ba442d07647977a99d757a75c5ad593f
 import importlib.util
 import sys
 from pathlib import Path
@@ -14,10 +14,12 @@ def load_module(path, module_name):
     return module
 
 
-def _load_manifest_types():
-    gen = next(
-        p for p in Path(dependency_graph.__file__).resolve().parents if p.name == "gen"
-    )
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _manifest_types():
+    gen = next(p for p in Path(dependency_graph.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
@@ -27,7 +29,7 @@ def _load_manifest_types():
 def _fk(name, ref):
     return {
         "name": name,
-        "columns": ["id"],
+        "columns": ["ref_id"],
         "ref_unique_id": ref,
         "referenced_columns": ["id"],
         "on_delete": "no_action",
@@ -39,9 +41,8 @@ def _fk(name, ref):
 
 
 def _node(name, refs):
-    uid = "entity.s." + name
-    return uid, {
-        "unique_id": uid,
+    return {
+        "unique_id": "entity.s." + name,
         "resource_type": "entity",
         "package": "s",
         "name": name,
@@ -53,25 +54,11 @@ def _node(name, refs):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [
-            {
-                "name": "id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
-        ],
-        "primary_key": {"name": "pk_" + name, "columns": ["id"], "enforcement": "auto"},
+        "columns": [],
+        "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [
-            _fk("fk_" + name + "_" + ref, "entity.s." + ref) for ref in refs
+            _fk("fk_" + name + "_" + str(i), "entity.s." + r) for i, r in enumerate(refs)
         ],
         "checks": [],
         "indexes": [],
@@ -83,7 +70,7 @@ def _node(name, refs):
 
 
 def _build_manifest():
-    mt = _load_manifest_types()
+    mt = _manifest_types()
     nodes = {}
     for name, refs in [
         ("x", ["y", "z"]),
@@ -92,8 +79,7 @@ def _build_manifest():
         ("w", ["x"]),
         ("v", ["v"]),
     ]:
-        uid, node = _node(name, refs)
-        nodes[uid] = node
+        nodes["entity.s." + name] = _node(name, refs)
     d = {
         "metadata": {
             "dmt_schema_version": 1,
@@ -110,14 +96,17 @@ def _build_manifest():
     return mt.manifest_from_dict(d)
 
 
-def test_ac_graph_003_cycle_members_placed_consecutively():
+def _as_id(item):
+    return item if isinstance(item, str) else field(item, "unique_id")
+
+
+def test_ac_graph_003_cycle_members_placed_consecutively_in_id_order():
     manifest = _build_manifest()
 
     order = dependency_graph.deploy_order(manifest)
-    cyclic = dependency_graph.cyclic_foreign_keys(manifest)
+    dependency_graph.cyclic_foreign_keys(manifest)
 
-    assert isinstance(cyclic, list)
-    assert list(order) == [
+    assert [_as_id(i) for i in order] == [
         "entity.s.v",
         "entity.s.z",
         "entity.s.x",

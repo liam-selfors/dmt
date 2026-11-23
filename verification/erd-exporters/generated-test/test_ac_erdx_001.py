@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:d3d71479d05b7be27f2735b433a1e4aea3ff606e2c507a9b9473e1bce3be633e
+# hotdocs-criterion: sha256:5f01e5b4861e05f48364f9fcc7d4913569169afca77fedaae1f0cca203ad222a
 import erd_exporters
 
 
@@ -15,16 +15,16 @@ def _column(name, type_, *, nullable=True, pk=False, fk=False, unique=False):
     }
 
 
-def _node(name, columns):
+def _node(node_id, name, columns):
     return {
-        "id": "entity.shop." + name,
+        "id": node_id,
         "name": name,
         "schema": "core",
         "database": None,
         "package": "shop",
         "resource_type": "entity",
         "relation_key": "core." + name,
-        "subject_area": "sales",
+        "subject_area": None,
         "tags": [],
         "owner": None,
         "description": "",
@@ -36,18 +36,20 @@ def _node(name, columns):
 
 def _graph():
     customer = _node(
+        "entity.shop.customer",
         "customer",
         [
             _column("id", "bigint", nullable=False, pk=True),
-            _column("email", "string(320)", unique=True),
+            _column("email", "string(320)", nullable=True, unique=True),
         ],
     )
     orders = _node(
+        "entity.shop.orders",
         "orders",
         [
             _column("id", "bigint", nullable=False, pk=True),
             _column("customer_id", "bigint", nullable=False, fk=True),
-            _column("amount", "decimal(10,2)"),
+            _column("amount", "decimal(10,2)", nullable=True),
         ],
     )
     edge = {
@@ -65,15 +67,14 @@ def _graph():
     return {
         "nodes": [customer, orders],
         "edges": [edge],
-        "subject_areas": ["sales"],
+        "subject_areas": [],
         "schemas": ["core"],
         "packages": ["shop"],
     }
 
 
 def test_ac_erdx_001_mermaid_export():
-    graph = _graph()
-    output = erd_exporters.export(graph, "mermaid")
+    output = erd_exporters.export(_graph(), "mermaid")
     expected = (
         "erDiagram\n"
         "  customer {\n"

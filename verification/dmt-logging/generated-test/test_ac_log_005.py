@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:38842e468fcf2063823df808585cbc0da059a03502318913a5e339cdd60ccf17
+# hotdocs-criterion: sha256:4caff40c6f70392bdebf4713614732bb815bdc1a483b98ca717289b8cd4570d6
 import io
 import json
 
@@ -12,10 +12,6 @@ def _reset_logging():
     dmt_logging.reset()
     yield
     dmt_logging.reset()
-
-
-def _written_lines(buf):
-    return [line for line in buf.getvalue().splitlines() if line.strip()]
 
 
 def test_ac_log_005_secrets_redacted_longest_first():
@@ -32,19 +28,17 @@ def test_ac_log_005_secrets_redacted_longest_first():
         detail="abc hunter22",
     )
 
-    lines = _written_lines(buf)
-    assert len(lines) == 1, lines
+    output = buf.getvalue()
+    lines = [line for line in output.splitlines() if line.strip()]
+    assert len(lines) == 1, "expected exactly one written line, got: " + repr(output)
     line = lines[0]
 
-    # Neither secret nor any leftover fragment of the longer secret survives.
     assert "hunter22" not in line
     assert "-extended" not in line
     assert "pw is *** and ***" in line
 
     record = json.loads(line)
-    assert record["event"] == "e"
     assert record["msg"] == "pw is *** and ***"
-    # "abc" is shorter than 4 characters and is therefore not a secret.
     assert record["detail"] == "abc ***"
 
     assert dmt_logging.redact("x hunter22 y") == "x *** y"

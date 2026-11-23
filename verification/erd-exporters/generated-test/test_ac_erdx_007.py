@@ -1,8 +1,8 @@
-# hotdocs-criterion: sha256:ee12133e777015aca7295c6c545e8b568f2e6c4be8ae329007c8df888b0cb049
+# hotdocs-criterion: sha256:7881200380ae5bfc89cb9f3fdf22b7a5f67503121753ccc03d2eb20bdd7f6125
 import erd_exporters
 
 
-def make_column(name, type_, *, pk=False, fk=False, unique=False, nullable=None, description=""):
+def column(name, type_, pk=False, fk=False, unique=False, nullable=None, description=""):
     if nullable is None:
         nullable = not pk
     return {
@@ -17,7 +17,7 @@ def make_column(name, type_, *, pk=False, fk=False, unique=False, nullable=None,
     }
 
 
-def make_node(name, columns, *, schema="core", package="shop", description="", change=None):
+def node(name, columns, schema="core", description="", change=None, package="shop"):
     return {
         "id": "entity." + package + "." + name,
         "name": name,
@@ -26,7 +26,7 @@ def make_node(name, columns, *, schema="core", package="shop", description="", c
         "package": package,
         "resource_type": "entity",
         "relation_key": schema + "." + name,
-        "subject_area": None,
+        "subject_area": "sales",
         "tags": [],
         "owner": None,
         "description": description,
@@ -36,129 +36,93 @@ def make_node(name, columns, *, schema="core", package="shop", description="", c
     }
 
 
-def make_edge(source_id, target_id, name, columns, referenced_columns,
-              *, cardinality="many_to_one", optional=False, change=None):
+def edge(source_name, target_name, fk_name, columns, referenced_columns,
+         cardinality="many_to_one", optional=False, package="shop"):
+    source_id = "entity." + package + "." + source_name
+    target_id = "entity." + package + "." + target_name
     return {
-        "id": source_id + "|" + name,
+        "id": source_id + "|" + fk_name,
         "source": source_id,
         "target": target_id,
-        "name": name,
+        "name": fk_name,
         "columns": list(columns),
         "referenced_columns": list(referenced_columns),
         "cardinality": cardinality,
         "optional": optional,
         "mode": None,
-        "change": change,
+        "change": None,
     }
 
 
-def make_graph(nodes, edges):
+def graph(nodes, edges):
     nodes = sorted(nodes, key=lambda n: n["id"])
     edges = sorted(edges, key=lambda e: e["id"])
-    schemas = sorted({n["schema"] for n in nodes})
-    packages = sorted({n["package"] for n in nodes})
     return {
         "nodes": nodes,
         "edges": edges,
-        "subject_areas": [],
-        "schemas": schemas,
-        "packages": packages,
+        "subject_areas": ["sales"],
+        "schemas": sorted({n["schema"] for n in nodes}),
+        "packages": ["shop"],
     }
 
 
-def base_nodes_and_edges(customer_description=""):
-    customer = make_node(
+def base_nodes(customer_description=""):
+    customer = node(
         "customer",
-        [make_column("id", "bigint", pk=True)],
+        [column("id", "bigint", pk=True)],
         description=customer_description,
     )
-    orders = make_node(
+    orders = node(
         "orders",
         [
-            make_column("id", "bigint", pk=True),
-            make_column("customer_id", "bigint", fk=True, nullable=False),
+            column("id", "bigint", pk=True),
+            column("customer_id", "bigint", fk=True, nullable=False),
         ],
     )
-    edge = make_edge(
-        "entity.shop.orders",
-        "entity.shop.customer",
-        "fk_orders_customer",
-        ["customer_id"],
-        ["id"],
-        cardinality="many_to_one",
-        optional=False,
-    )
-    return [customer, orders], [edge]
+    return [customer, orders]
 
 
-def test_dropped_node_and_its_edges_omitted_from_mermaid():
-    nodes, edges = base_nodes_and_edges()
-    legacy = make_node(
-        "legacy",
-        [make_column("id", "bigint", pk=True)],
-        change="dropped",
-    )
-    nodes.append(legacy)
-    edges.append(
-        make_edge(
-            "entity.shop.orders",
-            "entity.shop.legacy",
-            "fk_orders_legacy",
-            ["id"],
-            ["id"],
-        )
-    )
-    graph = make_graph(nodes, edges)
-    # Sanity: the dropped edge sorts after the kept one in graph order.
-    assert [e["id"] for e in graph["edges"]] == [
-        "entity.shop.orders|fk_orders_customer",
-        "entity.shop.orders|fk_orders_legacy",
-    ]
+def base_edges():
+    return [edge("orders", "customer", "fk_orders_customer", ["customer_id"], ["id"])]
 
-    out = erd_exporters.export(graph, "mermaid")
+
+def test_mermaid_omits_dropped_node_and_its_edges():
+    legacy = node("legacy", [column("id", "bigint", pk=True)], change="dropped")
+    legacy_edge = edge("orders", "legacy", "fk_orders_legacy", ["customer_id"], ["id"])
+    g = graph(base_nodes() + [legacy], base_edges() + [legacy_edge])
+
+    out = erd_exporters.export(g, "mermaid")
 
     assert isinstance(out, str)
     assert "legacy" not in out
     assert out.endswith("  customer ||--|{ orders : \"fk_orders_customer\"\n")
 
 
-def test_dbml_composite_key_ref():
-    a = make_node(
+def test_dbml_composite_foreign_key():
+    a = node(
         "a",
-        [
-            make_column("k1", "bigint", pk=True),
-            make_column("k2", "bigint", pk=True),
-        ],
+        [column("k1", "bigint", pk=True), column("k2", "bigint", pk=True)],
     )
-    b = make_node(
+    b = node(
         "b",
         [
-            make_column("k1", "bigint", fk=True, nullable=False),
-            make_column("k2", "bigint", fk=True, nullable=False),
+            column("k1", "bigint", fk=True, nullable=False),
+            column("k2", "bigint", fk=True, nullable=False),
         ],
     )
-    edge = make_edge(
-        "entity.shop.b",
-        "entity.shop.a",
-        "fk_b_a",
-        ["k1", "k2"],
-        ["k1", "k2"],
-    )
-    graph = make_graph([a, b], [edge])
+    e = edge("b", "a", "fk_b_a", ["k1", "k2"], ["k1", "k2"])
+    g = graph([a, b], [e])
 
-    out = erd_exporters.export(graph, "dbml")
+    out = erd_exporters.export(g, "dbml")
 
-    assert isinstance(out, str)
     assert "Ref fk_b_a: core.b.(k1, k2) > core.a.(k1, k2)" in out
 
 
 def test_dot_described_node_label():
-    nodes, edges = base_nodes_and_edges(customer_description="People's data")
-    graph = make_graph(nodes, edges)
+    g = graph(base_nodes(customer_description="People's data"), base_edges())
 
-    out = erd_exporters.export(graph, "dot")
+    out = erd_exporters.export(g, "dot")
 
-    assert isinstance(out, str)
     assert (
         "<tr><td><b>customer</b></td></tr>"
         "<tr><td><i>People's data</i></td></tr>"
