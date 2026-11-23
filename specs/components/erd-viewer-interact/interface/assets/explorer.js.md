@@ -44,7 +44,8 @@ Any other event: the state unchanged and no effects.
 
 **`init(document)`** reads `JSON.parse` of `#dmt-data`'s text and uses
 its `graph`; feeds `reduce` with `load` (`location.hash`), `search`
-(input on `#dmt-search`), `choose` (click on a `.dmt-result`), `select`
+(input on `#dmt-search`), `choose` (a `click` listener attached, after each `results` effect, to
+every rendered `.dmt-result`, passing its `data-id`), `select`
 (`dmt:select` events' `detail`), `key` (`keydown`: `key` and
 `target.tagName`), `filters` (`filtersFrom` of the checked
 `#dmt-filters` boxes' `[data-filter, value]`) and `columnMode`

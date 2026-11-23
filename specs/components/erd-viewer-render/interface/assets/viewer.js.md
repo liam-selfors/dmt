@@ -52,9 +52,11 @@ returns an equal copy. With `s`, `tx`, `ty` the current transform and
 renders into `#dmt-erd` (a scene host and a minimap host), and feeds
 `reduce` from: `wheel` (`deltaY` and pointer offset), mouse drags, the
 host's size, minimap clicks, and `document` `CustomEvent`s named
-`dmt:viewer` whose `detail` is an event of the table. A click on a
-node dispatches `CustomEvent("dmt:select", {detail: {"id", "shift":
-shiftKey}})` on `document`; a `dmt:export` event downloads
+`dmt:viewer` whose `detail` is an event of the table. After each
+render it attaches a `click` listener to every rendered `.dmt-node`,
+which dispatches `CustomEvent("dmt:select", {detail: {"id": <its
+data-id>, "shift": shiftKey}})` on `document`, so no handler tests
+what was clicked; a `dmt:export` event downloads
 `exportSvg(data, state)` as `erd.svg`. After each change it schedules
 one `requestAnimationFrame` that sets the hosts' `innerHTML` to
 `sceneSvg` and `minimapSvg`. `init` holds no decision of its own.
