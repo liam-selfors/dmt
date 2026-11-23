@@ -1,3 +1,3 @@
 # R-VREN-001
 
-**R-VREN-001** — `script()` MUST define the helpers of `interface/data/ViewerApi.md` on `globalThis.DMT.render`, computed exactly as that document states, and `globalThis.DMT.createViewer`, merging into an existing `globalThis.DMT`; evaluating it under `node` without a DOM MUST NOT throw.
+**R-VREN-001** — The asset `static/viewer.js` MUST export exactly the functions of `interface/assets/viewer.js.md`, and `fitTransform`, `visibleIds` and `minimapRect` MUST compute exactly as `interface/data/Geometry.md` states.

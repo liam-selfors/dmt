@@ -1,3 +1,3 @@
 # R-VINT-003
 
-**R-VINT-003** — `createExplorer` MUST implement the wiring, keyboard shortcuts and hash state of `interface/data/QueryApi.md`.
+**R-VINT-003** — `initialState` and `reduce` MUST return exactly the states and effects, in order, that `interface/assets/explorer.js.md` states, never changing their arguments.

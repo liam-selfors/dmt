@@ -1,3 +1,3 @@
 # R-VINT-001
 
-**R-VINT-001** — `script()` MUST define every helper of `interface/data/QueryApi.md` on `globalThis.DMT.query` with exactly the stated results, and `globalThis.DMT.createExplorer`, merging into an existing `globalThis.DMT`; evaluating it under `node` without a DOM MUST NOT throw.
+**R-VINT-001** — The asset `static/explorer.js` MUST export exactly the functions of `interface/assets/explorer.js.md`, and `search`, `neighborhood`, `shortestPath`, `applyFilters`, `filtersFrom`, `parseHash` and `formatHash` MUST return exactly what `interface/data/QueryApi.md` states.

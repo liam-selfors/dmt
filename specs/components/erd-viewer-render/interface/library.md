@@ -1,12 +1,15 @@
 # Library
 
 ```
-script() -> str
+asset_text() -> str
 stylesheet() -> str
 ```
 
-`script()` returns JavaScript that, when evaluated (in a browser or in
-`node` via `vm.runInThisContext`), sets `globalThis.DMT.render` and
-`globalThis.DMT.createViewer` without replacing other members of an
-existing `globalThis.DMT`. `stylesheet()` returns CSS for the classes of
-`interface/data/ViewerApi.md`.
+`asset_text()` returns the UTF-8 text of the asset
+`gen/erd-viewer-render/static/viewer.js`, located from this module's own
+file, for a page that inlines it as `<script type="module">` followed by
+`init(document);`. `stylesheet()` returns CSS defining the classes
+`dmt-viewer`, `dmt-node`, `dmt-edge`, `dmt-marker`, `dmt-title`,
+`dmt-col`, `dmt-minimap`, `dmt-minimap-view`, `chg-added` (green),
+`chg-changed` (amber), `chg-dropped` (red, dashed), `dmt-dim` (opacity
+0.15) and `dmt-highlight`.

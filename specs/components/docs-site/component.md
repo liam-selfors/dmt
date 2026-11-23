@@ -6,6 +6,7 @@ owners: [dmt-core]
 depends_on: [comp-erd-graph, comp-erd-layout, comp-erd-viewer-render, comp-erd-viewer-interact, comp-manifest-types]
 realizes: [P-ERD-EXPLORATION]
 sealed: false
+assets: [javascript:static/page.js]
 ---
 
 # Docs Site
@@ -51,3 +52,4 @@ None.
 ## Change log
 
 - Initial draft.
+- The page's own JavaScript moved into the declared asset `static/page.js`, and the page inlines the three viewer assets as ES modules (hotdocs asset kind `javascript`).

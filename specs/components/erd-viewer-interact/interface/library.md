@@ -1,9 +1,10 @@
 # Library
 
 ```
-script() -> str
+asset_text() -> str
 ```
 
-`script()` returns JavaScript that sets `globalThis.DMT.query` and
-`globalThis.DMT.createExplorer`, merging into an existing
-`globalThis.DMT`.
+`asset_text()` returns the UTF-8 text of the asset
+`gen/erd-viewer-interact/static/explorer.js`, located from this module's
+own file, for a page that inlines it as `<script type="module">`
+followed by `init(document);`.
