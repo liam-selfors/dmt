@@ -1,8 +1,8 @@
-# hotdocs-criterion: sha256:01c83cfde728e58748013fb88ac1e2e87c991c5c4603ff466eb6bb7e22d8a2d1
+# hotdocs-criterion: sha256:69cd1fd67bf12779813792beee70d8beb59c2fcdb38347602c47a8ad72d74439
 import erd_exporters
 
 
-def _column(name, type_, nullable=True, pk=False, fk=False, unique=False, description=""):
+def _column(name, type_, nullable, pk=False, fk=False, unique=False, description=""):
     return {
         "name": name,
         "type": type_,
@@ -39,17 +39,17 @@ def _graph():
         "customer",
         "People's data",
         [
-            _column("id", "bigint", nullable=False, pk=True),
-            _column("email", "varchar(255)", nullable=True),
+            _column("id", "bigint", False, pk=True),
+            _column("name", "varchar", True),
         ],
     )
     orders = _node(
         "orders",
         "",
         [
-            _column("id", "bigint", nullable=False, pk=True),
-            _column("customer_id", "bigint", nullable=False, fk=True),
-            _column("amount", "decimal(10,2)", nullable=True),
+            _column("id", "bigint", False, pk=True),
+            _column("customer_id", "bigint", False, fk=True),
+            _column("amount", "decimal(10,2)", True),
         ],
     )
     edge = {
@@ -73,31 +73,27 @@ def _graph():
     }
 
 
-def test_ac_erdx_002_text_formats():
+def test_ac_erdx_002_formats():
     graph = _graph()
 
     dbml = erd_exporters.export(graph, "dbml")
-    assert isinstance(dbml, str)
-    dbml_lines = dbml.splitlines()
-    assert "Table core.customer {" in dbml_lines
-    assert '  id "bigint" [pk, not null]' in dbml_lines
+    assert "Table core.customer {" in dbml
+    assert '  id "bigint" [pk, not null]' in dbml
     assert (
         "Ref fk_orders_customer: core.orders.customer_id > core.customer.id"
-        in dbml_lines
+        in dbml
     )
 
     plantuml = erd_exporters.export(graph, "plantuml")
-    assert isinstance(plantuml, str)
     assert plantuml.startswith("@startuml")
     assert "customer ||..|{ orders" in plantuml
 
     dot = erd_exporters.export(graph, "dot")
-    assert isinstance(dot, str)
     assert dot.startswith("digraph erd {")
     assert '-> "entity.shop.customer"' in dot
 
-    mermaid_keys = erd_exporters.export(graph, "mermaid", column_mode="keys")
-    assert isinstance(mermaid_keys, str)
-    assert mermaid_keys.startswith("erDiagram")
-    for line in mermaid_keys.splitlines():
-        assert "amount" not in line, line
+    mermaid = erd_exporters.export(graph, "mermaid", column_mode="keys")
+    assert mermaid.startswith("erDiagram")
+    for line in mermaid.splitlines():
+        assert "amount" not in line.split(), line
+    assert "amount" not in mermaid

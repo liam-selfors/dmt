@@ -1,27 +1,13 @@
-# hotdocs-criterion: sha256:22c83c5b97b4ed09c752b38a8ea3cc87e8794fc814d7a117e69dbe18e4a4d81e
+# hotdocs-criterion: sha256:1c5ae0af5b1ee7d84138990332e73c17705768c4353aeded7944381f3cbf6d4b
 import xml.etree.ElementTree as ET
 
 import erd_exporters
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+SVG_NS = "{http://www.w3.org/2000/svg}"
 
 
-def _column(name, type_, nullable, pk, fk, unique):
-    return {
-        "name": name,
-        "type": type_,
-        "nullable": nullable,
-        "pk": pk,
-        "fk": fk,
-        "unique": unique,
-        "description": "",
-        "classification": None,
-    }
-
-
-def _graph():
+def make_graph():
     customer = {
         "id": "entity.shop.customer",
         "name": "customer",
@@ -35,8 +21,12 @@ def _graph():
         "owner": None,
         "description": "",
         "columns": [
-            _column("id", "bigint", False, True, False, False),
-            _column("email", "varchar(255)", True, False, False, False),
+            {"name": "id", "type": "bigint", "nullable": False,
+             "pk": True, "fk": False, "unique": False,
+             "description": "", "classification": None},
+            {"name": "email", "type": "varchar", "nullable": False,
+             "pk": False, "fk": False, "unique": True,
+             "description": "", "classification": None},
         ],
         "change": None,
         "dbt": {"sources": [], "models": []},
@@ -54,9 +44,15 @@ def _graph():
         "owner": None,
         "description": "",
         "columns": [
-            _column("id", "bigint", False, True, False, False),
-            _column("customer_id", "bigint", False, False, True, False),
-            _column("amount", "decimal(10,2)", True, False, False, False),
+            {"name": "id", "type": "bigint", "nullable": False,
+             "pk": True, "fk": False, "unique": False,
+             "description": "", "classification": None},
+            {"name": "customer_id", "type": "bigint", "nullable": False,
+             "pk": False, "fk": True, "unique": False,
+             "description": "", "classification": None},
+            {"name": "amount", "type": "decimal(10,2)", "nullable": True,
+             "pk": False, "fk": False, "unique": False,
+             "description": "", "classification": None},
         ],
         "change": None,
         "dbt": {"sources": [], "models": []},
@@ -82,47 +78,44 @@ def _graph():
     }
 
 
-def _layout():
-    return {
-        "positions": {
-            "entity.shop.customer": {"x": 0, "y": 0, "w": 240, "h": 72},
-            "entity.shop.orders": {"x": 0, "y": 192, "w": 240, "h": 90},
-        },
-        "routes": {
-            "entity.shop.orders|fk_orders_customer": [[120, 200], [120, 160], [120, 90]],
-        },
-        "width": 240,
-        "height": 282,
-    }
+LAYOUT = {
+    "positions": {
+        "entity.shop.customer": {"x": 0, "y": 0, "w": 240, "h": 72},
+        "entity.shop.orders": {"x": 0, "y": 192, "w": 240, "h": 90},
+    },
+    "routes": {
+        "entity.shop.orders|fk_orders_customer": [[120, 200], [120, 160], [120, 90]],
+    },
+    "width": 240,
+    "height": 282,
+}
 
 
-def _paths_by_class(svg_text):
+def _paths_by_class(svg_text, cls):
     root = ET.fromstring(svg_text)
-    result = {}
+    found = []
     for el in root.iter():
-        tag = el.tag.rsplit("}", 1)[-1] if isinstance(el.tag, str) else el.tag
-        if tag != "path":
-            continue
-        cls = el.get("class")
-        result.setdefault(cls, []).append(el)
-    return result
+        tag = el.tag
+        if tag.startswith(SVG_NS):
+            tag = tag[len(SVG_NS):]
+        if tag == "path" and el.get("class") == cls:
+            found.append(el)
+    return found
 
 
 def test_ac_erdx_006_vertical_route_markers():
-    out = erd_exporters.export(_graph(), "svg", layout=_layout())
+    out = erd_exporters.export(make_graph(), "svg", layout=LAYOUT)
     assert isinstance(out, str)
 
-    paths = _paths_by_class(out)
-
-    edges = paths.get("edge", [])
+    edges = _paths_by_class(out, "edge")
     assert len(edges) == 1
     assert edges[0].get("data-id") == "entity.shop.orders|fk_orders_customer"
     assert edges[0].get("d") == "M 140 220 L 140 180 L 140 110"
 
-    crowsfeet = paths.get("crowsfoot", [])
-    assert len(crowsfeet) == 1
-    assert crowsfeet[0].get("d") == "M 140 208 L 146 220 M 140 208 L 140 220 M 140 208 L 134 220"
+    feet = _paths_by_class(out, "crowsfoot")
+    assert len(feet) == 1
+    assert feet[0].get("d") == "M 140 208 L 146 220 M 140 208 L 140 220 M 140 208 L 134 220"
 
-    bars = paths.get("bar", [])
+    bars = _paths_by_class(out, "bar")
     assert len(bars) == 1
     assert bars[0].get("d") == "M 134 118 L 146 118"

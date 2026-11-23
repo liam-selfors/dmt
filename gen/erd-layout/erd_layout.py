@@ -1,6 +1,4 @@
-"""ERD layout: deterministic layered layout with orthogonal edge routes."""
-
-from fractions import Fraction
+"""Deterministic layered layout and orthogonal edge routes for an ERD graph."""
 
 NODE_WIDTH = 240
 HEADER = 28
@@ -22,8 +20,8 @@ def node_size(node, column_mode):
     return (NODE_WIDTH, HEADER + BOTTOM_PADDING + COLUMN_HEIGHT * k)
 
 
-def _sccs(ids, succ):
-    """Iterative Tarjan; SCCs are emitted after all SCCs they reach."""
+def _strongly_connected(ids, succ):
+    """Iterative Tarjan; SCCs are emitted successors-first."""
     index = {}
     low = {}
     on_stack = set()
@@ -33,165 +31,180 @@ def _sccs(ids, succ):
     for root in ids:
         if root in index:
             continue
+        work = [(root, 0)]
         index[root] = low[root] = counter
         counter += 1
         stack.append(root)
         on_stack.add(root)
-        work = [(root, iter(succ[root]))]
         while work:
-            v, it = work[-1]
-            advanced = False
-            for w in it:
+            v, i = work[-1]
+            nbrs = succ[v]
+            if i < len(nbrs):
+                work[-1] = (v, i + 1)
+                w = nbrs[i]
                 if w not in index:
                     index[w] = low[w] = counter
                     counter += 1
                     stack.append(w)
                     on_stack.add(w)
-                    work.append((w, iter(succ[w])))
-                    advanced = True
-                    break
-                if w in on_stack:
-                    low[v] = min(low[v], index[w])
-            if advanced:
-                continue
-            work.pop()
-            if work:
-                parent = work[-1][0]
-                low[parent] = min(low[parent], low[v])
-            if low[v] == index[v]:
-                members = []
-                while True:
-                    w = stack.pop()
-                    on_stack.discard(w)
-                    members.append(w)
-                    if w == v:
-                        break
-                result.append(members)
+                    work.append((w, 0))
+                elif w in on_stack:
+                    if index[w] < low[v]:
+                        low[v] = index[w]
+            else:
+                work.pop()
+                if work:
+                    u = work[-1][0]
+                    if low[v] < low[u]:
+                        low[u] = low[v]
+                if low[v] == index[v]:
+                    comp = []
+                    while True:
+                        w = stack.pop()
+                        on_stack.discard(w)
+                        comp.append(w)
+                        if w == v:
+                            break
+                    result.append(comp)
     return result
 
 
-def _assign_layers(ids, succ):
-    sccs = _sccs(ids, succ)
-    comp_of = {}
-    for ci, members in enumerate(sccs):
-        for v in members:
-            comp_of[v] = ci
-    scc_layer = []
-    for ci, members in enumerate(sccs):
-        scc_layer.append(max(
-            (scc_layer[comp_of[t]] + 1
-             for v in members for t in succ[v] if comp_of[t] != ci),
-            default=0,
-        ))
-    return {v: scc_layer[comp_of[v]] for v in ids}
+def _assign_layers(ids, edges):
+    succ = {n: [] for n in ids}
+    for e in edges:
+        succ[e["source"]].append(e["target"])
+    layer = {}
+    for comp in _strongly_connected(ids, succ):
+        members = set(comp)
+        best = -1
+        for v in comp:
+            for w in succ[v]:
+                if w not in members and layer[w] > best:
+                    best = layer[w]
+        value = best + 1
+        for v in comp:
+            layer[v] = value
+    return layer
 
 
-def _weak_components(ids, undirected):
-    seen = set()
-    comps = []
-    for start in ids:
-        if start in seen:
-            continue
-        seen.add(start)
-        members = [start]
-        queue = [start]
-        while queue:
-            v = queue.pop()
-            for w in undirected[v]:
-                if w not in seen:
-                    seen.add(w)
-                    members.append(w)
-                    queue.append(w)
-        comps.append((start, sorted(members)))
-    comps.sort(key=lambda c: (-len(c[1]), c[0]))
-    return [members for _, members in comps]
+def _weak_components(ids, edges):
+    parent = {n: n for n in ids}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for e in edges:
+        a = find(e["source"])
+        b = find(e["target"])
+        if a != b:
+            if a < b:
+                parent[b] = a
+            else:
+                parent[a] = b
+    groups = {}
+    for n in ids:
+        groups.setdefault(find(n), []).append(n)
+    comps = [sorted(g) for g in groups.values()]
+    comps.sort(key=lambda g: (-len(g), g[0]))
+    return comps
 
 
-def _reorder(layer_nodes, ref_nodes, layer, ref_layer, neighbours):
-    ref_pos = {v: i for i, v in enumerate(ref_nodes)}
-    keyed = []
-    for i, v in enumerate(layer_nodes):
-        positions = [ref_pos[w] for w in neighbours[v] if layer[w] == ref_layer]
-        if positions:
-            bary = Fraction(sum(positions), len(positions))
-        else:
-            bary = Fraction(i)
-        keyed.append((bary, i, v))
-    keyed.sort(key=lambda t: (t[0], t[1]))
-    return [v for _, _, v in keyed]
-
-
-def _layout_component(members, layer, sizes, neighbours, direction):
-    count = max(layer[v] for v in members) + 1
+def _order_layers(members, layer, neighbours):
+    count = max(layer[n] for n in members) + 1
     layers = [[] for _ in range(count)]
-    for v in members:
-        layers[layer[v]].append(v)
+    for n in members:
+        layers[layer[n]].append(n)
+
+    def reorder(i, ref):
+        ref_pos = {n: p for p, n in enumerate(layers[ref])}
+        keyed = []
+        for idx, n in enumerate(layers[i]):
+            positions = [ref_pos[m] for m in neighbours[n] if m in ref_pos]
+            bary = sum(positions) / len(positions) if positions else idx
+            keyed.append((bary, idx, n))
+        keyed.sort(key=lambda t: (t[0], t[1]))
+        layers[i] = [t[2] for t in keyed]
 
     for sweep in range(4):
         if sweep % 2 == 0:
             for i in range(1, count):
-                layers[i] = _reorder(layers[i], layers[i - 1], layer, i - 1, neighbours)
+                reorder(i, i - 1)
         else:
             for i in range(count - 2, -1, -1):
-                layers[i] = _reorder(layers[i], layers[i + 1], layer, i + 1, neighbours)
+                reorder(i, i + 1)
+    return layers
 
-    positions = {}
+
+def _place(layers, sizes, direction):
+    pos = {}
+    count = len(layers)
     if direction == "LR":
         extents = [
-            sum(sizes[v][1] for v in nodes) + NODE_GAP * (len(nodes) - 1)
-            for nodes in layers
+            sum(sizes[n][1] for n in lay) + NODE_GAP * (len(lay) - 1)
+            for lay in layers
         ]
         tallest = max(extents)
-        for i, nodes in enumerate(layers):
+        for i, lay in enumerate(layers):
             x = i * (NODE_WIDTH + LAYER_GAP)
             y = (tallest - extents[i]) // 2
-            for v in nodes:
-                w, h = sizes[v]
-                positions[v] = (x, y, w, h, i)
+            for n in lay:
+                w, h = sizes[n]
+                pos[n] = {"x": x, "y": y, "w": w, "h": h, "layer": i}
                 y += h + NODE_GAP
         width = NODE_WIDTH * count + LAYER_GAP * (count - 1)
         height = tallest
     else:
         extents = [
-            NODE_WIDTH * len(nodes) + NODE_GAP * (len(nodes) - 1)
-            for nodes in layers
+            NODE_WIDTH * len(lay) + NODE_GAP * (len(lay) - 1) for lay in layers
         ]
         widest = max(extents)
         y = 0
-        for i, nodes in enumerate(layers):
+        for i, lay in enumerate(layers):
             x = (widest - extents[i]) // 2
-            for v in nodes:
-                w, h = sizes[v]
-                positions[v] = (x, y, w, h, i)
+            layer_height = max(sizes[n][1] for n in lay)
+            for n in lay:
+                w, h = sizes[n]
+                pos[n] = {"x": x, "y": y, "w": w, "h": h, "layer": i}
                 x += w + NODE_GAP
-            y += max(sizes[v][1] for v in nodes) + LAYER_GAP
+            y += layer_height + LAYER_GAP
         width = widest
         height = y - LAYER_GAP
-    return positions, width, height
+    return pos, width, height
 
 
-def _route(s, t, same_node, same_layer, direction):
-    sx, sy, sw, sh = s
-    tx, ty, tw, th = t
-    scx, scy = sx + sw // 2, sy + sh // 2
-    tcx, tcy = tx + tw // 2, ty + th // 2
+def _route(s, t, same_node, direction):
     if direction == "LR":
         if same_node:
-            return [[sx + sw, scy - sh // 4], [sx + sw + 40, scy - sh // 4],
-                    [sx + sw + 40, scy + sh // 4], [sx + sw, scy + sh // 4]]
-        if same_layer:
-            m = sx + sw + 20
-            return [[sx + sw, scy], [m, scy], [m, tcy], [tx + tw, tcy]]
-        m = (sx + tx + tw) // 2
-        return [[sx, scy], [m, scy], [m, tcy], [tx + tw, tcy]]
+            x, y, w, h = s["x"], s["y"], s["w"], s["h"]
+            cy = y + h // 2
+            q = h // 4
+            return [[x + w, cy - q], [x + w + 40, cy - q],
+                    [x + w + 40, cy + q], [x + w, cy + q]]
+        scy = s["y"] + s["h"] // 2
+        tcy = t["y"] + t["h"] // 2
+        if s["layer"] == t["layer"]:
+            m = s["x"] + s["w"] + 20
+            return [[s["x"] + s["w"], scy], [m, scy], [m, tcy],
+                    [t["x"] + t["w"], tcy]]
+        m = (s["x"] + t["x"] + t["w"]) // 2
+        return [[s["x"], scy], [m, scy], [m, tcy], [t["x"] + t["w"], tcy]]
     if same_node:
-        return [[scx - sw // 4, sy + sh], [scx - sw // 4, sy + sh + 40],
-                [scx + sw // 4, sy + sh + 40], [scx + sw // 4, sy + sh]]
-    if same_layer:
-        m = sy + sh + 20
-        return [[scx, sy + sh], [scx, m], [tcx, m], [tcx, ty + th]]
-    m = (sy + ty + th) // 2
-    return [[scx, sy], [scx, m], [tcx, m], [tcx, ty + th]]
+        x, y, w, h = s["x"], s["y"], s["w"], s["h"]
+        cx = x + w // 2
+        q = w // 4
+        return [[cx - q, y + h], [cx - q, y + h + 40],
+                [cx + q, y + h + 40], [cx + q, y + h]]
+    scx = s["x"] + s["w"] // 2
+    tcx = t["x"] + t["w"] // 2
+    if s["layer"] == t["layer"]:
+        m = s["y"] + s["h"] + 20
+        return [[scx, s["y"] + s["h"]], [scx, m], [tcx, m],
+                [tcx, t["y"] + t["h"]]]
+    m = (s["y"] + t["y"] + t["h"]) // 2
+    return [[scx, s["y"]], [scx, m], [tcx, m], [tcx, t["y"] + t["h"]]]
 
 
 def layout(graph, *, direction="LR", column_mode="keys"):
@@ -200,55 +213,51 @@ def layout(graph, *, direction="LR", column_mode="keys"):
     ids = [n["id"] for n in nodes]
     sizes = {n["id"]: node_size(n, column_mode) for n in nodes}
 
-    succ = {v: [] for v in ids}
-    neighbours = {v: [] for v in ids}
+    layer = _assign_layers(ids, edges)
+
+    neighbours = {n: [] for n in ids}
     for e in edges:
-        s, t = e["source"], e["target"]
-        succ[s].append(t)
-        neighbours[s].append(t)
-        neighbours[t].append(s)
+        neighbours[e["source"]].append(e["target"])
+        neighbours[e["target"]].append(e["source"])
 
-    layer = _assign_layers(ids, succ)
-    components = _weak_components(ids, neighbours)
-
-    positions = {}
+    positions_by_id = {}
     offset = 0
-    other = 0
-    for members in components:
-        comp_pos, cw, ch = _layout_component(members, layer, sizes, neighbours, direction)
-        for v, (x, y, w, h, li) in comp_pos.items():
+    width = 0
+    height = 0
+    for ci, members in enumerate(_weak_components(ids, edges)):
+        layers = _order_layers(members, layer, neighbours)
+        pos, cw, ch = _place(layers, sizes, direction)
+        if ci > 0:
+            offset += COMPONENT_GAP
+        for n, p in pos.items():
             if direction == "LR":
-                y += offset
+                p["y"] += offset
             else:
-                x += offset
-            positions[v] = (x, y, w, h, li)
+                p["x"] += offset
+            positions_by_id[n] = p
         if direction == "LR":
-            offset += ch + COMPONENT_GAP
-            other = max(other, cw)
+            offset += ch
+            width = max(width, cw)
+            height = offset
         else:
-            offset += cw + COMPONENT_GAP
-            other = max(other, ch)
-    stacked = max(offset - COMPONENT_GAP, 0)
-    if direction == "LR":
-        width, height = other, stacked
-    else:
-        width, height = stacked, other
+            offset += cw
+            height = max(height, ch)
+            width = offset
+
+    positions = {n: positions_by_id[n] for n in ids}
 
     routes = {}
     for e in edges:
-        s, t = e["source"], e["target"]
+        src = e["source"]
+        tgt = e["target"]
         routes[e["id"]] = _route(
-            positions[s][:4], positions[t][:4],
-            s == t, layer[s] == layer[t], direction,
+            positions[src], positions[tgt], src == tgt, direction
         )
 
     return {
         "direction": direction,
         "column_mode": column_mode,
-        "positions": {
-            v: {"x": x, "y": y, "w": w, "h": h, "layer": li}
-            for v, (x, y, w, h, li) in sorted(positions.items())
-        },
+        "positions": positions,
         "routes": routes,
         "width": width,
         "height": height,

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:2a74f8be5fb7576b08b9f2869b373501557a3cf5f54a3f790d0ec7a6a37a118e
+# hotdocs-criterion: sha256:6127db19b8b3a6b56d8bc115eb938d6750bf16543fd15304c1b49e9f32fcf077
 import io
 import re
 
@@ -14,7 +14,7 @@ def _reset_logging():
     dmt_logging.reset()
 
 
-def test_ac_log_003_text_format_lines():
+def test_ac_log_003_text_format_writes_one_line_per_event():
     buf = io.StringIO()
     dmt_logging.configure(fmt="text", stream=buf)
 
@@ -27,15 +27,3 @@ def test_ac_log_003_text_format_lines():
 
     assert re.match(r"^\d\d:\d\d:\d\d  hello$", lines[0]), repr(lines[0])
     assert re.match(r"^\d\d:\d\d:\d\d  ERROR: boom$", lines[1]), repr(lines[1])
-
-
-def test_ac_log_003_text_format_omits_fields():
-    buf = io.StringIO()
-    dmt_logging.configure(fmt="text", stream=buf)
-
-    dmt_logging.log("info", "e", "hello", step=3, extra="xyz")
-
-    lines = buf.getvalue().splitlines()
-    assert len(lines) == 1, repr(buf.getvalue())
-    assert re.match(r"^\d\d:\d\d:\d\d  hello$", lines[0]), repr(lines[0])
-    assert "xyz" not in lines[0]

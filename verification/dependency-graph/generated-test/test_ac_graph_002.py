@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:fec78f333ede078a56b27093b13f73564034d631091a22950b2b0b9245ee2d70
+# hotdocs-criterion: sha256:537d34097dbec6616dd06d7940240a797220baa02716cb0fe67d657af40aad8b
 import importlib.util
 import sys
 from pathlib import Path
@@ -31,7 +31,7 @@ def _load_manifest_types():
 def _fk(name, ref_unique_id):
     return {
         "name": name,
-        "columns": ["x_id"],
+        "columns": ["ref_id"],
         "ref_unique_id": ref_unique_id,
         "referenced_columns": ["id"],
         "on_delete": "no_action",
@@ -42,7 +42,23 @@ def _fk(name, ref_unique_id):
     }
 
 
-def _node(unique_id, resource_type, name, source_name=None, foreign_keys=None):
+def _column(name):
+    return {
+        "name": name,
+        "type": "bigint",
+        "nullable": False,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+
+
+def _node(unique_id, resource_type, name, foreign_keys, source_name=None):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -56,10 +72,10 @@ def _node(unique_id, resource_type, name, source_name=None, foreign_keys=None):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [],
-        "primary_key": None,
+        "columns": [_column("id"), _column("ref_id")],
+        "primary_key": {"name": "pk_" + name, "columns": ["id"], "enforcement": "auto"},
         "unique_keys": [],
-        "foreign_keys": list(foreign_keys or []),
+        "foreign_keys": foreign_keys,
         "checks": [],
         "indexes": [],
         "physical": {},
@@ -72,25 +88,18 @@ def _node(unique_id, resource_type, name, source_name=None, foreign_keys=None):
 def _build_manifest():
     mt = _load_manifest_types()
     nodes = {
-        "entity.s.a": _node(
-            "entity.s.a", "entity", "a",
-            foreign_keys=[_fk("fk_a_c", "entity.s.c")],
-        ),
-        "entity.s.b": _node("entity.s.b", "entity", "b"),
+        "entity.s.a": _node("entity.s.a", "entity", "a", [_fk("fk_a_c", "entity.s.c")]),
+        "entity.s.b": _node("entity.s.b", "entity", "b", []),
         "entity.s.c": _node(
-            "entity.s.c", "entity", "c",
-            foreign_keys=[_fk("fk_c_t", "source.s.erp.t")],
+            "entity.s.c", "entity", "c", [_fk("fk_c_t", "source.s.erp.t")]
         ),
         "entity.s.d": _node(
-            "entity.s.d", "entity", "d",
-            foreign_keys=[
-                _fk("fk_d_a", "entity.s.a"),
-                _fk("fk_d_b", "entity.s.b"),
-            ],
+            "entity.s.d",
+            "entity",
+            "d",
+            [_fk("fk_d_a", "entity.s.a"), _fk("fk_d_b", "entity.s.b")],
         ),
-        "source.s.erp.t": _node(
-            "source.s.erp.t", "source", "t", source_name="erp",
-        ),
+        "source.s.erp.t": _node("source.s.erp.t", "source", "t", [], source_name="erp"),
     }
     d = {
         "metadata": {
@@ -109,12 +118,10 @@ def _build_manifest():
 
 
 def _as_id(item):
-    if isinstance(item, str):
-        return item
-    return field(item, "unique_id")
+    return item if isinstance(item, str) else field(item, "unique_id")
 
 
-def test_ac_graph_002_deploy_order():
+def test_ac_graph_002_deploy_order_topological_with_smallest_id_tiebreak():
     manifest = _build_manifest()
     result = dependency_graph.deploy_order(manifest)
     ids = [_as_id(x) for x in result]

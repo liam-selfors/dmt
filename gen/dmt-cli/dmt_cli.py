@@ -1,9 +1,8 @@
-"""dmt CLI: routes `dmt <verb>` to the task component implementing it."""
+"""dmt CLI: routes `dmt <verb>` to the task component implementing that verb."""
 
 import importlib.util
 import os
 import sys
-from pathlib import Path
 
 VERSION = "0.1.0"
 USAGE = "usage: dmt <verb> [args]"
@@ -36,40 +35,42 @@ def verbs():
 
 
 def _default_tool_root():
-    for parent in Path(__file__).resolve().parents:
-        if parent.name == "gen":
-            return str(parent.parent)
+    current = os.path.dirname(os.path.abspath(__file__))
+    while True:
+        if os.path.basename(current) == "gen":
+            return os.path.dirname(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            return parent
+        current = parent
 
 
-def _load_component(tool_root, slug):
+def _load(tool_root, slug):
     module_name = slug.replace("-", "_")
     base = os.path.join(tool_root, "gen", slug)
     flat = os.path.join(base, module_name + ".py")
-    package = os.path.join(base, module_name, "__init__.py")
     if os.path.isfile(flat):
         spec = importlib.util.spec_from_file_location(module_name, flat)
-    elif os.path.isfile(package):
+    else:
+        pkg_dir = os.path.join(base, module_name)
         spec = importlib.util.spec_from_file_location(
             module_name,
-            package,
-            submodule_search_locations=[os.path.dirname(package)],
+            os.path.join(pkg_dir, "__init__.py"),
+            submodule_search_locations=[pkg_dir],
         )
-    else:
-        raise FileNotFoundError("no module %s under %s" % (module_name, base))
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
-    return module.main
+    return module
 
 
 def _print_help():
     print(USAGE)
     for verb, _slug, description in _VERBS:
-        print("  %s %s" % (verb.ljust(12), description))
+        print("  " + verb.ljust(12) + " " + description)
 
 
 def main(argv, *, tool_root=None):
-    argv = list(argv)
     if tool_root is None:
         tool_root = _default_tool_root()
     if not argv or argv[0] == "help":
@@ -77,7 +78,7 @@ def main(argv, *, tool_root=None):
         return 0
     first = argv[0]
     if first in ("--version", "-V"):
-        print("dmt %s" % VERSION)
+        print("dmt " + VERSION)
         return 0
     slug = None
     for verb, verb_slug, _description in _VERBS:
@@ -85,12 +86,12 @@ def main(argv, *, tool_root=None):
             slug = verb_slug
             break
     if slug is None:
-        print("dmt: unknown verb %s" % first, file=sys.stderr)
+        print("dmt: unknown verb " + first, file=sys.stderr)
         print(USAGE, file=sys.stderr)
         return 3
     try:
-        component_main = _load_component(tool_root, slug)
+        module = _load(tool_root, slug)
     except Exception as exc:
-        print("dmt: cannot load %s: %s" % (slug, exc), file=sys.stderr)
+        print("dmt: cannot load " + slug + ": " + str(exc), file=sys.stderr)
         return 3
-    return int(component_main(argv, repo_root=tool_root) or 0)
+    return int(module.main(argv, repo_root=tool_root) or 0)

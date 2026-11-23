@@ -1,23 +1,21 @@
-# hotdocs-criterion: sha256:0620c02946c4f5bf832fbfbd2efadcc68c980b52ee05c9f2c89bc8e8c7a8d897
-"""AC-CLI-003: a component that cannot be loaded makes main print
-"dmt: cannot load <slug>: <reason>" to stderr and return 3."""
-
+# hotdocs-criterion: sha256:7df0553890ce6c5e18e69c167f7121d35428562d6cbb3d823f3f2cbe8cb8ed49
 import dmt_cli
 
 
-def test_ac_cli_003_missing_docs_task_returns_3(tmp_path, monkeypatch, capsys):
+def test_ac_cli_003_missing_component_returns_3_and_reports_cannot_load(tmp_path, monkeypatch, capsys):
     # A tool root that has a gen directory but no gen/docs-task.
-    tool_root = tmp_path / "tool"
-    (tool_root / "gen").mkdir(parents=True)
+    root = tmp_path / "tool"
+    (root / "gen").mkdir(parents=True)
+    assert not (root / "gen" / "docs-task").exists()
 
-    # Run from a fresh, empty working directory so that no repo-root copy
-    # of gen/docs-task can be found either.
-    work = tmp_path / "work"
-    work.mkdir()
-    monkeypatch.chdir(work)
+    # Run from an empty working directory so no repo-root copy of
+    # gen/docs-task can be found either.
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
 
-    rc = dmt_cli.main(["docs", "generate"], tool_root=str(tool_root))
+    code = dmt_cli.main(["docs", "generate"], tool_root=str(root))
 
     captured = capsys.readouterr()
-    assert rc == 3
+    assert code == 3
     assert "dmt: cannot load docs-task" in captured.err

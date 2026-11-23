@@ -1,43 +1,40 @@
-"""dmt init: scaffold a new dmt project directory (standard library only)."""
+"""dmt init: scaffold a new dmt project directory."""
 
 import os
 import re
 import sys
 
-ADAPTER_TYPES = (
-    "snowflake",
-    "bigquery",
-    "redshift",
-    "databricks",
-    "sqlserver",
-    "synapse",
-    "fabric",
-    "postgres",
-    "oracle",
-    "duckdb",
-)
-
-_TSQL_KEYS = ("server", "port", "database", "user", "password", "driver")
-
 ADAPTER_KEYS = {
-    "postgres": ("host", "port", "user", "password", "dbname", "sslmode"),
-    "redshift": ("host", "port", "user", "password", "dbname"),
-    "snowflake": ("account", "user", "password", "role", "warehouse", "database"),
-    "bigquery": ("project", "location", "method", "keyfile"),
-    "databricks": ("host", "http_path", "token", "catalog"),
-    "sqlserver": _TSQL_KEYS,
-    "synapse": _TSQL_KEYS,
-    "fabric": _TSQL_KEYS,
-    "oracle": ("user", "password", "dsn"),
+    "postgres": ["host", "port", "user", "password", "dbname", "sslmode"],
+    "redshift": ["host", "port", "user", "password", "dbname"],
+    "snowflake": ["account", "user", "password", "role", "warehouse", "database"],
+    "bigquery": ["project", "location", "method", "keyfile"],
+    "databricks": ["host", "http_path", "token", "catalog"],
+    "sqlserver": ["server", "port", "database", "user", "password", "driver"],
+    "synapse": ["server", "port", "database", "user", "password", "driver"],
+    "fabric": ["server", "port", "database", "user", "password", "driver"],
+    "oracle": ["user", "password", "dsn"],
+    "duckdb": [],
 }
 
 SECRET_KEYS = ("password", "token", "client_secret", "private_key_passphrase")
 
+NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
 USAGE = "usage: dmt init NAME [--adapter TYPE] [--dir DIR]"
 
-_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
-_EXAMPLE_MODEL = """version: 1
+def _project_yml(name):
+    return (
+        "name: %s\n"
+        'version: "0.1.0"\n'
+        "config-version: 1\n"
+        "profile: %s\n"
+        'model-paths: ["models"]\n'
+    ) % (name, name)
+
+
+EXAMPLE_YML = """version: 1
 entities:
   - name: customer
     description: A customer who places orders.
@@ -45,46 +42,37 @@ entities:
       - name: id
         type: bigint
         primary_key: true
+        description: Surrogate key of the customer.
       - name: email
         type: string(320)
         nullable: false
         unique: true
+        description: Email address of the customer.
       - name: created_at
         type: timestamp_tz
         default: current_timestamp
+        description: When the customer was created.
   - name: orders
     description: An order placed by a customer.
     columns:
       - name: id
         type: bigint
         primary_key: true
+        description: Surrogate key of the order.
       - name: customer_id
         type: bigint
         nullable: false
-        references: ref('customer')
+        references: "ref('customer')"
+        description: The customer who placed the order.
       - name: amount
         type: decimal(12,2)
-        check: "amount >= 0"
-"""
-
-_GITIGNORE = """target/
-dmt_packages/
-*.duckdb
-*.duckdb.wal
+        checks:
+          - "amount >= 0"
+        description: Order amount.
 """
 
 
-def _project_file(name):
-    return (
-        "name: %s\n"
-        'version: "0.1.0"\n'
-        "config-version: 1\n"
-        "profile: %s\n"
-        'model-paths: ["models"]\n' % (name, name)
-    )
-
-
-def _profiles_file(name, adapter):
+def _profiles_yml(name, adapter):
     lines = [
         "%s:" % name,
         "  target: dev",
@@ -106,11 +94,16 @@ def _profiles_file(name, adapter):
     return "\n".join(lines) + "\n"
 
 
-def _readme_file(name):
+GITIGNORE = "target/\ndmt_packages/\n*.duckdb\n*.duckdb.wal\n"
+
+
+def _readme(name):
     return (
         "# %s\n"
         "\n"
         "A dmt project.\n"
+        "\n"
+        "## Commands\n"
         "\n"
         "```\n"
         "dmt debug\n"
@@ -119,72 +112,71 @@ def _readme_file(name):
         "dmt apply\n"
         "dmt test\n"
         "dmt docs generate\n"
-        "```\n" % name
-    )
+        "```\n"
+    ) % name
 
 
 def _files(name, adapter):
     return {
-        "dmt_project.yml": _project_file(name),
-        "models/example.yml": _EXAMPLE_MODEL,
-        "profiles.yml": _profiles_file(name, adapter),
-        ".gitignore": _GITIGNORE,
-        "README.md": _readme_file(name),
+        "dmt_project.yml": _project_yml(name),
+        "models/example.yml": EXAMPLE_YML,
+        "profiles.yml": _profiles_yml(name, adapter),
+        ".gitignore": GITIGNORE,
+        "README.md": _readme(name),
     }
 
 
 def scaffold(name, directory, adapter="duckdb"):
+    os.makedirs(directory, exist_ok=True)
     created = []
-    for rel, content in sorted(_files(name, adapter).items()):
+    for rel, content in _files(name, adapter).items():
         path = os.path.join(directory, *rel.split("/"))
         if os.path.exists(path):
             continue
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        with open(path, "x", encoding="utf-8") as fh:
             fh.write(content)
         created.append(rel)
     return sorted(created)
 
 
-def _usage_error():
-    print(USAGE, file=sys.stderr)
+def _usage():
+    sys.stderr.write(USAGE + "\n")
     return 3
 
 
 def main(argv, *, repo_root=None):
-    args = list(argv)
-    if len(args) < 2:
-        return _usage_error()
-    name = args[1]
-    if not _NAME_RE.match(name):
-        return _usage_error()
-    values = {"--adapter": "duckdb", "--dir": None}
-    rest = args[2:]
+    args = list(argv[1:])
+    name = None
+    opts = {"--adapter": "duckdb", "--dir": None}
     i = 0
-    while i < len(rest):
-        arg = rest[i]
-        if "=" in arg:
-            flag, value = arg.split("=", 1)
-        else:
-            flag, value = arg, None
-            if flag in values:
+    while i < len(args):
+        arg = args[i]
+        if arg.startswith("-"):
+            if "=" in arg:
+                flag, value = arg.split("=", 1)
+            else:
+                flag = arg
+                if i + 1 >= len(args):
+                    return _usage()
                 i += 1
-                if i >= len(rest):
-                    return _usage_error()
-                value = rest[i]
-        if flag not in values:
-            return _usage_error()
-        if not value:
-            return _usage_error()
-        values[flag] = value
+                value = args[i]
+            if flag not in opts:
+                return _usage()
+            opts[flag] = value
+        else:
+            if name is not None:
+                return _usage()
+            name = arg
         i += 1
-    adapter = values["--adapter"]
-    if adapter not in ADAPTER_TYPES:
-        return _usage_error()
-    directory = values["--dir"]
+    if name is None or not NAME_RE.match(name):
+        return _usage()
+    adapter = opts["--adapter"]
+    if adapter not in ADAPTER_KEYS:
+        return _usage()
+    directory = opts["--dir"]
     if directory is None:
         directory = os.path.join(".", name)
-
     created = scaffold(name, directory, adapter)
     for rel in sorted(_files(name, adapter)):
         if rel in created:

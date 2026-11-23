@@ -1,28 +1,22 @@
-# hotdocs-criterion: sha256:c7ed08e06c3e50ad41dffb83ddd7c3cda84d937e5fde8e3cae4a18ef9aa36e3c
+# hotdocs-criterion: sha256:234ce46d047d416b3ad63e6ea4341b38ba573e7ee0907b4daedaa4f623ea36de
 import importlib.util
+import os
 import re
 import shutil
 import sys
+import tempfile
 import threading
 from pathlib import Path
-
-import pytest
 
 import erd_exporters
 
 
-def load_module(path, module_name):
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
-
+NODE_ID = "entity.shop.orders"
 
 GRAPH = {
     "nodes": [
         {
-            "id": "entity.shop.orders",
+            "id": NODE_ID,
             "name": "orders",
             "schema": "core",
             "database": None,
@@ -58,103 +52,104 @@ GRAPH = {
 LAYOUT = {
     "direction": "LR",
     "column_mode": "keys",
-    "positions": {
-        "entity.shop.orders": {"x": 0, "y": 0, "w": 240, "h": 54, "layer": 0}
-    },
+    "positions": {NODE_ID: {"x": 0, "y": 0, "w": 240, "h": 54, "layer": 0}},
     "routes": {},
     "width": 240,
     "height": 54,
 }
 
 
-def _svg_width(svg):
-    m = re.search(r"<svg\b[^>]*?\swidth=\"([^\"]*)\"", svg)
-    assert m is not None, svg
-    return m.group(1)
+def load_module(path, module_name):
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
-@pytest.fixture
-def repo(tmp_path):
-    root = tmp_path / "repo"
-    pkg = root / "gen" / "erd-layout"
-    pkg.mkdir(parents=True)
-    calls = root / "calls.txt"
-    src = (
-        "def layout(graph, *, column_mode=\"keys\", direction=\"LR\"):\n"
-        "    with open(" + repr(str(calls)) + ", \"a\") as f:\n"
+def write_fake_layout(repo, calls_path):
+    target = repo / "gen" / "erd-layout"
+    target.mkdir(parents=True)
+    source = (
+        "def layout(graph, *, direction=\"LR\", column_mode=\"keys\"):\n"
+        "    with open(" + repr(str(calls_path)) + ", \"a\") as f:\n"
         "        f.write(column_mode + \"\\n\")\n"
         "    return " + repr(LAYOUT) + "\n"
         "\n"
         "\n"
         "def node_size(node, column_mode):\n"
-        "    return (240, 54)\n"
+        "    return (240, 36)\n"
     )
-    (pkg / "erd_layout.py").write_text(src)
-    return root
+    (target / "erd_layout.py").write_text(source)
 
 
-@pytest.fixture
-def empty(tmp_path):
-    d = tmp_path / "empty"
-    d.mkdir()
-    return d
+def read_calls(calls_path):
+    if not calls_path.exists():
+        return []
+    return [line for line in calls_path.read_text().splitlines() if line != ""]
 
 
-def _read_calls(repo):
-    p = repo / "calls.txt"
-    return p.read_text() if p.exists() else ""
+def svg_width(svg):
+    first = svg.split("\n", 1)[0]
+    m = re.search(r'\bwidth="([^"]*)"', first)
+    assert m is not None, first
+    return m.group(1)
 
 
-def test_ac_erdx_005_uses_fake_layout_for_svg(repo):
-    out = erd_exporters.export(GRAPH, "svg", column_mode="keys", repo_root=str(repo))
-    assert isinstance(out, str)
-    assert _read_calls(repo).splitlines() == ["keys"]
-    assert _svg_width(out) == "280"
+def test_ac_erdx_005(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    calls_path = repo / "calls.txt"
+    write_fake_layout(repo, calls_path)
 
-
-def test_ac_erdx_005_given_layout_and_non_svg_do_not_load(repo, empty):
-    erd_exporters.export(GRAPH, "svg", column_mode="keys", repo_root=str(repo))
-    before = _read_calls(repo)
-
-    svg = erd_exporters.export(GRAPH, "svg", layout=LAYOUT, repo_root=str(repo))
-    mermaid = erd_exporters.export(GRAPH, "mermaid", repo_root=str(empty))
-
-    assert _read_calls(repo) == before
+    # Scenario 1: svg without layout loads erd-layout from repo_root
+    svg = erd_exporters.export(GRAPH, "svg", column_mode="keys", repo_root=str(repo))
     assert isinstance(svg, str)
-    assert isinstance(mermaid, str)
+    assert read_calls(calls_path) == ["keys"]
+    assert svg_width(svg) == "280"
 
+    # Scenario 2: given layout, or non-svg format, never loads erd-layout
+    before = calls_path.read_text()
+    out_svg = erd_exporters.export(GRAPH, "svg", layout=LAYOUT, repo_root=str(repo))
+    out_mermaid = erd_exporters.export(GRAPH, "mermaid", repo_root=str(empty))
+    assert calls_path.read_text() == before
+    assert isinstance(out_svg, str)
+    assert isinstance(out_mermaid, str)
 
-def test_ac_erdx_005_missing_erd_layout_raises_import_error(tmp_path_factory, empty):
-    src_file = Path(erd_exporters.__file__).resolve()
-    isolated_dir = tmp_path_factory.mktemp("isolated_exporters")
-    assert not any(p.name == "gen" for p in isolated_dir.resolve().parents)
-    assert not any(p.name == "gen" for p in empty.resolve().parents)
-    copied = isolated_dir / "erd_exporters.py"
-    shutil.copyfile(str(src_file), str(copied))
-
-    module_name = "erd_exporters_isolated_ac_erdx_005"
-    saved = sys.modules.get(module_name)
+    # Scenario 3: isolated copy with no gen ancestor raises ImportError
+    isolated = Path(tempfile.mkdtemp()).resolve()
     try:
-        module = load_module(str(copied), module_name)
+        assert all(p.name != "gen" for p in [isolated] + list(isolated.parents))
+        copy_path = isolated / "erd_exporters.py"
+        shutil.copyfile(erd_exporters.__file__, copy_path)
+
+        saved = sys.modules.get("erd_exporters")
+        try:
+            isolated_mod = load_module(str(copy_path), "erd_exporters")
+        finally:
+            if saved is not None:
+                sys.modules["erd_exporters"] = saved
+            else:
+                sys.modules.pop("erd_exporters", None)
 
         result = {}
 
         def run():
             try:
-                result["value"] = module.export(GRAPH, "svg", repo_root=str(empty))
+                isolated_mod.export(GRAPH, "svg", repo_root=str(empty))
+                result["value"] = "returned"
             except BaseException as exc:  # noqa: BLE001
                 result["exc"] = exc
 
-        t = threading.Thread(target=run, daemon=True)
-        t.start()
-        t.join(10)
-        assert not t.is_alive(), "export did not return within 10 seconds"
-        assert "exc" in result, "expected ImportError, got " + repr(result.get("value"))
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(timeout=10)
+        assert not thread.is_alive(), "export did not finish within 10 seconds"
+        assert "exc" in result, "export returned instead of raising ImportError"
         exc = result["exc"]
         assert isinstance(exc, ImportError), repr(exc)
         assert "erd-layout" in str(exc)
     finally:
-        if saved is None:
-            sys.modules.pop(module_name, None)
-        else:
-            sys.modules[module_name] = saved
+        shutil.rmtree(isolated, ignore_errors=True)

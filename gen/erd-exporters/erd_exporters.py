@@ -6,23 +6,18 @@ import re
 import sys
 
 _FORMATS = ["dbml", "dot", "mermaid", "plantuml", "svg"]
-
-_RIGHT = {
-    ("many_to_one", True): "o{",
-    ("many_to_one", False): "|{",
-    ("one_to_one", True): "o|",
-    ("one_to_one", False): "||",
-}
+_DEP_SLUG = "erd-layout"
+_DEP_MODULE = "erd_layout"
 
 
 def formats():
     return list(_FORMATS)
 
 
-def _get(obj, key):
+def _get(obj, key, default=None):
     if isinstance(obj, dict):
-        return obj[key]
-    return getattr(obj, key)
+        return obj.get(key, default)
+    return getattr(obj, key, default)
 
 
 def _xml(text):
@@ -43,237 +38,250 @@ def _puml(text):
     return str(text).replace('"', "")
 
 
-def _shown(node, column_mode):
-    cols = node["columns"]
-    if column_mode == "none":
-        return []
+def _mermaid_type(text):
+    return re.sub(r"[^A-Za-z0-9]+", "_", str(text)).rstrip("_")
+
+
+def _shown_columns(node, column_mode):
+    columns = node.get("columns") or []
+    if column_mode == "all":
+        return list(columns)
     if column_mode == "keys":
-        return [c for c in cols if c["pk"] or c["fk"] or c["unique"]]
-    return list(cols)
+        return [c for c in columns if c.get("pk") or c.get("fk") or c.get("unique")]
+    return []
 
 
 def _visible(graph):
-    nodes = [n for n in graph["nodes"] if n["change"] != "dropped"]
-    by_id = {n["id"]: n for n in nodes}
-    edges = [
-        e for e in graph["edges"] if e["source"] in by_id and e["target"] in by_id
+    nodes = graph.get("nodes") or []
+    dropped = {n.get("id") for n in nodes if n.get("change") == "dropped"}
+    kept_nodes = [n for n in nodes if n.get("change") != "dropped"]
+    kept_edges = [
+        e
+        for e in (graph.get("edges") or [])
+        if e.get("source") not in dropped and e.get("target") not in dropped
     ]
-    return nodes, edges, by_id
+    return kept_nodes, kept_edges
 
 
-def _right(edge):
-    return _RIGHT[(edge["cardinality"], bool(edge["optional"]))]
+def _cardinality(edge):
+    optional = bool(edge.get("optional"))
+    if edge.get("cardinality") == "one_to_one":
+        return "o|" if optional else "||"
+    return "o{" if optional else "|{"
 
 
-def _mermaid_type(text):
-    return re.sub(r"[^0-9A-Za-z]+", "_", str(text)).rstrip("_")
-
-
-def _mermaid(graph, column_mode):
-    nodes, edges, by_id = _visible(graph)
+def _mermaid(nodes, edges, by_id, column_mode):
     lines = ["erDiagram"]
-    for n in nodes:
-        lines.append("  %s {" % n["name"])
-        for c in _shown(n, column_mode):
-            line = "    %s %s" % (_mermaid_type(c["type"]), c["name"])
-            if c["pk"]:
+    for node in nodes:
+        lines.append("  %s {" % node.get("name"))
+        for col in _shown_columns(node, column_mode):
+            line = "    %s %s" % (_mermaid_type(col.get("type")), col.get("name"))
+            if col.get("pk"):
                 line += " PK"
-            if c["fk"]:
+            if col.get("fk"):
                 line += " FK"
-            if c["unique"]:
+            if col.get("unique"):
                 line += " UK"
             lines.append(line)
         lines.append("  }")
-    for e in edges:
+    for edge in edges:
         lines.append(
             '  %s ||--%s %s : "%s"'
-            % (by_id[e["target"]]["name"], _right(e), by_id[e["source"]]["name"], e["name"])
+            % (
+                by_id[edge.get("target")].get("name"),
+                _cardinality(edge),
+                by_id[edge.get("source")].get("name"),
+                edge.get("name"),
+            )
         )
-    return "\n".join(lines) + "\n"
+    return lines
 
 
 def _dbml_cols(cols):
     if len(cols) == 1:
         return cols[0]
-    return "(" + ", ".join(cols) + ")"
+    return "(%s)" % ", ".join(cols)
 
 
-def _dbml(graph, column_mode):
-    nodes, edges, by_id = _visible(graph)
+def _dbml(nodes, edges, by_id, column_mode):
     lines = []
-    for i, n in enumerate(nodes):
-        if i:
+    for i, node in enumerate(nodes):
+        if i > 0:
             lines.append("")
-        lines.append("Table %s.%s {" % (n["schema"], n["name"]))
-        for c in _shown(n, column_mode):
+        lines.append("Table %s.%s {" % (node.get("schema"), node.get("name")))
+        for col in _shown_columns(node, column_mode):
             settings = []
-            if c["pk"]:
+            if col.get("pk"):
                 settings.append("pk")
-            if not c["nullable"]:
+            if not col.get("nullable"):
                 settings.append("not null")
-            if c["unique"]:
+            if col.get("unique"):
                 settings.append("unique")
-            if c["description"]:
-                settings.append("note: '%s'" % _dbml_note(c["description"]))
-            line = '  %s "%s"' % (c["name"], c["type"])
+            if col.get("description"):
+                settings.append("note: '%s'" % _dbml_note(col.get("description")))
+            line = '  %s "%s"' % (col.get("name"), col.get("type"))
             if settings:
-                line += " [" + ", ".join(settings) + "]"
+                line += " [%s]" % ", ".join(settings)
             lines.append(line)
-        if n["description"]:
-            lines.append("  Note: '%s'" % _dbml_note(n["description"]))
+        if node.get("description"):
+            lines.append("  Note: '%s'" % _dbml_note(node.get("description")))
         lines.append("}")
-    for e in edges:
-        s = by_id[e["source"]]
-        t = by_id[e["target"]]
+    for edge in edges:
+        src = by_id[edge.get("source")]
+        tgt = by_id[edge.get("target")]
         lines.append(
             "Ref %s: %s.%s.%s > %s.%s.%s"
             % (
-                e["name"],
-                s["schema"],
-                s["name"],
-                _dbml_cols(e["columns"]),
-                t["schema"],
-                t["name"],
-                _dbml_cols(e["referenced_columns"]),
+                edge.get("name"),
+                src.get("schema"),
+                src.get("name"),
+                _dbml_cols(list(edge.get("columns") or [])),
+                tgt.get("schema"),
+                tgt.get("name"),
+                _dbml_cols(list(edge.get("referenced_columns") or [])),
             )
         )
-    return "\n".join(lines) + "\n"
+    return lines
 
 
-def _safe_id(name):
-    return re.sub(r"[^0-9A-Za-z_]", "_", str(name))
+def _puml_id(name):
+    return re.sub(r"[^A-Za-z0-9_]", "_", str(name))
 
 
-def _plantuml(graph, column_mode):
-    nodes, edges, by_id = _visible(graph)
+def _plantuml(nodes, edges, by_id, column_mode):
     lines = ["@startuml", "hide circle"]
-    for n in nodes:
-        lines.append('entity "%s" as %s {' % (_puml(n["name"]), _safe_id(n["name"])))
-        shown = _shown(n, column_mode)
-        for c in shown:
-            if c["pk"]:
-                lines.append("  * %s : %s <<PK>>" % (_puml(c["name"]), _puml(c["type"])))
+    for node in nodes:
+        lines.append(
+            'entity "%s" as %s {' % (_puml(node.get("name")), _puml_id(node.get("name")))
+        )
+        shown = _shown_columns(node, column_mode)
+        for col in shown:
+            if col.get("pk"):
+                lines.append(
+                    "  * %s : %s <<PK>>" % (_puml(col.get("name")), _puml(col.get("type")))
+                )
         lines.append("  --")
-        for c in shown:
-            if c["pk"]:
+        for col in shown:
+            if col.get("pk"):
                 continue
-            prefix = "    " if c["nullable"] else "  * "
-            line = prefix + "%s : %s" % (_puml(c["name"]), _puml(c["type"]))
-            if c["fk"]:
+            prefix = "    " if col.get("nullable") else "  * "
+            line = "%s%s : %s" % (prefix, _puml(col.get("name")), _puml(col.get("type")))
+            if col.get("fk"):
                 line += " <<FK>>"
             lines.append(line)
         lines.append("}")
-    for e in edges:
+    for edge in edges:
         lines.append(
             "%s ||..%s %s"
             % (
-                _safe_id(by_id[e["target"]]["name"]),
-                _right(e),
-                _safe_id(by_id[e["source"]]["name"]),
+                _puml_id(by_id[edge.get("target")].get("name")),
+                _cardinality(edge),
+                _puml_id(by_id[edge.get("source")].get("name")),
             )
         )
     lines.append("@enduml")
-    return "\n".join(lines) + "\n"
+    return lines
 
 
-def _dot(graph, column_mode):
-    nodes, edges, _ = _visible(graph)
+def _dot(nodes, edges, by_id, column_mode):
     lines = ["digraph erd {", "rankdir=LR; node [shape=plaintext];"]
-    for n in nodes:
+    for node in nodes:
         label = '<table border="0" cellborder="1" cellspacing="0">'
-        label += "<tr><td><b>%s</b></td></tr>" % _xml(n["name"])
-        if n["description"]:
-            label += "<tr><td><i>%s</i></td></tr>" % _xml(n["description"])
-        for c in _shown(n, column_mode):
-            label += "<tr><td>%s %s</td></tr>" % (_xml(c["name"]), _xml(c["type"]))
+        label += "<tr><td><b>%s</b></td></tr>" % _xml(node.get("name"))
+        if node.get("description"):
+            label += "<tr><td><i>%s</i></td></tr>" % _xml(node.get("description"))
+        for col in _shown_columns(node, column_mode):
+            label += "<tr><td>%s %s</td></tr>" % (_xml(col.get("name")), _xml(col.get("type")))
         label += "</table>"
-        lines.append('"%s" [label=<%s>];' % (_xml(n["id"]), label))
-    for e in edges:
+        lines.append('"%s" [label=<%s>];' % (node.get("id"), label))
+    for edge in edges:
         lines.append(
             '"%s" -> "%s" [label="%s"];'
-            % (_xml(e["source"]), _xml(e["target"]), _xml(e["name"]))
+            % (edge.get("source"), edge.get("target"), _xml(edge.get("name")))
         )
     lines.append("}")
-    return "\n".join(lines) + "\n"
-
-
-def _sign(v):
-    return (v > 0) - (v < 0)
+    return lines
 
 
 def _tool_root():
-    path = os.path.dirname(os.path.abspath(__file__))
+    current = os.path.dirname(os.path.abspath(__file__))
     while True:
-        if os.path.basename(path) == "gen":
-            return os.path.dirname(path)
-        parent = os.path.dirname(path)
-        if parent == path:
+        if os.path.basename(current) == "gen":
+            return os.path.dirname(current)
+        parent = os.path.dirname(current)
+        if parent == current:
             return None
-        path = parent
+        current = parent
 
 
-def _load_layout(repo_root):
-    candidates = []
+def _load_layout_module(repo_root):
+    candidate = None
     if repo_root is not None:
-        candidates.append(os.path.join(repo_root, "gen", "erd-layout"))
-    root = _tool_root()
-    if root is not None:
-        candidates.append(os.path.join(root, "gen", "erd-layout"))
-    for d in candidates:
-        if os.path.isdir(d):
-            flat = os.path.join(d, "erd_layout.py")
-            if os.path.isfile(flat):
-                spec = importlib.util.spec_from_file_location("erd_layout", flat)
-            else:
-                pkg = os.path.join(d, "erd_layout")
-                spec = importlib.util.spec_from_file_location(
-                    "erd_layout",
-                    os.path.join(pkg, "__init__.py"),
-                    submodule_search_locations=[pkg],
-                )
-            module = importlib.util.module_from_spec(spec)
-            sys.modules["erd_layout"] = module
-            spec.loader.exec_module(module)
-            return module
-    raise ImportError("cannot locate dependency erd-layout")
+        path = os.path.join(repo_root, "gen", _DEP_SLUG)
+        if os.path.isdir(path):
+            candidate = path
+    if candidate is None:
+        root = _tool_root()
+        if root is not None:
+            path = os.path.join(root, "gen", _DEP_SLUG)
+            if os.path.isdir(path):
+                candidate = path
+    if candidate is None:
+        raise ImportError("cannot locate dependency %s" % _DEP_SLUG)
+    package_init = os.path.join(candidate, _DEP_MODULE, "__init__.py")
+    if os.path.isfile(package_init):
+        spec = importlib.util.spec_from_file_location(
+            _DEP_MODULE,
+            package_init,
+            submodule_search_locations=[os.path.dirname(package_init)],
+        )
+    else:
+        spec = importlib.util.spec_from_file_location(
+            _DEP_MODULE, os.path.join(candidate, _DEP_MODULE + ".py")
+        )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[_DEP_MODULE] = module
+    spec.loader.exec_module(module)
+    return module
 
 
-def _svg(graph, column_mode, layout, repo_root):
-    if layout is None:
-        mod = _load_layout(repo_root)
-        layout = mod.layout(graph, column_mode=column_mode)
-    nodes, edges, _ = _visible(graph)
+def _sign(value):
+    return (value > 0) - (value < 0)
+
+
+def _svg(nodes, edges, column_mode, layout):
     positions = _get(layout, "positions")
     routes = _get(layout, "routes")
-    W = int(_get(layout, "width")) + 40
-    H = int(_get(layout, "height")) + 40
+    width = int(_get(layout, "width")) + 40
+    height = int(_get(layout, "height")) + 40
     lines = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">'
-        % (W, H, W, H),
+        % (width, height, width, height),
         "<style>rect{fill:#fff;stroke:#333}text{font:12px sans-serif}"
         ".edge,.crowsfoot,.bar{fill:none;stroke:#555}</style>",
     ]
-    for n in nodes:
-        pos = _get(positions, n["id"])
-        X = int(_get(pos, "x")) + 20
-        Y = int(_get(pos, "y")) + 20
+    for node in nodes:
+        pos = _get(positions, node.get("id"))
+        x = int(_get(pos, "x")) + 20
+        y = int(_get(pos, "y")) + 20
         w = int(_get(pos, "w"))
         h = int(_get(pos, "h"))
-        lines.append('<g class="node" data-id="%s">' % _xml(n["id"]))
-        if n["description"]:
-            lines.append("<title>%s</title>" % _xml(n["description"]))
-        lines.append('<rect x="%d" y="%d" width="%d" height="%d"/>' % (X, Y, w, h))
-        lines.append('<text x="%d" y="%d">%s</text>' % (X + 8, Y + 20, _xml(n["name"])))
-        for i, c in enumerate(_shown(n, column_mode)):
+        lines.append('<g class="node" data-id="%s">' % _xml(node.get("id")))
+        if node.get("description"):
+            lines.append("<title>%s</title>" % _xml(node.get("description")))
+        lines.append('<rect x="%d" y="%d" width="%d" height="%d"/>' % (x, y, w, h))
+        lines.append('<text x="%d" y="%d">%s</text>' % (x + 8, y + 20, _xml(node.get("name"))))
+        for i, col in enumerate(_shown_columns(node, column_mode)):
             lines.append(
                 '<text x="%d" y="%d">%s %s</text>'
-                % (X + 8, Y + 42 + 18 * i, _xml(c["name"]), _xml(c["type"]))
+                % (x + 8, y + 42 + 18 * i, _xml(col.get("name")), _xml(col.get("type")))
             )
         lines.append("</g>")
-    for e in edges:
-        pts = [(int(p[0]) + 20, int(p[1]) + 20) for p in _get(routes, e["id"])]
+    for edge in edges:
+        route = _get(routes, edge.get("id"))
+        pts = [(int(p[0]) + 20, int(p[1]) + 20) for p in route]
         d = "M %d %d" % pts[0] + "".join(" L %d %d" % p for p in pts[1:])
-        lines.append('<path class="edge" data-id="%s" d="%s"/>' % (_xml(e["id"]), d))
+        lines.append('<path class="edge" data-id="%s" d="%s"/>' % (_xml(edge.get("id")), d))
         x0, y0 = pts[0]
         dx = _sign(pts[1][0] - x0)
         dy = _sign(pts[1][1] - y0)
@@ -297,18 +305,25 @@ def _svg(graph, column_mode, layout, repo_root):
             % (mx - 6 * by, my - 6 * bx, mx + 6 * by, my + 6 * bx)
         )
     lines.append("</svg>")
-    return "\n".join(lines) + "\n"
+    return lines
 
 
 def export(graph, fmt, *, column_mode="all", layout=None, repo_root=None):
+    if fmt not in _FORMATS:
+        raise ValueError("unknown format: %r" % (fmt,))
+    nodes, edges = _visible(graph)
+    by_id = {n.get("id"): n for n in nodes}
     if fmt == "mermaid":
-        return _mermaid(graph, column_mode)
-    if fmt == "dbml":
-        return _dbml(graph, column_mode)
-    if fmt == "plantuml":
-        return _plantuml(graph, column_mode)
-    if fmt == "dot":
-        return _dot(graph, column_mode)
-    if fmt == "svg":
-        return _svg(graph, column_mode, layout, repo_root)
-    raise ValueError("unknown format: %r" % (fmt,))
+        lines = _mermaid(nodes, edges, by_id, column_mode)
+    elif fmt == "dbml":
+        lines = _dbml(nodes, edges, by_id, column_mode)
+    elif fmt == "plantuml":
+        lines = _plantuml(nodes, edges, by_id, column_mode)
+    elif fmt == "dot":
+        lines = _dot(nodes, edges, by_id, column_mode)
+    else:
+        if layout is None:
+            module = _load_layout_module(repo_root)
+            layout = module.layout(graph, column_mode=column_mode)
+        lines = _svg(nodes, edges, column_mode, layout)
+    return "\n".join(lines) + "\n"

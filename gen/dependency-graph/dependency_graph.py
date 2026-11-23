@@ -1,9 +1,7 @@
-"""Dependency graph over a dmt manifest.
+"""Dependency graph over a manifest: parents, children, deploy order,
+cyclic foreign keys and bounded neighbourhoods.
 
-Each node depends on the nodes its foreign keys reference. Provides
-parents/children, a parents-first deploy order tolerant of foreign key
-cycles, cyclic foreign key detection and bounded neighbourhoods.
-Standard library only; all algorithms are iterative.
+Standard library only; pure functions; iterative algorithms.
 """
 
 import heapq
@@ -23,36 +21,49 @@ class GraphError(ValueError):
     """Raised for a unique id that is not a node of the manifest."""
 
 
-def _forward(manifest):
-    """Map each node id to the sorted unique ids it has an edge to."""
-    nodes = manifest.nodes
-    adj = {}
+def _nodes(manifest):
+    return manifest.nodes
+
+
+def _edges(manifest):
+    """Map each node id to the sorted distinct ids it has an edge to."""
+    nodes = _nodes(manifest)
+    out = {}
     for uid, node in nodes.items():
         targets = set()
         for fk in node.foreign_keys:
             ref = fk.ref_unique_id
             if ref in nodes and ref != uid:
                 targets.add(ref)
-        adj[uid] = sorted(targets)
-    return adj
+        out[uid] = sorted(targets)
+    return out
 
 
-def _backward(forward):
-    """Map each node id to the sorted unique ids with an edge to it."""
-    back = {uid: [] for uid in forward}
-    for uid in sorted(forward):
-        for ref in forward[uid]:
-            back[ref].append(uid)
-    return back
+def _reverse(edges):
+    rev = {uid: [] for uid in edges}
+    for uid in sorted(edges):
+        for target in edges[uid]:
+            rev[target].append(uid)
+    return rev
 
 
 def _check(manifest, unique_id):
-    if unique_id not in manifest.nodes:
-        raise GraphError("unknown node: %s" % unique_id)
+    if unique_id not in _nodes(manifest):
+        raise GraphError("unknown unique id: %s" % unique_id)
 
 
-def _components(vertices, adj):
-    """Iterative Tarjan SCC. Returns a dict vertex -> component index."""
+def parents(manifest, unique_id):
+    _check(manifest, unique_id)
+    return list(_edges(manifest)[unique_id])
+
+
+def children(manifest, unique_id):
+    _check(manifest, unique_id)
+    return sorted(_reverse(_edges(manifest))[unique_id])
+
+
+def _scc(edges):
+    """Iterative Tarjan. Returns a dict mapping node id to component index."""
     index = {}
     low = {}
     on_stack = set()
@@ -60,16 +71,16 @@ def _components(vertices, adj):
     comp = {}
     counter = 0
     comp_count = 0
-    for root in vertices:
+    for root in sorted(edges):
         if root in index:
             continue
         index[root] = low[root] = counter
         counter += 1
         stack.append(root)
         on_stack.add(root)
-        work = [(root, iter(adj[root]))]
+        work = [(root, iter(edges[root]))]
         while work:
-            node, it = work[-1]
+            v, it = work[-1]
             advanced = False
             for w in it:
                 if w not in index:
@@ -77,82 +88,84 @@ def _components(vertices, adj):
                     counter += 1
                     stack.append(w)
                     on_stack.add(w)
-                    work.append((w, iter(adj[w])))
+                    work.append((w, iter(edges[w])))
                     advanced = True
                     break
-                if w in on_stack:
-                    low[node] = min(low[node], index[w])
+                if w in on_stack and index[w] < low[v]:
+                    low[v] = index[w]
             if advanced:
                 continue
             work.pop()
             if work:
                 parent = work[-1][0]
-                low[parent] = min(low[parent], low[node])
-            if low[node] == index[node]:
+                if low[v] < low[parent]:
+                    low[parent] = low[v]
+            if low[v] == index[v]:
                 while True:
                     w = stack.pop()
                     on_stack.discard(w)
                     comp[w] = comp_count
-                    if w == node:
+                    if w == v:
                         break
                 comp_count += 1
     return comp
 
 
-def parents(manifest, unique_id):
-    _check(manifest, unique_id)
-    return list(_forward(manifest)[unique_id])
-
-
-def children(manifest, unique_id):
-    _check(manifest, unique_id)
-    return list(_backward(_forward(manifest))[unique_id])
-
-
 def deploy_order(manifest):
-    full = _forward(manifest)
-    entities = sorted(
-        uid for uid, node in manifest.nodes.items()
-        if node.resource_type == "entity"
-    )
-    entity_set = set(entities)
-    adj = {uid: [r for r in full[uid] if r in entity_set] for uid in entities}
-    comp = _components(entities, adj)
+    nodes = _nodes(manifest)
+    all_edges = _edges(manifest)
+    entities = {uid for uid, n in nodes.items() if n.resource_type == "entity"}
+    edges = {
+        uid: [t for t in all_edges[uid] if t in entities] for uid in entities
+    }
+    comp = _scc(edges)
 
     members = {}
-    for uid in entities:
+    for uid in sorted(entities):
         members.setdefault(comp[uid], []).append(uid)
 
-    pending = {cid: 0 for cid in members}
-    dependents = {cid: [] for cid in members}
-    for cid, mem in members.items():
-        prereqs = set()
-        for uid in mem:
-            for ref in adj[uid]:
-                rc = comp[ref]
-                if rc != cid:
-                    prereqs.add(rc)
-        pending[cid] = len(prereqs)
-        for rc in prereqs:
-            dependents[rc].append(cid)
+    deps = {c: set() for c in members}
+    dependents = {c: set() for c in members}
+    for uid in entities:
+        cu = comp[uid]
+        for t in edges[uid]:
+            ct = comp[t]
+            if ct != cu:
+                deps[cu].add(ct)
+                dependents[ct].add(cu)
 
-    heap = [(mem[0], cid) for cid, mem in members.items() if pending[cid] == 0]
-    heapq.heapify(heap)
+    remaining = {c: len(deps[c]) for c in members}
+    ready_cycles = []
+    ready_single = []
+
+    def push(c):
+        entry = (members[c][0], c)
+        if len(members[c]) > 1:
+            heapq.heappush(ready_cycles, entry)
+        else:
+            heapq.heappush(ready_single, entry)
+
+    for c in members:
+        if remaining[c] == 0:
+            push(c)
+
     order = []
-    while heap:
-        _, cid = heapq.heappop(heap)
-        order.extend(members[cid])
-        for dc in dependents[cid]:
-            pending[dc] -= 1
-            if pending[dc] == 0:
-                heapq.heappush(heap, (members[dc][0], dc))
+    while ready_cycles or ready_single:
+        if ready_cycles:
+            _, c = heapq.heappop(ready_cycles)
+        else:
+            _, c = heapq.heappop(ready_single)
+        order.extend(members[c])
+        for d in dependents[c]:
+            remaining[d] -= 1
+            if remaining[d] == 0:
+                push(d)
     return order
 
 
 def cyclic_foreign_keys(manifest):
-    nodes = manifest.nodes
-    adj = _forward(manifest)
-    comp = _components(sorted(adj), adj)
+    nodes = _nodes(manifest)
+    comp = _scc(_edges(manifest))
     result = []
     for uid, node in nodes.items():
         for fk in node.foreign_keys:
@@ -162,26 +175,27 @@ def cyclic_foreign_keys(manifest):
     return sorted(result)
 
 
-def _reach(starts, adj, limit, seen):
+def _reach(adjacency, starts, limit, seen):
     frontier = deque((s, 0) for s in starts)
     visited = set(starts)
     while frontier:
-        node, depth = frontier.popleft()
+        v, depth = frontier.popleft()
         if limit is not None and depth >= limit:
             continue
-        for nxt in adj[node]:
-            if nxt not in visited:
-                visited.add(nxt)
-                seen.add(nxt)
-                frontier.append((nxt, depth + 1))
+        for w in adjacency[v]:
+            if w not in visited:
+                visited.add(w)
+                seen.add(w)
+                frontier.append((w, depth + 1))
 
 
 def neighborhood(manifest, unique_ids, *, up=0, down=0):
     for uid in unique_ids:
         _check(manifest, uid)
-    forward = _forward(manifest)
-    backward = _backward(forward)
-    seen = set(unique_ids)
-    _reach(unique_ids, forward, up, seen)
-    _reach(unique_ids, backward, down, seen)
+    edges = _edges(manifest)
+    rev = _reverse(edges)
+    starts = list(dict.fromkeys(unique_ids))
+    seen = set(starts)
+    _reach(edges, starts, up, seen)
+    _reach(rev, starts, down, seen)
     return sorted(seen)

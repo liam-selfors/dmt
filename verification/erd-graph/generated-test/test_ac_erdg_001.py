@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:17a7dafbad729d39e8437040e82643dd8c7f7d438696261781b7aab20b0fe4a9
+# hotdocs-criterion: sha256:86f6c0eb253916f3ea62c4bec64f7fb9c5668396c899ef278aba52b082507bac
 import importlib.util
 import sys
 from pathlib import Path
@@ -23,10 +23,10 @@ def _load_manifest_types():
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    return load_module(str(path), "manifest_types")
+    return load_module(path, "manifest_types")
 
 
-def _column(name, type_="bigint", nullable=False):
+def _column(name, type_, nullable):
     return {
         "name": name,
         "type": type_,
@@ -60,9 +60,8 @@ def _fk(name, columns, ref_unique_id, referenced_columns):
     }
 
 
-def _node(unique_id, resource_type, name, schema, columns, primary_key,
-          unique_keys=None, foreign_keys=None, subject_area=None,
-          source_name=None, path="models/model.yml"):
+def _node(unique_id, resource_type, name, schema, source_name, subject_area,
+          columns, primary_key, unique_keys, foreign_keys, path):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -78,8 +77,8 @@ def _node(unique_id, resource_type, name, schema, columns, primary_key,
         "meta": {},
         "columns": columns,
         "primary_key": primary_key,
-        "unique_keys": unique_keys or [],
-        "foreign_keys": foreign_keys or [],
+        "unique_keys": unique_keys,
+        "foreign_keys": foreign_keys,
         "checks": [],
         "indexes": [],
         "physical": {},
@@ -95,28 +94,33 @@ def _build_manifest(mt):
     orders_id = "entity.shop.orders"
     nodes = {
         regions_id: _node(
-            regions_id, "source", "regions", "erp",
-            [_column("region_id")],
-            _key("pk_regions", ["region_id"]),
-            source_name="erp",
-            path="models/sources.yml",
+            regions_id, "source", "regions", "erp", "erp", None,
+            [_column("region_id", "bigint", False)],
+            _key("pk_regions", ["region_id"]), [], [],
+            "models/sources.yml",
         ),
         customer_id: _node(
-            customer_id, "entity", "customer", "core",
-            [_column("id"), _column("email", "text"), _column("region_id")],
+            customer_id, "entity", "customer", "core", None, "crm",
+            [
+                _column("id", "bigint", False),
+                _column("email", "text", True),
+                _column("region_id", "bigint", True),
+            ],
             _key("pk_customer", ["id"]),
-            unique_keys=[_key("uq_customer_email", ["email"])],
-            foreign_keys=[_fk("fk_customer_region", ["region_id"], regions_id, ["region_id"])],
-            subject_area="crm",
-            path="models/customer.yml",
+            [_key("uq_customer_email", ["email"])],
+            [_fk("fk_customer_region", ["region_id"], regions_id, ["region_id"])],
+            "models/customer.yml",
         ),
         orders_id: _node(
-            orders_id, "entity", "orders", "core",
-            [_column("id"), _column("customer_id")],
+            orders_id, "entity", "orders", "core", None, "sales",
+            [
+                _column("id", "bigint", False),
+                _column("customer_id", "bigint", False),
+            ],
             _key("pk_orders", ["id"]),
-            foreign_keys=[_fk("fk_orders_customer", ["customer_id"], customer_id, ["id"])],
-            subject_area="sales",
-            path="models/orders.yml",
+            [],
+            [_fk("fk_orders_customer", ["customer_id"], customer_id, ["id"])],
+            "models/orders.yml",
         ),
     }
     d = {
@@ -130,27 +134,28 @@ def _build_manifest(mt):
     return mt.manifest_from_dict(d)
 
 
-def _node_by_name(nodes, name):
-    matches = [n for n in nodes if field(n, "name") == name]
-    assert len(matches) == 1, name
-    return matches[0]
+def _node_by_id(graph, node_id):
+    for n in field(graph, "nodes"):
+        if field(n, "id") == node_id:
+            return n
+    raise AssertionError("node not found: " + node_id)
 
 
-def _column_by_name(node, name):
-    matches = [c for c in field(node, "columns") if field(c, "name") == name]
-    assert len(matches) == 1, name
-    return matches[0]
+def _column_of(node, name):
+    for c in field(node, "columns"):
+        if field(c, "name") == name:
+            return c
+    raise AssertionError("column not found: " + name)
 
 
-def test_ac_erdg_001_build_graph_nodes_edges_flags_and_facets():
+def test_ac_erdg_001_build_graph_nodes_edges_and_flags():
     mt = _load_manifest_types()
     manifest = _build_manifest(mt)
 
     graph = erd_graph.build_graph(manifest)
 
-    nodes = list(field(graph, "nodes"))
-    edges = list(field(graph, "edges"))
-
+    nodes = field(graph, "nodes")
+    edges = field(graph, "edges")
     assert len(nodes) == 3
     assert len(edges) == 2
 
@@ -165,12 +170,12 @@ def test_ac_erdg_001_build_graph_nodes_edges_flags_and_facets():
     edge_ids = [field(e, "id") for e in edges]
     assert edge_ids == sorted(edge_ids)
 
-    orders = _node_by_name(nodes, "orders")
-    customer = _node_by_name(nodes, "customer")
+    orders = _node_by_id(graph, "entity.shop.orders")
+    customer = _node_by_id(graph, "entity.shop.customer")
 
-    assert field(_column_by_name(orders, "customer_id"), "fk") is True
-    assert field(_column_by_name(customer, "email"), "unique") is True
-    assert field(_column_by_name(customer, "id"), "pk") is True
+    assert field(_column_of(orders, "customer_id"), "fk") is True
+    assert field(_column_of(customer, "email"), "unique") is True
+    assert field(_column_of(customer, "id"), "pk") is True
 
     assert list(field(graph, "subject_areas")) == ["crm", "sales"]
     assert list(field(graph, "schemas")) == ["core", "erp"]

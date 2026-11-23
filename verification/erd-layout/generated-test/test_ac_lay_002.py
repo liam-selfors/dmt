@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:869f732027ea0d3150ee4ea517e3de50a699c5e5977c1afa6752400a3ae3e2cd
+# hotdocs-criterion: sha256:70e76e5314f8a453218bd99291b13a43484b8781272c6f2a56cebf99d9b438bc
 import erd_layout
 
 
@@ -6,7 +6,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def make_node(name):
+def _node(name):
     return {
         "id": "entity.shop." + name,
         "name": name,
@@ -32,7 +32,7 @@ def make_node(name):
     }
 
 
-def make_edge(source, target):
+def _edge(source, target):
     name = "fk_" + source + "_" + target
     return {
         "id": "entity.shop." + source + "|" + name,
@@ -48,18 +48,18 @@ def make_edge(source, target):
     }
 
 
-def make_graph():
+def _graph():
     names = ["a", "b", "c", "d", "x", "y"]
-    nodes = [make_node(n) for n in sorted(names)]
+    nodes = sorted([_node(n) for n in names], key=lambda n: n["id"])
     edges = [
-        make_edge("a", "b"),
-        make_edge("b", "c"),
-        make_edge("d", "c"),
-        make_edge("x", "y"),
-        make_edge("y", "x"),
-        make_edge("x", "c"),
+        _edge("a", "b"),
+        _edge("b", "c"),
+        _edge("d", "c"),
+        _edge("x", "y"),
+        _edge("y", "x"),
+        _edge("x", "c"),
     ]
-    edges.sort(key=lambda e: e["id"])
+    edges = sorted(edges, key=lambda e: e["id"])
     return {
         "nodes": nodes,
         "edges": edges,
@@ -70,8 +70,7 @@ def make_graph():
 
 
 def test_ac_lay_002_layers_per_strongly_connected_component():
-    graph = make_graph()
-    result = erd_layout.layout(graph)
+    result = erd_layout.layout(_graph())
     positions = field(result, "positions")
 
     def layer(name):

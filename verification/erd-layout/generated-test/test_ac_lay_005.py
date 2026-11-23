@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:463736f95318f312eddad3157c75a395968af69c2b0b901d0d5b21ec64d46edf
+# hotdocs-criterion: sha256:eeadbc1744f53a92fbacc1ec47cbe4fb128623a73b51288cfec808bdac91d1c7
 import erd_layout
 
 
@@ -6,9 +6,9 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def make_node(name):
+def make_node(node_id, name, columns):
     return {
-        "id": "entity.shop." + name,
+        "id": node_id,
         "name": name,
         "schema": "core",
         "database": None,
@@ -19,52 +19,38 @@ def make_node(name):
         "tags": [],
         "owner": None,
         "description": "",
-        "columns": [
-            {
-                "name": "id",
-                "type": "bigint",
-                "nullable": False,
-                "pk": True,
-                "fk": False,
-                "unique": False,
-                "description": "",
-                "classification": None,
-            },
-            {
-                "name": "note",
-                "type": "text",
-                "nullable": True,
-                "pk": False,
-                "fk": False,
-                "unique": False,
-                "description": "",
-                "classification": None,
-            },
-        ],
+        "columns": columns,
         "change": None,
         "dbt": {"sources": [], "models": []},
     }
 
 
+def make_column(name, pk=False, fk=False):
+    return {
+        "name": name,
+        "type": "bigint",
+        "nullable": False,
+        "pk": pk,
+        "fk": fk,
+        "unique": False,
+        "description": "",
+        "classification": None,
+    }
+
+
 def make_graph():
-    a = make_node("a")
-    b = make_node("b")
-    a["columns"].append(
-        {
-            "name": "b_id",
-            "type": "bigint",
-            "nullable": False,
-            "pk": False,
-            "fk": True,
-            "unique": False,
-            "description": "",
-            "classification": None,
-        }
+    a_id = "entity.shop.a"
+    b_id = "entity.shop.b"
+    node_a = make_node(
+        a_id,
+        "a",
+        [make_column("id", pk=True), make_column("b_id", fk=True)],
     )
+    node_b = make_node(b_id, "b", [make_column("id", pk=True)])
     edge = {
-        "id": "entity.shop.a|fk_a_b",
-        "source": "entity.shop.a",
-        "target": "entity.shop.b",
+        "id": a_id + "|fk_a_b",
+        "source": a_id,
+        "target": b_id,
         "name": "fk_a_b",
         "columns": ["b_id"],
         "referenced_columns": ["id"],
@@ -74,36 +60,33 @@ def make_graph():
         "change": None,
     }
     return {
-        "nodes": [a, b],
+        "nodes": [node_a, node_b],
         "edges": [edge],
         "subject_areas": [],
         "schemas": ["core"],
         "packages": ["shop"],
-    }
+    }, a_id, b_id
 
 
-A = "entity.shop.a"
-B = "entity.shop.b"
+def test_ac_lay_005_placement_lr_and_tb():
+    graph, a_id, b_id = make_graph()
 
+    lr = erd_layout.layout(graph, direction="LR", column_mode="none")
+    lr_positions = field(lr, "positions")
+    lr_a = lr_positions[a_id]
+    lr_b = lr_positions[b_id]
+    assert field(lr_b, "layer") == 0
+    assert field(lr_a, "layer") == 1
+    assert field(lr_b, "x") == 0
+    assert field(lr_a, "x") == 360
+    assert field(lr, "width") == 600
 
-def test_ac_lay_005_lr_placement():
-    result = erd_layout.layout(make_graph(), direction="LR", column_mode="none")
-    positions = field(result, "positions")
-    pos_a = positions[A]
-    pos_b = positions[B]
-    assert field(pos_b, "layer") == 0
-    assert field(pos_a, "layer") == 1
-    assert field(pos_b, "x") == 0
-    assert field(pos_a, "x") == 360
-    assert field(result, "width") == 600
-
-
-def test_ac_lay_005_tb_placement():
-    result = erd_layout.layout(make_graph(), direction="TB", column_mode="none")
-    positions = field(result, "positions")
-    pos_a = positions[A]
-    pos_b = positions[B]
-    assert field(pos_b, "layer") == 0
-    assert field(pos_a, "layer") == 1
-    assert field(pos_b, "y") == 0
-    assert field(pos_a, "y") == 156
+    graph, a_id, b_id = make_graph()
+    tb = erd_layout.layout(graph, direction="TB", column_mode="none")
+    tb_positions = field(tb, "positions")
+    tb_a = tb_positions[a_id]
+    tb_b = tb_positions[b_id]
+    assert field(tb_b, "layer") == 0
+    assert field(tb_a, "layer") == 1
+    assert field(tb_b, "y") == 0
+    assert field(tb_a, "y") == 156

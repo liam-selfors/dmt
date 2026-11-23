@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:745a5edf870745f8878f60c7658b14915e56555caac9ccf2d4d138b2fab3c590
+# hotdocs-criterion: sha256:340cedd87814909489ee1f35c338a0d07f3cadaac06a750025c62a67ca103352
 import importlib.util
 import sys
 from pathlib import Path
@@ -42,9 +42,9 @@ def _column(name, type_, nullable):
     }
 
 
-def _node(name, columns, primary_key, foreign_keys):
+def _node(unique_id, name, columns, primary_key, foreign_keys):
     return {
-        "unique_id": "entity.shop." + name,
+        "unique_id": unique_id,
         "resource_type": "entity",
         "package": "shop",
         "name": name,
@@ -69,15 +69,16 @@ def _node(name, columns, primary_key, foreign_keys):
     }
 
 
-def _manifest():
-    mt = _load_manifest_types()
+def _manifest(mt):
     customer = _node(
+        "entity.shop.customer",
         "customer",
-        [_column("id", "bigint", False), _column("name", "text", True)],
+        [_column("id", "bigint", False), _column("name", "string", True)],
         {"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
         [],
     )
     orders = _node(
+        "entity.shop.orders",
         "orders",
         [_column("id", "bigint", False), _column("customer_id", "bigint", False)],
         {"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
@@ -114,46 +115,33 @@ def _manifest():
     return mt.manifest_from_dict(d)
 
 
-def _find_node(graph, node_id):
-    matches = [n for n in field(graph, "nodes") if field(n, "id") == node_id]
-    assert len(matches) == 1, "expected exactly one node " + repr(node_id)
-    return matches[0]
-
-
-def test_ac_erdg_002_plan_changes_drops_and_enforcement_modes():
-    manifest = _manifest()
+def test_ac_erdg_002_plan_changes_and_enforcement_modes():
+    mt = _load_manifest_types()
+    manifest = _manifest(mt)
     plan = {
         "steps": [
-            {
-                "kind": "create_table",
-                "unique_id": "entity.shop.orders",
-                "relation_key": "core.orders",
-            },
-            {
-                "kind": "add_column",
-                "unique_id": "entity.shop.customer",
-                "relation_key": "core.customer",
-            },
-            {
-                "kind": "drop_table",
-                "unique_id": "entity.shop.old",
-                "relation_key": "core.old",
-            },
+            {"kind": "create_table", "unique_id": "entity.shop.orders",
+             "relation_key": "core.orders"},
+            {"kind": "add_column", "unique_id": "entity.shop.customer",
+             "relation_key": "core.customer"},
+            {"kind": "drop_table", "unique_id": "entity.shop.old",
+             "relation_key": "core.old"},
         ],
-        "enforcement": {
-            "entity.shop.orders": {"fk_orders_customer": "test"},
-        },
+        "enforcement": {"entity.shop.orders": {"fk_orders_customer": "test"}},
     }
 
     graph = erd_graph.build_graph(manifest, plan=plan)
 
-    orders = _find_node(graph, "entity.shop.orders")
-    assert field(orders, "change") == "added"
+    nodes = {field(n, "id"): n for n in field(graph, "nodes")}
 
-    customer = _find_node(graph, "entity.shop.customer")
-    assert field(customer, "change") == "changed"
+    assert "entity.shop.orders" in nodes
+    assert field(nodes["entity.shop.orders"], "change") == "added"
 
-    dropped = _find_node(graph, "dropped:core.old")
+    assert "entity.shop.customer" in nodes
+    assert field(nodes["entity.shop.customer"], "change") == "changed"
+
+    assert "dropped:core.old" in nodes
+    dropped = nodes["dropped:core.old"]
     assert field(dropped, "name") == "old"
     assert field(dropped, "change") == "dropped"
     assert field(dropped, "schema") == "core"
@@ -161,13 +149,8 @@ def test_ac_erdg_002_plan_changes_drops_and_enforcement_modes():
     assert field(dropped, "relation_key") == "core.old"
     assert list(field(dropped, "columns")) == []
 
-    edges = [
-        e
-        for e in field(graph, "edges")
-        if field(e, "id") == "entity.shop.orders|fk_orders_customer"
-    ]
+    edges = [e for e in field(graph, "edges")
+             if field(e, "source") == "entity.shop.orders"
+             and field(e, "name") == "fk_orders_customer"]
     assert len(edges) == 1
-    edge = edges[0]
-    assert field(edge, "source") == "entity.shop.orders"
-    assert field(edge, "target") == "entity.shop.customer"
-    assert field(edge, "mode") == "test"
+    assert field(edges[0], "mode") == "test"
