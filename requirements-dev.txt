@@ -3,6 +3,6 @@
 # Create it with:
 #   python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
 -r requirements.txt
-# hotdocs, pinned to its main branch (an editable checkout under .venv/src,
-# because hotdocs' components are files it loads by path).
--e git+https://github.com/liam-selfors/hotdocs.git@8cd4db06810df11a56c6a1efb858f4c191bc2ffd#egg=hotdocs
+# hotdocs, the released toolchain from PyPI (exact pin; an alpha, so
+# pip needs the version spelled out).
+hotdocs==0.1.0a1
