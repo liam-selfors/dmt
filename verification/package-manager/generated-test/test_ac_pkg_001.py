@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:1c3e25acc6aa89d5b2dd4ec39208c45fbeda21e03c6cb335bf59ed7d6eb83045
+# hotdocs-criterion: sha256:06696f6030effbc37b28325935798323566c8e44ad85300439ef7b5a5723b88a
+import dataclasses
 import importlib.util
 import json
 import sys
@@ -21,63 +22,62 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+def _gen_dir():
+    return next(
+        p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen"
+    )
+
+
+def _project_config_module():
+    base = _gen_dir() / "project-config"
+    flat = base / "project_config.py"
+    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
+    existing = sys.modules.get("project_config")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
+    return load_module(str(path), "project_config")
+
+
+def _make_project(root, dirname, name, packages_text=None):
+    project_dir = root / dirname
+    project_dir.mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: " + name + "\n" + "config-version: 1\n"
+    )
+    if packages_text is not None:
+        (project_dir / "packages.yml").write_text(packages_text)
+    pc = _project_config_module()
+    return pc.load_project(str(project_dir))
+
+
 def _kind_text(kind):
     if isinstance(kind, str):
         return kind
     value = getattr(kind, "value", None)
     if isinstance(value, str):
         return value
+    name = getattr(kind, "name", None)
+    if isinstance(name, str):
+        return name.lower()
     return str(kind)
 
 
-def _project_config_module():
-    gen = next(
-        p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen"
-    )
-    base = gen / "project-config"
-    flat = base / "project_config.py"
-    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
-    return load_module(str(path), "project_config")
-
-
-def _make_project(root, name, packages_content):
-    project_dir = root / name
-    project_dir.mkdir(parents=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: " + name + "\n" + "config-version: 1\n", encoding="utf-8"
-    )
-    if packages_content is not None:
-        (project_dir / "packages.yml").write_text(
-            json.dumps(packages_content), encoding="utf-8"
-        )
-    return project_dir
-
-
-def test_ac_pkg_001_read_packages_parses_and_validates(tmp_path):
-    project_config = _project_config_module()
-
-    shop_dir = _make_project(
+def test_ac_pkg_001_read_packages(tmp_path):
+    shop = _make_project(
         tmp_path,
         "shop",
-        {
-            "packages": [
-                {"local": "../dims"},
-                {"git": "https://u:tok@h/x.git", "revision": "v1"},
-            ]
-        },
+        "shop",
+        json.dumps(
+            {
+                "packages": [
+                    {"local": "../dims"},
+                    {"git": "https://u:tok@h/x.git", "revision": "v1"},
+                ]
+            }
+        ),
     )
-    both_dir = _make_project(
-        tmp_path, "both", {"packages": [{"local": "a", "git": "b"}]}
-    )
-    norev_dir = _make_project(tmp_path, "norev", {"packages": [{"git": "b"}]})
-    unknown_dir = _make_project(
-        tmp_path, "unknownkey", {"packages": [{"local": "a", "colour": 1}]}
-    )
-    toplist_dir = _make_project(tmp_path, "toplist", [{"local": "a"}])
-    nopkgs_dir = _make_project(tmp_path, "nopkgs", None)
-
-    # First project: two specs, in order.
-    shop = project_config.load_project(str(shop_dir))
     specs = package_manager.read_packages(shop)
     specs = list(specs)
     assert len(specs) == 2
@@ -93,12 +93,24 @@ def test_ac_pkg_001_read_packages_parses_and_validates(tmp_path):
     assert field(second, "revision") == "v1"
     assert field(second, "subdirectory") is None
 
-    # Invalid packages.yml files raise PackageError.
-    for bad_dir in (both_dir, norev_dir, unknown_dir, toplist_dir):
-        project = project_config.load_project(str(bad_dir))
+    # PackageSpec is a frozen dataclass
+    assert dataclasses.is_dataclass(first)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        first.location = "elsewhere"
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        second.location = "elsewhere"
+
+    bad_contents = [
+        ("both", {"packages": [{"local": "a", "git": "b"}]}),
+        ("norev", {"packages": [{"git": "b"}]}),
+        ("unknown", {"packages": [{"local": "a", "colour": 1}]}),
+        ("notmap", {"packages": ["a"]}),
+        ("toplist", [{"local": "a"}]),
+    ]
+    for dirname, content in bad_contents:
+        project = _make_project(tmp_path, dirname, dirname, json.dumps(content))
         with pytest.raises(package_manager.PackageError):
             package_manager.read_packages(project)
 
-    # Project without packages.yml returns [].
-    nopkgs = project_config.load_project(str(nopkgs_dir))
-    assert list(package_manager.read_packages(nopkgs)) == []
+    empty = _make_project(tmp_path, "nopkgs", "nopkgs")
+    assert list(package_manager.read_packages(empty)) == []

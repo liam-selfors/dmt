@@ -1,8 +1,7 @@
-# hotdocs-criterion: sha256:a3898389fbc56268d1a60cf1e8835b61e77a4e0aa9a1bc78ff0f3d49d7cf9535
+# hotdocs-criterion: sha256:28052b46188645493c60640351566a5c4d69562336773886d4d0653db99b141f
 import hashlib
 import importlib.util
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -25,34 +24,59 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _project_config():
+def _load_project_config_module():
     gen = next(p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen")
     base = gen / "project-config"
-    path = base / "project_config.py"
-    if not path.is_file():
-        path = base / "project_config" / "__init__.py"
+    flat = base / "project_config.py"
+    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
+    existing = sys.modules.get("project_config")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "project_config")
 
 
 def _git(cwd, *args):
-    cmd = [
-        "git",
-        "-c", "user.name=Test",
-        "-c", "user.email=test@example.invalid",
-        "-c", "commit.gpgsign=false",
-        "-c", "init.defaultBranch=main",
-    ] + list(args)
-    out = subprocess.run(cmd, cwd=str(cwd), check=True, capture_output=True, text=True)
-    return out.stdout.strip()
+    env = dict(os.environ)
+    env["GIT_AUTHOR_NAME"] = "Test"
+    env["GIT_AUTHOR_EMAIL"] = "test@example.com"
+    env["GIT_COMMITTER_NAME"] = "Test"
+    env["GIT_COMMITTER_EMAIL"] = "test@example.com"
+    result = subprocess.run(
+        ["git"] + list(args),
+        cwd=str(cwd),
+        env=env,
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return result.stdout.strip()
 
 
-def _lock_commits(text):
-    return re.findall(r"commit:\s*['\"]?([0-9a-fA-F]{40})", text)
+def _lock_text(project_dir):
+    return (Path(project_dir) / "package-lock.yml").read_text(encoding="utf-8")
 
 
 def _lock_sha(text):
-    m = re.search(r"packages_sha256:\s*['\"]?([0-9a-fA-F]{64})", text)
-    return m.group(1).lower() if m else None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("packages_sha256:"):
+            value = stripped[len("packages_sha256:"):].strip()
+            return value.strip("'\"")
+    return None
+
+
+def _lock_commits(text):
+    commits = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("- "):
+            stripped = stripped[2:].strip()
+        if stripped.startswith("commit:"):
+            commits.append(stripped[len("commit:"):].strip().strip("'\""))
+    return commits
 
 
 def _git_entry(installed):
@@ -61,84 +85,71 @@ def _git_entry(installed):
     return entries[0]
 
 
-def test_ac_pkg_004_lock_pins_until_upgrade_or_packages_edit(tmp_path):
+def test_ac_pkg_004_lock_upgrade_and_hash_mismatch(tmp_path):
     if shutil.which("git") is None:
         pytest.skip("git is not available")
 
-    project_config = _project_config()
-
-    # Package repository "dims" on branch main
-    repo = tmp_path / "dims"
-    (repo / "models").mkdir(parents=True)
-    (repo / "dmt_project.yml").write_text("name: dims\nconfig-version: 1\n")
-    (repo / "models" / ".keep").write_text("")
-    (repo / "VERSION").write_text("v1\n")
+    # A git repository holding a minimal dmt package "dims", branch main.
+    repo = tmp_path / "dims_repo"
+    repo.mkdir()
     _git(repo, "init")
     _git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+    (repo / "dmt_project.yml").write_text("name: dims\nconfig-version: 1\n", encoding="utf-8")
+    (repo / "README.md").write_text("first\n", encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-m", "c1")
-    c1 = _git(repo, "rev-parse", "HEAD").lower()
+    c1 = _git(repo, "rev-parse", "HEAD")
 
-    # Root project
-    proj = tmp_path / "shop"
-    proj.mkdir()
-    (proj / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    url = repo.resolve().as_uri()
-    packages_text = (
-        "packages:\n"
-        + "  - git: " + repr(url) + "\n"
-        + "    revision: main\n"
+    # The root project declaring the git package at revision "main".
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    packages_path = proj / "packages.yml"
-    packages_path.write_text(packages_text)
-    lock_path = proj / "package-lock.yml"
+    url = repo.resolve().as_uri()
+    packages_text = "packages:\n  - git: " + repr(url) + "\n    revision: main\n"
+    packages_path = project_dir / "packages.yml"
+    packages_path.write_text(packages_text, encoding="utf-8")
 
-    def install(**kwargs):
-        project = project_config.load_project(str(proj))
-        return package_manager.install(project, **kwargs)
+    project_config = _load_project_config_module()
+    project = project_config.load_project(str(project_dir))
 
-    # First install at main -> C1, lock written with C1
-    first = install()
-    entry = _git_entry(first)
-    assert field(entry, "commit").lower() == c1
-    assert lock_path.is_file()
-    lock_c1_text = lock_path.read_text()
-    assert [c.lower() for c in _lock_commits(lock_c1_text)] == [c1]
-    assert _lock_sha(lock_c1_text) == hashlib.sha256(packages_path.read_bytes()).hexdigest()
+    # First install: resolves C1 and writes the lock.
+    first = package_manager.install(project)
+    assert field(_git_entry(first), "commit") == c1
+    lock1 = _lock_text(project_dir)
+    assert _lock_commits(lock1) == [c1]
+    assert _lock_sha(lock1) == hashlib.sha256(packages_path.read_bytes()).hexdigest()
 
-    # New commit C2 on main
-    (repo / "VERSION").write_text("v2\n")
+    # New commit C2 on main.
+    (repo / "README.md").write_text("second\n", encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-m", "c2")
-    c2 = _git(repo, "rev-parse", "HEAD").lower()
+    c2 = _git(repo, "rev-parse", "HEAD")
     assert c2 != c1
 
-    # Second install: lock applies, stays at C1
-    second = install()
-    entry = _git_entry(second)
-    assert field(entry, "commit").lower() == c1
-    assert (Path(field(entry, "path")) / "VERSION").read_text() == "v1\n"
-    assert [c.lower() for c in _lock_commits(lock_path.read_text())] == [c1]
+    # Second install honours the lock: stays at C1.
+    second = package_manager.install(project)
+    assert field(_git_entry(second), "commit") == c1
+    assert _lock_commits(_lock_text(project_dir)) == [c1]
 
-    # Upgrade: moves to C2 and rewrites the lock with C2
-    upgraded = install(upgrade=True)
-    entry = _git_entry(upgraded)
-    assert field(entry, "commit").lower() == c2
-    assert (Path(field(entry, "path")) / "VERSION").read_text() == "v2\n"
-    upgraded_lock = lock_path.read_text()
-    assert [c.lower() for c in _lock_commits(upgraded_lock)] == [c2]
-    assert _lock_sha(upgraded_lock) == hashlib.sha256(packages_path.read_bytes()).hexdigest()
+    # Upgrade moves to C2 and rewrites the lock with C2.
+    upgraded = package_manager.install(project, upgrade=True)
+    assert field(_git_entry(upgraded), "commit") == c2
+    lock_up = _lock_text(project_dir)
+    assert _lock_commits(lock_up) == [c2]
+    assert _lock_sha(lock_up) == hashlib.sha256(packages_path.read_bytes()).hexdigest()
 
-    # Restore the C1 lock (valid for the current packages.yml), then edit
-    # packages.yml whitespace only: the hash no longer matches, so C2 installs.
-    lock_path.write_text(lock_c1_text)
-    packages_path.write_text(packages_text + "\n\n")
-    assert hashlib.sha256(packages_path.read_bytes()).hexdigest() != _lock_sha(lock_c1_text)
+    # Restore the C1 lock (its hash still matches packages.yml): lock applies again.
+    (project_dir / "package-lock.yml").write_text(lock1, encoding="utf-8")
+    again = package_manager.install(project)
+    assert field(_git_entry(again), "commit") == c1
 
-    edited = install()
-    entry = _git_entry(edited)
-    assert field(entry, "commit").lower() == c2
-    assert (Path(field(entry, "path")) / "VERSION").read_text() == "v2\n"
-    final_lock = lock_path.read_text()
-    assert [c.lower() for c in _lock_commits(final_lock)] == [c2]
-    assert _lock_sha(final_lock) == hashlib.sha256(packages_path.read_bytes()).hexdigest()
+    # Edit packages.yml whitespace only: hash no longer matches, so C2 installs.
+    packages_path.write_text(packages_text + "\n", encoding="utf-8")
+    project = project_config.load_project(str(project_dir))
+    edited = package_manager.install(project)
+    assert field(_git_entry(edited), "commit") == c2
+    lock_edit = _lock_text(project_dir)
+    assert _lock_commits(lock_edit) == [c2]
+    assert _lock_sha(lock_edit) == hashlib.sha256(packages_path.read_bytes()).hexdigest()

@@ -1,8 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:7c64bbeca8c2700edf94c0897655f9111b6ab0905ad8a3cda7e7b5fbd3e2a1b2",
+  "spec_bundle_hash": "sha256:f3ca2742dae50bcfb4cd3fb55e40cae96eb7cfc1831b2dc22bc2f611710d90e0",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-DCORE-005"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -11,18 +13,30 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 9,
+  "attempts": 11,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-DCORE-005"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-DCORE-005"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v1",
+  "pipeline_version": "v3",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +46,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T03:27:38Z",
-  "verification_run_id": "dialect-core-attempt-9",
+  "generated_at": "2026-11-24T13:48:53Z",
+  "verification_run_id": "dialect-core-attempt-11",
   "verification_report": {
     "component_id": "comp-dialect-core",
     "criteria": [
@@ -107,25 +121,13 @@
         "id": "AC-DCORE-012",
         "covers": "R-DCORE-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-013",
         "covers": "R-DCORE-008",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -140,7 +142,7 @@
       "R-DCORE-009": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9171597633136095,
+    "mutation_score": 0.9074074074074074,
     "mutation_error": null,
     "assets": [
       {
@@ -185,7 +187,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 65
+        "line": 76
       }
     ],
     "allowed": [],

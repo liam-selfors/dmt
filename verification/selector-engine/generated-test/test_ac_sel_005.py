@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:b7499db75e2eef63f38309a711e21ea8fddf745607f2c560f789367366519f75
+# hotdocs-criterion: sha256:25e0a293e2f0b41ca741f9f84bc45a1886dfe77188a540789f02d7ffe7b795c2
 import importlib.util
 import sys
 from pathlib import Path
@@ -16,36 +16,19 @@ def load_module(path, module_name):
     return module
 
 
-class AttrDict(dict):
-    """A dict that also allows attribute access, as a manifest stand-in."""
-
-    def __getattr__(self, name):
+def _manifest_types():
+    gen = next(p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen")
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
         try:
-            return self[name]
-        except KeyError:
-            raise AttributeError(name)
-
-
-def _find_manifest_types_path():
-    candidates = []
-    try:
-        here = Path(selector_engine.__file__).resolve()
-        for p in here.parents:
-            if p.name == "gen":
-                candidates.append(p)
-            candidates.append(p / "gen")
-    except Exception:
-        pass
-    candidates.append(Path.cwd() / "gen")
-    for gen in candidates:
-        base = gen / "manifest-types"
-        flat = base / "manifest_types.py"
-        if flat.is_file():
-            return flat
-        pkg = base / "manifest_types" / "__init__.py"
-        if pkg.is_file():
-            return pkg
-    return None
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(str(path), "manifest_types")
 
 
 def _node(name):
@@ -75,13 +58,14 @@ def _node(name):
     }
 
 
-def _manifest_dict():
-    return {
+def _manifest():
+    mt = _manifest_types()
+    d = {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
+            "invocation_id": "inv-1",
         },
         "project_name": "shop",
         "target_name": "dev",
@@ -92,25 +76,7 @@ def _manifest_dict():
             "entity.shop.b": _node("b"),
         },
     }
-
-
-@pytest.fixture
-def manifest():
-    path = _find_manifest_types_path()
-    if path is not None:
-        try:
-            mt = load_module(path, "manifest_types")
-            return mt.manifest_from_dict(_manifest_dict())
-        except Exception:
-            pass
-    d = _manifest_dict()
-    nodes = AttrDict()
-    for uid, n in d["nodes"].items():
-        nodes[uid] = AttrDict(n)
-    d["nodes"] = nodes
-    d["metadata"] = AttrDict(d["metadata"])
-    d["defaults"] = AttrDict(d["defaults"])
-    return AttrDict(d)
+    return mt.manifest_from_dict(d)
 
 
 MALFORMED = [
@@ -125,19 +91,21 @@ MALFORMED = [
 ]
 
 
-@pytest.mark.parametrize("sel,atom", MALFORMED)
-def test_malformed_atom_named(manifest, sel, atom):
-    with pytest.raises(selector_engine.SelectorError) as exc_info:
-        selector_engine.select(manifest, sel, previous=None)
-    msg = str(exc_info.value)
-    assert atom in msg
-    assert "state selection requires --state" not in msg
+@pytest.mark.parametrize("selection,atom", MALFORMED)
+def test_malformed_atom_named_even_without_previous(selection, atom):
+    manifest = _manifest()
+    with pytest.raises(selector_engine.SelectorError) as exc:
+        selector_engine.select(manifest, selection, previous=None)
+    message = str(exc.value)
+    assert atom in message
+    assert "state selection requires --state" not in message
 
 
-def test_state_modified_without_previous(manifest):
-    with pytest.raises(selector_engine.SelectorError) as exc_info:
+def test_well_formed_state_without_previous_requires_state():
+    manifest = _manifest()
+    with pytest.raises(selector_engine.SelectorError) as exc:
         selector_engine.select(manifest, ["state:modified"], previous=None)
-    assert "state selection requires --state" in str(exc_info.value)
+    assert "state selection requires --state" in str(exc.value)
 
 
 def test_selector_error_is_value_error():

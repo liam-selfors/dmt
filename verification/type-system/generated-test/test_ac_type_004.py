@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:28700a2493579997eceeb33a8d4dbbade365aa6c0652fb94578f200fc86ad616
+# hotdocs-criterion: sha256:ed464163a8d2ec02900555467b91e1b13ad200ec9caf8810193fced9c6df9733
 import pytest
 
 import type_system
@@ -12,13 +12,13 @@ CASES = [
 
 
 @pytest.mark.parametrize("text,expected", CASES)
-def test_format_type_canonical_text(text, expected):
+def test_format_type_canonical(text, expected):
     result = type_system.format_type(type_system.parse_type(text))
     assert result == expected
 
 
 @pytest.mark.parametrize("text,expected", CASES)
-def test_format_type_round_trip_is_stable(text, expected):
+def test_format_type_round_trip_stable(text, expected):
     first = type_system.format_type(type_system.parse_type(text))
     second = type_system.format_type(type_system.parse_type(first))
     assert second == first

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:b5938a226e07b218f0f207a4f9ca20ef973fa8af9ac891ca7318d966047f2c8f
+# hotdocs-criterion: sha256:4515d177362c077c3bc50e52620779f07ea83c27cd78ae0648b0c2eebd83ffac
 import importlib.util
 import os
 import sys
@@ -21,7 +21,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _project_config():
+def _project_config_module():
     gen = next(p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen")
     base = gen / "project-config"
     flat = base / "project_config.py"
@@ -29,63 +29,75 @@ def _project_config():
     return load_module(str(path), "project_config")
 
 
-def _write_project(directory, name, local_packages=None):
+def _minimal_project(directory, name):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "dmt_project.yml").write_text(
         "name: " + name + "\n" + "config-version: 1\n", encoding="utf-8"
     )
-    if local_packages:
-        text = "packages:\n"
-        for loc in local_packages:
-            text = text + "  - local: " + loc + "\n"
-        (directory / "packages.yml").write_text(text, encoding="utf-8")
 
 
-def _build_base(root, shop_packages):
-    _write_project(root / "shop", "shop", shop_packages)
-    _write_project(root / "a", "a", ["../bee"])
-    _write_project(root / "bee", "b")
-    return root / "shop"
+def _packages(directory, locations):
+    text = "packages:\n"
+    for loc in locations:
+        text = text + "  - local: " + loc + "\n"
+    (directory / "packages.yml").write_text(text, encoding="utf-8")
 
 
-def test_ac_pkg_005_recursive_install_and_name_conflict(tmp_path):
-    project_config = _project_config()
+def test_recursive_install_each_once(tmp_path):
+    pc = _project_config_module()
+    shop = tmp_path / "shop"
+    _minimal_project(shop, "shop")
+    _packages(shop, ["a"])
+    a = shop / "a"
+    _minimal_project(a, "a")
+    _packages(a, ["../b"])
+    b = shop / "b"
+    _minimal_project(b, "b")
 
-    # Main case: shop -> a -> b (b's location relative to a)
-    root = tmp_path / "main"
-    shop_dir = _build_base(root, ["../a"])
-    project = project_config.load_project(str(shop_dir))
-
+    project = pc.load_project(str(shop))
     installed = package_manager.install(project)
+
     names = [field(p, "name") for p in installed]
     assert sorted(names) == ["a", "b"]
-    assert names.count("a") == 1
-    assert names.count("b") == 1
+    assert len(names) == 2
 
-    install_dir = shop_dir / "dmt_packages"
-    assert (install_dir / "a").exists()
-    assert (install_dir / "b").exists()
-    assert (install_dir / "b" / "dmt_project.yml").exists()
+    install_dir = shop / "dmt_packages"
+    assert (install_dir / "a").is_dir()
+    assert (install_dir / "b").is_dir()
+    assert (install_dir / "a" / "dmt_project.yml").is_file()
+    assert (install_dir / "b" / "dmt_project.yml").is_file()
+    entries = sorted(p.name for p in install_dir.iterdir() if p.is_dir())
+    assert entries == ["a", "b"]
 
-    # Variant: shop also lists another directory whose project is named "b"
-    vroot = tmp_path / "variant"
-    vshop_dir = _build_base(vroot, ["../a", "../other"])
-    _write_project(vroot / "other", "b")
-    vproject = project_config.load_project(str(vshop_dir))
+    for p in installed:
+        assert field(p, "kind") == "local"
+        assert field(p, "commit") is None
 
+
+def test_same_name_different_locations_raises(tmp_path):
+    pc = _project_config_module()
+    shop = tmp_path / "shop"
+    _minimal_project(shop, "shop")
+    _packages(shop, ["a", "b_alt"])
+    a = shop / "a"
+    _minimal_project(a, "a")
+    _packages(a, ["../b"])
+    b = shop / "b"
+    _minimal_project(b, "b")
+    b_alt = shop / "b_alt"
+    _minimal_project(b_alt, "b")
+
+    project = pc.load_project(str(shop))
     with pytest.raises(package_manager.PackageError) as excinfo:
-        package_manager.install(vproject)
+        package_manager.install(project)
 
     message = str(excinfo.value)
-
-    def mentions(directory, as_written):
-        candidates = {
-            as_written,
-            str(directory),
-            str(directory.resolve()),
-            os.path.realpath(str(directory)),
-        }
-        return any(c in message for c in candidates)
-
-    assert mentions(vroot / "bee", "../bee"), message
-    assert mentions(vroot / "other", "../other"), message
+    assert "b_alt" in message
+    b_forms = [
+        "../b",
+        str(b),
+        str(b.resolve()),
+        os.path.normpath(str(a / ".." / "b")),
+        str(a / ".." / "b"),
+    ]
+    assert any(form in message for form in b_forms), message

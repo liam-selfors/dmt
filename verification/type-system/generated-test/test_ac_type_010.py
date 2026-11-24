@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:32ce78fb8a411e6be7d41b7002ee296ac18c4f24e2d0c946acb0cd118ec6b640
+# hotdocs-criterion: sha256:47a1a42bfab8dead302728c1b469cc3066c0fd7356654300e36a97040a556087
 import dataclasses
 
 import pytest
@@ -10,21 +10,21 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def test_ac_type_010_equivalent_types_are_equal_hashable_and_immutable():
+def test_ac_type_010_equal_hashable_immutable():
     a = type_system.parse_type("VARCHAR( 20 )")
     b = type_system.parse_type("string(20)")
 
-    # They compare equal and hash equally.
-    assert a == b
-    assert hash(a) == hash(b)
-
-    # Sanity: both describe string(20).
+    # Same canonical form
     assert field(a, "name") == "string"
     assert field(a, "length") == 20
     assert field(b, "name") == "string"
     assert field(b, "length") == 20
 
-    # Used as keys of one dict, they collapse to one key.
+    # Equal and hash equally
+    assert a == b
+    assert hash(a) == hash(b)
+
+    # Usable as dict keys: one key
     d = {}
     d[a] = "first"
     d[b] = "second"
@@ -32,20 +32,20 @@ def test_ac_type_010_equivalent_types_are_equal_hashable_and_immutable():
     assert d[a] == "second"
     assert d[b] == "second"
 
-    # Assigning a field of one raises an exception.
+    # Immutable: assigning a field raises
     with pytest.raises(Exception):
         a.length = 30
+    with pytest.raises(Exception):
+        b.name = "char"
 
-    # The value is unchanged after the failed assignment.
+    # Values unchanged after failed assignments
     assert field(a, "length") == 20
+    assert field(b, "name") == "string"
     assert a == b
 
 
-def test_ac_type_010_assignment_of_name_field_also_raises():
+def test_ac_type_010_frozen_dataclass_error_type():
     a = type_system.parse_type("VARCHAR( 20 )")
-    with pytest.raises(Exception):
-        a.name = "char"
-    assert field(a, "name") == "string"
     if dataclasses.is_dataclass(a):
         with pytest.raises(dataclasses.FrozenInstanceError):
             a.length = 99

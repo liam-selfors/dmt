@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:36b076aabe393834e780aa6ec65443cbe05ba6d1ea5f80a5e9d93e8dad3f2149
+# hotdocs-criterion: sha256:efabc01abc4f5df28e59061bc716a2e4810b54d5395ecfb81a34e0f437f20777
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,23 +19,28 @@ def _load_manifest_types():
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "manifest_types")
 
 
-def _node(name, refs):
-    fks = []
-    for ref in refs:
-        fks.append({
-            "name": "fk_" + name + "_" + ref,
-            "columns": [ref + "_id"],
-            "ref_unique_id": "entity.shop." + ref,
-            "referenced_columns": [ref + "_id"],
-            "on_delete": "no_action",
-            "on_update": "no_action",
-            "cardinality": "many_to_one",
-            "optional": False,
-            "enforcement": "auto",
-        })
+def _fk(name, ref_uid):
+    return {
+        "name": name,
+        "columns": ["ref_id"],
+        "ref_unique_id": ref_uid,
+        "referenced_columns": ["id"],
+        "on_delete": "no_action",
+        "on_update": "no_action",
+        "cardinality": "many_to_one",
+        "optional": False,
+        "enforcement": "auto",
+    }
+
+
+def _node(name, fks):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
@@ -62,8 +67,14 @@ def _node(name, refs):
     }
 
 
-def _chain_manifest():
+def _manifest():
     mt = _load_manifest_types()
+    nodes = {
+        "entity.shop.customer": _node("customer", []),
+        "entity.shop.orders": _node("orders", [_fk("fk_orders_customer", "entity.shop.customer")]),
+        "entity.shop.line": _node("line", [_fk("fk_line_orders", "entity.shop.orders")]),
+        "entity.shop.payment": _node("payment", [_fk("fk_payment_orders", "entity.shop.orders")]),
+    }
     d = {
         "metadata": {
             "dmt_schema_version": 1,
@@ -75,21 +86,16 @@ def _chain_manifest():
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            # chain: line -> payment -> orders
-            "entity.shop.orders": _node("orders", []),
-            "entity.shop.payment": _node("payment", ["orders"]),
-            "entity.shop.line": _node("line", ["payment"]),
-        },
+        "nodes": nodes,
     }
     return mt.manifest_from_dict(d)
 
 
-def test_ac_sel_004_exclude_removes_matched_nodes_with_graph_operators():
-    manifest = _chain_manifest()
+def test_ac_sel_004_exclude_with_graph_operators():
+    manifest = _manifest()
 
     first = selector_engine.select(manifest, ["orders+"], ["payment"])
-    second = selector_engine.select(manifest, None, ["+orders"])
-
     assert list(first) == ["entity.shop.line", "entity.shop.orders"]
+
+    second = selector_engine.select(manifest, None, ["+orders"])
     assert list(second) == ["entity.shop.line", "entity.shop.payment"]

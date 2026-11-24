@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:86022b523d22d41766a6a200568104a3581ec5b5ae50f5f98514937c40fe0af4
+# hotdocs-criterion: sha256:76f82fd912cd5771bab4dd50c9fe09ee8010ef6fa57f1db495dd26ff52411ce4
 import pytest
 
 import type_system
@@ -16,7 +16,7 @@ CASES = [
 
 
 @pytest.mark.parametrize("old_text,new_text,expected", CASES)
-def test_ac_type_006_numeric_classification(old_text, new_text, expected):
+def test_ac_type_006_integer_and_decimal_classification(old_text, new_text, expected):
     old = type_system.parse_type(old_text)
     new = type_system.parse_type(new_text)
     result = type_system.classify_change(old, new)

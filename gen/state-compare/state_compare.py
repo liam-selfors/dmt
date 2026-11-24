@@ -6,7 +6,8 @@ import sys
 from dataclasses import dataclass
 from typing import Tuple
 
-__all__ = ["StateDiff", "compare", "load_state"]
+_DEP_SLUG = "manifest-types"
+_DEP_MODULE = "manifest_types"
 
 
 @dataclass(frozen=True)
@@ -19,84 +20,68 @@ class StateDiff:
 
 def _get(obj, key):
     if isinstance(obj, dict):
-        return obj.get(key)
-    return getattr(obj, key, None)
+        return obj[key]
+    return getattr(obj, key)
 
 
 def _tool_root():
-    d = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.abspath(__file__))
     while True:
-        if os.path.basename(d) == "gen":
-            return os.path.dirname(d)
-        parent = os.path.dirname(d)
-        if parent == d:
+        if os.path.basename(here) == "gen":
+            return os.path.dirname(here)
+        parent = os.path.dirname(here)
+        if parent == here:
             return None
-        d = parent
+        here = parent
 
 
-def _load_dep(repo_root, slug, module_name):
-    rel = os.path.join("gen", slug)
-    base = None
-    if repo_root is not None and os.path.isdir(os.path.join(repo_root, rel)):
-        base = os.path.join(repo_root, rel)
-    else:
-        root = _tool_root()
-        if root is not None:
-            base = os.path.join(root, rel)
-    pkg_init = os.path.join(base, module_name, "__init__.py")
-    if os.path.isfile(pkg_init):
-        path = pkg_init
-        search = [os.path.join(base, module_name)]
-    else:
-        path = os.path.join(base, module_name + ".py")
-        search = None
-    path = os.path.abspath(path)
-    existing = sys.modules.get(module_name)
-    if existing is not None and os.path.abspath(
-        getattr(existing, "__file__", "") or ""
-    ) == path:
+def _dep_dir(repo_root):
+    if repo_root is not None:
+        candidate = os.path.join(repo_root, "gen", _DEP_SLUG)
+        if os.path.isdir(candidate):
+            return candidate
+    root = _tool_root()
+    return os.path.join(root, "gen", _DEP_SLUG)
+
+
+def _load_dep(repo_root):
+    base = _dep_dir(repo_root)
+    path = os.path.join(base, _DEP_MODULE + ".py")
+    if not os.path.isfile(path):
+        path = os.path.join(base, _DEP_MODULE, "__init__.py")
+    real = os.path.realpath(path)
+    existing = sys.modules.get(_DEP_MODULE)
+    existing_file = getattr(existing, "__file__", None) if existing is not None else None
+    if existing_file and os.path.realpath(existing_file) == real:
         return existing
-    spec = importlib.util.spec_from_file_location(
-        module_name, path, submodule_search_locations=search
-    )
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def _manifest_types(repo_root):
-    return _load_dep(repo_root, "manifest-types", "manifest_types")
-
-
-def _nodes(m):
-    nodes = _get(m, "nodes")
-    return nodes or {}
+    spec = importlib.util.spec_from_file_location(_DEP_MODULE, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[_DEP_MODULE] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def compare(current, previous, *, repo_root: str = None) -> StateDiff:
-    mt = _manifest_types(repo_root)
-    cur = _nodes(current)
-    prev = _nodes(previous)
-    new, modified, removed, unchanged = [], [], [], []
-    for uid, node in cur.items():
-        if uid not in prev:
+    mt = _load_dep(repo_root)
+    cur_nodes = _get(current, "nodes")
+    prev_nodes = _get(previous, "nodes")
+    new, modified, unchanged = [], [], []
+    for uid, node in cur_nodes.items():
+        if uid not in prev_nodes:
             new.append(uid)
-        elif mt.node_checksum(node) != mt.node_checksum(prev[uid]):
+        elif mt.node_checksum(node) != mt.node_checksum(prev_nodes[uid]):
             modified.append(uid)
         else:
             unchanged.append(uid)
-    for uid in prev:
-        if uid not in cur:
-            removed.append(uid)
+    removed = [uid for uid in prev_nodes if uid not in cur_nodes]
     return StateDiff(
-        new=tuple(sorted(set(new))),
-        modified=tuple(sorted(set(modified))),
-        removed=tuple(sorted(set(removed))),
-        unchanged=tuple(sorted(set(unchanged))),
+        new=tuple(sorted(new)),
+        modified=tuple(sorted(modified)),
+        removed=tuple(sorted(removed)),
+        unchanged=tuple(sorted(unchanged)),
     )
 
 
 def load_state(state_dir: str, *, repo_root: str = None):
-    mt = _manifest_types(repo_root)
+    mt = _load_dep(repo_root)
     return mt.read_manifest(os.path.join(state_dir, "manifest.json"))

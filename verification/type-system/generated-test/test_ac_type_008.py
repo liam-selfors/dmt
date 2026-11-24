@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:928cdea3616809631adf2a9d7892bd489be312f8781de85cfc810c1ec0a0aa48
+# hotdocs-criterion: sha256:fc6b28693229190595de55746a156c734f43f4a84565f85fa4320491060da0db
 import pytest
 
 import type_system
@@ -14,13 +14,13 @@ PAIRS = [
 
 
 @pytest.mark.parametrize("old_text,new_text,expected", PAIRS)
-def test_ac_type_008_classify_change_pair(old_text, new_text, expected):
+def test_ac_type_008_each_pair(old_text, new_text, expected):
     old = type_system.parse_type(old_text)
     new = type_system.parse_type(new_text)
     assert type_system.classify_change(old, new) == expected
 
 
-def test_ac_type_008_all_results_in_order():
+def test_ac_type_008_sequence():
     results = [
         type_system.classify_change(
             type_system.parse_type(old_text), type_system.parse_type(new_text)

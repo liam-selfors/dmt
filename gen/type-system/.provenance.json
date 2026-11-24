@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:6f44ab0a5763a6835578efc785fc5a9f9da5a2ad0ed9642411b25435b4bd377d",
+  "spec_bundle_hash": "sha256:6adec151b93089a988802bc8c5ea940e40489d7e58d56fcc4c57d298636dabcb",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 3,
   "attempt_history": [
     {
       "number": 1,
@@ -22,7 +22,7 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v1",
+  "pipeline_version": "v3",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T02:41:35Z",
-  "verification_run_id": "type-system-attempt-2",
+  "generated_at": "2026-11-24T13:36:02Z",
+  "verification_run_id": "type-system-attempt-3",
   "verification_report": {
     "component_id": "comp-type-system",
     "criteria": [
@@ -168,7 +168,7 @@
       "R-TYPE-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.873015873015873,
+    "mutation_score": 0.8741721854304636,
     "mutation_error": null,
     "assets": [
       {
@@ -213,7 +213,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 65
+        "line": 76
       }
     ],
     "allowed": [],
