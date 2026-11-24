@@ -1,22 +1,27 @@
-# hotdocs-criterion: sha256:a841673d8682dfd10d3cb20c17e202e177193cab609b46f9d2efa7feb15307f7
+# hotdocs-criterion: sha256:97c7b6f1c1afc51ee985e5529bd2ff54a578cae44269646d76f19c9c6218cf2e
 import pytest
 
 import type_system
 
 
 PAIRS = [
-    ("integer", "bigint", True),
-    ("string(10)", "char(3)", True),
-    ("decimal(10,2)", "decimal(18,2)", True),
-    ("decimal(10,2)", "decimal(10,3)", False),
-    ("uuid", "string", False),
-    ("integer", "decimal(10,0)", False),
-    ("binary(16)", "binary", True),
-    ("date", "timestamp", False),
+    ("integer", "bigint"),
+    ("string(10)", "char(3)"),
+    ("decimal(10,2)", "decimal(18,2)"),
+    ("decimal(10,2)", "decimal(10,3)"),
+    ("uuid", "string"),
+    ("integer", "decimal(10,0)"),
+    ("binary(16)", "binary"),
+    ("date", "timestamp"),
 ]
 
+EXPECTED = [True, True, True, False, False, False, True, False]
 
-@pytest.mark.parametrize("child_text,parent_text,expected", PAIRS)
+
+@pytest.mark.parametrize(
+    "child_text,parent_text,expected",
+    [(c, p, e) for (c, p), e in zip(PAIRS, EXPECTED)],
+)
 def test_fk_compatible_pair(child_text, parent_text, expected):
     child = type_system.parse_type(child_text)
     parent = type_system.parse_type(parent_text)
@@ -30,6 +35,6 @@ def test_fk_compatible_all_pairs_in_order():
         type_system.fk_compatible(
             type_system.parse_type(c), type_system.parse_type(p)
         )
-        for c, p, _ in PAIRS
+        for c, p in PAIRS
     ]
-    assert results == [True, True, True, False, False, False, True, False]
+    assert results == EXPECTED

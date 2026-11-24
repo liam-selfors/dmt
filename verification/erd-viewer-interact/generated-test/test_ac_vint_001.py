@@ -1,18 +1,8 @@
-# hotdocs-criterion: sha256:c5b9d01b589916327468eef9be5f89cf46151fd03a07360b62304ee6dd26478f
-import json
-import shutil
-import subprocess
-
-import pytest
-
+# hotdocs-criterion: sha256:18bdbc00832bd5a85e075674b7483b450ca4fd4529af7d4da1347570409a4c75
 import erd_viewer_interact
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _column(name, type_="bigint", pk=False, fk=False):
+def column(name, type_="text", pk=False, fk=False):
     return {
         "name": name,
         "type": type_,
@@ -25,114 +15,68 @@ def _column(name, type_="bigint", pk=False, fk=False):
     }
 
 
-def _node(name, columns, description=""):
+def node(name, columns=None, description=""):
     return {
-        "id": "entity.shop." + name,
+        "id": name,
         "name": name,
         "schema": "core",
         "database": None,
         "package": "shop",
         "resource_type": "entity",
         "relation_key": "core." + name,
-        "subject_area": "sales",
+        "subject_area": None,
         "tags": [],
         "owner": None,
         "description": description,
-        "columns": columns,
+        "columns": columns or [],
         "change": None,
         "dbt": {"sources": [], "models": []},
     }
 
 
-def _graph():
+def make_graph():
     nodes = [
-        _node(
+        node(
             "customer",
-            [_column("id", pk=True), _column("email", type_="text")],
-            description="people",
+            [column("id", "bigint", pk=True), column("email", "text")],
+            "people",
         ),
-        _node("customer_profile", []),
-        _node("orders", [_column("customer_id", fk=True)]),
-        _node("region", []),
+        node("customer_profile"),
+        node("orders", [column("customer_id", "bigint", fk=True)]),
+        node("region"),
     ]
     nodes.sort(key=lambda n: n["id"])
-    edges = [
-        {
-            "id": "entity.shop.orders|fk_orders_customer",
-            "source": "entity.shop.orders",
-            "target": "entity.shop.customer",
-            "name": "fk_orders_customer",
-            "columns": ["customer_id"],
-            "referenced_columns": ["id"],
-            "cardinality": "many_to_one",
-            "optional": False,
-            "mode": None,
-            "change": None,
-        }
-    ]
     return {
         "nodes": nodes,
-        "edges": edges,
-        "subject_areas": ["sales"],
+        "edges": [],
+        "subject_areas": [],
         "schemas": ["core"],
         "packages": ["shop"],
     }
 
 
-def test_ac_vint_001_search(tmp_path):
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is not installed")
+def test_ac_vint_001_search(asset_runner):
+    assert erd_viewer_interact is not None
+    run = asset_runner("static/explorer.js")
+    graph = make_graph()
 
-    script_path = tmp_path / "interact.js"
-    script_path.write_text(erd_viewer_interact.script(), encoding="utf-8")
+    first = run("search", [graph, "customer"])
+    second = run("search", [graph, "customer", 2])
+    third = run("search", [graph, "EMAIL"])
+    fourth = run("search", [graph, "people"])
+    fifth = run("search", [graph, "  "])
 
-    runner = (
-        "const fs = require('fs');\n"
-        "const vm = require('vm');\n"
-        "vm.runInThisContext(fs.readFileSync(" + json.dumps(str(script_path)) + ", 'utf8'));\n"
-        "const graph = " + json.dumps(_graph()) + ";\n"
-        "const q = globalThis.DMT.query;\n"
-        "const out = [\n"
-        "  q.search(graph, 'customer'),\n"
-        "  q.search(graph, 'EMAIL'),\n"
-        "  q.search(graph, 'people'),\n"
-        "  q.search(graph, '  '),\n"
-        "];\n"
-        "process.stdout.write(JSON.stringify(out));\n"
-    )
-    runner_path = tmp_path / "runner.js"
-    runner_path.write_text(runner, encoding="utf-8")
-
-    proc = subprocess.run(
-        [node, str(runner_path)],
-        capture_output=True,
-        text=True,
-        cwd=str(tmp_path),
-        timeout=60,
-    )
-    assert proc.returncode == 0, proc.stderr
-    first, second, third, fourth = json.loads(proc.stdout)
-
-    # First: customer (100), customer_profile (80), orders (40, column match)
-    assert [field(r, "id") for r in first] == [
-        "entity.shop.customer",
-        "entity.shop.customer_profile",
-        "entity.shop.orders",
+    expected_first = [
+        {"id": "customer", "score": 100, "match": "name", "column": None},
+        {"id": "customer_profile", "score": 80, "match": "name", "column": None},
+        {"id": "orders", "score": 40, "match": "column", "column": "customer_id"},
     ]
-    assert [field(r, "score") for r in first] == [100, 80, 40]
-    assert field(first[2], "match") == "column"
-    assert field(first[2], "column") == "customer_id"
-
-    # Second: case-insensitive column match on customer.email
-    assert [field(r, "id") for r in second] == ["entity.shop.customer"]
-    assert field(second[0], "match") == "column"
-    assert field(second[0], "column") == "email"
-    assert field(second[0], "score") == 40
-
-    # Third: description match
-    assert [field(r, "id") for r in third] == ["entity.shop.customer"]
-    assert field(third[0], "score") == 20
-
-    # Fourth: whitespace-only text trims to empty
-    assert fourth == []
+    assert first == expected_first
+    assert second == expected_first[:2]
+    assert third == [
+        {"id": "customer", "score": 40, "match": "column", "column": "email"}
+    ]
+    assert fourth == [
+        {"id": "customer", "score": 20, "match": "description", "column": None}
+    ]
+    assert fifth == []

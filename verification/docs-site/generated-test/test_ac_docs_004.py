@@ -1,8 +1,9 @@
-# hotdocs-criterion: sha256:4983e2aba612ef0bd0d717ea1c5608187aabcc925896defdd3dc59552ce15ae6
+# hotdocs-criterion: sha256:b63377c0a9ef680aab1360154bf0eead2f79c2ef0d0192116508a36298c65d80
 import importlib.util
 import json
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 import docs_site
@@ -20,11 +21,12 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_manifest_types():
+def _manifest_types():
     gen = next(p for p in Path(docs_site.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    path = base / "manifest_types.py"
+    if not path.is_file():
+        path = base / "manifest_types" / "__init__.py"
     return load_module(str(path), "manifest_types")
 
 
@@ -44,9 +46,9 @@ def _column(name, type_, nullable):
     }
 
 
-def _node(name, columns, primary_key, foreign_keys, checks):
+def _node(uid, name, columns, primary_key, foreign_keys, checks):
     return {
-        "unique_id": "entity.shop." + name,
+        "unique_id": uid,
         "resource_type": "entity",
         "package": "shop",
         "name": name,
@@ -71,20 +73,23 @@ def _node(name, columns, primary_key, foreign_keys, checks):
     }
 
 
-def _manifest_dict():
+def _manifest():
+    mt = _manifest_types()
     customer = _node(
+        "entity.shop.customer",
         "customer",
-        [_column("id", "bigint", False), _column("name", "text", True)],
+        [_column("id", "bigint", False)],
         {"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
         [],
         [],
     )
     orders = _node(
+        "entity.shop.orders",
         "orders",
         [
             _column("id", "bigint", False),
             _column("customer_id", "bigint", False),
-            _column("amount", "decimal(12,2)", True),
+            _column("amount", "decimal(10,2)", True),
         ],
         {"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
         [
@@ -102,12 +107,12 @@ def _manifest_dict():
         ],
         [{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
     )
-    return {
+    d = {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
+            "invocation_id": "inv-1",
         },
         "project_name": "shop",
         "target_name": "dev",
@@ -118,109 +123,106 @@ def _manifest_dict():
             "entity.shop.orders": orders,
         },
     }
+    return mt.manifest_from_dict(d)
 
 
-ENFORCEMENT = {
-    "entity.shop.orders": {
-        "pk_orders": "native",
-        "fk_orders_customer": "test",
-        "ck_orders_1": "native",
-    }
-}
+class _RowParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows = []
+        self._row = None
+        self._cell = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self._row = []
+        elif tag == "td" and self._row is not None:
+            self._cell = []
+
+    def handle_endtag(self, tag):
+        if tag == "td" and self._cell is not None:
+            self._row.append("".join(self._cell))
+            self._cell = None
+        elif tag == "tr" and self._row is not None:
+            self.rows.append(self._row)
+            self._row = None
+
+    def handle_data(self, data):
+        if self._cell is not None:
+            self._cell.append(data)
 
 
-def _plan():
-    return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000001",
-        },
+def _constraint_rows(text):
+    i = text.find('id="dmt-constraints"')
+    assert i >= 0, "no #dmt-constraints in index.html"
+    start = text.find("<tbody", i)
+    assert start >= 0
+    end = text.find("</tbody>", start)
+    assert end >= 0
+    parser = _RowParser()
+    parser.feed(text[start:end + len("</tbody>")])
+    parser.close()
+    return parser.rows
+
+
+def _embedded_data(text):
+    m = re.search(
+        r'<script type="application/json" id="dmt-data">(.*?)</script>',
+        text,
+        re.S,
+    )
+    assert m is not None, "no #dmt-data script"
+    return json.loads(m.group(1))
+
+
+def test_ac_docs_004_constraints_with_plan_modes(tmp_path):
+    manifest = _manifest()
+    plan = {
         "steps": [
             {
-                "index": 0,
                 "kind": "create_table",
                 "unique_id": "entity.shop.orders",
                 "relation_key": "core.orders",
                 "classification": "additive",
                 "description": "create table core.orders",
-                "sql": "create table core.orders (id bigint not null)",
+                "sql": "CREATE TABLE core.orders (id BIGINT NOT NULL)",
             }
         ],
-        "enforcement": json.loads(json.dumps(ENFORCEMENT)),
+        "enforcement": {
+            "entity.shop.orders": {
+                "pk_orders": "native",
+                "fk_orders_customer": "test",
+                "ck_orders_1": "native",
+            }
+        },
     }
-
-
-def _strip_tags(text):
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", text)).strip()
-
-
-def _static_rows(html):
-    body = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S | re.I)
-    body = re.sub(r"<style\b[^>]*>.*?</style>", "", body, flags=re.S | re.I)
-    rows = re.findall(r"<tr\b[^>]*>(.*?)</tr>", body, flags=re.S | re.I)
-    return [_strip_tags(r) for r in rows]
-
-
-def _cells_rows(html):
-    body = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S | re.I)
-    body = re.sub(r"<style\b[^>]*>.*?</style>", "", body, flags=re.S | re.I)
-    rows = re.findall(r"<tr\b[^>]*>(.*?)</tr>", body, flags=re.S | re.I)
-    out = []
-    for r in rows:
-        cells = re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", r, flags=re.S | re.I)
-        out.append([_strip_tags(c) for c in cells])
-    return out
-
-
-def _rows_with(html, name):
-    return [cells for cells in _cells_rows(html) if name in cells]
-
-
-def test_ac_docs_004_constraints_with_plan(tmp_path):
-    mt = _load_manifest_types()
-    manifest = mt.manifest_from_dict(_manifest_dict())
-    plan = _plan()
     out_dir = tmp_path / "docs"
-    out_dir.mkdir()
+    result = docs_site.generate(manifest, str(out_dir), plan=plan)
+    index_path = out_dir / "index.html"
+    assert str(index_path) in [str(p) for p in result]
+    assert index_path.is_file()
+    text = index_path.read_text(encoding="utf-8")
 
-    written = docs_site.generate(manifest, str(out_dir), plan=plan)
-    written_list = [str(p) for p in written]
-    assert any(Path(p).name == "index.html" for p in written_list)
+    # Changes tab present
+    assert 'id="tab-changes"' in text
+    assert 'data-tab="tab-changes"' in text
 
-    html = (out_dir / "index.html").read_text(encoding="utf-8")
+    # Embedded plan
+    data = _embedded_data(text)
+    assert data["plan"] == plan
 
-    # #tab-changes is present with a plan
-    assert re.search(r"id\s*=\s*[\"']tab-changes[\"']", html), "missing #tab-changes"
-
-    # the embedded plan
-    m = re.search(
-        r"<script\b[^>]*id\s*=\s*[\"']dmt-data[\"'][^>]*>(.*?)</script>",
-        html,
-        flags=re.S | re.I,
-    )
-    assert m, "missing #dmt-data script"
-    data = json.loads(m.group(1))
-    embedded = data["plan"]
-    assert embedded is not None
-    assert embedded["enforcement"] == ENFORCEMENT
-    assert len(embedded["steps"]) == 1
-    assert embedded["steps"][0]["unique_id"] == "entity.shop.orders"
-    assert embedded["steps"][0]["kind"] == "create_table"
-
-    # constraint rows
-    pk_rows = _rows_with(html, "pk_orders")
-    assert pk_rows, "no constraint row for pk_orders"
-    assert any("native" in cells for cells in pk_rows), pk_rows
-
-    fk_rows = _rows_with(html, "fk_orders_customer")
-    assert fk_rows, "no constraint row for fk_orders_customer"
-    assert any(
-        "test" in cells and any("customer" in c and c != "fk_orders_customer" for c in cells)
-        for cells in fk_rows
-    ), fk_rows
-
-    ck_rows = _rows_with(html, "ck_orders_1")
-    assert ck_rows, "no constraint row for ck_orders_1"
-    assert any("native" in cells for cells in ck_rows), ck_rows
+    # Constraint rows
+    rows = _constraint_rows(text)
+    assert rows == [
+        ["entity.shop.customer", "pk_customer", "primary_key", "id", "", "-"],
+        ["entity.shop.orders", "pk_orders", "primary_key", "id", "", "native"],
+        [
+            "entity.shop.orders",
+            "fk_orders_customer",
+            "foreign_key",
+            "customer_id",
+            "entity.shop.customer",
+            "test",
+        ],
+        ["entity.shop.orders", "ck_orders_1", "check", "amount >= 0", "", "native"],
+    ]

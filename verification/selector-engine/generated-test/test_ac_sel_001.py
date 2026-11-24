@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:d63414a561dfc25494958cf0de3515fe6d30d35a435f0d7c7c7c1c1dd407714d
+# hotdocs-criterion: sha256:ccf53f7bb6e8571e0325f19494e82aa0b8012221906221da856b5f76abe52c67
 import importlib.util
 import sys
 from pathlib import Path
@@ -15,19 +15,21 @@ def load_module(path, module_name):
 
 
 def _load_manifest_types():
-    gen = next(p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     return load_module(str(path), "manifest_types")
 
 
-def _fk(name, ref_uid):
+def _fk(name, column, ref_uid, ref_column):
     return {
         "name": name,
-        "columns": ["ref_id"],
+        "columns": [column],
         "ref_unique_id": ref_uid,
-        "referenced_columns": ["id"],
+        "referenced_columns": [ref_column],
         "on_delete": "no_action",
         "on_update": "no_action",
         "cardinality": "many_to_one",
@@ -36,7 +38,24 @@ def _fk(name, ref_uid):
     }
 
 
-def _node(unique_id, resource_type, name, *, source_name=None, tags=None, fks=None, path=None):
+def _column(name):
+    return {
+        "name": name,
+        "type": "bigint",
+        "nullable": False,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+
+
+def _node(unique_id, resource_type, name, *, source_name=None, tags=None,
+          foreign_keys=None, columns=None, path=None):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -50,10 +69,10 @@ def _node(unique_id, resource_type, name, *, source_name=None, tags=None, fks=No
         "tags": list(tags or []),
         "owner": None,
         "meta": {},
-        "columns": [],
+        "columns": list(columns or []),
         "primary_key": None,
         "unique_keys": [],
-        "foreign_keys": list(fks or []),
+        "foreign_keys": list(foreign_keys or []),
         "checks": [],
         "indexes": [],
         "physical": {},
@@ -68,26 +87,39 @@ def _build_manifest():
     nodes = {
         "entity.shop.customer": _node(
             "entity.shop.customer", "entity", "customer",
-            tags=["finance"], path="models/customer.yml",
+            tags=["finance"],
+            columns=[_column("customer_id")],
+            path="models/customer.yml",
         ),
         "entity.shop.orders": _node(
             "entity.shop.orders", "entity", "orders",
             tags=["finance"],
-            fks=[_fk("fk_orders_customer", "entity.shop.customer")],
+            columns=[_column("order_id"), _column("customer_id")],
+            foreign_keys=[_fk("fk_orders_customer", "customer_id",
+                              "entity.shop.customer", "customer_id")],
             path="models/orders.yml",
         ),
         "entity.shop.order_line": _node(
             "entity.shop.order_line", "entity", "order_line",
-            fks=[_fk("fk_order_line_orders", "entity.shop.orders")],
+            columns=[_column("order_line_id"), _column("order_id")],
+            foreign_keys=[_fk("fk_order_line_orders", "order_id",
+                              "entity.shop.orders", "order_id")],
             path="models/order_line.yml",
         ),
         "source.shop.erp.regions": _node(
             "source.shop.erp.regions", "source", "regions",
-            source_name="erp", path="models/sources.yml",
+            source_name="erp",
+            columns=[_column("region_id")],
+            path="models/sources.yml",
         ),
     }
     d = {
-        "metadata": mt.new_metadata(),
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
+        },
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
@@ -97,21 +129,27 @@ def _build_manifest():
     return mt.manifest_from_dict(d)
 
 
-def test_ac_sel_001_select_none_union_and_intersection():
+ALL_IDS = sorted([
+    "entity.shop.customer",
+    "entity.shop.orders",
+    "entity.shop.order_line",
+    "source.shop.erp.regions",
+])
+
+
+def test_select_none_returns_all_nodes_sorted():
     manifest = _build_manifest()
+    result = selector_engine.select(manifest, None)
+    assert list(result) == ALL_IDS
 
-    all_ids = sorted([
-        "entity.shop.customer",
-        "entity.shop.orders",
-        "entity.shop.order_line",
-        "source.shop.erp.regions",
-    ])
 
-    result_all = selector_engine.select(manifest, None)
-    assert list(result_all) == all_ids
+def test_select_space_separated_terms_is_union():
+    manifest = _build_manifest()
+    result = selector_engine.select(manifest, ["customer orders"])
+    assert list(result) == ["entity.shop.customer", "entity.shop.orders"]
 
-    result_union = selector_engine.select(manifest, ["customer orders"])
-    assert list(result_union) == ["entity.shop.customer", "entity.shop.orders"]
 
-    result_intersection = selector_engine.select(manifest, ["orders,tag:finance"])
-    assert list(result_intersection) == ["entity.shop.orders"]
+def test_select_comma_separated_atoms_is_intersection():
+    manifest = _build_manifest()
+    result = selector_engine.select(manifest, ["orders,tag:finance"])
+    assert list(result) == ["entity.shop.orders"]

@@ -1,23 +1,13 @@
-# hotdocs-criterion: sha256:44d9a818fb191b7755a622719e54a6121fdcedd3b8794b920fd57e82b1d86896
-"""AC-VINT-005: detailHtml escapes every text value and includes its sections.
-
-Given a node named "<script>" with a column described "&" and an outgoing
-edge in mode "test", in a graph with its target
-When detailHtml(node, graph) is called
-Then the result contains "&lt;script&gt;", contains "References" and "test",
-contains a <table>, and does not contain "<script>"
-"""
-
-import json
-import shutil
-import subprocess
+# hotdocs-criterion: sha256:8d7ef2069bb9e6317dd7556279abdf6cdfee942e43c7c3836e1650201d8ef3d1
+import erd_viewer_interact  # noqa: F401
 
 import pytest
 
-import erd_viewer_interact
+
+ASSET = "static/explorer.js"
 
 
-def _column(name, type_, nullable, pk, fk, unique, description, classification):
+def make_column(name, type_, nullable, pk=False, fk=False, unique=False, classification=None):
     return {
         "name": name,
         "type": type_,
@@ -25,111 +15,129 @@ def _column(name, type_, nullable, pk, fk, unique, description, classification):
         "pk": pk,
         "fk": fk,
         "unique": unique,
-        "description": description,
+        "description": "",
         "classification": classification,
     }
 
 
-def _node(node_id, name, columns):
+def make_node(node_id, name, schema="core", package="shop", description="", columns=None, models=None):
     return {
         "id": node_id,
         "name": name,
-        "schema": "core",
+        "schema": schema,
         "database": None,
-        "package": "shop",
+        "package": package,
         "resource_type": "entity",
-        "relation_key": "core." + name,
-        "subject_area": "sales",
+        "relation_key": schema + "." + name,
+        "subject_area": None,
         "tags": [],
         "owner": None,
-        "description": "",
-        "columns": columns,
+        "description": description,
+        "columns": columns if columns is not None else [],
         "change": None,
-        "dbt": {"sources": [], "models": []},
+        "dbt": {"sources": [], "models": models if models is not None else []},
     }
 
 
-def _build_graph():
-    source_id = "entity.shop.evil"
-    target_id = "entity.shop.customer"
-    source = _node(
-        source_id,
-        "<script>",
-        [
-            _column("id", "bigint", False, True, False, False, "&", None),
-            _column("customer_id", "bigint", False, False, True, False, "", None),
-        ],
-    )
-    target = _node(
-        target_id,
-        "customer",
-        [_column("id", "bigint", False, True, False, False, "", None)],
-    )
-    edge = {
-        "id": source_id + "|fk_evil_customer",
-        "source": source_id,
-        "target": target_id,
-        "name": "fk_evil_customer",
-        "columns": ["customer_id"],
+def make_edge(source, target, name, columns, mode):
+    return {
+        "id": source + "|" + name,
+        "source": source,
+        "target": target,
+        "name": name,
+        "columns": columns,
         "referenced_columns": ["id"],
         "cardinality": "many_to_one",
         "optional": False,
-        "mode": "test",
+        "mode": mode,
         "change": None,
     }
-    graph = {
-        "nodes": sorted([source, target], key=lambda n: n["id"]),
-        "edges": [edge],
-        "subject_areas": ["sales"],
-        "schemas": ["core"],
-        "packages": ["shop"],
+
+
+def make_graph(nodes, edges):
+    nodes = sorted(nodes, key=lambda n: n["id"])
+    edges = sorted(edges, key=lambda e: e["id"])
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "subject_areas": [],
+        "schemas": sorted({n["schema"] for n in nodes}),
+        "packages": sorted({n["package"] for n in nodes}),
     }
-    return graph, source_id
 
 
-def _run_detail_html(tmp_path, graph, node_id):
-    node_bin = shutil.which("node")
-    if node_bin is None:
-        pytest.skip("node is required to evaluate the explorer JavaScript")
-
-    js = erd_viewer_interact.script()
-    assert isinstance(js, str) and js
-
-    # A JSON text encoded again as JSON is a valid JavaScript string literal.
-    graph_literal = json.dumps(json.dumps(graph))
-    id_literal = json.dumps(node_id)
-
-    harness = (
-        "\n;(function () {\n"
-        "  var graph = JSON.parse(" + graph_literal + ");\n"
-        "  var id = " + id_literal + ";\n"
-        "  var node = graph.nodes.filter(function (n) { return n.id === id; })[0];\n"
-        "  var html = globalThis.DMT.query.detailHtml(node, graph);\n"
-        "  process.stdout.write(JSON.stringify({html: String(html)}));\n"
-        "})();\n"
+def orders_graph():
+    orders = make_node(
+        "entity.shop.orders",
+        "orders",
+        description="",
+        columns=[
+            make_column("id", "bigint", False, pk=True),
+            make_column("customer_id", "bigint", False, fk=True),
+            make_column("note", "text", True, classification="pii"),
+        ],
+        models=["stg_orders"],
     )
-
-    script_path = tmp_path / "run_detail.js"
-    script_path.write_text(js + harness, encoding="utf-8")
-
-    proc = subprocess.run(
-        [node_bin, str(script_path)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        cwd=str(tmp_path),
+    customer = make_node(
+        "entity.shop.customer",
+        "customer",
+        columns=[make_column("id", "bigint", False, pk=True)],
     )
-    assert proc.returncode == 0, "node failed:\nstdout:\n" + proc.stdout + "\nstderr:\n" + proc.stderr
-    return json.loads(proc.stdout)["html"]
+    line = make_node(
+        "entity.shop.line",
+        "line",
+        columns=[
+            make_column("id", "bigint", False, pk=True),
+            make_column("order_id", "bigint", False, fk=True),
+        ],
+    )
+    edges = [
+        make_edge("entity.shop.orders", "entity.shop.customer", "fk_orders_customer", ["customer_id"], "test"),
+        make_edge("entity.shop.line", "entity.shop.orders", "fk_line_orders", ["order_id"], None),
+    ]
+    return orders, make_graph([orders, customer, line], edges)
 
 
-def test_ac_vint_005_detail_html_escapes_and_has_sections(tmp_path):
-    graph, node_id = _build_graph()
+def test_detail_html_full_node(asset_runner):
+    run = asset_runner(ASSET)
+    orders, graph = orders_graph()
+    expected = (
+        "<h2>orders</h2><p class=\"dmt-sub\">core · shop</p>"
+        "<table class=\"dmt-cols\"><tr><th>column</th><th>type</th><th>nullable</th>"
+        "<th>keys</th><th>classification</th></tr>"
+        "<tr><td>id</td><td>bigint</td><td>no</td><td>PK</td><td></td></tr>"
+        "<tr><td>customer_id</td><td>bigint</td><td>no</td><td>FK</td><td></td></tr>"
+        "<tr><td>note</td><td>text</td><td>yes</td><td></td><td>pii</td></tr></table>"
+        "<h3>References</h3><ul><li>fk_orders_customer → customer (test)</li></ul>"
+        "<h3>Referenced by</h3><ul><li>fk_line_orders ← line (-)</li></ul>"
+        "<h3>dbt</h3><ul><li>stg_orders</li></ul>"
+    )
+    assert run("detailHtml", [orders, graph]) == expected
 
-    html = _run_detail_html(tmp_path, graph, node_id)
 
-    assert "&lt;script&gt;" in html, html
-    assert "References" in html, html
-    assert "test" in html, html
-    assert "<table" in html, html
-    assert "<script>" not in html, html
+def test_detail_html_escapes_and_omits_empty_sections(asset_runner):
+    run = asset_runner(ASSET)
+    node = make_node("entity.shop.script", "<script>", description="a & b", columns=[], models=[])
+    graph = make_graph([node], [])
+    result = run("detailHtml", [node, graph])
+    assert isinstance(result, str)
+    assert "<h2>&lt;script&gt;</h2>" in result
+    assert "<p>a &amp; b</p>" in result
+    assert "<script>" not in result
+    assert "<h3>" not in result
+
+
+def test_results_html(asset_runner):
+    run = asset_runner(ASSET)
+    c = make_node("c", "cust<")
+    o = make_node("o", "orders")
+    g = make_graph([c, o], [])
+    hits = [
+        {"id": "c", "score": 100, "match": "name", "column": None},
+        {"id": "o", "score": 40, "match": "column", "column": "c_id"},
+    ]
+    expected = (
+        "<li class=\"dmt-result\" data-id=\"c\">cust&lt;</li>"
+        "<li class=\"dmt-result\" data-id=\"o\">orders <small>c_id</small></li>"
+    )
+    assert run("resultsHtml", [hits, g]) == expected

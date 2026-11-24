@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:cd3ab0f28f7e30a901c64cabb50c78ca6c037a374ebb9afe5b8f34c8d4919531
+# hotdocs-criterion: sha256:bf302bb4c97ad1f99f6ec7f2ff2e809a90fdacd60af0a2d33702a7f8c9a0cf44
 import importlib.util
 import sys
 from pathlib import Path
@@ -20,38 +20,34 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _project_config_module():
-    gen = next(
-        p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen"
-    )
+def _project_config():
+    gen = next(p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen")
     base = gen / "project-config"
     flat = base / "project_config.py"
     path = flat if flat.is_file() else base / "project_config" / "__init__.py"
     return load_module(str(path), "project_config")
 
 
-def _write_minimal_project(directory, name):
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / "dmt_project.yml").write_text(
-        "name: " + name + "\nconfig-version: 1\n", encoding="utf-8"
-    )
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def test_install_local_package_and_missing_project_file(tmp_path):
-    project_config = _project_config_module()
+def _minimal_project(directory, name):
+    _write(directory / "dmt_project.yml", "name: " + name + "\nconfig-version: 1\n")
+
+
+def test_ac_pkg_002_local_install_and_missing_project_file(tmp_path):
+    project_config = _project_config()
 
     # First project: "shop" with a local package "dims".
     shop = tmp_path / "shop"
-    _write_minimal_project(shop, "shop")
-    (shop / "packages.yml").write_text(
-        "packages:\n  - local: vendor/dims_src\n", encoding="utf-8"
-    )
+    _minimal_project(shop, "shop")
+    _write(shop / "packages.yml", "packages:\n  - local: vendor/dims_src\n")
     dims_src = shop / "vendor" / "dims_src"
-    _write_minimal_project(dims_src, "dims")
-    (dims_src / "models").mkdir(parents=True)
-    (dims_src / "models" / "d.yml").write_text("entities: []\n", encoding="utf-8")
-    (dims_src / "target").mkdir(parents=True)
-    (dims_src / "target" / "manifest.json").write_text("{}\n", encoding="utf-8")
+    _minimal_project(dims_src, "dims")
+    _write(dims_src / "models" / "d.yml", "entities: []\n")
+    _write(dims_src / "target" / "manifest.json", "{}\n")
 
     project = project_config.load_project(str(shop))
     result = package_manager.install(project)
@@ -67,17 +63,12 @@ def test_install_local_package_and_missing_project_file(tmp_path):
     assert field(pkg, "kind") == "local"
     assert field(pkg, "commit") is None
 
-    # Second project: package source directory without dmt_project.yml.
+    # Second project: points at a directory with no dmt_project.yml.
     other = tmp_path / "other"
-    _write_minimal_project(other, "other")
-    (other / "packages.yml").write_text(
-        "packages:\n  - local: vendor/nope\n", encoding="utf-8"
-    )
-    nope = other / "vendor" / "nope"
-    (nope / "models").mkdir(parents=True)
-    (nope / "models" / "x.yml").write_text("entities: []\n", encoding="utf-8")
+    _minimal_project(other, "other")
+    _write(other / "packages.yml", "packages:\n  - local: vendor/not_a_project\n")
+    _write(other / "vendor" / "not_a_project" / "models" / "x.yml", "entities: []\n")
 
     other_project = project_config.load_project(str(other))
-    with pytest.raises(package_manager.PackageError) as excinfo:
+    with pytest.raises(package_manager.PackageError):
         package_manager.install(other_project)
-    assert "nope" in str(excinfo.value)

@@ -1,7 +1,6 @@
-# hotdocs-criterion: sha256:24f0684793dcc154ab61b33c48a2b1666d7c02db264bc5d6811e25e7ca944f0f
+# hotdocs-criterion: sha256:b1f3d70c6cd8a13a08289599659b2103b06ace53119486ad73389ab83919276b
 import dataclasses
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -18,61 +17,39 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _load_manifest_types():
-    gen = next(
-        p for p in Path(state_compare.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(state_compare.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     return load_module(str(path), "manifest_types")
 
 
-def _normalize(value):
+def _plain(value):
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return _normalize(dataclasses.asdict(value))
+        return {f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
     if isinstance(value, dict):
-        return {k: _normalize(v) for k, v in value.items()}
+        return {k: _plain(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_normalize(v) for v in value]
+        return [_plain(v) for v in value]
     return value
 
 
 def _build_manifest(mt):
-    columns = [
-        mt.Column(name="order_id", type="bigint", nullable=False),
-        mt.Column(name="customer_id", type="bigint", nullable=False),
-        mt.Column(name="amount", type="decimal(12,2)", tags=["money"]),
-    ]
-    orders = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        schema="core",
-        description="Customer orders",
-        columns=columns,
-        primary_key=mt.KeyConstraint(name="pk_orders", columns=["order_id"]),
-        foreign_keys=[
-            mt.ForeignKey(
-                name="fk_orders_customer",
-                columns=["customer_id"],
-                ref_unique_id="entity.shop.customer",
-                referenced_columns=["customer_id"],
-            )
-        ],
-        checks=[mt.Check(name="ck_orders_1", expression="amount >= 0")],
-        indexes=[mt.Index(name="ix_orders_customer_id", columns=["customer_id"])],
-        original_file_path="models/orders.yml",
-    )
-    customer = mt.Node(
+    column = mt.Column(name="customer_id", type="bigint", nullable=False)
+    pk = mt.KeyConstraint(name="pk_customer", columns=["customer_id"], enforcement="auto")
+    node = mt.Node(
         unique_id="entity.shop.customer",
         resource_type="entity",
         package="shop",
         name="customer",
         schema="core",
-        columns=[mt.Column(name="customer_id", type="bigint", nullable=False)],
-        primary_key=mt.KeyConstraint(name="pk_customer", columns=["customer_id"]),
+        columns=[column],
+        primary_key=pk,
         original_file_path="models/customer.yml",
     )
     return mt.Manifest(
@@ -81,31 +58,31 @@ def _build_manifest(mt):
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={
-            "entity.shop.customer": customer,
-            "entity.shop.orders": orders,
-        },
+        nodes={"entity.shop.customer": node},
     )
 
 
-def test_load_state_returns_manifest_and_raises_on_missing(tmp_path):
+def test_ac_state_002_load_state_reads_manifest_and_raises_on_missing(tmp_path):
     mt = _load_manifest_types()
+    manifest = _build_manifest(mt)
 
     prod = tmp_path / "prod"
     prod.mkdir()
     empty = tmp_path / "empty"
     empty.mkdir()
-
-    manifest = _build_manifest(mt)
     mt.write_manifest(manifest, str(prod / "manifest.json"))
-    assert (prod / "manifest.json").is_file()
 
     loaded = state_compare.load_state(str(prod))
-    assert loaded is not None
-    assert _normalize(loaded) == _normalize(manifest)
 
-    with pytest.raises(ValueError) as excinfo:
+    if type(loaded) is type(manifest):
+        assert loaded == manifest
+    else:
+        assert _plain(loaded) == _plain(manifest)
+    assert field(loaded, "project_name") == "shop"
+    assert list(field(loaded, "nodes").keys()) == ["entity.shop.customer"]
+
+    with pytest.raises(Exception) as excinfo:
         state_compare.load_state(str(empty))
-    names = [cls.__name__ for cls in type(excinfo.value).__mro__]
-    assert "ManifestFormatError" in names
-    assert not os.listdir(str(empty)) or not (empty / "manifest.json").exists()
+    err = excinfo.value
+    assert isinstance(err, ValueError)
+    assert "ManifestFormatError" in [c.__name__ for c in type(err).__mro__]

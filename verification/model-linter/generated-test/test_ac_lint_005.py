@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:a5c4db24415ff7ab7ebdd09aeef21944d2448e1d125b8bfd2c3a0b51ea4d13d3
+# hotdocs-criterion: sha256:193400ef90e0a768b4385162296a61b599782543e1a9e983c830d98c01400bb7
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,91 +19,134 @@ def field(value, name):
 
 
 def _load_manifest_types():
-    gen = next(
-        p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     return load_module(str(path), "manifest_types")
 
 
-def _build_manifest(mt):
-    wide_columns = [
-        mt.Column(name="id", type="bigint", nullable=False, description=""),
-        mt.Column(name="a", type="bigint", description=""),
-        mt.Column(name="b", type="bigint", description=""),
-        mt.Column(name="c", type="bigint", description=""),
-    ]
-    wide = mt.Node(
-        unique_id="entity.shop.wide",
-        resource_type="entity",
-        package="shop",
-        name="wide",
-        schema="core",
-        description="A wide entity used for lint testing",
-        columns=wide_columns,
-        primary_key=mt.KeyConstraint(name="pk_wide", columns=["id"], enforcement="auto"),
+def _column(name, type_text="bigint", nullable=True, description=""):
+    return {
+        "name": name,
+        "type": type_text,
+        "nullable": nullable,
+        "default": None,
+        "identity": False,
+        "description": description,
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+
+
+def _node(unique_id, resource_type, name, columns, description="",
+          primary_key=None, foreign_keys=None, indexes=None,
+          source_name=None, original_file_path="models/wide.yml"):
+    return {
+        "unique_id": unique_id,
+        "resource_type": resource_type,
+        "package": "shop",
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": source_name,
+        "description": description,
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": primary_key,
+        "unique_keys": [],
+        "foreign_keys": foreign_keys or [],
+        "checks": [],
+        "indexes": indexes or [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": original_file_path,
+    }
+
+
+def _build_manifest():
+    mt = _load_manifest_types()
+    wide = _node(
+        "entity.shop.wide",
+        "entity",
+        "wide",
+        [
+            _column("id", nullable=False),
+            _column("a"),
+            _column("b"),
+            _column("c"),
+        ],
+        description="A wide table",
+        primary_key={"name": "pk_wide", "columns": ["id"], "enforcement": "auto"},
         foreign_keys=[
-            mt.ForeignKey(
-                name="fk_wide_ref",
-                columns=["a", "b"],
-                ref_unique_id="source.shop.raw.ref",
-                referenced_columns=["a", "b"],
-            )
+            {
+                "name": "fk_wide_ref",
+                "columns": ["a", "b"],
+                "ref_unique_id": "source.shop.raw.ref",
+                "referenced_columns": ["a", "b"],
+                "on_delete": "no_action",
+                "on_update": "no_action",
+                "cardinality": "many_to_one",
+                "optional": False,
+                "enforcement": "auto",
+            }
         ],
-        indexes=[mt.Index(name="ix_wide_abc", columns=["a", "b", "c"], unique=False)],
-        original_file_path="models/wide.yml",
+        indexes=[{"name": "ix_wide_abc", "columns": ["a", "b", "c"], "unique": False}],
     )
-    ref = mt.Node(
-        unique_id="source.shop.raw.ref",
-        resource_type="source",
-        package="shop",
-        name="ref",
-        schema="raw",
+    ref = _node(
+        "source.shop.raw.ref",
+        "source",
+        "ref",
+        [_column("a", description="a"), _column("b", description="b")],
+        description="Referenced source",
         source_name="raw",
-        description="Referenced source table",
-        columns=[
-            mt.Column(name="a", type="bigint", nullable=False, description="a"),
-            mt.Column(name="b", type="bigint", nullable=False, description="b"),
-        ],
-        unique_keys=[mt.KeyConstraint(name="uq_ref_ab", columns=["a", "b"])],
         original_file_path="models/sources.yml",
     )
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={wide.unique_id: wide, ref.unique_id: ref},
-    )
+    d = {
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
+        },
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {
+            "entity.shop.wide": wide,
+            "source.shop.raw.ref": ref,
+        },
+    }
+    return mt.manifest_from_dict(d)
 
 
 def test_ac_lint_005_max_columns_column_descriptions_and_fk_index_prefix():
-    mt = _load_manifest_types()
-    manifest = _build_manifest(mt)
-    config = {
-        "rules": {
-            "max-columns": {"max": 3},
-            "require-description": {"columns": True},
-        }
-    }
+    manifest = _build_manifest()
+    config = {"rules": {"max-columns": {"max": 3}, "require-description": {"columns": True}}}
 
     findings = model_linter.lint(manifest, config)
     findings = list(findings)
 
     wide_findings = [f for f in findings if field(f, "node") == "entity.shop.wide"]
 
-    max_col = [f for f in wide_findings if field(f, "rule") == "max-columns"]
-    assert len(max_col) == 1, findings
-    assert field(max_col[0], "column") is None
+    max_cols = [f for f in wide_findings if field(f, "rule") == "max-columns"]
+    assert len(max_cols) == 1, findings
+    assert field(max_cols[0], "column") is None
+    assert field(max_cols[0], "severity") == "warn"
 
-    req_desc = [f for f in wide_findings if field(f, "rule") == "require-description"]
-    described_cols = [field(f, "column") for f in req_desc]
-    assert sorted(c for c in described_cols if c is not None) == ["a", "b", "c", "id"], findings
-    assert len(req_desc) == 4, findings
-    assert all(c is not None for c in described_cols), findings
+    desc = [f for f in wide_findings if field(f, "rule") == "require-description"]
+    desc_columns = sorted(field(f, "column") for f in desc if field(f, "column") is not None)
+    assert desc_columns == ["a", "b", "c", "id"], findings
+    # the entity itself is described, so no entity-level description finding
+    assert not [f for f in desc if field(f, "column") is None], findings
 
     fk_index = [f for f in findings if field(f, "rule") == "fk-index"]
     assert fk_index == [], findings

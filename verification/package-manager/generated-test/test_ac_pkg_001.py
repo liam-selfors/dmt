@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:465cde860c7b494f6ed71efc4987e14583a6ddefb8e056c308325ae5a02771b0
+# hotdocs-criterion: sha256:1c3e25acc6aa89d5b2dd4ec39208c45fbeda21e03c6cb335bf59ed7d6eb83045
 import importlib.util
 import json
 import sys
@@ -21,6 +21,15 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+def _kind_text(kind):
+    if isinstance(kind, str):
+        return kind
+    value = getattr(kind, "value", None)
+    if isinstance(value, str):
+        return value
+    return str(kind)
+
+
 def _project_config_module():
     gen = next(
         p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen"
@@ -31,20 +40,23 @@ def _project_config_module():
     return load_module(str(path), "project_config")
 
 
-def _make_project(root, name, packages_obj):
-    proj = root / name
-    proj.mkdir(parents=True)
-    (proj / "dmt_project.yml").write_text(
+def _make_project(root, name, packages_content):
+    project_dir = root / name
+    project_dir.mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text(
         "name: " + name + "\n" + "config-version: 1\n", encoding="utf-8"
     )
-    if packages_obj is not None:
-        (proj / "packages.yml").write_text(json.dumps(packages_obj) + "\n", encoding="utf-8")
-    pc = _project_config_module()
-    return pc.load_project(str(proj))
+    if packages_content is not None:
+        (project_dir / "packages.yml").write_text(
+            json.dumps(packages_content), encoding="utf-8"
+        )
+    return project_dir
 
 
-def test_read_packages_valid_project(tmp_path):
-    project = _make_project(
+def test_ac_pkg_001_read_packages_parses_and_validates(tmp_path):
+    project_config = _project_config_module()
+
+    shop_dir = _make_project(
         tmp_path,
         "shop",
         {
@@ -54,37 +66,39 @@ def test_read_packages_valid_project(tmp_path):
             ]
         },
     )
-    specs = package_manager.read_packages(project)
+    both_dir = _make_project(
+        tmp_path, "both", {"packages": [{"local": "a", "git": "b"}]}
+    )
+    norev_dir = _make_project(tmp_path, "norev", {"packages": [{"git": "b"}]})
+    unknown_dir = _make_project(
+        tmp_path, "unknownkey", {"packages": [{"local": "a", "colour": 1}]}
+    )
+    toplist_dir = _make_project(tmp_path, "toplist", [{"local": "a"}])
+    nopkgs_dir = _make_project(tmp_path, "nopkgs", None)
+
+    # First project: two specs, in order.
+    shop = project_config.load_project(str(shop_dir))
+    specs = package_manager.read_packages(shop)
+    specs = list(specs)
     assert len(specs) == 2
 
     first, second = specs
-    assert field(first, "kind") == "local"
+    assert _kind_text(field(first, "kind")) == "local"
     assert field(first, "location") == "../dims"
     assert field(first, "revision") is None
     assert field(first, "subdirectory") is None
 
-    assert field(second, "kind") == "git"
+    assert _kind_text(field(second, "kind")) == "git"
     assert field(second, "location") == "https://u:tok@h/x.git"
     assert field(second, "revision") == "v1"
     assert field(second, "subdirectory") is None
 
+    # Invalid packages.yml files raise PackageError.
+    for bad_dir in (both_dir, norev_dir, unknown_dir, toplist_dir):
+        project = project_config.load_project(str(bad_dir))
+        with pytest.raises(package_manager.PackageError):
+            package_manager.read_packages(project)
 
-@pytest.mark.parametrize(
-    "name, packages_obj",
-    [
-        ("both", {"packages": [{"local": "a", "git": "b"}]}),
-        ("norev", {"packages": [{"git": "b"}]}),
-        ("unknown", {"packages": [{"local": "a", "colour": 1}]}),
-        ("toplist", [{"local": "a"}]),
-    ],
-)
-def test_read_packages_invalid_raises(tmp_path, name, packages_obj):
-    project = _make_project(tmp_path, name, packages_obj)
-    with pytest.raises(package_manager.PackageError) as excinfo:
-        package_manager.read_packages(project)
-    assert "packages.yml" in str(excinfo.value)
-
-
-def test_read_packages_without_file_returns_empty(tmp_path):
-    project = _make_project(tmp_path, "nopkgs", None)
-    assert package_manager.read_packages(project) == []
+    # Project without packages.yml returns [].
+    nopkgs = project_config.load_project(str(nopkgs_dir))
+    assert list(package_manager.read_packages(nopkgs)) == []

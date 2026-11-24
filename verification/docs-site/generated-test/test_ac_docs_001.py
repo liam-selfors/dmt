@@ -1,7 +1,6 @@
-# hotdocs-criterion: sha256:4e74996cff2c7d2ee5a0b507da26b9114d85e05d35e1a80fec3ea5262fff271f
+# hotdocs-criterion: sha256:487c01fa8404a439a4a5117c1e57ddf12c7f5ae064fa06515d0413e806f7940f
 import importlib.util
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -29,7 +28,7 @@ def _load_manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_, nullable=True):
+def _column(name, type_, nullable):
     return {
         "name": name,
         "type": type_,
@@ -59,9 +58,10 @@ def _fk(name, columns, ref, ref_cols):
     }
 
 
-def _node(name, columns, pk_name, fks):
+def _node(name, columns, pk_name, pk_cols, fks):
+    uid = "entity.shop." + name
     return {
-        "unique_id": "entity.shop." + name,
+        "unique_id": uid,
         "resource_type": "entity",
         "package": "shop",
         "name": name,
@@ -74,7 +74,7 @@ def _node(name, columns, pk_name, fks):
         "owner": None,
         "meta": {},
         "columns": columns,
-        "primary_key": {"name": pk_name, "columns": ["id"], "enforcement": "auto"},
+        "primary_key": {"name": pk_name, "columns": pk_cols, "enforcement": "auto"},
         "unique_keys": [],
         "foreign_keys": fks,
         "checks": [],
@@ -90,28 +90,24 @@ def _manifest():
     mt = _load_manifest_types()
     customer = _node(
         "customer",
-        [_column("id", "bigint", False), _column("email", "text")],
+        [_column("id", "bigint", False), _column("email", "varchar", True)],
         "pk_customer",
-        [],
-    )
-    product = _node(
-        "product",
-        [_column("id", "bigint", False), _column("title", "text")],
-        "pk_product",
+        ["id"],
         [],
     )
     orders = _node(
         "orders",
-        [
-            _column("id", "bigint", False),
-            _column("customer_id", "bigint", False),
-            _column("product_id", "bigint", False),
-        ],
+        [_column("id", "bigint", False), _column("customer_id", "bigint", False)],
         "pk_orders",
-        [
-            _fk("fk_orders_customer", ["customer_id"], "entity.shop.customer", ["id"]),
-            _fk("fk_orders_product", ["product_id"], "entity.shop.product", ["id"]),
-        ],
+        ["id"],
+        [_fk("fk_orders_customer", ["customer_id"], "entity.shop.customer", ["id"])],
+    )
+    items = _node(
+        "order_items",
+        [_column("id", "bigint", False), _column("order_id", "bigint", False)],
+        "pk_order_items",
+        ["id"],
+        [_fk("fk_order_items_orders", ["order_id"], "entity.shop.orders", ["id"])],
     )
     d = {
         "metadata": {
@@ -125,9 +121,9 @@ def _manifest():
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
-            "entity.shop.customer": customer,
-            "entity.shop.orders": orders,
-            "entity.shop.product": product,
+            customer["unique_id"]: customer,
+            orders["unique_id"]: orders,
+            items["unique_id"]: items,
         },
     }
     return mt.manifest_from_dict(d)
@@ -137,30 +133,31 @@ def _has_id(html, ident):
     return re.search(r"id\s*=\s*[\"']" + re.escape(ident) + r"[\"']", html) is not None
 
 
-def test_ac_docs_001_generate_writes_graph_json_and_index_html(tmp_path):
+def test_ac_docs_001_generate_writes_graph_and_index(tmp_path):
     manifest = _manifest()
     out_dir = tmp_path / "docs"
 
     result = docs_site.generate(manifest, str(out_dir))
 
-    expected = [
-        os.path.normpath(str(out_dir / "graph.json")),
-        os.path.normpath(str(out_dir / "index.html")),
-    ]
-    assert [os.path.normpath(str(p)) for p in result] == expected
+    expected = [str(out_dir / "graph.json"), str(out_dir / "index.html")]
+    assert [str(p) for p in result] == expected
 
-    assert out_dir.is_dir()
-    data = json.loads((out_dir / "graph.json").read_text(encoding="utf-8"))
+    graph_path = out_dir / "graph.json"
+    index_path = out_dir / "index.html"
+    assert graph_path.is_file()
+    assert index_path.is_file()
 
+    data = json.loads(graph_path.read_text(encoding="utf-8"))
     graph = data["graph"]
     assert len(graph["nodes"]) == 3
     assert len(graph["edges"]) == 2
-    node_ids = [n["id"] for n in graph["nodes"]]
-    assert sorted(node_ids) == [
+
+    node_ids = {n["id"] for n in graph["nodes"]}
+    assert node_ids == {
         "entity.shop.customer",
         "entity.shop.orders",
-        "entity.shop.product",
-    ]
+        "entity.shop.order_items",
+    }
 
     layouts = data["layouts"]
     assert set(layouts.keys()) == {"keys", "all", "none"}
@@ -172,9 +169,10 @@ def test_ac_docs_001_generate_writes_graph_json_and_index_html(tmp_path):
     assert "plan" in data
     assert data["plan"] is None
 
-    html = (out_dir / "index.html").read_text(encoding="utf-8")
+    html = index_path.read_text(encoding="utf-8")
     assert "<title>shop data model</title>" in html
     assert _has_id(html, "dmt-erd")
     assert _has_id(html, "dmt-search")
     assert _has_id(html, "tab-dictionary")
     assert not _has_id(html, "tab-changes")
+    assert re.search(r"data-tab\s*=\s*[\"']tab-changes[\"']", html) is None

@@ -1,6 +1,6 @@
-"""Model File Loader: discovers model files, renders them through Jinja and
-parses them as YAML while recording the source line of every value."""
+"""Model File Loader: discovers, renders and parses dmt model files."""
 
+import hashlib
 import importlib.util
 import os
 import sys
@@ -8,54 +8,63 @@ from dataclasses import dataclass
 
 import yaml
 
-
 _DEP_SLUG = "project-config"
 _DEP_MODULE = "project_config"
-_DEP_CACHE = {}
+_dep_cache = {}
 
 
-def _get(obj, key):
+def _get(obj, key, default=None):
     if isinstance(obj, dict):
-        return obj[key]
-    return getattr(obj, key)
+        return obj.get(key, default)
+    return getattr(obj, key, default)
 
 
 def _tool_root():
     d = os.path.dirname(os.path.abspath(__file__))
-    while os.path.basename(d) != "gen":
-        d = os.path.dirname(d)
-    return os.path.dirname(d)
+    while True:
+        if os.path.basename(d) == "gen":
+            return os.path.dirname(d)
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
 
 
 def _project_config(repo_root):
-    rel = os.path.join("gen", _DEP_SLUG)
-    base = os.path.join(repo_root, rel) if repo_root else None
-    if base is None or not os.path.isdir(base):
-        base = os.path.join(_tool_root(), rel)
-    flat = os.path.join(base, _DEP_MODULE + ".py")
+    dep_dir = None
+    if repo_root is not None:
+        dep_dir = os.path.join(repo_root, "gen", _DEP_SLUG)
+    if dep_dir is None or not os.path.isdir(dep_dir):
+        dep_dir = os.path.join(_tool_root(), "gen", _DEP_SLUG)
+    dep_dir = os.path.abspath(dep_dir)
+    if dep_dir in _dep_cache:
+        return _dep_cache[dep_dir]
+    name = "_mfl_dep_%s_%s" % (
+        _DEP_MODULE,
+        hashlib.md5(dep_dir.encode("utf-8")).hexdigest(),
+    )
+    flat = os.path.join(dep_dir, _DEP_MODULE + ".py")
     if os.path.isfile(flat):
-        path = flat
-        search = None
+        spec = importlib.util.spec_from_file_location(name, flat)
     else:
-        path = os.path.join(base, _DEP_MODULE, "__init__.py")
-        search = [os.path.dirname(path)]
-    mod = _DEP_CACHE.get(path)
-    if mod is None:
+        pkg_dir = os.path.join(dep_dir, _DEP_MODULE)
         spec = importlib.util.spec_from_file_location(
-            _DEP_MODULE, path, submodule_search_locations=search
+            name,
+            os.path.join(pkg_dir, "__init__.py"),
+            submodule_search_locations=[pkg_dir],
         )
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[_DEP_MODULE] = mod
-        spec.loader.exec_module(mod)
-        _DEP_CACHE[path] = mod
-    return mod
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    _dep_cache[dep_dir] = module
+    return module
 
 
 class LoadError(Exception):
-    def __init__(self, path, line, message):
+    def __init__(self, message, path=None, line=None):
+        self.message = message
         self.path = path
         self.line = line
-        self.message = message
         super().__init__(self.__str__())
 
     def __str__(self):
@@ -80,56 +89,58 @@ class RawDocument:
     positions: dict
 
 
-def _package_files(package, pkg_root, model_paths):
+def _package_files(package, root, model_paths):
     refs = []
     for mp in model_paths:
-        base = os.path.join(pkg_root, mp)
+        base = os.path.join(root, mp)
         for dirpath, dirnames, filenames in os.walk(base):
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-            rel_dir = os.path.relpath(dirpath, base).replace(os.sep, "/")
-            if rel_dir == ".":
-                rel_dir = ""
-            for fn in filenames:
-                if fn.startswith("."):
+            rel_dir = os.path.relpath(dirpath, base)
+            rel_dir = "" if rel_dir == "." else rel_dir.replace(os.sep, "/")
+            for fname in filenames:
+                if fname.startswith("."):
                     continue
-                if not (fn.endswith(".yml") or fn.endswith(".yaml")):
+                if not (fname.endswith(".yml") or fname.endswith(".yaml")):
                     continue
-                path = os.path.join(dirpath, fn)
-                rel_path = os.path.relpath(path, pkg_root).replace(os.sep, "/")
-                refs.append(ModelFileRef(package, path, rel_path, mp, rel_dir))
+                path = os.path.join(dirpath, fname)
+                refs.append(
+                    ModelFileRef(
+                        package=package,
+                        path=path,
+                        rel_path=os.path.relpath(path, root).replace(os.sep, "/"),
+                        model_path=mp,
+                        rel_dir=rel_dir,
+                    )
+                )
     refs.sort(key=lambda r: r.rel_path)
     return refs
 
 
 def discover(project, *, repo_root=None):
-    project_dir = _get(project, "project_dir")
     root_name = _get(project, "name")
+    project_dir = _get(project, "project_dir")
     result = _package_files(root_name, project_dir, _get(project, "model_paths"))
 
+    install_dir = os.path.join(project_dir, _get(project, "packages_install_path"))
     seen = {root_name: project_dir}
     packages = []
-    pkgs_dir = os.path.join(project_dir, _get(project, "packages_install_path"))
-    if os.path.isdir(pkgs_dir):
-        pc = None
-        for entry in sorted(os.listdir(pkgs_dir)):
-            d = os.path.join(pkgs_dir, entry)
-            if not os.path.isfile(os.path.join(d, "dmt_project.yml")):
+    if os.path.isdir(install_dir):
+        for entry in sorted(os.listdir(install_dir)):
+            pkg_dir = os.path.join(install_dir, entry)
+            if not os.path.isfile(os.path.join(pkg_dir, "dmt_project.yml")):
                 continue
-            if pc is None:
-                pc = _project_config(repo_root)
-            cfg = pc.load_project(d)
-            name = _get(cfg, "name")
+            pkg = _project_config(repo_root).load_project(pkg_dir)
+            name = _get(pkg, "name")
             if name in seen:
                 raise LoadError(
-                    d, None,
-                    "duplicate package %s: %s and %s" % (name, seen[name], d),
+                    "duplicate package name %s: %s and %s" % (name, seen[name], pkg_dir),
+                    path=pkg_dir,
                 )
-            seen[name] = d
-            packages.append((name, d, _get(cfg, "model_paths")))
-
+            seen[name] = pkg_dir
+            packages.append((name, pkg_dir, _get(pkg, "model_paths")))
     packages.sort(key=lambda p: p[0])
-    for name, d, model_paths in packages:
-        result.extend(_package_files(name, d, model_paths))
+    for name, pkg_dir, model_paths in packages:
+        result.extend(_package_files(name, pkg_dir, model_paths))
     return result
 
 
@@ -137,53 +148,45 @@ def _escape(segment):
     return segment.replace("~", "~0").replace("/", "~1")
 
 
-def _walk(loader, node, pointer, positions, path):
+def _walk(node, pointer, positions, path):
     positions[pointer] = node.start_mark.line + 1
     if isinstance(node, yaml.MappingNode):
         seen = set()
         for key_node, value_node in node.value:
-            key = loader.construct_object(key_node, deep=True)
-            if key in seen:
+            text = str(key_node.value)
+            ident = (key_node.tag, text)
+            if ident in seen:
                 raise LoadError(
-                    path, key_node.start_mark.line + 1, "duplicate key %s" % (key,)
+                    "duplicate key %s" % text,
+                    path=path,
+                    line=key_node.start_mark.line + 1,
                 )
-            seen.add(key)
-            _walk(loader, value_node, pointer + "/" + _escape(str(key)),
-                  positions, path)
+            seen.add(ident)
+            _walk(value_node, pointer + "/" + _escape(text), positions, path)
     elif isinstance(node, yaml.SequenceNode):
-        for i, item in enumerate(node.value):
-            _walk(loader, item, "%s/%d" % (pointer, i), positions, path)
-
-
-def _parse(text, path):
-    loader = yaml.SafeLoader(text)
-    try:
-        try:
-            node = loader.get_single_node()
-        except yaml.MarkedYAMLError as e:
-            raise LoadError(path, e.problem_mark.line + 1, e.problem)
-        positions = {}
-        if node is None:
-            return None, positions
-        _walk(loader, node, "", positions, path)
-        data = loader.construct_document(node)
-        return data, positions
-    finally:
-        loader.dispose()
+        for index, item in enumerate(node.value):
+            _walk(item, "%s/%d" % (pointer, index), positions, path)
 
 
 def load_file(ref, project, *, target=None, repo_root=None):
+    path = ref.path
+    with open(path, "r", encoding="utf-8") as fh:
+        text = fh.read()
     pc = _project_config(repo_root)
-    with open(ref.path, encoding="utf-8") as f:
-        text = f.read()
     try:
-        rendered = pc.render_text(
-            text, project=project, target=target, source_name=ref.path
-        )
-    except pc.ConfigError as e:
-        raise LoadError(ref.path, None, _get(e, "message"))
-    data, positions = _parse(rendered, ref.path)
-    return RawDocument(ref, data, positions)
+        rendered = pc.render_text(text, project=project, target=target, source_name=path)
+    except pc.ConfigError as exc:
+        raise LoadError(_get(exc, "message"), path=path)
+    positions = {}
+    try:
+        node = yaml.compose(rendered, Loader=yaml.SafeLoader)
+        if node is None:
+            return RawDocument(ref=ref, data=None, positions=positions)
+        _walk(node, "", positions, path)
+        data = yaml.SafeLoader("").construct_document(node)
+    except yaml.MarkedYAMLError as exc:
+        raise LoadError(exc.problem, path=path, line=exc.problem_mark.line + 1)
+    return RawDocument(ref=ref, data=data, positions=positions)
 
 
 def load_all(project, *, target=None, repo_root=None):
@@ -201,4 +204,4 @@ def line_of(doc, pointer):
             return positions[p]
         if p == "":
             return None
-        p = p[: p.rfind("/")]
+        p = p[: max(p.rfind("/"), 0)]

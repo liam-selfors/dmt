@@ -1,5 +1,4 @@
-# hotdocs-criterion: sha256:7b32543a76c421232f9bad50257e61d522b61046a467ba5213c48a937da8b71f
-import copy
+# hotdocs-criterion: sha256:0901d2fdf598e30bfb1a92e61d2c4610ce503df89ab5fbe1bfc9956fd376937d
 import importlib.util
 import sys
 from pathlib import Path
@@ -20,9 +19,7 @@ def field(value, name):
 
 
 def _load_manifest_types():
-    gen = next(
-        p for p in Path(state_compare.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(state_compare.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
@@ -33,7 +30,7 @@ def _column(name, description=""):
     return {
         "name": name,
         "type": "bigint",
-        "nullable": False,
+        "nullable": True,
         "default": None,
         "identity": False,
         "description": description,
@@ -60,11 +57,7 @@ def _node(name, columns, original_file_path):
         "owner": None,
         "meta": {},
         "columns": columns,
-        "primary_key": {
-            "name": "pk_" + name,
-            "columns": ["id"],
-            "enforcement": "auto",
-        },
+        "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [],
         "checks": [],
@@ -76,14 +69,9 @@ def _node(name, columns, original_file_path):
     }
 
 
-def _manifest(nodes):
+def _manifest_dict(mt, nodes):
     return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
-        },
+        "metadata": mt.new_metadata(),
         "project_name": "s",
         "target_name": "dev",
         "adapter_type": "duckdb",
@@ -92,21 +80,19 @@ def _manifest(nodes):
     }
 
 
-def test_compare_classifies_new_modified_removed_unchanged():
+def test_ac_state_001_compare_partitions_nodes():
     mt = _load_manifest_types()
 
-    node_a = _node("a", [_column("id"), _column("x", "an x")], "models/a.yml")
-    node_b = _node("b", [_column("id"), _column("y", "old desc")], "models/b.yml")
-    node_c = _node("c", [_column("id")], "models/c.yml")
+    prev_a = _node("a", [_column("id", "the id")], "models/a.yml")
+    prev_b = _node("b", [_column("id", "old description")], "models/b.yml")
+    prev_c = _node("c", [_column("id", "")], "models/c.yml")
 
-    cur_a = copy.deepcopy(node_a)
-    cur_b = copy.deepcopy(node_b)
-    cur_b["columns"][1]["description"] = "new desc"
-    cur_b["original_file_path"] = "models/moved/b.yml"
-    node_d = _node("d", [_column("id")], "models/d.yml")
+    cur_a = _node("a", [_column("id", "the id")], "models/a.yml")
+    cur_b = _node("b", [_column("id", "new description")], "models/moved/b.yml")
+    cur_d = _node("d", [_column("id", "")], "models/d.yml")
 
-    previous = mt.manifest_from_dict(_manifest([node_a, node_b, node_c]))
-    current = mt.manifest_from_dict(_manifest([cur_a, cur_b, node_d]))
+    previous = mt.manifest_from_dict(_manifest_dict(mt, [prev_a, prev_b, prev_c]))
+    current = mt.manifest_from_dict(_manifest_dict(mt, [cur_a, cur_b, cur_d]))
 
     diff = state_compare.compare(current, previous)
 

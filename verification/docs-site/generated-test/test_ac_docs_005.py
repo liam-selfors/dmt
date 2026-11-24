@@ -1,8 +1,8 @@
-# hotdocs-criterion: sha256:a603e8cd2633aa108183154cfb7e2723f40e01f3a857109468bd995de89a6341
+# hotdocs-criterion: sha256:56c578a66ba6d87b42498a58338b7e153cd2ff5b8131ad23cf643f7adf48bb2c
 import docs_site
 
 
-def _column(name, type_, nullable, description="", classification=None):
+def col(name, type_, nullable, description="", classification=None):
     return {
         "name": name,
         "type": type_,
@@ -18,9 +18,13 @@ def _column(name, type_, nullable, description="", classification=None):
     }
 
 
-def _node(unique_id, resource_type, name, schema, columns, *, source_name=None,
-          subject_area=None, tags=None, primary_key=None, unique_keys=None,
-          foreign_keys=None, checks=None, path="models/shop.yml"):
+def key(name, columns):
+    return {"name": name, "columns": list(columns), "enforcement": "auto"}
+
+
+def node(unique_id, resource_type, name, schema, columns, *, source_name=None,
+         tags=None, subject_area=None, primary_key=None, unique_keys=None,
+         foreign_keys=None, checks=None):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -43,31 +47,31 @@ def _node(unique_id, resource_type, name, schema, columns, *, source_name=None,
         "physical": {},
         "grants": [],
         "renamed_from": None,
-        "original_file_path": path,
+        "original_file_path": "models/" + name + ".yml",
     }
 
 
-def _manifest():
-    customer = _node(
+def make_manifest():
+    customer = node(
         "entity.shop.customer", "entity", "customer", "core",
         [
-            _column("id", "bigint", False),
-            _column("email", "varchar(320)", True,
-                    description='a "quoted" note', classification="pii"),
+            col("id", "bigint", False),
+            col("email", "varchar(320)", True,
+                description='a "quoted" note', classification="pii"),
         ],
-        subject_area="crm",
         tags=["pii"],
-        primary_key={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
-        unique_keys=[{"name": "uk_customer_email", "columns": ["email"], "enforcement": "auto"}],
+        subject_area="crm",
+        primary_key=key("pk_customer", ["id"]),
+        unique_keys=[key("uk_customer_email", ["email"])],
     )
-    orders = _node(
+    orders = node(
         "entity.shop.orders", "entity", "orders", "core",
         [
-            _column("id", "bigint", False),
-            _column("customer_id", "bigint", False),
-            _column("amount", "decimal(10,2)", True),
+            col("id", "bigint", False),
+            col("customer_id", "bigint", False),
+            col("amount", "decimal(10,2)", True),
         ],
-        primary_key={"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
+        primary_key=key("pk_orders", ["id"]),
         foreign_keys=[{
             "name": "fk_orders_customer",
             "columns": ["customer_id"],
@@ -79,11 +83,12 @@ def _manifest():
             "optional": False,
             "enforcement": "auto",
         }],
-        checks=[{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
+        checks=[{"name": "ck_orders_1", "expression": "amount >= 0",
+                 "enforcement": "auto"}],
     )
-    regions = _node(
+    regions = node(
         "source.shop.erp.regions", "source", "regions", "erp",
-        [_column("region_id", "bigint", False)],
+        [col("region_id", "bigint", False)],
         source_name="erp",
     )
     return {
@@ -91,7 +96,7 @@ def _manifest():
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
         },
         "project_name": "shop",
         "target_name": "dev",
@@ -103,6 +108,11 @@ def _manifest():
             "source.shop.erp.regions": regions,
         },
     }
+
+
+def read_index(out_dir):
+    with open(out_dir / "index.html", encoding="utf-8") as fh:
+        return fh.read()
 
 
 EXPECTED_NO_PLAN = [
@@ -122,26 +132,20 @@ EXPECTED_NO_PLAN = [
 ]
 
 
-def _read_index(out_dir):
-    with open(out_dir / "index.html", encoding="utf-8") as fh:
-        return fh.read()
-
-
-def test_ac_docs_005_without_plan(tmp_path):
+def test_markup_without_plan(tmp_path):
     out_dir = tmp_path / "docs"
-    docs_site.generate(_manifest(), str(out_dir))
-    html = _read_index(out_dir)
+    docs_site.generate(make_manifest(), str(out_dir))
+    html_text = read_index(out_dir)
+    for fragment in EXPECTED_NO_PLAN:
+        assert fragment in html_text, fragment
+    idx = html_text.find("<script")
+    before = html_text if idx < 0 else html_text[:idx]
+    assert 'data-filter="changedOnly"' not in before
+    assert 'id="tab-changes"' not in before
+    assert 'data-tab="tab-changes"' not in before
 
-    for snippet in EXPECTED_NO_PLAN:
-        assert snippet in html, "missing: " + snippet
 
-    idx = html.find("<script")
-    markup = html if idx < 0 else html[:idx]
-    for forbidden in ('data-filter="changedOnly"', 'id="tab-changes"', 'data-tab="tab-changes"'):
-        assert forbidden not in markup, "unexpected without plan: " + forbidden
-
-
-def test_ac_docs_005_with_plan(tmp_path):
+def test_markup_with_plan(tmp_path):
     out_dir = tmp_path / "docs"
     plan = {
         "steps": [{
@@ -151,19 +155,19 @@ def test_ac_docs_005_with_plan(tmp_path):
         }],
         "enforcement": {"entity.shop.orders": {"fk_orders_customer": "test"}},
     }
-    docs_site.generate(_manifest(), str(out_dir), plan=plan)
-    html = _read_index(out_dir)
-
+    docs_site.generate(make_manifest(), str(out_dir), plan=plan)
+    html_text = read_index(out_dir)
     assert (
-        '<tbody id="dmt-changes-body"><tr><td>1</td><td>additive</td><td>create orders</td>'
-        '<td><pre>CREATE TABLE &quot;orders&quot; (id bigint)</pre></td></tr></tbody>'
-    ) in html
-    assert 'data-filter="changedOnly"' in html
+        '<tbody id="dmt-changes-body"><tr><td>1</td><td>additive</td>'
+        '<td>create orders</td><td><pre>CREATE TABLE &quot;orders&quot; (id bigint)</pre>'
+        '</td></tr></tbody>'
+    ) in html_text
+    assert 'data-filter="changedOnly"' in html_text
     assert (
         '<tr><td>entity.shop.orders</td><td>fk_orders_customer</td><td>foreign_key</td>'
         '<td>customer_id</td><td>entity.shop.customer</td><td>test</td></tr>'
-    ) in html
+    ) in html_text
     assert (
         '<tr><td>entity.shop.orders</td><td>pk_orders</td><td>primary_key</td>'
         '<td>id</td><td></td><td>-</td></tr>'
-    ) in html
+    ) in html_text

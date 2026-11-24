@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:47f4130bffed9faeeda1844989e8b05e1314a55ccdd889f96f47483a4ee09621
+# hotdocs-criterion: sha256:13f2e9bf55af35ffb6e1814443827ec43b36c07db2531a849a23f5492b5af0d0
 import sys
 import types
 from dataclasses import dataclass, field as dc_field
@@ -8,18 +8,14 @@ import pytest
 import connectors
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 @dataclass
-class TargetConfig:
-    profile_name: str
-    target_name: str
-    type: str
-    schema: str
-    database: object
-    threads: int
+class FakeTarget:
+    profile_name: str = "p"
+    target_name: str = "dev"
+    type: str = "duckdb"
+    schema: str = "main"
+    database: object = None
+    threads: int = 4
     credentials: dict = dc_field(default_factory=dict)
 
     def __getitem__(self, key):
@@ -28,42 +24,38 @@ class TargetConfig:
     def get(self, key, default=None):
         return getattr(self, key, default)
 
+    def __contains__(self, key):
+        return hasattr(self, key)
+
 
 def make_target(adapter_type, credentials, database="db1"):
-    creds = dict(credentials)
-    creds.setdefault("connect_timeout", 9)
-    return TargetConfig(
-        profile_name="shop",
+    return FakeTarget(
+        profile_name="p",
         target_name="dev",
         type=adapter_type,
         schema="main",
         database=database,
         threads=4,
-        credentials=creds,
+        credentials=dict(credentials),
     )
 
 
 class FakeCursor:
-    description = None
-    rowcount = 0
+    def __init__(self):
+        self.description = [("x", None, None, None, None, None, None)]
+        self.rowcount = 1
 
-    def execute(self, *args, **kwargs):
+    def execute(self, sql, params=None, *args, **kwargs):
         return self
 
     def fetchall(self):
-        return []
+        return [(1,)]
 
     def fetchone(self):
         return (1,)
 
-    def fetchmany(self, *args, **kwargs):
-        return []
-
     def close(self):
         pass
-
-    def __iter__(self):
-        return iter([])
 
     def __enter__(self):
         return self
@@ -74,190 +66,209 @@ class FakeCursor:
 
 class RecordingRaw:
     def __init__(self):
-        self.autocommit = False
-        self.events = []
+        self.autocommit = None
+        self.calls = []
 
     def cursor(self, *args, **kwargs):
-        self.events.append("cursor")
-        return FakeCursor()
-
-    def execute(self, *args, **kwargs):
-        self.events.append(("execute", args, kwargs))
+        self.calls.append(("cursor",))
         return FakeCursor()
 
     def commit(self):
-        self.events.append("commit")
+        self.calls.append(("commit",))
 
     def rollback(self):
-        self.events.append("rollback")
-
-    def begin(self):
-        self.events.append("begin")
+        self.calls.append(("rollback",))
 
     def close(self):
-        self.events.append("close")
+        self.calls.append(("close",))
+
+    def execute(self, *args, **kwargs):
+        self.calls.append(("execute", args))
+        return FakeCursor()
 
 
-class SnowflakeRaw:
+class SnowflakeRaw(RecordingRaw):
     def __init__(self):
-        self.events = []
+        self.calls = []
         self.autocommit_calls = []
 
     def autocommit(self, value):
         self.autocommit_calls.append(value)
 
-    def cursor(self, *args, **kwargs):
-        return FakeCursor()
 
-    def execute_string(self, *args, **kwargs):
-        return []
+def make_connect_module(name, recorder, raw_factory=RecordingRaw):
+    mod = types.ModuleType(name)
 
-    def commit(self):
-        self.events.append("commit")
-
-    def rollback(self):
-        self.events.append("rollback")
-
-    def close(self):
-        self.events.append("close")
-
-
-def make_connect(calls, raw_factory=RecordingRaw):
     def connect(*args, **kwargs):
         raw = raw_factory()
-        calls.append({"args": args, "kwargs": kwargs, "raw": raw})
+        recorder.append({"args": args, "kwargs": kwargs, "raw": raw})
         return raw
 
-    return connect
-
-
-def install_module(monkeypatch, dotted, module):
-    parts = dotted.split(".")
-    parent = None
-    for i in range(len(parts)):
-        name = ".".join(parts[: i + 1])
-        if i == len(parts) - 1:
-            mod = module
-        else:
-            mod = types.ModuleType(name)
-            mod.__path__ = []
-        monkeypatch.setitem(sys.modules, name, mod)
-        if parent is not None:
-            setattr(parent, parts[i], mod)
-        parent = mod
-
-
-def fake_driver(monkeypatch, dotted, calls, raw_factory=RecordingRaw):
-    mod = types.ModuleType(dotted)
-    mod.connect = make_connect(calls, raw_factory)
-    install_module(monkeypatch, dotted, mod)
+    mod.connect = connect
     return mod
+
+
+def close_quietly(conn):
+    try:
+        conn.close()
+    except Exception:
+        pass
 
 
 def test_postgres_driver_call(monkeypatch):
     calls = []
-    fake_driver(monkeypatch, "psycopg", calls)
-    target = make_target("postgres", {"host": "h", "user": "u", "password": "p"})
-    connectors.connect(target)
-    assert len(calls) == 1
-    assert calls[0]["args"] == ()
-    assert calls[0]["kwargs"] == {
-        "host": "h",
-        "port": 5432,
-        "user": "u",
-        "password": "p",
-        "dbname": "db1",
-        "application_name": "dmt",
-        "connect_timeout": 9,
-        "autocommit": True,
-    }
+    monkeypatch.setitem(sys.modules, "psycopg", make_connect_module("psycopg", calls))
+    target = make_target(
+        "postgres",
+        {"host": "h", "user": "u", "password": "p", "connect_timeout": 9},
+    )
+    conn = connectors.connect(target)
+    try:
+        assert len(calls) == 1
+        assert calls[0]["args"] == ()
+        assert calls[0]["kwargs"] == {
+            "host": "h",
+            "port": 5432,
+            "user": "u",
+            "password": "p",
+            "dbname": "db1",
+            "application_name": "dmt",
+            "connect_timeout": 9,
+            "autocommit": True,
+        }
+    finally:
+        close_quietly(conn)
 
 
 def test_redshift_iam_driver_call(monkeypatch):
     calls = []
-    fake_driver(monkeypatch, "redshift_connector", calls)
+    monkeypatch.setitem(
+        sys.modules, "redshift_connector", make_connect_module("redshift_connector", calls)
+    )
     target = make_target(
         "redshift",
-        {"iam": True, "cluster_identifier": "c", "db_user": "d", "region": "r"},
+        {
+            "iam": True,
+            "cluster_identifier": "c",
+            "db_user": "d",
+            "region": "r",
+            "connect_timeout": 9,
+        },
     )
-    connectors.connect(target)
-    assert len(calls) == 1
-    assert calls[0]["args"] == ()
-    assert calls[0]["kwargs"] == {
-        "iam": True,
-        "cluster_identifier": "c",
-        "db_user": "d",
-        "region": "r",
-        "database": "db1",
-        "timeout": 9,
-    }
-    assert calls[0]["raw"].autocommit is True
+    conn = connectors.connect(target)
+    try:
+        assert len(calls) == 1
+        assert calls[0]["args"] == ()
+        assert calls[0]["kwargs"] == {
+            "iam": True,
+            "cluster_identifier": "c",
+            "db_user": "d",
+            "region": "r",
+            "database": "db1",
+            "timeout": 9,
+        }
+        assert calls[0]["raw"].autocommit is True
+    finally:
+        close_quietly(conn)
 
 
 def test_snowflake_driver_call(monkeypatch):
     calls = []
-    fake_driver(monkeypatch, "snowflake.connector", calls, SnowflakeRaw)
+    pkg = types.ModuleType("snowflake")
+    sub = make_connect_module("snowflake.connector", calls, SnowflakeRaw)
+    pkg.connector = sub
+    pkg.__path__ = []
+    monkeypatch.setitem(sys.modules, "snowflake", pkg)
+    monkeypatch.setitem(sys.modules, "snowflake.connector", sub)
     target = make_target(
         "snowflake",
-        {"account": "a", "user": "u", "private_key_path": "/k.p8", "role": "R"},
+        {
+            "account": "a",
+            "user": "u",
+            "private_key_path": "/k.p8",
+            "role": "R",
+            "connect_timeout": 9,
+        },
     )
-    connectors.connect(target)
-    assert len(calls) == 1
-    assert calls[0]["args"] == ()
-    assert calls[0]["kwargs"] == {
-        "account": "a",
-        "user": "u",
-        "private_key_file": "/k.p8",
-        "role": "R",
-        "database": "db1",
-        "login_timeout": 9,
-        "autocommit": True,
-        "session_parameters": {"QUERY_TAG": "dmt"},
-    }
+    conn = connectors.connect(target)
+    try:
+        assert len(calls) == 1
+        assert calls[0]["args"] == ()
+        assert calls[0]["kwargs"] == {
+            "account": "a",
+            "user": "u",
+            "private_key_file": "/k.p8",
+            "role": "R",
+            "database": "db1",
+            "login_timeout": 9,
+            "autocommit": True,
+            "session_parameters": {"QUERY_TAG": "dmt"},
+        }
+    finally:
+        close_quietly(conn)
 
 
 def test_databricks_driver_call(monkeypatch):
     calls = []
-    fake_driver(monkeypatch, "databricks.sql", calls)
+    pkg = types.ModuleType("databricks")
+    sub = make_connect_module("databricks.sql", calls)
+    pkg.sql = sub
+    pkg.__path__ = []
+    monkeypatch.setitem(sys.modules, "databricks", pkg)
+    monkeypatch.setitem(sys.modules, "databricks.sql", sub)
     target = make_target(
         "databricks",
-        {"host": "x.cloud", "http_path": "/sql", "client_id": "i", "client_secret": "s"},
+        {
+            "host": "x.cloud",
+            "http_path": "/sql",
+            "client_id": "i",
+            "client_secret": "s",
+            "connect_timeout": 9,
+        },
     )
-    connectors.connect(target)
-    assert len(calls) == 1
-    assert calls[0]["args"] == ()
-    assert calls[0]["kwargs"] == {
-        "server_hostname": "x.cloud",
-        "http_path": "/sql",
-        "client_id": "i",
-        "client_secret": "s",
-        "catalog": "db1",
-    }
+    conn = connectors.connect(target)
+    try:
+        assert len(calls) == 1
+        assert calls[0]["args"] == ()
+        assert calls[0]["kwargs"] == {
+            "server_hostname": "x.cloud",
+            "http_path": "/sql",
+            "client_id": "i",
+            "client_secret": "s",
+            "catalog": "db1",
+        }
+    finally:
+        close_quietly(conn)
 
 
 def test_oracle_driver_call(monkeypatch):
     calls = []
-    fake_driver(monkeypatch, "oracledb", calls)
+    monkeypatch.setitem(sys.modules, "oracledb", make_connect_module("oracledb", calls))
     target = make_target(
-        "oracle", {"user": "u", "password": "p", "host": "o", "service_name": "S"}
+        "oracle",
+        {
+            "user": "u",
+            "password": "p",
+            "host": "o",
+            "service_name": "S",
+            "connect_timeout": 9,
+        },
     )
-    connectors.connect(target)
-    assert len(calls) == 1
-    assert calls[0]["args"] == ()
-    assert calls[0]["kwargs"] == {
-        "user": "u",
-        "password": "p",
-        "dsn": "o:1521/S",
-        "tcp_connect_timeout": 9,
-    }
+    conn = connectors.connect(target)
+    try:
+        assert len(calls) == 1
+        assert calls[0]["args"] == ()
+        assert calls[0]["kwargs"] == {
+            "user": "u",
+            "password": "p",
+            "dsn": "o:1521/S",
+            "tcp_connect_timeout": 9,
+        }
+    finally:
+        close_quietly(conn)
 
 
-class FakeQueryJob:
-    def result(self, *args, **kwargs):
-        return []
-
-
-def install_bigquery(monkeypatch, calls):
+def make_bigquery_modules(calls):
     class Client:
         def __init__(self, *args, **kwargs):
             calls.append(("Client", args, kwargs))
@@ -273,44 +284,63 @@ def install_bigquery(monkeypatch, calls):
             return object.__new__(cls)
 
         def query(self, *args, **kwargs):
-            return FakeQueryJob()
+            raise AssertionError("query not expected")
 
         def close(self):
             pass
 
-    mod = types.ModuleType("google.cloud.bigquery")
-    mod.Client = Client
-    mod.QueryJobConfig = lambda *a, **k: types.SimpleNamespace(**k)
-    mod.ScalarQueryParameter = lambda *a, **k: (a, k)
-    install_module(monkeypatch, "google.cloud.bigquery", mod)
-    return mod
+    google = types.ModuleType("google")
+    google.__path__ = []
+    cloud = types.ModuleType("google.cloud")
+    cloud.__path__ = []
+    bigquery = types.ModuleType("google.cloud.bigquery")
+    bigquery.Client = Client
+    google.cloud = cloud
+    cloud.bigquery = bigquery
+    return google, cloud, bigquery
 
 
 def test_bigquery_driver_calls(monkeypatch):
     calls = []
-    install_bigquery(monkeypatch, calls)
+    google, cloud, bigquery = make_bigquery_modules(calls)
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.cloud", cloud)
+    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", bigquery)
 
-    connectors.connect(
-        make_target(
-            "bigquery",
-            {"project": "P", "location": "EU", "method": "service-account", "keyfile": "/k.json"},
-        )
+    t1 = make_target(
+        "bigquery",
+        {
+            "project": "P",
+            "location": "EU",
+            "method": "service-account",
+            "keyfile": "/k.json",
+            "connect_timeout": 9,
+        },
     )
+    conn = connectors.connect(t1)
+    close_quietly(conn)
     assert calls == [
         ("from_service_account_json", ("/k.json",), {"project": "P", "location": "EU"})
     ]
 
     del calls[:]
-    connectors.connect(
-        make_target(
-            "bigquery",
-            {"project": "P", "method": "service-account-json", "keyfile_json": {"k": 1}},
-        )
+    t2 = make_target(
+        "bigquery",
+        {
+            "project": "P",
+            "method": "service-account-json",
+            "keyfile_json": {"k": 1},
+            "connect_timeout": 9,
+        },
     )
+    conn = connectors.connect(t2)
+    close_quietly(conn)
     assert calls == [
         ("from_service_account_info", ({"k": 1},), {"project": "P", "location": None})
     ]
 
     del calls[:]
-    connectors.connect(make_target("bigquery", {"project": "P"}))
+    t3 = make_target("bigquery", {"project": "P", "connect_timeout": 9})
+    conn = connectors.connect(t3)
+    close_quietly(conn)
     assert calls == [("Client", (), {"project": "P", "location": None})]

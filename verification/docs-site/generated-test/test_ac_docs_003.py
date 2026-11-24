@@ -1,62 +1,69 @@
-# hotdocs-criterion: sha256:e41ac6961bfd70340276b4c67e86adfc12c7833025e61b7f3dad6e9c6550c2cc
-"""AC-DOCS-003: page_script() parses under `node --check` and wires the page.
-
-Given page_script()
-When it is inspected and checked with node --check
-Then it parses, and contains DOMContentLoaded, dmt-data, createViewer,
-createExplorer and setLayout
-"""
-
-import shutil
-import subprocess
-
-import pytest
-
+# hotdocs-criterion: sha256:5115b09589c8efeb740036884705343a497c8a294f8a1527ea58645524596312
 import docs_site
 
 
-REQUIRED_TOKENS = [
-    "DOMContentLoaded",
-    "dmt-data",
-    "createViewer",
-    "createExplorer",
-    "setLayout",
-]
+ROWS = [["entity.shop.orders", "id"], ["entity.shop.customer", "Email"]]
+TAB_IDS = ["tab-diagram", "tab-dictionary", "tab-constraints"]
 
 
-def _script():
-    text = docs_site.page_script()
-    assert isinstance(text, str)
-    assert text.strip() != ""
-    return text
+def test_module_imported():
+    assert docs_site is not None
 
 
-def test_page_script_contains_required_tokens():
-    text = _script()
-    missing = [token for token in REQUIRED_TOKENS if token not in text]
-    assert missing == [], "page_script() is missing: " + repr(missing)
+def test_rows_hidden_trimmed_case_insensitive_match(asset_runner):
+    run = asset_runner("static/page.js")
+    assert run("rowsHidden", [ROWS, " EMAIL "]) == [True, False]
 
 
-def test_page_script_is_deterministic():
-    assert docs_site.page_script() == docs_site.page_script()
+def test_rows_hidden_empty_text_hides_nothing(asset_runner):
+    run = asset_runner("static/page.js")
+    assert run("rowsHidden", [ROWS, ""]) == [False, False]
 
 
-def test_page_script_parses_with_node_check(tmp_path):
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is not installed")
-    text = _script()
-    path = tmp_path / "page_script.js"
-    path.write_text(text, encoding="utf-8")
-    result = subprocess.run(
-        [node, "--check", str(path)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, (
-        "node --check failed:\nstdout:\n"
-        + result.stdout
-        + "\nstderr:\n"
-        + result.stderr
-    )
+def test_rows_hidden_no_match_hides_all(asset_runner):
+    run = asset_runner("static/page.js")
+    assert run("rowsHidden", [ROWS, "zz"]) == [True, True]
+
+
+def test_tab_state_clicked_tab_active(asset_runner):
+    run = asset_runner("static/page.js")
+    result = run("tabState", [TAB_IDS, "tab-dictionary"])
+    assert result == {
+        "active": {
+            "tab-diagram": False,
+            "tab-dictionary": True,
+            "tab-constraints": False,
+        },
+        "hidden": {
+            "tab-diagram": True,
+            "tab-dictionary": False,
+            "tab-constraints": True,
+        },
+    }
+
+
+def test_tab_state_unknown_clicked_falls_back_to_first(asset_runner):
+    run = asset_runner("static/page.js")
+    result = run("tabState", [TAB_IDS, "nope"])
+    assert result == {
+        "active": {
+            "tab-diagram": True,
+            "tab-dictionary": False,
+            "tab-constraints": False,
+        },
+        "hidden": {
+            "tab-diagram": False,
+            "tab-dictionary": True,
+            "tab-constraints": True,
+        },
+    }
+
+
+def test_exports_do_not_change_arguments(asset_runner):
+    run = asset_runner("static/page.js")
+    rows = [["entity.shop.orders", "id"], ["entity.shop.customer", "Email"]]
+    ids = ["tab-diagram", "tab-dictionary", "tab-constraints"]
+    run("rowsHidden", [rows, " EMAIL "])
+    run("tabState", [ids, "tab-dictionary"])
+    assert rows == ROWS
+    assert ids == TAB_IDS

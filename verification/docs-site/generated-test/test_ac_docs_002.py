@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:70cd21a9772d7009ed05138e5a50d0c42606a4ab13090205abfe175a55f0eca2
+# hotdocs-criterion: sha256:4c76c8b7bff3b00c28bd158978f20a590822f119b11d77f4ad8755b56263301d
 import importlib.util
 import json
 import re
@@ -9,7 +9,6 @@ import docs_site
 
 
 PAYLOAD = "</script><script>alert(1)</script>"
-TITLE = "A & B"
 
 
 def load_module(path, module_name):
@@ -24,18 +23,17 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(p for p in Path(docs_site.__file__).resolve().parents if p.name == "gen")
-
-
-def _load_manifest_types():
-    base = _gen_dir() / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+def _manifest_types():
+    gen = next(p for p in Path(docs_site.__file__).resolve().parents if p.name == "gen")
+    base = gen / "manifest-types"
+    path = base / "manifest_types.py"
+    if not path.is_file():
+        path = base / "manifest_types" / "__init__.py"
     return load_module(path, "manifest_types")
 
 
-def _manifest_dict():
+def _manifest():
+    mt = _manifest_types()
     node = {
         "unique_id": "entity.shop.orders",
         "resource_type": "entity",
@@ -74,12 +72,12 @@ def _manifest_dict():
         "renamed_from": None,
         "original_file_path": "models/orders.yml",
     }
-    return {
+    d = {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
+            "invocation_id": "test-invocation",
         },
         "project_name": "shop",
         "target_name": "dev",
@@ -87,44 +85,33 @@ def _manifest_dict():
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {"entity.shop.orders": node},
     }
+    return mt.manifest_from_dict(d)
 
 
-def test_ac_docs_002_script_and_html_escaping(tmp_path):
-    manifest_types = _load_manifest_types()
-    manifest = manifest_types.manifest_from_dict(_manifest_dict())
-
-    out_dir = tmp_path / "docs"
+def test_ac_docs_002_script_breakout_and_title_escaped(tmp_path):
+    out_dir = tmp_path / "out"
     out_dir.mkdir()
-    result = docs_site.generate(manifest, str(out_dir), title=TITLE)
-    assert isinstance(result, list)
+    docs_site.generate(_manifest(), str(out_dir), title="A & B")
 
-    index = out_dir / "index.html"
-    assert index.is_file()
-    html = index.read_text(encoding="utf-8")
+    html = (out_dir / "index.html").read_text(encoding="utf-8")
 
-    # Exactly as many "</script" occurrences as there are script elements.
-    script_open = len(re.findall(r"<script\b", html, flags=re.IGNORECASE))
-    script_close = len(re.findall(r"</script", html, flags=re.IGNORECASE))
-    assert script_open > 0
-    assert script_close == script_open
+    script_elements = len(re.findall(r"<script\b", html))
+    assert script_elements == 4
+    assert html.count("</script") == script_elements
 
-    # The embedded data block.
     m = re.search(
-        r'<script\b[^>]*\bid="dmt-data"[^>]*>(.*?)</script>',
+        r'<script type="application/json" id="dmt-data">(.*?)</script>',
         html,
-        flags=re.DOTALL | re.IGNORECASE,
+        re.DOTALL,
     )
-    assert m is not None, "no #dmt-data script element found"
-    raw = m.group(1)
-    assert 'type="application/json"' in m.group(0)
-    # Every "<" in the serialized data was replaced by an escape.
-    assert "<" not in raw
+    assert m is not None
+    data_text = m.group(1)
+    assert "\\u003c/script>" in data_text
+    assert "<" not in data_text
 
-    data = json.loads(raw)
+    data = json.loads(data_text)
     descriptions = [n["description"] for n in data["graph"]["nodes"]]
     assert PAYLOAD in descriptions
-    assert "</script>" in data["graph"]["nodes"][descriptions.index(PAYLOAD)]["description"]
 
-    # The title is HTML-escaped.
-    assert re.search(r"<title>\s*A &amp; B\s*</title>", html) is not None
-    assert "<title>A & B</title>" not in html
+    assert "<title>A &amp; B</title>" in html
+    assert "A &amp; B" in html
