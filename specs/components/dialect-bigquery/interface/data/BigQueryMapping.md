@@ -26,18 +26,20 @@ boolean; `NUMERIC(p,s)`/`BIGNUMERIC(p,s)` → decimal(p,s); bare
 `DATETIME` → timestamp; `TIMESTAMP` → timestamp_tz; `BYTES` → binary;
 `ARRAY<…>`/`STRUCT<…>` recursively.
 
+**String literals.** GoogleSQL does not accept a doubled quote inside a quoted string. `string_literal(v)` is `'` + `v` with `\` → `\\`, `'` → `\'`, newline → `\n`, carriage return → `\r` + `'`; a double-quoted literal (labels, principals) is `"` + `v` with `\` → `\\`, `"` → `\"`, newline → `\n`, carriage return → `\r` + `"`.
+
 **Renderers** (differences from the base):
 
 | Method | BigQuery SQL |
 | --- | --- |
-| `column_definition` | base, followed by ` OPTIONS(description=<sql_string>)` when the description is non-empty |
+| `column_definition` | base, followed by ` OPTIONS(description=<string_literal>)` when the description is non-empty |
 | primary key item / `add_constraint` (primary key) | `PRIMARY KEY (<cols>) NOT ENFORCED` (never prefixed by `CONSTRAINT <name>`) / `ALTER TABLE <rel> ADD PRIMARY KEY (<cols>) NOT ENFORCED` |
 | `drop_constraint(n, "primary_key", name)` | `ALTER TABLE <rel> DROP PRIMARY KEY` |
 | `table_options` | partitioning, then clustering, then ` OPTIONS(<k>=<v>, ...)` with `description` (when non-empty) first then the option keys below in table order |
 | `comment_table` / `comment_column` | `ALTER TABLE <rel> SET OPTIONS (description=<s>)` / `ALTER TABLE <rel> ALTER COLUMN <c> SET OPTIONS (description=<s>)`; `create_table` emits neither (descriptions are inline) |
 | `add_column(n, c)` | base without ` NOT NULL`; a non-nullable column raises `UnsupportedOperation` |
 | `alter_column_nullable` | `... ALTER COLUMN <c> DROP NOT NULL`; making a column non-nullable raises `UnsupportedOperation` |
-| `grant(n, g)` / `revoke` | `GRANT \`<role>\` ON TABLE <rel> TO "<principal>"` / `REVOKE ... FROM "<principal>"`, with role `roles/bigquery.dataViewer` for `select` and `roles/bigquery.dataEditor` for `insert`, `update`, `delete`, `all` |
+| `grant(n, g)` / `revoke` | `GRANT \`<role>\` ON TABLE <rel> TO <double-quoted principal>` / `REVOKE ... FROM <double-quoted principal>`, with role `roles/bigquery.dataViewer` for `select` and `roles/bigquery.dataEditor` for `insert`, `update`, `delete`, `all` |
 | `create_schema(s, database)` | `CREATE SCHEMA IF NOT EXISTS [<database>.]<s>` |
 
 **Physical options** (`physical.bigquery`): `partition_by` (mapping:
@@ -51,4 +53,4 @@ plus `range: {start, end, interval}` integers for an integer column:
 <interval>))`); `cluster_by` (1–4 column names: ` CLUSTER BY <cols>`);
 `require_partition_filter` (bool); `partition_expiration_days`
 (positive int); `labels` (mapping of string to string, rendered as
-`labels=[("k", "v"), ...]`).
+`labels=[(<double-quoted k>, <double-quoted v>), ...]`).

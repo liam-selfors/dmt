@@ -23,14 +23,16 @@ integer; `DOUBLE` → float64; `FLOAT` → float32; `TIMESTAMP_NTZ` →
 timestamp; `TIMESTAMP` → timestamp_tz; `BINARY` → binary; `VARIANT` →
 json; `ARRAY<…>`/`STRUCT<…>` recursively.
 
+**String literals.** Spark SQL reads `'a''b'` as two adjacent literals (`ab`), so `string_literal(v)` is `'` + `v` with `\` → `\\`, `'` → `\'`, newline → `\n`, carriage return → `\r` + `'`.
+
 **Renderers** (differences from the base):
 
 | Method | Databricks SQL |
 | --- | --- |
-| `column_definition` | base, then ` COMMENT <sql_string>` when described |
-| `table_options` | ` USING DELTA`, then ` PARTITIONED BY (<cols>)` or ` CLUSTER BY (<cols>)`, ` LOCATION <sql_string>`, ` COMMENT <sql_string>` when described, then ` TBLPROPERTIES (<k> = <v>, ...)` |
+| `column_definition` | base, then ` COMMENT <string_literal>` when described |
+| `table_options` | ` USING DELTA`, then ` PARTITIONED BY (<cols>)` or ` CLUSTER BY (<cols>)`, ` LOCATION <string_literal>`, ` COMMENT <string_literal>` when described, then ` TBLPROPERTIES (<k> = <v>, ...)` |
 | `create_table` | base, except checks are emitted only as `add_constraint` statements after the `CREATE TABLE`, and no `comment_*` statements are emitted (comments are inline) |
-| `comment_column(n, c)` | `ALTER TABLE <rel> ALTER COLUMN <c> COMMENT <sql_string>` |
+| `comment_column(n, c)` | `ALTER TABLE <rel> ALTER COLUMN <c> COMMENT <string_literal>` |
 | `alter_column_default` | `ALTER TABLE <rel> ALTER COLUMN <c> SET DEFAULT <d>` / `DROP DEFAULT` |
 | `grant(n, g)` / `revoke` | `GRANT <PRIV> ON TABLE <rel> TO \`<principal>\`` / `REVOKE ... FROM \`<principal>\``; `insert`, `update`, `delete` all map to `MODIFY`; `all` to `ALL PRIVILEGES` |
 | `create_schema(s, database)` | `CREATE SCHEMA IF NOT EXISTS [<database>.]<s>` |

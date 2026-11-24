@@ -4,7 +4,7 @@
 - **Third-party imports:** none besides the dependencies loaded per the
   glossary's "Dependency loading".
 - **Injection-safe.** Every identifier passes through `quote_identifier`
-  and every string value through `sql_string`; no user text is
+  and every string value through the `string_literal` hook; no user text is
   interpolated raw except check expressions and defaults, which the
   compiler has already validated.
 - **Subclassable.** Every renderer is an overridable method; renderers
