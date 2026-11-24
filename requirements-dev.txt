@@ -1,5 +1,5 @@
 -r requirements.txt
-# hotdocs, pinned to the main commit that carries D369 (closes #21); the
+# hotdocs, pinned to the main commit that carries D370 (closes #23); the
 # PyPI release 0.1.0a1 predates it. Only an editable install of a full
 # checkout carries the tool's gen/ tree. Return to a PyPI pin once released.
--e git+https://github.com/liam-selfors/hotdocs.git@166e296#egg=hotdocs
+-e git+https://github.com/liam-selfors/hotdocs.git@d6de902#egg=hotdocs
