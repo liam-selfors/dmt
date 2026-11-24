@@ -1,10 +1,9 @@
-# hotdocs-criterion: sha256:696efb3db19e82862380b5eb908dcc6fc9d2398b698e6bc5e8a4a1963e188416
-import copy
+# hotdocs-criterion: sha256:910d877a5195509aca31f51f5648a8703c216fff50340282eaf9a1a353db1ff8
 import dataclasses
 import importlib.util
 import sys
+import types
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -24,177 +23,183 @@ def load_module(path, module_name):
 
 
 def _load_manifest_types():
-    try:
-        gen = next(
-            p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
-        )
-    except StopIteration:
+    gen = next(
+        (p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"),
+        None,
+    )
+    if gen is None:
         return None
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     pkg = base / "manifest_types" / "__init__.py"
-    path = flat if flat.is_file() else pkg
-    if not path.is_file():
+    if flat.is_file():
+        path = flat
+    elif pkg.is_file():
+        path = pkg
+    else:
         return None
     try:
-        return load_module(str(path), "manifest_types")
+        return load_module(path, "manifest_types")
     except Exception:
         return None
 
 
-def _build_objects():
-    mt = _load_manifest_types()
-    if mt is not None:
-        try:
-            customer = mt.Node(
-                unique_id="entity.shop.customer",
-                resource_type="entity",
-                package="shop",
-                name="customer",
-                database=None,
-                schema="core",
-                description="Customers",
-                columns=[
-                    mt.Column(name="customer_id", type="bigint", nullable=False,
-                              description="Customer id"),
-                ],
-                primary_key=mt.KeyConstraint(name="pk_customer",
-                                             columns=["customer_id"]),
-                original_file_path="models/customer.yml",
-            )
-            fk = mt.ForeignKey(
-                name="fk_orders_customer",
-                columns=["customer_id"],
-                ref_unique_id="entity.shop.customer",
-                referenced_columns=["customer_id"],
-            )
-            index = mt.Index(name="ix_orders_customer_id", columns=["customer_id"],
-                             unique=False)
-            orders = mt.Node(
-                unique_id="entity.shop.orders",
-                resource_type="entity",
-                package="shop",
-                name="orders",
-                database=None,
-                schema="core",
-                description="All orders",
-                columns=[
-                    mt.Column(name="order_id", type="bigint", nullable=False,
-                              description="Order id"),
-                    mt.Column(name="customer_id", type="bigint", nullable=False,
-                              description="Customer"),
-                ],
-                primary_key=mt.KeyConstraint(name="pk_orders", columns=["order_id"]),
-                foreign_keys=[fk],
-                indexes=[index],
-                original_file_path="models/orders.yml",
-            )
-            manifest = mt.Manifest(
-                metadata=mt.new_metadata(),
-                project_name="shop",
-                target_name="dev",
-                adapter_type="duckdb",
-                defaults={"enforcement": "auto", "strict_constraints": False},
-                nodes={customer.unique_id: customer, orders.unique_id: orders},
-            )
-            return orders, fk, index, manifest
-        except Exception:
-            pass
-
-    def col(name, desc):
-        return SimpleNamespace(
-            name=name, type="bigint", nullable=False, default=None, identity=False,
-            description=desc, classification=None, tags=[], accepted_values=None,
-            meta={}, renamed_from=None,
-        )
-
-    def node(uid, name, desc, columns, pk, fks, idx):
-        return SimpleNamespace(
-            unique_id=uid, resource_type="entity", package="shop", name=name,
-            database=None, schema="core", source_name=None, description=desc,
-            subject_area=None, tags=[], owner=None, meta={}, columns=columns,
-            primary_key=pk, unique_keys=[], foreign_keys=fks, checks=[],
-            indexes=idx, physical={}, grants=[], renamed_from=None,
-            original_file_path="models/" + name + ".yml",
-        )
-
-    customer = node(
-        "entity.shop.customer", "customer", "Customers",
-        [col("customer_id", "Customer id")],
-        SimpleNamespace(name="pk_customer", columns=["customer_id"], enforcement="auto"),
-        [], [],
-    )
-    fk = SimpleNamespace(
-        name="fk_orders_customer", columns=["customer_id"],
-        ref_unique_id="entity.shop.customer", referenced_columns=["customer_id"],
-        on_delete="no_action", on_update="no_action", cardinality="many_to_one",
-        optional=False, enforcement="auto",
-    )
-    index = SimpleNamespace(name="ix_orders_customer_id", columns=["customer_id"],
-                            unique=False)
-    orders = node(
-        "entity.shop.orders", "orders", "All orders",
-        [col("order_id", "Order id"), col("customer_id", "Customer")],
-        SimpleNamespace(name="pk_orders", columns=["order_id"], enforcement="auto"),
-        [fk], [index],
-    )
-    manifest = SimpleNamespace(
-        metadata={"dmt_schema_version": 1, "dmt_version": "0.1.0",
-                  "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "x"},
-        project_name="shop", target_name="dev", adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={customer.unique_id: customer, orders.unique_id: orders},
-    )
-    return orders, fk, index, manifest
+def _with(value, **changes):
+    if isinstance(value, dict):
+        new = dict(value)
+        new.update(changes)
+        return new
+    if dataclasses.is_dataclass(value):
+        return dataclasses.replace(value, **changes)
+    new = types.SimpleNamespace(**dict(vars(value)))
+    for k, v in changes.items():
+        setattr(new, k, v)
+    return new
 
 
-def _restricted_capabilities():
-    base_caps = dialect_core.BaseDialect().capabilities
-    alter_add = copy.deepcopy(field(base_caps, "alter_add"))
-    alter_add["foreign_key"] = False
-    return dataclasses.replace(
+def _restricted_capabilities(base_caps):
+    alter_add = field(base_caps, "alter_add")
+    new_alter_add = _with(alter_add, foreign_key=False)
+    return _with(
         base_caps,
-        modes=copy.deepcopy(field(base_caps, "modes")),
-        defaults=copy.deepcopy(field(base_caps, "defaults")),
-        inline=copy.deepcopy(field(base_caps, "inline")),
-        alter_add=alter_add,
         indexes=False,
         comments=False,
         rename_column=False,
+        alter_add=new_alter_add,
     )
 
 
 def _make_dialect():
-    caps = _restricted_capabilities()
+    base_caps = dialect_core.BaseDialect().capabilities
+    caps = _restricted_capabilities(base_caps)
 
     class RestrictedDialect(dialect_core.BaseDialect):
-        capabilities = caps
+        pass
 
-        def __init__(self, **kwargs):
-            super().__init__(**kwargs)
-            self.capabilities = caps
+    dialect = RestrictedDialect()
+    try:
+        dialect.capabilities = caps
+    except AttributeError:
+        dialect = None
 
-    return RestrictedDialect()
+    if dialect is None or field(dialect.capabilities, "indexes") is not False:
+
+        class RestrictedDialectProp(dialect_core.BaseDialect):
+            @property
+            def capabilities(self):
+                return caps
+
+            @capabilities.setter
+            def capabilities(self, value):
+                pass
+
+        dialect = RestrictedDialectProp()
+    return dialect
+
+
+def _ns_node(**kw):
+    defaults = dict(
+        unique_id=None, resource_type="entity", package="shop", name=None,
+        database=None, schema="core", source_name=None, description="",
+        subject_area=None, tags=[], owner=None, meta={}, columns=[],
+        primary_key=None, unique_keys=[], foreign_keys=[], checks=[],
+        indexes=[], physical={}, grants=[], renamed_from=None,
+        original_file_path=None,
+    )
+    defaults.update(kw)
+    return types.SimpleNamespace(**defaults)
+
+
+def _ns_column(**kw):
+    defaults = dict(
+        name=None, type=None, nullable=True, default=None, identity=False,
+        description="", classification=None, tags=[], accepted_values=None,
+        meta={}, renamed_from=None,
+    )
+    defaults.update(kw)
+    return types.SimpleNamespace(**defaults)
+
+
+def _build_fixture(mt):
+    if mt is not None:
+        Node, Column, KeyConstraint = mt.Node, mt.Column, mt.KeyConstraint
+        ForeignKey, Index, Manifest = mt.ForeignKey, mt.Index, mt.Manifest
+        metadata = mt.new_metadata()
+    else:
+        Node, Column = _ns_node, _ns_column
+        KeyConstraint = ForeignKey = Index = Manifest = types.SimpleNamespace
+        metadata = {"dmt_schema_version": 1, "dmt_version": "0.1.0",
+                    "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "x"}
+
+    def key(name, columns):
+        if mt is not None:
+            return KeyConstraint(name=name, columns=columns)
+        return KeyConstraint(name=name, columns=columns, enforcement="auto")
+
+    customer = Node(
+        unique_id="entity.shop.customer", resource_type="entity", package="shop",
+        name="customer", database=None, schema="core", description="Customers",
+        columns=[Column(name="customer_id", type="bigint", nullable=False,
+                        description="Customer id")],
+        primary_key=key("pk_customer", ["customer_id"]),
+        original_file_path="models/customer.yml",
+    )
+    if mt is not None:
+        fk = ForeignKey(name="fk_orders_customer", columns=["customer_id"],
+                        ref_unique_id="entity.shop.customer",
+                        referenced_columns=["customer_id"])
+        index = Index(name="ix_orders_customer_id", columns=["customer_id"],
+                      unique=False)
+    else:
+        fk = ForeignKey(name="fk_orders_customer", columns=["customer_id"],
+                        ref_unique_id="entity.shop.customer",
+                        referenced_columns=["customer_id"],
+                        on_delete="no_action", on_update="no_action",
+                        cardinality="many_to_one", optional=False,
+                        enforcement="auto")
+        index = Index(name="ix_orders_customer_id", columns=["customer_id"],
+                      unique=False)
+    orders = Node(
+        unique_id="entity.shop.orders", resource_type="entity", package="shop",
+        name="orders", database=None, schema="core", description="All orders",
+        columns=[
+            Column(name="order_id", type="bigint", nullable=False,
+                   description="Order id"),
+            Column(name="customer_id", type="bigint", nullable=False,
+                   description="Customer"),
+        ],
+        primary_key=key("pk_orders", ["order_id"]),
+        foreign_keys=[fk],
+        indexes=[index],
+        original_file_path="models/orders.yml",
+    )
+    manifest = Manifest(
+        metadata=metadata, project_name="shop", target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={"entity.shop.customer": customer, "entity.shop.orders": orders},
+    )
+    return manifest, orders, index, fk
 
 
 def test_unsupported_renderers_return_empty_or_raise():
-    dialect = _make_dialect()
-    caps = dialect.capabilities
-    assert field(caps, "indexes") is False
-    assert field(caps, "comments") is False
-    assert field(caps, "rename_column") is False
-    assert field(caps, "alter_add")["foreign_key"] is False
+    mt = _load_manifest_types()
+    manifest, orders, index, fk = _build_fixture(mt)
 
-    orders, fk, index, manifest = _build_objects()
+    dialect = _make_dialect()
     bound = dialect.bind(manifest)
     if bound is not None:
         dialect = bound
 
-    # Unsupported create_index and comment_table return [] (description is non-empty).
-    assert dialect.create_index(orders, index) == []
-    assert dialect.comment_table(orders) == []
+    caps = dialect.capabilities
+    assert field(caps, "indexes") is False
+    assert field(caps, "comments") is False
+    assert field(caps, "rename_column") is False
+    assert field(field(caps, "alter_add"), "foreign_key") is False
 
-    # rename_column and add_constraint(foreign_key) raise UnsupportedOperation.
+    assert list(dialect.create_index(orders, index)) == []
+    assert list(dialect.comment_table(orders)) == []
+
     with pytest.raises(dialect_core.UnsupportedOperation):
         dialect.rename_column(orders, "customer_id", "client_id")
 

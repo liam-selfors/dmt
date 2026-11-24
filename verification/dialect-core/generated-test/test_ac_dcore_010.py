@@ -1,71 +1,24 @@
-# hotdocs-criterion: sha256:1290f96ddb683a1c87b3196cb79d7c259f4e3b1aee5f51bbd90f9b24825cc7e0
-import importlib.util
-import sys
-from pathlib import Path
-from types import SimpleNamespace
-
+# hotdocs-criterion: sha256:b2655f0f1139901645fdae82572bf5118d455df978e255592cd6cef54da63195
 import pytest
 
 import dialect_core
 
 
-def load_module(path, module_name):
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
+class _Obj(dict):
+    """A value readable both as a dict and by attribute."""
 
-
-def _find_manifest_types():
-    try:
-        gen = next(
-            p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
-        )
-    except StopIteration:
-        return None
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    pkg = base / "manifest_types" / "__init__.py"
-    if flat.is_file():
-        path = flat
-    elif pkg.is_file():
-        path = pkg
-    else:
-        return None
-    try:
-        return load_module(str(path), "manifest_types")
-    except Exception:
-        return None
-
-
-_MT = _find_manifest_types()
-
-
-def _make_column(name, type_, nullable, default):
-    fields = dict(
-        name=name,
-        type=type_,
-        nullable=nullable,
-        default=default,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
-    )
-    if _MT is not None and hasattr(_MT, "Column"):
+    def __getattr__(self, name):
         try:
-            return _MT.Column(**fields)
-        except Exception:
-            pass
-    return SimpleNamespace(**fields)
+            return self[name]
+        except KeyError:
+            raise AttributeError(name)
+
+    def __setattr__(self, name, value):
+        self[name] = value
 
 
-def _make_node(database):
-    fields = dict(
+def _node(database=None):
+    return _Obj(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
@@ -89,12 +42,22 @@ def _make_node(database):
         renamed_from=None,
         original_file_path="models/orders.yml",
     )
-    if _MT is not None and hasattr(_MT, "Node"):
-        try:
-            return _MT.Node(**fields)
-        except Exception:
-            pass
-    return SimpleNamespace(**fields)
+
+
+def _column(nullable, default):
+    return _Obj(
+        name="amount",
+        type="decimal(10,2)",
+        nullable=nullable,
+        default=default,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta={},
+        renamed_from=None,
+    )
 
 
 @pytest.fixture
@@ -104,25 +67,22 @@ def d():
 
 @pytest.fixture
 def o():
-    return _make_node(None)
+    return _node()
 
 
 @pytest.fixture
 def od():
-    return _make_node("wh")
+    return _node("wh")
 
 
 @pytest.fixture
 def amt():
-    return _make_column("amount", "decimal(10,2)", False, "0")
+    return _column(False, "0")
 
 
 @pytest.fixture
 def amt2():
-    return _make_column("amount", "decimal(10,2)", True, None)
-
-
-PREFIX = "ALTER TABLE core.orders"
+    return _column(True, None)
 
 
 def test_create_schema(d):
@@ -136,9 +96,7 @@ def test_relation_and_drop_table(d, o, od):
 
 
 def test_rename_table(d, o):
-    assert d.rename_table(o, "orders_v2") == [
-        "ALTER TABLE core.orders RENAME TO orders_v2"
-    ]
+    assert d.rename_table(o, "orders_v2") == ["ALTER TABLE core.orders RENAME TO orders_v2"]
 
 
 def test_add_column(d, o, amt):
@@ -147,13 +105,8 @@ def test_add_column(d, o, amt):
     ]
 
 
-def test_drop_column(d, o):
-    assert d.drop_column(o, "amount") == [
-        "ALTER TABLE core.orders DROP COLUMN amount"
-    ]
-
-
-def test_rename_column(d, o):
+def test_drop_and_rename_column(d, o):
+    assert d.drop_column(o, "amount") == ["ALTER TABLE core.orders DROP COLUMN amount"]
     assert d.rename_column(o, "amount", "total") == [
         "ALTER TABLE core.orders RENAME COLUMN amount TO total"
     ]
@@ -167,10 +120,10 @@ def test_alter_column_type(d, o, amt):
 
 def test_alter_column_nullable(d, o, amt, amt2):
     assert d.alter_column_nullable(o, amt) == [
-        PREFIX + " ALTER COLUMN amount SET NOT NULL"
+        "ALTER TABLE core.orders ALTER COLUMN amount SET NOT NULL"
     ]
     assert d.alter_column_nullable(o, amt2) == [
-        PREFIX + " ALTER COLUMN amount DROP NOT NULL"
+        "ALTER TABLE core.orders ALTER COLUMN amount DROP NOT NULL"
     ]
 
 
@@ -183,24 +136,15 @@ def test_alter_column_default(d, o, amt, amt2):
     ]
 
 
-def test_constraint_body_unique(d):
-    assert (
-        d.constraint_body("unique", {"name": "uq", "columns": ["a", "b"]})
-        == "UNIQUE (a, b)"
-    )
-
-
-def test_drop_constraint(d, o):
+def test_constraint_body_and_drop_constraint(d, o):
+    assert d.constraint_body("unique", {"name": "uq", "columns": ["a", "b"]}) == "UNIQUE (a, b)"
     assert d.drop_constraint(o, "unique", "uq") == [
         "ALTER TABLE core.orders DROP CONSTRAINT uq"
     ]
 
 
 def test_count_and_limit_query(d):
-    assert (
-        d.count_query("SELECT 1")
-        == "SELECT COUNT(*) AS dmt_count FROM (SELECT 1) dmt_c"
-    )
+    assert d.count_query("SELECT 1") == "SELECT COUNT(*) AS dmt_count FROM (SELECT 1) dmt_c"
     assert d.limit_query("SELECT 1", 5) == "SELECT * FROM (SELECT 1) dmt_s LIMIT 5"
 
 
