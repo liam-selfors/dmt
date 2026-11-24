@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:42a874e4fdf9770f9aeb8a4d76dec0990d2fb85ad6d1bd65e38ec26ba7cda0fe
+# hotdocs-criterion: sha256:6a58a1a8744294e8cab19ec4d6a1a7860b7ba7f8bd7419a99bd89cc02cbf6dd1
 import os
 
 import pytest
@@ -8,13 +8,6 @@ import project_config
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def write_minimal_project(project_dir, name):
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: " + name + "\n" + "config-version: 1\n"
-    )
 
 
 PROFILES_YML = (
@@ -33,7 +26,6 @@ PROFILES_YML = (
     "      password: pw\n"
 )
 
-
 MYSQL_PROFILES_YML = (
     "shop:\n"
     "  target: dev\n"
@@ -45,55 +37,59 @@ MYSQL_PROFILES_YML = (
 )
 
 
+def write_project(project_dir, profiles_text):
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    (project_dir / "profiles.yml").write_text(profiles_text, encoding="utf-8")
+
+
 @pytest.fixture
 def clean_env(monkeypatch, tmp_path):
     monkeypatch.delenv("DMT_TARGET", raising=False)
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    fake_home = tmp_path / "home"
-    fake_home.mkdir()
-    monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
     return monkeypatch
 
 
-def test_ac_cfg_005_load_target_selection_and_errors(tmp_path, clean_env):
+def test_ac_cfg_005_target_selection(tmp_path, clean_env):
     monkeypatch = clean_env
     project_dir = tmp_path / "shop"
-    write_minimal_project(project_dir, "shop")
-    (project_dir / "profiles.yml").write_text(PROFILES_YML)
+    write_project(project_dir, PROFILES_YML)
 
     project = project_config.load_project(str(project_dir))
 
-    # No target: the profile's default target "dev".
-    dev = project_config.load_target(project)
-    assert field(dev, "target_name") == "dev"
-    assert field(dev, "type") == "duckdb"
-    assert field(dev, "schema") == "main"
-    assert dict(field(dev, "credentials")) == {"path": "dev.duckdb"}
-    assert field(dev, "threads") == 4
+    # No target: profile default (dev)
+    t_default = project_config.load_target(project)
+    assert field(t_default, "target_name") == "dev"
+    assert field(t_default, "credentials") == {"path": "dev.duckdb"}
+    assert field(t_default, "threads") == 4
+    assert field(t_default, "type") == "duckdb"
+    assert field(t_default, "schema") == "main"
 
-    # Explicit target="prod".
-    prod = project_config.load_target(project, target="prod")
-    assert field(prod, "target_name") == "prod"
-    assert field(prod, "type") == "postgres"
-    assert field(prod, "database") == "dw"
+    # Explicit target="prod"
+    t_prod = project_config.load_target(project, target="prod")
+    assert field(t_prod, "target_name") == "prod"
+    assert field(t_prod, "database") == "dw"
 
-    # DMT_TARGET=prod with no target argument.
+    # DMT_TARGET=prod with no target argument
     monkeypatch.setenv("DMT_TARGET", "prod")
-    via_env = project_config.load_target(project)
-    assert field(via_env, "target_name") == "prod"
+    t_env = project_config.load_target(project)
+    assert field(t_env, "target_name") == "prod"
     monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    # Unknown target "qa".
+    # Unknown target "qa"
     with pytest.raises(project_config.ConfigError) as excinfo:
         project_config.load_target(project, target="qa")
     assert "qa" in str(excinfo.value)
 
 
-def test_ac_cfg_005_unknown_adapter_type_lists_valid_types(tmp_path, clean_env):
-    project_dir = tmp_path / "shop"
-    write_minimal_project(project_dir, "shop")
-    (project_dir / "profiles.yml").write_text(MYSQL_PROFILES_YML)
+def test_ac_cfg_005_invalid_adapter_type(tmp_path, clean_env):
+    project_dir = tmp_path / "shop_mysql"
+    write_project(project_dir, MYSQL_PROFILES_YML)
 
     project = project_config.load_project(str(project_dir))
 

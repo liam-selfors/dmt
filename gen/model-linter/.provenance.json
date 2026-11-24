@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:2931689197d8af236e99fb407c8989c4c61e477ac916f5b158a80d7862f28504",
+  "spec_bundle_hash": "sha256:1f05780085138bc067ce8777cfc31d8e42b4dbe72a988a1c0d633dc5b6eeb12f",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 3,
   "attempt_history": [
     {
       "number": 1,
@@ -22,7 +22,7 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v1",
+  "pipeline_version": "v3",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T02:06:57Z",
-  "verification_run_id": "model-linter-attempt-2",
+  "generated_at": "2026-11-24T12:44:55Z",
+  "verification_run_id": "model-linter-attempt-3",
   "verification_report": {
     "component_id": "comp-model-linter",
     "criteria": [
@@ -150,7 +150,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

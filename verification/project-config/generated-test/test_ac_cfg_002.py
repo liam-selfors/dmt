@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:792c48a5758d3c64c6ef74aae28600950919da0bdbf2cf9d5c0d4ac7bf27aa4e
+# hotdocs-criterion: sha256:46a27dce0d75c0df561b906dc6fccacbcc6b4b363c815d67964880b31eb000dc
+import os
+
 import pytest
 
 import project_config
@@ -9,21 +11,21 @@ def field(value, name):
 
 
 CASES = [
-    ("invalid-yaml", "name: [\n", None),
-    ("config-version-2", "name: shop\nconfig-version: 2\n", "config-version"),
-    ("missing-name", "config-version: 1\n", "name"),
-    ("bad-name", "name: \"9bad\"\nconfig-version: 1\n", "name"),
-    ("extra-key", "name: shop\nconfig-version: 1\ncolour: red\n", "colour"),
+    ("invalid_yaml", "name: [\n", None),
+    ("config_version_2", "name: shop\nconfig-version: 2\n", "config-version"),
+    ("missing_name", "config-version: 1\n", "name"),
+    ("bad_name", "name: \"9bad\"\nconfig-version: 1\n", "name"),
+    ("extra_key", "name: shop\nconfig-version: 1\ncolour: red\n", "colour"),
     (
-        "bad-enforcement",
+        "bad_enforcement",
         "name: shop\nconfig-version: 1\ndefaults:\n  enforcement: sometimes\n",
         "enforcement",
     ),
 ]
 
 
-@pytest.mark.parametrize("label,content,needle", CASES, ids=[c[0] for c in CASES])
-def test_ac_cfg_002_invalid_project_files_raise_config_error(tmp_path, label, content, needle):
+@pytest.mark.parametrize("label,content,expected", CASES, ids=[c[0] for c in CASES])
+def test_ac_cfg_002_invalid_project_files_raise_config_error(tmp_path, label, content, expected):
     project_dir = tmp_path / label
     project_dir.mkdir()
     (project_dir / "dmt_project.yml").write_text(content, encoding="utf-8")
@@ -36,11 +38,18 @@ def test_ac_cfg_002_invalid_project_files_raise_config_error(tmp_path, label, co
     message = field(err, "message")
 
     assert path is not None
-    assert str(path).replace("\\", "/").endswith("dmt_project.yml")
-    assert isinstance(message, str) and message
+    assert str(path).endswith("dmt_project.yml")
+    assert os.path.basename(str(path)) == "dmt_project.yml"
 
-    if needle is None:
-        # The YAML parser problem, including its line, is reported.
-        assert "line" in message.lower()
+    assert isinstance(message, str)
+    assert message.strip() != ""
+
+    if expected is None:
+        # The YAML problem: the parser's message, including the line.
+        lowered = message.lower()
+        assert "line" in lowered or "yaml" in lowered, message
     else:
-        assert needle in message
+        assert expected in message, message
+
+    # str() is "<path>: <message>" when path is set
+    assert str(err) == str(path) + ": " + message

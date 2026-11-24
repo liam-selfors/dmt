@@ -1,35 +1,40 @@
-# hotdocs-criterion: sha256:2f8cbac89e13cac40c4bd8e1127e2006c54729000e4a1e90a3cdf340312291ea
-import dataclasses
+# hotdocs-criterion: sha256:5955b5ba88977849af6fffcc1f6685c3faddd14229d4ecf7c779af42b1ac60e1
+import importlib.util
+import sys
+from pathlib import Path
 
 import pytest
 
 import connectors
 
 
+def load_module(path, module_name):
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-@dataclasses.dataclass
-class TargetConfig:
-    profile_name: str
-    target_name: str
-    type: str
-    schema: str
-    database: object
-    threads: int
-    credentials: dict
-
-    def __getitem__(self, key):
-        return getattr(self, key)
-
-    def get(self, key, default=None):
-        return getattr(self, key, default)
+def _project_config_module():
+    existing = sys.modules.get("project_config")
+    if existing is not None and hasattr(existing, "TargetConfig"):
+        return existing
+    gen = next(p for p in Path(connectors.__file__).resolve().parents if p.name == "gen")
+    base = gen / "project-config"
+    flat = base / "project_config.py"
+    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
+    return load_module(str(path), "project_config")
 
 
-def make_target():
-    return TargetConfig(
-        profile_name="shop",
+def _duckdb_target():
+    pc = _project_config_module()
+    return pc.TargetConfig(
+        profile_name="p",
         target_name="dev",
         type="duckdb",
         schema="main",
@@ -40,9 +45,9 @@ def make_target():
 
 
 def test_ac_conn_004_query_returns_lowercased_dicts_and_execute_raises_query_error(tmp_path):
-    pytest.importorskip("duckdb")
-    conn = connectors.connect(make_target(), repo_root=str(tmp_path))
-    try:
+    target = _duckdb_target()
+    conn = connectors.connect(target, repo_root=str(tmp_path))
+    with conn:
         rows = conn.query("SELECT 1 AS A, 'x' AS b")
         assert isinstance(rows, list)
         assert len(rows) == 1
@@ -51,5 +56,6 @@ def test_ac_conn_004_query_returns_lowercased_dicts_and_execute_raises_query_err
         with pytest.raises(connectors.QueryError) as excinfo:
             conn.execute("SELEC 1")
         assert field(excinfo.value, "sql") == "SELEC 1"
-    finally:
-        conn.close()
+        message = field(excinfo.value, "message")
+        assert isinstance(message, str)
+        assert message != ""

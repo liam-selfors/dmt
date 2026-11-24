@@ -1,9 +1,10 @@
-# hotdocs-criterion: sha256:95f1cab0a183f02f64d0062d780a961705471c9c6fa9b75e0392ee64415f9c8b
+# hotdocs-criterion: sha256:78bce80a6717ba189dc3dd0825242797aa8cf1cef080379b6a2ef288d98aca44
 import importlib.util
+import os
 import sys
 import time
 import types
-from dataclasses import dataclass, field as dc_field
+from pathlib import Path
 
 import pytest
 
@@ -25,78 +26,88 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-@dataclass
-class TargetConfig:
-    profile_name: str
-    target_name: str
-    type: str
-    schema: str
-    database: object
-    threads: int
-    credentials: dict = dc_field(default_factory=dict)
+def _gen_dir():
+    return next(p for p in Path(connectors.__file__).resolve().parents if p.name == "gen")
 
 
-def write_fake_logging(repo_root, secrets_path, calls_path):
-    d = repo_root / "gen" / "dmt-logging"
-    d.mkdir(parents=True, exist_ok=True)
-    src = (
-        "import sys\n"
-        "import uuid\n"
-        "\n"
-        "SECRETS_PATH = " + repr(str(secrets_path)) + "\n"
-        "CALLS_PATH = " + repr(str(calls_path)) + "\n"
-        "_INVOCATION = [uuid.uuid4().hex]\n"
-        "\n"
-        "def _note(line):\n"
-        "    with open(CALLS_PATH, 'a', encoding='utf-8') as fh:\n"
-        "        fh.write(line + '\\n')\n"
-        "\n"
-        "def _secrets():\n"
-        "    try:\n"
-        "        with open(SECRETS_PATH, 'r', encoding='utf-8') as fh:\n"
-        "            return [s for s in fh.read().split('\\n') if s]\n"
-        "    except FileNotFoundError:\n"
-        "        return []\n"
-        "\n"
-        "def configure(*, fmt=None, level='info', stream=None, log_path=None):\n"
-        "    _note('configure')\n"
-        "    return None\n"
-        "\n"
-        "def log(level, event, msg, **fields):\n"
-        "    _note('log')\n"
-        "    return None\n"
-        "\n"
-        "def register_secret(value):\n"
-        "    _note('register_secret')\n"
-        "    if value:\n"
-        "        with open(SECRETS_PATH, 'a', encoding='utf-8') as fh:\n"
-        "            fh.write(str(value) + '\\n')\n"
-        "    return None\n"
-        "\n"
-        "def redact(text):\n"
-        "    _note('redact')\n"
-        "    out = str(text)\n"
-        "    for s in sorted(_secrets(), key=len, reverse=True):\n"
-        "        out = out.replace(s, '****')\n"
-        "    return out\n"
-        "\n"
-        "def invocation_id():\n"
-        "    return _INVOCATION[0]\n"
-        "\n"
-        "def reset():\n"
-        "    _INVOCATION[0] = uuid.uuid4().hex\n"
-        "    try:\n"
-        "        open(SECRETS_PATH, 'w', encoding='utf-8').close()\n"
-        "    except OSError:\n"
-        "        pass\n"
-        "    return None\n"
+def _dep_path(slug):
+    base = _gen_dir() / slug
+    module_name = slug.replace("-", "_")
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat
+    return base / module_name / "__init__.py"
+
+
+def _shared_module(slug):
+    module_name = slug.replace("-", "_")
+    path = _dep_path(slug)
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
+    return load_module(str(path), module_name)
+
+
+def _make_target():
+    credentials = {
+        "host": "localhost",
+        "port": 5432,
+        "user": "dmt_user",
+        "password": SECRET,
+        "dbname": "shop",
+        "connect_retries": 2,
+    }
+    kwargs = dict(
+        profile_name="shop",
+        target_name="dev",
+        type="postgres",
+        schema="public",
+        database="shop",
+        threads=4,
+        credentials=credentials,
     )
-    path = d / "dmt_logging.py"
-    path.write_text(src, encoding="utf-8")
-    return path
+    try:
+        project_config = _shared_module("project-config")
+        return project_config.TargetConfig(**kwargs)
+    except Exception:
+        return types.SimpleNamespace(**kwargs)
 
 
-def make_fake_psycopg(fail_times):
+class _FakeRaw:
+    def __init__(self):
+        self.autocommit = False
+        self.closed = False
+
+    def cursor(self):
+        raw = self
+
+        class _Cur:
+            description = None
+
+            def execute(self, sql, params=None):
+                return None
+
+            def fetchall(self):
+                return []
+
+            def close(self):
+                return None
+
+        return _Cur()
+
+    def commit(self):
+        return None
+
+    def rollback(self):
+        return None
+
+    def close(self):
+        self.closed = True
+
+
+def _make_fake_psycopg(fail_times):
     mod = types.ModuleType("psycopg")
 
     class Error(Exception):
@@ -105,105 +116,67 @@ def make_fake_psycopg(fail_times):
     class OperationalError(Error):
         pass
 
-    class FakeRaw:
-        def __init__(self):
-            self.autocommit = False
-            self.closed = False
-
-        def cursor(self):
-            raise AssertionError("not used in this test")
-
-        def commit(self):
-            pass
-
-        def rollback(self):
-            pass
-
-        def close(self):
-            self.closed = True
-
+    mod.Error = Error
+    mod.OperationalError = OperationalError
     state = {"calls": 0}
 
     def connect(*args, **kwargs):
         state["calls"] += 1
         if fail_times is None or state["calls"] <= fail_times:
             raise OperationalError(
-                "connection failed: password authentication failed for password " + SECRET
+                'connection failed: password authentication failed for password "' + SECRET + '"'
             )
-        return FakeRaw()
+        return _FakeRaw()
 
-    mod.Error = Error
-    mod.OperationalError = OperationalError
-    mod.DatabaseError = Error
     mod.connect = connect
     mod._state = state
     return mod
 
 
-def make_target():
-    return TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="postgres",
-        schema="public",
-        database="shopdb",
-        threads=4,
-        credentials={
-            "host": "localhost",
-            "port": 5432,
-            "user": "dmt_user",
-            "password": SECRET,
-            "dbname": "shopdb",
-            "connect_retries": 2,
-        },
-    )
-
-
-def test_ac_conn_002_retry_backoff_and_redacted_failure(tmp_path, monkeypatch):
-    repo_root = tmp_path / "repo"
-    repo_root.mkdir()
-    secrets_path = tmp_path / "secrets.txt"
-    calls_path = tmp_path / "logging_calls.txt"
-    fake_path = write_fake_logging(repo_root, secrets_path, calls_path)
-
-    fake_logging = load_module(str(fake_path), "dmt_logging")
-    fake_logging.register_secret(SECRET)
-    assert SECRET in secrets_path.read_text(encoding="utf-8")
-
-    waits = []
-
+def _patch_sleep(monkeypatch, waits):
     def fake_sleep(seconds):
         waits.append(seconds)
 
     monkeypatch.setattr(time, "sleep", fake_sleep)
+    ct = getattr(connectors, "time", None)
+    if isinstance(ct, types.ModuleType) and ct is not time:
+        monkeypatch.setattr(ct, "sleep", fake_sleep, raising=False)
+    if callable(getattr(connectors, "sleep", None)):
+        monkeypatch.setattr(connectors, "sleep", fake_sleep)
 
-    # First: fails twice, then succeeds.
-    flaky = make_fake_psycopg(2)
-    monkeypatch.setitem(sys.modules, "psycopg", flaky)
 
-    conn = connectors.connect(make_target(), repo_root=str(repo_root))
-    assert conn is not None
-    assert field(conn, "adapter_type") == "postgres"
-    assert flaky._state["calls"] == 3
-    assert [float(w) for w in waits] == [1.0, 2.0]
+def test_ac_conn_002_retry_with_backoff_then_redacted_failure(monkeypatch):
+    dmt_logging = _shared_module("dmt-logging")
+    dmt_logging.reset()
+    dmt_logging.register_secret(SECRET)
     try:
-        conn.close()
-    except Exception:
-        pass
+        target = _make_target()
 
-    # Second: always fails.
-    waits.clear()
-    failing = make_fake_psycopg(None)
-    monkeypatch.setitem(sys.modules, "psycopg", failing)
+        # First: fails twice, then succeeds.
+        waits = []
+        _patch_sleep(monkeypatch, waits)
+        fake = _make_fake_psycopg(2)
+        monkeypatch.setitem(sys.modules, "psycopg", fake)
 
-    with pytest.raises(connectors.ConnectionFailed) as excinfo:
-        connectors.connect(make_target(), repo_root=str(repo_root))
+        conn = connectors.connect(target)
+        assert conn is not None
+        assert fake._state["calls"] == 3
+        assert waits == [1, 2]
+        try:
+            conn.close()
+        except Exception:
+            pass
 
-    exc = excinfo.value
-    assert SECRET not in str(exc)
-    for arg in getattr(exc, "args", ()):
-        assert SECRET not in str(arg)
-    message = getattr(exc, "message", None)
-    if message is not None:
-        assert SECRET not in str(message)
-    assert failing._state["calls"] == 3
+        # Second: always fails.
+        waits2 = []
+        _patch_sleep(monkeypatch, waits2)
+        fake2 = _make_fake_psycopg(None)
+        monkeypatch.setitem(sys.modules, "psycopg", fake2)
+
+        with pytest.raises(connectors.ConnectionFailed) as excinfo:
+            connectors.connect(target)
+        assert SECRET not in str(excinfo.value)
+        for arg in excinfo.value.args:
+            assert SECRET not in str(arg)
+    finally:
+        dmt_logging.reset()
