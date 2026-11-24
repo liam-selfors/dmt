@@ -2,7 +2,7 @@
 
 ```
 resolve_enforcement(node: Node, capabilities: Capabilities, *, strict: bool = False) -> ResolvedEnforcement
-accepted_value_checks(node: Node) -> list
+accepted_value_checks(node: Node, *, literal=sql_string) -> list
 sql_string(value: str) -> str
 class Capabilities
 class ResolvedEnforcement
