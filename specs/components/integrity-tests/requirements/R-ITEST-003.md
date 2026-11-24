@@ -1,3 +1,3 @@
 # R-ITEST-003
 
-**R-ITEST-003** — `run_tests` MUST run `dialect.count_query(test.sql)` for each test; a count of 0 is `pass`; a positive count is `fail` with `failures` = the count, `sample` = the rows of `dialect.limit_query(test.sql, sample_size)` and `message` `<failures> violating rows`; any exception is `error` with the exception text as `message`.
+**R-ITEST-003** — `run_tests` MUST run `dialect.count_query(test.sql)` for each test through `connection.query(sql)` (the `connectors` `Connection` method, returning a list of dicts keyed by lower-cased column name; nothing else of `connection` is used), the count being the `dmt_count` value of its one row; a count of 0 is `pass`; a positive count is `fail` with `failures` = the count, `sample` = the row dicts `connection.query` returns for `dialect.limit_query(test.sql, sample_size)` and `message` `<failures> violating rows`; any exception is `error` with the exception text as `message`.
