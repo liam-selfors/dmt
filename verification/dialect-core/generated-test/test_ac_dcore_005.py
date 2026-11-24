@@ -1,10 +1,7 @@
-# hotdocs-criterion: sha256:a2e54239083343320148a32b7df7b03eca5822ca739eb67be430f3d5a43fcdb0
+# hotdocs-criterion: sha256:1da9ebb57368a7b32c456318db59caa376203b23b0275cb6934fe8f708654d5a
 import pytest
 
 import dialect_core
-
-
-NAMES = ["customer", "order", "my col", 'a"b']
 
 
 def test_quote_identifier_without_quoting():

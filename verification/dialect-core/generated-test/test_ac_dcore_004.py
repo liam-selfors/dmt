@@ -1,14 +1,15 @@
-# hotdocs-criterion: sha256:62cf6d97717e937d443024a567f54a7b88c7037b47e1964035b8303d85c3c797
+# hotdocs-criterion: sha256:770dafdae5ea7e75164bc3f40fe9ebeef7a0750f54ec077b551ce92ec1ad402c
 import dialect_core
 
 
-def test_ac_dcore_004_sql_string_quotes_and_doubles_single_quotes():
+def test_sql_string_plain_value_is_wrapped_in_single_quotes():
     assert dialect_core.sql_string("abc") == "'abc'"
+
+
+def test_sql_string_doubles_embedded_single_quote():
     assert dialect_core.sql_string("O'Brien") == "'O''Brien'"
 
 
-def test_ac_dcore_004_sql_string_returns_str():
-    result = dialect_core.sql_string("abc")
-    assert isinstance(result, str)
-    result2 = dialect_core.sql_string("O'Brien")
-    assert isinstance(result2, str)
+def test_sql_string_on_each_given_string():
+    results = [dialect_core.sql_string(v) for v in ("abc", "O'Brien")]
+    assert results == ["'abc'", "'O''Brien'"]
