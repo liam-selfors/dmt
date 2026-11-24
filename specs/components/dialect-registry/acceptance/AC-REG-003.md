@@ -18,7 +18,7 @@ Then it returns the fake's result and sys.modules["dialect_postgres"].__file__ r
 ```
 
 ```gherkin
-Given the real tool (no repo_root)
-When get_dialect("duckdb") is called
-Then the result's name is "duckdb" and its module's __file__ is under the gen directory above this component's own module
+Given an empty temp directory <empty> (no gen/ inside)
+When get_dialect("duckdb", repo_root=<empty>) and get_dialect("duckdb") are called
+Then both return a dialect whose name is "duckdb", loaded from the tool root's gen/dialect-duckdb (no path assertion: the tool root may be reached through symlinks)
 ```
