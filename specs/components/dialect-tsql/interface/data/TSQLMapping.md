@@ -56,11 +56,11 @@ timestamp; `TINYINT` → smallint.
 | `rename_column` | `EXEC sp_rename '<schema>.<table>.<old>', '<new>', 'COLUMN'` |
 | `rename_table` | `EXEC sp_rename '<schema>.<table>', '<new>'`; synapse: `RENAME OBJECT <rel> TO <new>` |
 | `drop_index(n, name)` | `DROP INDEX <name> ON <rel>` |
-| `comment_table` / `comment_column` | one statement: `IF EXISTS (SELECT 1 FROM sys.extended_properties WHERE major_id = OBJECT_ID(<rel string>) AND minor_id = <0 or COLUMNPROPERTY(...,'ColumnId')> AND name = N'MS_Description') EXEC sp_updateextendedproperty <args> ELSE EXEC sp_addextendedproperty <args>`, with `<args>` `@name = N'MS_Description', @value = N<sql_string>, @level0type = N'SCHEMA', @level0name = N'<schema>', @level1type = N'TABLE', @level1name = N'<table>'[, @level2type = N'COLUMN', @level2name = N'<c>']` |
+| `comment_table` / `comment_column` | one statement: `IF EXISTS (SELECT 1 FROM sys.extended_properties WHERE major_id = OBJECT_ID(<rel string>) AND minor_id = <0 or COLUMNPROPERTY(...,'ColumnId')> AND name = N'MS_Description') BEGIN EXEC sp_updateextendedproperty <args> END ELSE BEGIN EXEC sp_addextendedproperty <args> END`, with `<args>` `@name = N'MS_Description', @value = N<sql_string>, @level0type = N'SCHEMA', @level0name = N<sql_string schema>, @level1type = N'TABLE', @level1name = N<sql_string table>[, @level2type = N'COLUMN', @level2name = N<sql_string c>]` (names unquoted, as SQL strings) |
 | `limit_query(sql, n)` | `SELECT TOP <n> * FROM (<sql>) dmt_s` |
 | `grant(n, g)` / `revoke` | `GRANT <PRIV> ON <rel> TO <quoted role>` / `REVOKE ... FROM ...`; `all` → `SELECT, INSERT, UPDATE, DELETE` |
 
-**Physical options**: sqlserver `data_compression` (`none`, `row`,
+**Physical options** are read from `node.physical[<variant>]` (`{}` when absent; other keys of `physical` belong to other platforms): sqlserver `data_compression` (`none`, `row`,
 `page`: ` WITH (DATA_COMPRESSION = <V>)`); synapse `distribution`
 (`round_robin`, `hash`, `replicate`), `distribution_column` (required
 with `hash`), `index` (`clustered_columnstore` default, `heap`, or a
