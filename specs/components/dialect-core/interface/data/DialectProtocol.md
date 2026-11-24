@@ -41,7 +41,7 @@ Renderers (`n` a node, `c` a column, `k` a constraint, `m` a mode):
 | `create_schema(schema, database=None)` | `CREATE SCHEMA IF NOT EXISTS [<database>.]<schema>`, each part through `quote_identifier`; the `<database>.` prefix only when `database` is given |
 | `column_definition(c)` | `<c> <type>[ <identity>][ DEFAULT <d>][ NOT NULL]` |
 | `constraint_body(kind, k, mode="native")` | `PRIMARY KEY (<cols>)`, `UNIQUE (<cols>)`, `CHECK (<expr>)`, `FOREIGN KEY (<cols>) REFERENCES <ref> (<cols>)[ ON DELETE <a>][ ON UPDATE <a>]` (actions only when `fk_actions`, mode native and not `no_action`; `set_null` → `SET NULL`, etc.) |
-| `create_table(n, modes, *, foreign_keys=True)` | `CREATE TABLE` with every column, then `CONSTRAINT <name> <body><suffix>` items for constraints whose mode is `native` or `informational` and whose kind is `inline`; foreign keys only when `foreign_keys`; followed by `add_constraint` statements for declared constraints whose kind is not `inline`, then `comment_table`/`comment_column` statements, then `create_index` statements |
+| `create_table(n, modes, *, foreign_keys=True, indexes=True)` | `CREATE TABLE` with every column, then `CONSTRAINT <name> <body><suffix>` items for constraints whose mode is `native` or `informational` and whose kind is `inline`; foreign keys only when `foreign_keys`; followed by `add_constraint` statements for declared constraints whose kind is not `inline`, then `comment_table`/`comment_column` statements, then `create_index` statements when `indexes` |
 | `drop_table(n)` | `DROP TABLE <rel>` |
 | `rename_table(n, new_name)` | `ALTER TABLE <rel> RENAME TO <new>` |
 | `add_column(n, c)` | `ALTER TABLE <rel> ADD COLUMN <column_definition>` |
@@ -55,7 +55,7 @@ Renderers (`n` a node, `c` a column, `k` a constraint, `m` a mode):
 | `create_index(n, i)` / `drop_index(n, name)` | `CREATE [UNIQUE ]INDEX <name> ON <rel> (<cols>)` / `DROP INDEX <schema>.<name>` |
 | `comment_table(n)` / `comment_column(n, c)` | `COMMENT ON TABLE <rel> IS <string_literal>` / `COMMENT ON COLUMN <rel>.<c> IS ...`; nothing for an empty description |
 | `grant(n, g)` / `revoke(n, g)` | one `GRANT <PRIV> ON TABLE <rel> TO <role>` / `REVOKE ... FROM <role>` per role; `all` → `ALL PRIVILEGES` |
-| `rebuild_table(old, new, modes)` | `create_table` of `new` named `<name>__dmt_new` (no foreign keys), `INSERT INTO <tmp> (<shared cols>) SELECT <shared cols> FROM <old>`, `drop_table(old)`, `ALTER TABLE <tmp> RENAME TO <name>` |
+| `rebuild_table(old, new, modes)` | `create_table` of `new` named `<name>__dmt_new` (no foreign keys, no indexes), `INSERT INTO <tmp> (<shared cols>) SELECT <shared cols> FROM <old>`, `drop_table(old)`, `ALTER TABLE <tmp> RENAME TO <name>`, then `create_index(new, i)` for each index of `new` (index names stay unique while both tables exist) |
 | `introspection_queries(schemas, database=None)` | dict of the queries of `CatalogRows.md` over `information_schema` |
 | `build_catalog(rows)` | a catalog `Manifest`, see `CatalogRows.md` |
 | `integrity_query(n, kind, k)` | a `SELECT` returning violating rows, see below |

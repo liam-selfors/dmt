@@ -8,7 +8,7 @@ Kind: generated-test
 ```gherkin
 Given Capabilities() with no arguments
 When its fields are read
-Then every field equals the Capabilities data document's JSON, including dialect "ansi", fk_actions, transactional_ddl, indexes, identity, comments, grants, rename_column, rename_table, alter_type, constraint_names and drop_constraint all true, and max_identifier_length 63; and d.capabilities equals Capabilities()
+Then every field equals the Capabilities data document's JSON, including dialect "ansi", fk_actions, transactional_ddl, indexes, identity, comments, grants, rename_column, rename_table, alter_type, constraint_names and drop_constraint all true, index_blocks_alter false, and max_identifier_length 63; and d.capabilities equals Capabilities()
 
 Given d
 When constraint_body("foreign_key", fk) is called with mode "native", then with mode "informational", and constraint_body("foreign_key", fk0)

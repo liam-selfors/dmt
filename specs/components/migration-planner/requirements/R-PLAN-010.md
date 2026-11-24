@@ -1,0 +1,3 @@
+# R-PLAN-010
+
+**R-PLAN-010** — When `dialect.capabilities.index_blocks_alter` is true, for every catalog table that gets a `rename_table`, `rename_column`, `drop_column`, `alter_column_type` or `alter_column_nullable` step (or would, in the `rename`, `alter_column` or `drop` phases), `plan` MUST emit `dialect.drop_index` for each of that table's catalog indexes in the `drop_constraint` phase (after the foreign keys) and `dialect.create_index` for each index of its desired node in the `index` phase, and MUST NOT also emit that table's `add_index`/`drop_index` changes. A rebuilt table is unaffected (`rebuild_table` recreates indexes itself).
