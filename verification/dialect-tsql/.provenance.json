@@ -1,0 +1,236 @@
+{
+  "spec_bundle_hash": "sha256:365ec141b7f53f5855bb0fd72fad04a29fe1d46318b770659a47be5d4484d090",
+  "model_pin": "claude-cli:claude-opus-5-5",
+  "prompt_version": "v12",
+  "retry_feedback": [
+    "R-TSQL-003",
+    "R-TSQL-005"
+  ],
+  "generation": {
+    "mode": "single",
+    "generator_version": "generator@3.2.0+v12",
+    "transcript_sha256": null,
+    "turns": 1,
+    "tool_calls": 0,
+    "isolation": null
+  },
+  "attempts": 12,
+  "attempt_history": [
+    {
+      "number": 1,
+      "outcome": "surface_failed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "verification_failed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-TSQL-003",
+        "R-TSQL-005"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 3,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-TSQL-003",
+        "R-TSQL-005"
+      ],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    }
+  ],
+  "pipeline_version": "v3",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@3.0.0",
+    "verifier": "verifier-orchestrator@3.5.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "generator": "generator@3.2.0+v12"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-11-24T21:08:23Z",
+  "verification_run_id": "dialect-tsql-attempt-12",
+  "verification_report": {
+    "component_id": "comp-dialect-tsql",
+    "criteria": [
+      {
+        "id": "AC-TSQL-001",
+        "covers": "R-TSQL-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-002",
+        "covers": "R-TSQL-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-003",
+        "covers": "R-TSQL-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-004",
+        "covers": "R-TSQL-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-005",
+        "covers": "R-TSQL-004",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-006",
+        "covers": "R-TSQL-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-007",
+        "covers": "R-TSQL-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-008",
+        "covers": "R-TSQL-007",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-009",
+        "covers": "R-TSQL-008",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-010",
+        "covers": "R-TSQL-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-011",
+        "covers": "R-TSQL-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-012",
+        "covers": "R-TSQL-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-013",
+        "covers": "R-TSQL-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-014",
+        "covers": "R-TSQL-003",
+        "kind": "generated-test",
+        "result": "pass"
+      }
+    ],
+    "requirement_results": {
+      "R-TSQL-001": "pass",
+      "R-TSQL-002": "pass",
+      "R-TSQL-003": "pass",
+      "R-TSQL-004": "pass",
+      "R-TSQL-005": "pass",
+      "R-TSQL-006": "pass",
+      "R-TSQL-007": "pass",
+      "R-TSQL-008": "pass"
+    },
+    "interface_drift": false,
+    "mutation_score": 0.9473684210526315,
+    "mutation_error": null,
+    "assets": [
+      {
+        "kind": "python",
+        "path": ".",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+        "versions": {
+          "python": "3.14.10",
+          "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+        },
+        "lockfile_sha256": null
+      }
+    ],
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-dialect-tsql",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "flagged": false,
+    "matches": [],
+    "allowed": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
+        "line": 76
+      }
+    ],
+    "unused_allowlist_entries": [
+      {
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "type": "Basic Auth Credentials"
+      }
+    ],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "assets": [
+    {
+      "kind": "python",
+      "path": ".",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+      "versions": {
+        "python": "3.14.10",
+        "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+      },
+      "lockfile_sha256": null
+    }
+  ]
+}
