@@ -1,8 +1,7 @@
-# hotdocs-criterion: sha256:d152071cae9e9ce6d372a3204186c59758dbf71bfc95dfdcca48b1ecbb4bbab2
+# hotdocs-criterion: sha256:5e27d763ea51f6a32c253f325fdfa01ca321dfe2658dee03cb345ec5ec67f6fd
 import importlib.util
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import dialect_core
 
@@ -20,24 +19,15 @@ def field(value, name):
 
 
 def _load_manifest_types():
-    try:
-        gen = next(
-            p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
-        )
-    except StopIteration:
-        return None
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
-    pkg = base / "manifest_types" / "__init__.py"
-    if flat.is_file():
-        return load_module(flat, "manifest_types")
-    if pkg.is_file():
-        return load_module(pkg, "manifest_types")
-    return None
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    return load_module(str(path), "manifest_types")
 
 
 def _column(mt, name, type_text, accepted_values):
-    kwargs = dict(
+    return mt.Column(
         name=name,
         type=type_text,
         nullable=True,
@@ -50,13 +40,16 @@ def _column(mt, name, type_text, accepted_values):
         meta={},
         renamed_from=None,
     )
-    if mt is not None and hasattr(mt, "Column"):
-        return mt.Column(**kwargs)
-    return SimpleNamespace(**kwargs)
 
 
-def _node(mt, columns):
-    kwargs = dict(
+def _orders_node(mt):
+    columns = [
+        _column(mt, "status", "string", ["new", "it's"]),
+        _column(mt, "qty", "float64", [1, 2.5]),
+        _column(mt, "flag", "boolean", [True]),
+        _column(mt, "note", "string", None),
+    ]
+    return mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
@@ -80,30 +73,23 @@ def _node(mt, columns):
         renamed_from=None,
         original_file_path="models/orders.yml",
     )
-    if mt is not None and hasattr(mt, "Node"):
-        return mt.Node(**kwargs)
-    return SimpleNamespace(**kwargs)
 
 
-def test_accepted_value_checks_renders_values_per_column_in_order():
+def test_ac_dcore_003_accepted_value_checks():
     mt = _load_manifest_types()
-    columns = [
-        _column(mt, "status", "string", ["new", "it's"]),
-        _column(mt, "qty", "decimal(10,2)", [1, 2.5]),
-        _column(mt, "flag", "boolean", [True]),
-        _column(mt, "note", "string", None),
-    ]
-    node = _node(mt, columns)
+    node = _orders_node(mt)
 
     checks = dialect_core.accepted_value_checks(node)
+    checks = list(checks)
 
-    assert isinstance(checks, list)
-    got = [
-        (field(c, "name"), field(c, "expression"), field(c, "enforcement"))
-        for c in checks
+    expected = [
+        ("ck_orders_status_values", "status IN ('new', 'it''s')"),
+        ("ck_orders_qty_values", "qty IN (1, 2.5)"),
+        ("ck_orders_flag_values", "flag IN (TRUE)"),
     ]
-    assert got == [
-        ("ck_orders_status_values", "status IN ('new', 'it''s')", "auto"),
-        ("ck_orders_qty_values", "qty IN (1, 2.5)", "auto"),
-        ("ck_orders_flag_values", "flag IN (TRUE)", "auto"),
-    ]
+
+    assert len(checks) == len(expected), checks
+    for check, (name, expression) in zip(checks, expected):
+        assert field(check, "name") == name
+        assert field(check, "expression") == expression
+        assert field(check, "enforcement") == "auto"

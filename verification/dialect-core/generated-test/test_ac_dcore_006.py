@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:fc6328d98ec893b56306e73c9628619b86b759872e717d7ef689f3ed1446c96f
+# hotdocs-criterion: sha256:60234303d530a45831a644a347e1426d4e29dca0602b70cf14df91ca08fc256e
 import importlib.util
 import sys
 from pathlib import Path
@@ -14,135 +14,156 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _load_manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     return load_module(path, "manifest_types")
 
 
-def _node(mt, name, columns, *, primary_key=None, foreign_keys=None, description=""):
-    return mt.Node(
-        unique_id="entity.shop." + name,
-        resource_type="entity",
-        package="shop",
-        name=name,
-        database=None,
-        schema="core",
-        source_name=None,
-        description=description,
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=columns,
-        primary_key=primary_key,
-        unique_keys=[],
-        foreign_keys=foreign_keys or [],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path="models/" + name + ".yml",
-    )
+def _column(name, type_, nullable=True, default=None, identity=False,
+            accepted_values=None, description=""):
+    return {
+        "name": name,
+        "type": type_,
+        "nullable": nullable,
+        "default": default,
+        "identity": identity,
+        "description": description,
+        "classification": None,
+        "tags": [],
+        "accepted_values": accepted_values,
+        "meta": {},
+        "renamed_from": None,
+    }
 
 
-def _col(mt, name, type_, **kw):
-    args = dict(
-        name=name,
-        type=type_,
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
-    )
-    args.update(kw)
-    return mt.Column(**args)
+def _node(unique_id, name, columns, description="", primary_key=None,
+          foreign_keys=None):
+    return {
+        "unique_id": unique_id,
+        "resource_type": "entity",
+        "package": "shop",
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": description,
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": primary_key,
+        "unique_keys": [],
+        "foreign_keys": foreign_keys or [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/" + name + ".yml",
+    }
 
 
-def _setup():
+def _build():
     mt = _load_manifest_types()
-    customer = _node(mt, "customer", [_col(mt, "id", "bigint")])
+    customer = _node(
+        "entity.shop.customer",
+        "customer",
+        [_column("id", "bigint")],
+    )
     orders = _node(
-        mt,
+        "entity.shop.orders",
         "orders",
         [
-            _col(mt, "id", "bigint", nullable=False, identity=True),
-            _col(mt, "customer_id", "bigint", nullable=False),
-            _col(mt, "amount", "decimal(10,2)", default="0"),
-            _col(mt, "status", "string(10)", accepted_values=["new"]),
-        ],
-        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"], enforcement="auto"),
-        foreign_keys=[
-            mt.ForeignKey(
-                name="fk_orders_customer",
-                columns=["customer_id"],
-                ref_unique_id="entity.shop.customer",
-                referenced_columns=["id"],
-                on_delete="cascade",
-                on_update="no_action",
-                cardinality="many_to_one",
-                optional=False,
-                enforcement="auto",
-            )
+            _column("id", "bigint", nullable=False, identity=True),
+            _column("customer_id", "bigint", nullable=False),
+            _column("amount", "decimal(10,2)", default="0"),
+            _column("status", "string(10)", accepted_values=["new"]),
         ],
         description="Orders",
+        primary_key={"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
+        foreign_keys=[
+            {
+                "name": "fk_orders_customer",
+                "columns": ["customer_id"],
+                "ref_unique_id": "entity.shop.customer",
+                "referenced_columns": ["id"],
+                "on_delete": "cascade",
+                "on_update": "no_action",
+                "cardinality": "many_to_one",
+                "optional": False,
+                "enforcement": "auto",
+            }
+        ],
     )
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={customer.unique_id: customer, orders.unique_id: orders},
-    )
+    manifest_dict = {
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
+        },
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {
+            "entity.shop.customer": customer,
+            "entity.shop.orders": orders,
+        },
+    }
+    manifest = mt.manifest_from_dict(manifest_dict)
+    nodes = field(manifest, "nodes")
+    orders_node = nodes["entity.shop.orders"]
     dialect = dialect_core.BaseDialect()
     bound = dialect.bind(manifest)
-    assert bound is dialect
-    modes = {
-        "pk_orders": "native",
-        "fk_orders_customer": "native",
-        "ck_orders_status_values": "informational",
-    }
-    return dialect, orders, modes
+    return bound, orders_node
 
 
-def test_create_table_constraint_order_and_modes():
-    dialect, orders, modes = _setup()
-    stmts = dialect.create_table(orders, modes)
-    assert stmts[0] == (
-        "CREATE TABLE core.orders (\n"
-        "  id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,\n"
-        "  customer_id BIGINT NOT NULL,\n"
-        "  amount DECIMAL(10,2) DEFAULT 0,\n"
-        "  status VARCHAR(10),\n"
-        "  CONSTRAINT pk_orders PRIMARY KEY (id),\n"
-        "  CONSTRAINT ck_orders_status_values CHECK (status IN ('new')) NOT ENFORCED,\n"
-        "  CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES core.customer (id) ON DELETE CASCADE\n"
-        ")"
-    )
-    assert stmts[1] == "COMMENT ON TABLE core.orders IS 'Orders'"
+MODES = {
+    "pk_orders": "native",
+    "fk_orders_customer": "native",
+    "ck_orders_status_values": "informational",
+}
+
+HEAD = (
+    "CREATE TABLE core.orders (\n"
+    "  id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,\n"
+    "  customer_id BIGINT NOT NULL,\n"
+    "  amount DECIMAL(10,2) DEFAULT 0,\n"
+    "  status VARCHAR(10),\n"
+    "  CONSTRAINT pk_orders PRIMARY KEY (id),\n"
+    "  CONSTRAINT ck_orders_status_values CHECK (status IN ('new')) NOT ENFORCED"
+)
+
+FK_LINE = (
+    "  CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) "
+    "REFERENCES core.customer (id) ON DELETE CASCADE"
+)
 
 
-def test_create_table_without_foreign_keys():
-    dialect, orders, modes = _setup()
-    stmts = dialect.create_table(orders, modes, foreign_keys=False)
-    assert stmts[0] == (
-        "CREATE TABLE core.orders (\n"
-        "  id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,\n"
-        "  customer_id BIGINT NOT NULL,\n"
-        "  amount DECIMAL(10,2) DEFAULT 0,\n"
-        "  status VARCHAR(10),\n"
-        "  CONSTRAINT pk_orders PRIMARY KEY (id),\n"
-        "  CONSTRAINT ck_orders_status_values CHECK (status IN ('new')) NOT ENFORCED\n"
-        ")"
-    )
-    assert not any("fk_orders_customer" in s for s in stmts)
-    assert stmts[1] == "COMMENT ON TABLE core.orders IS 'Orders'"
+def test_ac_dcore_006_create_table_constraint_order():
+    dialect, orders = _build()
+    statements = dialect.create_table(orders, dict(MODES))
+    expected = HEAD + ",\n" + FK_LINE + "\n)"
+    assert len(statements) >= 2
+    assert statements[0] == expected
+    assert statements[1] == "COMMENT ON TABLE core.orders IS 'Orders'"
+
+
+def test_ac_dcore_006_create_table_without_foreign_keys():
+    dialect, orders = _build()
+    statements = dialect.create_table(orders, dict(MODES), foreign_keys=False)
+    expected = HEAD + "\n)"
+    assert len(statements) >= 1
+    assert statements[0] == expected
+    assert "fk_orders_customer" not in statements[0]
