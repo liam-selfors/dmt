@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:3e824457999c9fa1e91bfd52f1e6d59e08383fa5224761d9f7b9dc8d51e3ca3e
+# hotdocs-criterion: sha256:bbf68cb41cdb6ef510b2234b839945dfbb916fed6836374dfeb0b5d36fbdfffb
 import importlib.util
 import os
 import sys
@@ -19,25 +19,22 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+def _manifest_types():
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+                return existing
+        except Exception:
+            pass
+    return load_module(str(path), "manifest_types")
 
 
-def _load_dependency(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), module_name)
-
-
-def _column(name, type_, nullable=True, default=None, identity=False,
-            accepted_values=None):
+def _column(name, type_, nullable=True, default=None, identity=False, accepted_values=None):
     return {
         "name": name,
         "type": type_,
@@ -53,8 +50,7 @@ def _column(name, type_, nullable=True, default=None, identity=False,
     }
 
 
-def _node(unique_id, name, columns, description="", primary_key=None,
-          foreign_keys=None):
+def _node(unique_id, name, columns, description="", primary_key=None, foreign_keys=None):
     return {
         "unique_id": unique_id,
         "resource_type": "entity",
@@ -81,8 +77,8 @@ def _node(unique_id, name, columns, description="", primary_key=None,
     }
 
 
-def _build_manifest():
-    manifest_types = _load_dependency("manifest-types")
+def _build():
+    mt = _manifest_types()
     customer = _node(
         "entity.shop.customer",
         "customer",
@@ -118,27 +114,30 @@ def _build_manifest():
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
         },
         "project_name": "shop",
         "target_name": "dev",
-        "adapter_type": "duckdb",
+        "adapter_type": "postgres",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
             "entity.shop.customer": customer,
             "entity.shop.orders": orders,
         },
     }
-    manifest = manifest_types.manifest_from_dict(manifest_dict)
+    manifest = mt.manifest_from_dict(manifest_dict)
     nodes = field(manifest, "nodes")
-    return manifest, nodes["entity.shop.orders"]
+    orders_node = nodes["entity.shop.orders"]
+    dialect = dialect_core.BaseDialect()
+    bound = dialect.bind(manifest)
+    assert bound is dialect
+    modes = {
+        "pk_orders": "native",
+        "fk_orders_customer": "native",
+        "ck_orders_status_values": "informational",
+    }
+    return dialect, orders_node, modes
 
-
-MODES = {
-    "pk_orders": "native",
-    "fk_orders_customer": "native",
-    "ck_orders_status_values": "informational",
-}
 
 EXPECTED_WITH_FK = (
     "CREATE TABLE core.orders (\n"
@@ -163,30 +162,23 @@ EXPECTED_WITHOUT_FK = (
     ")"
 )
 
-EXPECTED_COMMENT = "COMMENT ON TABLE core.orders IS 'Orders'"
 
-
-def test_create_table_constraint_item_order():
-    manifest, orders = _build_manifest()
-    dialect = dialect_core.BaseDialect()
-    bound = dialect.bind(manifest)
-    assert bound is dialect
-
-    statements = dialect.create_table(orders, dict(MODES))
-    assert isinstance(statements, list)
-    assert len(statements) >= 2
-    assert statements[0] == EXPECTED_WITH_FK
-    assert statements[1] == EXPECTED_COMMENT
+def test_create_table_constraint_order_and_modes():
+    dialect, orders, modes = _build()
+    stmts = dialect.create_table(orders, modes)
+    assert isinstance(stmts, list)
+    assert len(stmts) >= 2
+    assert stmts[0] == EXPECTED_WITH_FK
+    assert stmts[1] == "COMMENT ON TABLE core.orders IS 'Orders'"
 
 
 def test_create_table_without_foreign_keys_omits_fk_item():
-    manifest, orders = _build_manifest()
-    dialect = dialect_core.BaseDialect()
-    dialect.bind(manifest)
-
-    statements = dialect.create_table(orders, dict(MODES), foreign_keys=False)
-    assert isinstance(statements, list)
-    assert len(statements) >= 1
-    assert statements[0] == EXPECTED_WITHOUT_FK
-    assert "fk_orders_customer" not in statements[0]
-    assert "FOREIGN KEY" not in statements[0]
+    dialect, orders, modes = _build()
+    stmts = dialect.create_table(orders, modes, foreign_keys=False)
+    assert isinstance(stmts, list)
+    assert len(stmts) >= 2
+    assert stmts[0] == EXPECTED_WITHOUT_FK
+    assert "fk_orders_customer" not in stmts[0]
+    assert "FOREIGN KEY" not in stmts[0]
+    assert stmts[1] == "COMMENT ON TABLE core.orders IS 'Orders'"
+    assert not any("fk_orders_customer" in s for s in stmts)

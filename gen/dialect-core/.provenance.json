@@ -1,12 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:93b4f695f308e20954c5ef5c40b9ca7a0762cbcdb8c89384af6cd2607fb9b905",
+  "spec_bundle_hash": "sha256:f57f9868cacd449a5f4f74cdb6d4c2ca4244984c1dceae0e9f6ba9ad1082667e",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-DCORE-005",
-    "R-DCORE-006",
-    "R-DCORE-008"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,28 +11,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 13,
+  "attempts": 14,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-DCORE-005",
-        "R-DCORE-006",
-        "R-DCORE-008"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-DCORE-005",
-        "R-DCORE-006",
-        "R-DCORE-008"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -52,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T14:33:46Z",
-  "verification_run_id": "dialect-core-attempt-13",
+  "generated_at": "2026-11-24T15:26:56Z",
+  "verification_run_id": "dialect-core-attempt-14",
   "verification_report": {
     "component_id": "comp-dialect-core",
     "criteria": [
@@ -61,85 +41,169 @@
         "id": "AC-DCORE-001",
         "covers": "R-DCORE-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-002",
         "covers": "R-DCORE-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-003",
         "covers": "R-DCORE-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-004",
         "covers": "R-DCORE-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-005",
         "covers": "R-DCORE-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-006",
         "covers": "R-DCORE-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-007",
         "covers": "R-DCORE-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-008",
         "covers": "R-DCORE-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-009",
         "covers": "R-DCORE-009",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-010",
         "covers": "R-DCORE-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-011",
         "covers": "R-DCORE-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-012",
         "covers": "R-DCORE-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-013",
         "covers": "R-DCORE-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DCORE-014",
         "covers": "R-DCORE-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -154,7 +218,7 @@
       "R-DCORE-009": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9333333333333333,
+    "mutation_score": 0.9183673469387755,
     "mutation_error": null,
     "assets": [
       {

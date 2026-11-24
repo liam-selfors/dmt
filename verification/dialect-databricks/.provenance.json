@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:f6343ab9650dff009ebd95ba88bee805847e4030510b4d73ace23e4672fe77fc",
+  "spec_bundle_hash": "sha256:e4f13d73d93fcf3015de8ba9e82e121454bf0bee7ce643988ee167159445a20a",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,10 +11,18 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 3,
   "attempt_history": [
     {
       "number": 1,
+      "outcome": "verification_failed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
       "outcome": "passed",
       "retry_feedback": [],
       "error_category": null,
@@ -32,8 +40,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T14:50:04Z",
-  "verification_run_id": "dialect-databricks-attempt-1",
+  "generated_at": "2026-11-24T15:44:41Z",
+  "verification_run_id": "dialect-databricks-attempt-3",
   "verification_report": {
     "component_id": "comp-dialect-databricks",
     "criteria": [
@@ -41,97 +49,49 @@
         "id": "AC-DBX-001",
         "covers": "R-DBX-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DBX-002",
         "covers": "R-DBX-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DBX-003",
         "covers": "R-DBX-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DBX-004",
         "covers": "R-DBX-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DBX-005",
         "covers": "R-DBX-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DBX-006",
         "covers": "R-DBX-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DBX-007",
         "covers": "R-DBX-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DBX-008",
         "covers": "R-DBX-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -143,7 +103,7 @@
       "R-DBX-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8642857142857143,
+    "mutation_score": 0.8478260869565217,
     "mutation_error": null,
     "assets": [
       {

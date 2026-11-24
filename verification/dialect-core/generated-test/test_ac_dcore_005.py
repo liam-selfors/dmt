@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:1da9ebb57368a7b32c456318db59caa376203b23b0275cb6934fe8f708654d5a
+# hotdocs-criterion: sha256:a2410d792472011a2c646d2ae815a3462fa213d49a6a78ac180ebabd7dfded51
 import pytest
 
 import dialect_core

@@ -1,15 +1,12 @@
-# hotdocs-criterion: sha256:7d2f6bd5887a63dbd834f3af277587758b0005731332420dd3174417cd6c6ecc
+# hotdocs-criterion: sha256:50a56f2b169adbf35f8ef9c93cd4ab944ef5d7bb947b1e1ced57445acbe150e2
 import copy
 import dataclasses
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import dialect_core
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -20,29 +17,34 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _manifest_types():
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    repo_gen = Path(os.getcwd()) / "gen" / "manifest-types"
+    base = repo_gen if repo_gen.is_dir() else gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None and hasattr(existing, "Node"):
-        return existing
-    here = Path(dialect_core.__file__).resolve()
-    gen = next(p for p in here.parents if p.name == "gen")
-    candidates = [gen]
-    try:
-        candidates.append(Path.cwd() / "gen")
-    except Exception:
-        pass
-    for g in candidates:
-        base = g / "manifest-types"
-        flat = base / "manifest_types.py"
-        pkg = base / "manifest_types" / "__init__.py"
-        if flat.is_file():
-            return load_module(str(flat), "manifest_types")
-        if pkg.is_file():
-            return load_module(str(pkg), "manifest_types")
-    raise RuntimeError("manifest-types not found")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    # Fall back to tool copy if the repo-root path does not exist as a file
+    if not path.is_file():
+        flat = gen / "manifest-types" / "manifest_types.py"
+        path = flat if flat.is_file() else gen / "manifest-types" / "manifest_types" / "__init__.py"
+        if existing is not None and getattr(existing, "__file__", None):
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+    return load_module(str(path), "manifest_types")
 
 
-def _caps():
+def _capabilities():
     base = dialect_core.BaseDialect().capabilities
     modes = copy.deepcopy(field(base, "modes"))
     defaults = copy.deepcopy(field(base, "defaults"))
@@ -50,60 +52,31 @@ def _caps():
     defaults["foreign_key"] = "informational"
     modes["check"] = []
     defaults["check"] = "test"
-    if dataclasses.is_dataclass(base):
-        return dataclasses.replace(base, modes=modes, defaults=defaults)
-    values = {f.name: getattr(base, f.name) for f in dataclasses.fields(dialect_core.Capabilities)}
-    values["modes"] = modes
-    values["defaults"] = defaults
-    return dialect_core.Capabilities(**values)
+    return dataclasses.replace(base, modes=modes, defaults=defaults)
 
 
 def _node():
     mt = _manifest_types()
-    columns = [
-        mt.Column(name=n, type="bigint", nullable=False)
-        for n in ["id", "a_id", "b_id", "c_id", "amount"]
-    ]
-
-    def fk(name, col, enforcement):
-        return mt.ForeignKey(
-            name=name,
-            columns=[col],
-            ref_unique_id="entity.shop.other",
-            referenced_columns=["id"],
-            on_delete="no_action",
-            on_update="no_action",
-            cardinality="many_to_one",
-            optional=False,
-            enforcement=enforcement,
-        )
-
     return mt.Node(
         unique_id="entity.shop.t",
         resource_type="entity",
         package="shop",
         name="t",
-        database=None,
         schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=columns,
-        primary_key=mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="auto"),
-        unique_keys=[],
-        foreign_keys=[
-            fk("fk_a", "a_id", "auto"),
-            fk("fk_b", "b_id", "native"),
-            fk("fk_c", "c_id", "test"),
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=False),
+            mt.Column(name="a_id", type="bigint"),
         ],
-        checks=[mt.Check(name="ck_t_1", expression="amount >= 0", enforcement="auto")],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
+        primary_key=mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="auto"),
+        foreign_keys=[
+            mt.ForeignKey(name="fk_a", columns=["a_id"], ref_unique_id="entity.shop.a",
+                          referenced_columns=["id"], enforcement="auto"),
+            mt.ForeignKey(name="fk_b", columns=["a_id"], ref_unique_id="entity.shop.a",
+                          referenced_columns=["id"], enforcement="native"),
+            mt.ForeignKey(name="fk_c", columns=["a_id"], ref_unique_id="entity.shop.a",
+                          referenced_columns=["id"], enforcement="test"),
+        ],
+        checks=[mt.Check(name="ck_t_1", expression="id >= 0", enforcement="auto")],
         original_file_path="models/t.yml",
     )
 
@@ -117,23 +90,35 @@ EXPECTED_MODES = {
 }
 
 
-def test_ac_dcore_001_resolve_enforcement_modes_and_errors():
-    caps = _caps()
-    node = _node()
+def _check_modes(result):
+    modes = field(result, "modes")
+    for name, mode in EXPECTED_MODES.items():
+        assert modes[name] == mode, (name, modes)
+    kinds = field(result, "kinds")
+    assert kinds["pk_t"] == "primary_key"
+    assert kinds["fk_a"] == "foreign_key"
+    assert kinds["fk_b"] == "foreign_key"
+    assert kinds["fk_c"] == "foreign_key"
+    assert kinds["ck_t_1"] == "check"
 
-    loose = dialect_core.resolve_enforcement(node, caps, strict=False)
-    assert dict(field(loose, "modes")) == EXPECTED_MODES
-    loose_errors = list(field(loose, "errors"))
-    assert len(loose_errors) == 1
-    assert "fk_b" in loose_errors[0]
-    assert "native" in loose_errors[0]
 
-    strict = dialect_core.resolve_enforcement(node, caps, strict=True)
-    assert dict(field(strict, "modes")) == EXPECTED_MODES
+def test_resolve_enforcement_non_strict_and_strict():
+    caps = _capabilities()
+
+    lax = dialect_core.resolve_enforcement(_node(), caps, strict=False)
+    _check_modes(lax)
+    lax_errors = list(field(lax, "errors"))
+    assert len(lax_errors) == 1, lax_errors
+    assert "fk_b" in lax_errors[0]
+    assert "native" in lax_errors[0]
+    assert all("strict_constraints" not in e for e in lax_errors)
+
+    strict = dialect_core.resolve_enforcement(_node(), caps, strict=True)
+    _check_modes(strict)
     strict_errors = list(field(strict, "errors"))
-    assert any("fk_b" in e and "native" in e for e in strict_errors)
-    assert any("fk_c" in e and "strict_constraints" in e for e in strict_errors)
-    assert any("ck_t_1" in e and "strict_constraints" in e for e in strict_errors)
-    assert len(strict_errors) > len(loose_errors)
-    assert not any("pk_t" in e for e in strict_errors)
-    assert not any("fk_a" in e for e in strict_errors)
+    assert any("fk_b" in e and "native" in e for e in strict_errors), strict_errors
+    assert any("fk_c" in e and "strict_constraints" in e for e in strict_errors), strict_errors
+    assert any("ck_t_1" in e and "strict_constraints" in e for e in strict_errors), strict_errors
+    assert len(strict_errors) > len(lax_errors)
+    assert not any("pk_t" in e for e in strict_errors), strict_errors
+    assert not any("fk_a" in e for e in strict_errors), strict_errors

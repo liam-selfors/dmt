@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:42b352138300c55743c660ee8fb565b034a8dbae3c819f9f235fa4617073f8cc",
+  "spec_bundle_hash": "sha256:e2f9896a20c67278a4b502620269e2f62bda00ac3204ffde581df72c29f3a37c",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 8,
+  "attempts": 12,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T14:34:15Z",
-  "verification_run_id": "catalog-introspector-attempt-8",
+  "generated_at": "2026-11-24T15:30:09Z",
+  "verification_run_id": "catalog-introspector-attempt-12",
   "verification_report": {
     "component_id": "comp-catalog-introspector",
     "criteria": [
@@ -54,6 +54,18 @@
         "covers": "R-INTRO-003",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-INTRO-004",
+        "covers": "R-INTRO-003",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -62,7 +74,7 @@
       "R-INTRO-003": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8333333333333334,
+    "mutation_score": 0.9166666666666666,
     "mutation_error": null,
     "assets": [
       {
