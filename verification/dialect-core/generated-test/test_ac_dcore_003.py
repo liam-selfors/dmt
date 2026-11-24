@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:c1716385e1f998e9615533b5cf3684b16f5a88146ee3025d71ec3306f3c143a4
+# hotdocs-criterion: sha256:5ececcd870be1b7c4372fbf7428813c477a016b52ff2604bf1b5c1e0b0f9e92b
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -26,33 +27,18 @@ def _manifest_types():
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _column(mt, name, type_text, accepted_values):
-    return mt.Column(
-        name=name,
-        type=type_text,
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=accepted_values,
-        meta={},
-        renamed_from=None,
-    )
-
-
-def _orders_node(mt):
+def _build_node():
+    mt = _manifest_types()
     columns = [
-        _column(mt, "status", "string", ["new", "it's"]),
-        _column(mt, "qty", "decimal(10,2)", [1, 2.5]),
-        _column(mt, "flag", "boolean", [True]),
-        _column(mt, "note", "string", None),
+        mt.Column(name="status", type="string", accepted_values=["new", "it's"]),
+        mt.Column(name="qty", type="float64", accepted_values=[1, 2.5]),
+        mt.Column(name="flag", type="boolean", accepted_values=[True]),
+        mt.Column(name="note", type="string", accepted_values=None),
     ]
     return mt.Node(
         unique_id="entity.shop.orders",
@@ -63,35 +49,36 @@ def _orders_node(mt):
         schema="core",
         source_name=None,
         description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
         columns=columns,
         primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
         original_file_path="models/orders.yml",
     )
 
 
 def test_ac_dcore_003_accepted_value_checks():
-    mt = _manifest_types()
-    node = _orders_node(mt)
-
+    node = _build_node()
     checks = dialect_core.accepted_value_checks(node)
+    checks = list(checks)
 
-    assert isinstance(checks, list)
-    got = [(field(c, "name"), field(c, "expression")) for c in checks]
-    assert got == [
-        ("ck_orders_status_values", "status IN ('new', 'it''s')"),
-        ("ck_orders_qty_values", "qty IN (1, 2.5)"),
-        ("ck_orders_flag_values", "flag IN (TRUE)"),
+    got = [
+        (field(c, "name"), field(c, "expression"), field(c, "enforcement"))
+        for c in checks
     ]
+    assert got == [
+        ("ck_orders_status_values", "status IN ('new', 'it''s')", "auto"),
+        ("ck_orders_qty_values", "qty IN (1, 2.5)", "auto"),
+        ("ck_orders_flag_values", "flag IN (TRUE)", "auto"),
+    ]
+
+
+def test_ac_dcore_003_checks_are_manifest_types_checks():
+    node = _build_node()
+    mt = _manifest_types()
+    checks = list(dialect_core.accepted_value_checks(node))
+    assert len(checks) == 3
     for c in checks:
-        assert field(c, "enforcement") == "auto"
+        if not isinstance(c, dict):
+            assert type(c).__name__ == "Check"
+    names = [field(c, "name") for c in checks]
+    assert "ck_orders_note_values" not in names
+    assert mt is not None

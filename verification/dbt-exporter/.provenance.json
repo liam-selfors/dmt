@@ -1,8 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:2230fc3ba1c0cebf2d94277e874ca889dfe115a95c9ca0c558f9b08b458f3038",
+  "spec_bundle_hash": "sha256:cbea76bace3e803aca68676a1867305b306451e48118cabc2c0adbec30d46a30",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-DBTX-001"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -11,12 +13,24 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 5,
+  "attempts": 7,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-DBTX-001"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-DBTX-001"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -32,8 +46,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T14:35:09Z",
-  "verification_run_id": "dbt-exporter-attempt-5",
+  "generated_at": "2026-11-24T15:31:48Z",
+  "verification_run_id": "dbt-exporter-attempt-7",
   "verification_report": {
     "component_id": "comp-dbt-exporter",
     "criteria": [
@@ -75,7 +89,7 @@
       "R-DBTX-004": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8823529411764706,
+    "mutation_score": 0.9534883720930233,
     "mutation_error": null,
     "assets": [
       {

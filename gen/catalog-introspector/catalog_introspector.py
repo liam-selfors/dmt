@@ -1,4 +1,4 @@
-"""Catalog Introspector: reads the actual state of a target into a catalog Manifest."""
+"""Catalog Introspector: reads the actual state of a target into a catalog."""
 
 import importlib.util
 import os
@@ -9,13 +9,6 @@ def _get(obj, key):
     if isinstance(obj, dict):
         return obj.get(key)
     return getattr(obj, key, None)
-
-
-def _set(obj, key, value):
-    if isinstance(obj, dict):
-        obj[key] = value
-    else:
-        setattr(obj, key, value)
 
 
 def _tool_root():
@@ -29,28 +22,29 @@ def _tool_root():
         here = parent
 
 
-def _module_file(directory, module_name):
-    flat = os.path.join(directory, module_name + ".py")
-    if os.path.isfile(flat):
-        return flat
-    return os.path.join(directory, module_name, "__init__.py")
-
-
-def _load_dependency(slug, module_name, repo_root):
-    rel = os.path.join("gen", slug)
-    directory = None
+def _load(slug, module_name, repo_root):
+    base = None
     if repo_root is not None:
-        candidate = os.path.join(repo_root, rel)
+        candidate = os.path.join(repo_root, "gen", slug)
         if os.path.isdir(candidate):
-            directory = candidate
-    if directory is None:
-        directory = os.path.join(_tool_root() or "", rel)
-    path = os.path.realpath(_module_file(directory, module_name))
+            base = candidate
+    if base is None:
+        base = os.path.join(_tool_root(), "gen", slug)
+    path = os.path.join(base, module_name + ".py")
+    package_dir = None
+    if not os.path.isfile(path):
+        package_dir = os.path.join(base, module_name)
+        path = os.path.join(package_dir, "__init__.py")
     existing = sys.modules.get(module_name)
     existing_file = getattr(existing, "__file__", None)
-    if existing_file and os.path.realpath(existing_file) == path:
+    if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
         return existing
-    spec = importlib.util.spec_from_file_location(module_name, path)
+    if package_dir is None:
+        spec = importlib.util.spec_from_file_location(module_name, path)
+    else:
+        spec = importlib.util.spec_from_file_location(
+            module_name, path, submodule_search_locations=[package_dir]
+        )
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
@@ -58,7 +52,7 @@ def _load_dependency(slug, module_name, repo_root):
 
 
 def _manifest_types(repo_root):
-    return _load_dependency("manifest-types", "manifest_types", repo_root)
+    return _load("manifest-types", "manifest_types", repo_root)
 
 
 def schemas_for(manifest, *, extra=None):
@@ -68,26 +62,33 @@ def schemas_for(manifest, *, extra=None):
         node = nodes[unique_id]
         if _get(node, "resource_type") == "entity":
             names.append(_get(node, "schema"))
-    names.extend(extra or [])
+    if extra is not None:
+        names.extend(extra)
     seen = set()
     result = []
     for name in names:
-        lowered = name.lower()
-        if lowered not in seen:
-            seen.add(lowered)
+        key = name.lower()
+        if key not in seen:
+            seen.add(key)
             result.append(name)
     return sorted(result, key=lambda n: (n.lower(), n))
 
 
 def introspect(connection, dialect, schemas, *, database=None, repo_root=None):
+    mt = _manifest_types(repo_root)
     queries = dialect.introspection_queries(schemas, database)
-    rows = {name: connection.query(sql) for name, sql in queries.items()}
+    rows = {}
+    for name, sql in queries.items():
+        rows[name] = connection.query(sql)
     catalog = dialect.build_catalog(rows)
-    _set(catalog, "metadata", _manifest_types(repo_root).new_metadata())
+    metadata = mt.new_metadata()
+    if isinstance(catalog, dict):
+        catalog["metadata"] = metadata
+    else:
+        catalog.metadata = metadata
     return catalog
 
 
 def write_catalog(catalog, target_dir, *, repo_root=None):
-    _manifest_types(repo_root).write_manifest(
-        catalog, os.path.join(target_dir, "catalog.json")
-    )
+    mt = _manifest_types(repo_root)
+    mt.write_manifest(catalog, os.path.join(target_dir, "catalog.json"))

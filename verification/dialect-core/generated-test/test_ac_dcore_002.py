@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:6bb50612ddd1f8c62b3672bc85d83459e5142c821c4df8d15f1125663efad689
+# hotdocs-criterion: sha256:f483479cef08cb45c551f492e4bfe7e8f104aac881dd5c3425130f73f222c846
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -22,17 +23,17 @@ def _gen_dir():
     return next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
 
 
-def _manifest_types():
-    gen = _gen_dir()
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
+def _load_dependency(slug):
+    module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
-    return load_module(str(path), "manifest_types")
+    return load_module(str(path), module_name)
 
 
 def _build_node(mt):
@@ -43,14 +44,12 @@ def _build_node(mt):
         mt.Column(name="status", type="string", accepted_values=["a", "b"]),
     ]
     return mt.Node(
-        unique_id="entity.shop.t",
+        unique_id="entity.pkg.t",
         resource_type="entity",
-        package="shop",
+        package="pkg",
         name="t",
         database=None,
         schema="core",
-        source_name=None,
-        description="",
         columns=columns,
         primary_key=mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="auto"),
         unique_keys=[mt.KeyConstraint(name="uq_t_a", columns=["a"], enforcement="auto")],
@@ -58,7 +57,7 @@ def _build_node(mt):
             mt.ForeignKey(
                 name="fk_t_p",
                 columns=["p_id"],
-                ref_unique_id="entity.shop.p",
+                ref_unique_id="entity.pkg.p",
                 referenced_columns=["id"],
                 enforcement="auto",
             )
@@ -68,8 +67,8 @@ def _build_node(mt):
     )
 
 
-def test_ac_dcore_002_resolved_constraints_are_exactly_declared_ones():
-    mt = _manifest_types()
+def test_ac_dcore_002_resolved_constraints_are_exactly_the_nodes():
+    mt = _load_dependency("manifest-types")
     node = _build_node(mt)
     caps = dialect_core.BaseDialect().capabilities
 
@@ -78,10 +77,9 @@ def test_ac_dcore_002_resolved_constraints_are_exactly_declared_ones():
     modes = field(result, "modes")
     kinds = field(result, "kinds")
 
-    expected_names = {"pk_t", "uq_t_a", "fk_t_p", "ck_t_1", "ck_t_status_values"}
-    assert set(modes.keys()) == expected_names
+    expected = {"pk_t", "uq_t_a", "fk_t_p", "ck_t_1", "ck_t_status_values"}
+    assert set(modes.keys()) == expected
     assert len(modes) == 5
-
     assert dict(kinds) == {
         "pk_t": "primary_key",
         "uq_t_a": "unique",
