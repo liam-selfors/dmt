@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:081a82e4135c40d2f5635216700c1c1717dcbb47ef355f33eff9391e6efeb6ef
+# hotdocs-criterion: sha256:70dc0f6cd55b373103ef18804e577a666e0ff0c7555dfa2cec8c752e37e102d6
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -17,17 +18,22 @@ def load_module(path, module_name):
 
 
 def _load_manifest_types():
-    gen = next(
-        p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    return load_module(path, "manifest_types")
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+                return existing
+        except Exception:
+            pass
+    return load_module(str(path), "manifest_types")
 
 
-def _node(unique_id, resource_type, package, name, schema, path,
-          tags=None, subject_area=None, source_name=None):
+def _node(unique_id, resource_type, package, name, schema, source_name,
+          subject_area, tags, original_file_path):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -38,7 +44,7 @@ def _node(unique_id, resource_type, package, name, schema, path,
         "source_name": source_name,
         "description": "",
         "subject_area": subject_area,
-        "tags": list(tags or []),
+        "tags": list(tags),
         "owner": None,
         "meta": {},
         "columns": [],
@@ -50,7 +56,7 @@ def _node(unique_id, resource_type, package, name, schema, path,
         "physical": {},
         "grants": [],
         "renamed_from": None,
-        "original_file_path": path,
+        "original_file_path": original_file_path,
     }
 
 
@@ -61,31 +67,25 @@ REGIONS = "source.shop.erp.regions"
 
 def _manifest():
     mt = _load_manifest_types()
-    nodes = {
-        CUSTOMER: _node(
-            CUSTOMER, "entity", "shop", "customer", "core",
-            "models/sales/customer.yml", tags=["Finance"], subject_area="sales",
-        ),
-        DIM_DATE: _node(
-            DIM_DATE, "entity", "dims", "dim_date", "mart", "models/date.yml",
-        ),
-        REGIONS: _node(
-            REGIONS, "source", "shop", "regions", "raw", "models/sources.yml",
-            source_name="erp",
-        ),
-    }
     d = {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
+            "invocation_id": "test-invocation",
         },
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": nodes,
+        "nodes": {
+            CUSTOMER: _node(CUSTOMER, "entity", "shop", "customer", "core", None,
+                            "sales", ["Finance"], "models/sales/customer.yml"),
+            DIM_DATE: _node(DIM_DATE, "entity", "dims", "dim_date", "marts", None,
+                            None, [], "models/date.yml"),
+            REGIONS: _node(REGIONS, "source", "shop", "regions", "raw", "erp",
+                           None, [], "models/sources.yml"),
+        },
     }
     return mt.manifest_from_dict(d)
 
@@ -106,7 +106,7 @@ CASES = [
 
 
 @pytest.mark.parametrize("selection,expected", CASES, ids=[c[0][0] for c in CASES])
-def test_ac_sel_002_selector_methods(selection, expected):
+def test_ac_sel_002_methods(selection, expected):
     manifest = _manifest()
     result = selector_engine.select(manifest, selection)
     assert list(result) == expected

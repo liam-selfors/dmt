@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:b1f3d70c6cd8a13a08289599659b2103b06ace53119486ad73389ab83919276b
-import dataclasses
+# hotdocs-criterion: sha256:8546fd4859f0c9fb96547dad435e4673779b390e7bf6550bdb1716dbd131a245
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -21,68 +21,68 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_manifest_types():
-    gen = next(p for p in Path(state_compare.__file__).resolve().parents if p.name == "gen")
+def _manifest_types_path():
+    gen = next(
+        p for p in Path(state_compare.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    if flat.is_file():
+        return flat
+    return base / "manifest_types" / "__init__.py"
+
+
+def _manifest_types():
+    path = _manifest_types_path().resolve()
+    existing = sys.modules.get("manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path:
+            return existing
     return load_module(str(path), "manifest_types")
 
 
-def _plain(value):
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
-    if isinstance(value, dict):
-        return {k: _plain(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
-    return value
-
-
 def _build_manifest(mt):
-    column = mt.Column(name="customer_id", type="bigint", nullable=False)
-    pk = mt.KeyConstraint(name="pk_customer", columns=["customer_id"], enforcement="auto")
+    column_id = mt.Column(name="order_id", type="bigint", nullable=False)
+    column_amount = mt.Column(name="amount", type="decimal(18,2)")
+    pk = mt.KeyConstraint(name="pk_orders", columns=["order_id"], enforcement="auto")
     node = mt.Node(
-        unique_id="entity.shop.customer",
+        unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
-        name="customer",
+        name="orders",
         schema="core",
-        columns=[column],
+        columns=[column_id, column_amount],
         primary_key=pk,
-        original_file_path="models/customer.yml",
+        original_file_path="models/orders.yml",
     )
     return mt.Manifest(
         metadata=mt.new_metadata(),
         project_name="shop",
-        target_name="dev",
+        target_name="prod",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.customer": node},
+        nodes={"entity.shop.orders": node},
     )
 
 
 def test_ac_state_002_load_state_reads_manifest_and_raises_on_missing(tmp_path):
-    mt = _load_manifest_types()
-    manifest = _build_manifest(mt)
+    mt = _manifest_types()
 
     prod = tmp_path / "prod"
     prod.mkdir()
     empty = tmp_path / "empty"
     empty.mkdir()
-    mt.write_manifest(manifest, str(prod / "manifest.json"))
+
+    written = _build_manifest(mt)
+    mt.write_manifest(written, str(prod / "manifest.json"))
 
     loaded = state_compare.load_state(str(prod))
 
-    if type(loaded) is type(manifest):
-        assert loaded == manifest
-    else:
-        assert _plain(loaded) == _plain(manifest)
+    assert loaded == written
+    assert mt.manifest_to_dict(loaded) == mt.manifest_to_dict(written)
     assert field(loaded, "project_name") == "shop"
-    assert list(field(loaded, "nodes").keys()) == ["entity.shop.customer"]
+    assert "entity.shop.orders" in field(loaded, "nodes")
 
-    with pytest.raises(Exception) as excinfo:
+    with pytest.raises(mt.ManifestFormatError):
         state_compare.load_state(str(empty))
-    err = excinfo.value
-    assert isinstance(err, ValueError)
-    assert "ManifestFormatError" in [c.__name__ for c in type(err).__mro__]

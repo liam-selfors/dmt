@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:af472c45da6e14693cd0e8d244d702999570c9cdd66515e7a7d8591943edaeed",
+  "spec_bundle_hash": "sha256:163dde242580529696dc00feaeeec1098fc4f18ee2e7aff68bbd6474455f4d97",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 3,
   "attempt_history": [
     {
       "number": 1,
@@ -22,7 +22,7 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v1",
+  "pipeline_version": "v3",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T02:33:20Z",
-  "verification_run_id": "reverse-engineer-attempt-2",
+  "generated_at": "2026-11-24T13:29:21Z",
+  "verification_run_id": "reverse-engineer-attempt-3",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
     "criteria": [
@@ -132,7 +132,7 @@
       "R-REV-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8648648648648649,
+    "mutation_score": 0.8108108108108109,
     "mutation_error": null,
     "assets": [
       {
@@ -177,7 +177,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 65
+        "line": 76
       }
     ],
     "allowed": [],

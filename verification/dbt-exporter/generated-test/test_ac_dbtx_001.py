@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:38490afe39c1fc57eb9bd9dfc566551c3e2ee82e2bd78e9d726500e57d578f50
+# hotdocs-criterion: sha256:735a98e16630b0dce52523e89617ec5b82a0b7f9bb84ff71e406a230b5d4c87c
 import importlib.util
 import re
 import sys
@@ -20,29 +20,34 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(
-        p for p in Path(dbt_exporter.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(dbt_exporter.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dependency(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
-    return load_module(path, module_name)
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(str(path), module_name)
 
 
 # ---------------------------------------------------------------------------
-# Minimal YAML subset reader (no third-party packages allowed).
+# Minimal YAML subset parser (no third-party packages)
 # ---------------------------------------------------------------------------
 
 _INT_RE = re.compile(r"^[-+]?[0-9]+$")
 _FLOAT_RE = re.compile(r"^[-+]?([0-9]+\.[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$")
 
 
-def _resolve_plain(token):
-    t = token.strip()
+def _resolve_plain(text):
+    t = text.strip()
     if t in ("", "~", "null", "Null", "NULL"):
         return None
     if t in ("true", "True", "TRUE"):
@@ -56,40 +61,28 @@ def _resolve_plain(token):
     return t
 
 
-def _read_double_quoted(s, pos):
-    # s[pos] == '"'
+def _read_double(s, i):
+    # s[i] == '"'
+    i += 1
     out = []
-    i = pos + 1
-    escapes = {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "/": "/", "0": "\0", " ": " "}
     while i < len(s):
         ch = s[i]
         if ch == "\\":
             nxt = s[i + 1] if i + 1 < len(s) else ""
-            if nxt in escapes:
-                out.append(escapes[nxt])
-                i += 2
-                continue
-            if nxt == "x":
-                out.append(chr(int(s[i + 2:i + 4], 16)))
-                i += 4
-                continue
-            if nxt == "u":
-                out.append(chr(int(s[i + 2:i + 6], 16)))
-                i += 6
-                continue
-            out.append(nxt)
+            mapping = {"n": "\n", "t": "\t", "\\": "\\", '"': '"', "/": "/", "r": "\r", "0": "\0"}
+            out.append(mapping.get(nxt, nxt))
             i += 2
             continue
         if ch == '"':
             return "".join(out), i + 1
         out.append(ch)
         i += 1
-    raise ValueError("unterminated double-quoted string: " + s)
+    raise ValueError("unterminated double-quoted string")
 
 
-def _read_single_quoted(s, pos):
+def _read_single(s, i):
+    i += 1
     out = []
-    i = pos + 1
     while i < len(s):
         ch = s[i]
         if ch == "'":
@@ -100,70 +93,78 @@ def _read_single_quoted(s, pos):
             return "".join(out), i + 1
         out.append(ch)
         i += 1
-    raise ValueError("unterminated single-quoted string: " + s)
+    raise ValueError("unterminated single-quoted string")
 
 
-def _skip_ws(s, pos):
-    while pos < len(s) and s[pos] in " \t\n":
-        pos += 1
-    return pos
+def _skip_ws(s, i):
+    while i < len(s) and s[i] in " \t":
+        i += 1
+    return i
 
 
-def _parse_flow(s, pos, in_key=False):
-    pos = _skip_ws(s, pos)
-    ch = s[pos] if pos < len(s) else ""
+def _parse_flow(s, i):
+    i = _skip_ws(s, i)
+    ch = s[i]
     if ch == "[":
+        i += 1
         items = []
-        pos = _skip_ws(s, pos + 1)
-        if s[pos] == "]":
-            return items, pos + 1
+        i = _skip_ws(s, i)
+        if s[i] == "]":
+            return items, i + 1
         while True:
-            value, pos = _parse_flow(s, pos)
-            items.append(value)
-            pos = _skip_ws(s, pos)
-            if s[pos] == ",":
-                pos = _skip_ws(s, pos + 1)
-                if s[pos] == "]":
-                    return items, pos + 1
+            val, i = _parse_flow(s, i)
+            items.append(val)
+            i = _skip_ws(s, i)
+            if s[i] == ",":
+                i += 1
+                i = _skip_ws(s, i)
+                if s[i] == "]":
+                    return items, i + 1
                 continue
-            if s[pos] == "]":
-                return items, pos + 1
+            if s[i] == "]":
+                return items, i + 1
             raise ValueError("bad flow sequence: " + s)
     if ch == "{":
-        mapping = {}
-        pos = _skip_ws(s, pos + 1)
-        if s[pos] == "}":
-            return mapping, pos + 1
+        i += 1
+        result = {}
+        i = _skip_ws(s, i)
+        if s[i] == "}":
+            return result, i + 1
         while True:
-            key, pos = _parse_flow(s, pos, in_key=True)
-            pos = _skip_ws(s, pos)
-            if s[pos] == ":":
-                value, pos = _parse_flow(s, pos + 1)
+            i = _skip_ws(s, i)
+            if s[i] == '"':
+                key, i = _read_double(s, i)
+            elif s[i] == "'":
+                key, i = _read_single(s, i)
             else:
-                value = None
-            mapping[key] = value
-            pos = _skip_ws(s, pos)
-            if s[pos] == ",":
-                pos = _skip_ws(s, pos + 1)
-                if s[pos] == "}":
-                    return mapping, pos + 1
+                start = i
+                while i < len(s) and s[i] != ":":
+                    i += 1
+                key = s[start:i].strip()
+            i = _skip_ws(s, i)
+            if s[i] != ":":
+                raise ValueError("bad flow mapping: " + s)
+            i += 1
+            val, i = _parse_flow(s, i)
+            result[key] = val
+            i = _skip_ws(s, i)
+            if s[i] == ",":
+                i += 1
+                i = _skip_ws(s, i)
+                if s[i] == "}":
+                    return result, i + 1
                 continue
-            if s[pos] == "}":
-                return mapping, pos + 1
+            if s[i] == "}":
+                return result, i + 1
             raise ValueError("bad flow mapping: " + s)
     if ch == '"':
-        return _read_double_quoted(s, pos)
+        return _read_double(s, i)
     if ch == "'":
-        return _read_single_quoted(s, pos)
-    start = pos
-    while pos < len(s):
-        c = s[pos]
-        if c in ",]}":
-            break
-        if c == ":" and (pos + 1 >= len(s) or s[pos + 1] in " ,]}\n"):
-            break
-        pos += 1
-    return _resolve_plain(s[start:pos]), pos
+        return _read_single(s, i)
+    start = i
+    while i < len(s) and s[i] not in ",]}":
+        i += 1
+    return _resolve_plain(s[start:i]), i
 
 
 def _parse_inline(text):
@@ -171,172 +172,95 @@ def _parse_inline(text):
     if not t:
         return None
     if t[0] in "[{\"'":
-        value, _ = _parse_flow(t, 0)
-        return value
+        val, _ = _parse_flow(t, 0)
+        return val
     return _resolve_plain(t)
 
 
 def _split_key(content):
-    """Return (key, rest) when content is a block mapping entry, else None."""
-    if content.startswith('"') or content.startswith("'"):
-        try:
-            if content.startswith('"'):
-                key, end = _read_double_quoted(content, 0)
-            else:
-                key, end = _read_single_quoted(content, 0)
-        except ValueError:
-            return None
-        rest = content[end:]
-        if rest.startswith(":") and (len(rest) == 1 or rest[1] == " "):
-            return key, rest[1:].strip()
-        return None
-    if content[:1] in "[{":
+    if content[0] in "\"'":
+        if content[0] == '"':
+            key, i = _read_double(content, 0)
+        else:
+            key, i = _read_single(content, 0)
+        i = _skip_ws(content, i)
+        if i < len(content) and content[i] == ":":
+            return key, content[i + 1:].strip()
         return None
     idx = content.find(": ")
     if idx >= 0:
-        return _resolve_plain(content[:idx]), content[idx + 2:].strip()
+        return content[:idx].strip(), content[idx + 2:].strip()
     if content.endswith(":"):
-        return _resolve_plain(content[:-1]), ""
+        return content[:-1].strip(), ""
     return None
 
 
-class _Lines:
-    def __init__(self, text):
-        self.items = []
-        for raw in text.splitlines():
-            stripped = raw.strip()
-            if not stripped or stripped.startswith("#"):
-                continue
-            if stripped in ("---", "..."):
-                continue
-            indent = len(raw) - len(raw.lstrip(" "))
-            self.items.append([indent, raw.strip()])
-
-
-def _is_seq(content):
+def _is_seq_line(content):
     return content == "-" or content.startswith("- ")
 
 
-def _brackets_balanced(text):
-    depth = 0
-    i = 0
-    while i < len(text):
-        c = text[i]
-        if c == '"':
-            try:
-                _, i = _read_double_quoted(text, i)
-            except ValueError:
-                return False
+def _parse_yaml(text):
+    lines = []
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#") or stripped == "---":
             continue
-        if c == "'":
-            try:
-                _, i = _read_single_quoted(text, i)
-            except ValueError:
-                return False
-            continue
-        if c in "[{":
-            depth += 1
-        elif c in "]}":
-            depth -= 1
-        i += 1
-    return depth == 0
+        indent = len(raw) - len(raw.lstrip(" "))
+        lines.append([indent, raw.strip()])
 
+    def parse_block(i, ind):
+        if _is_seq_line(lines[i][1]):
+            return parse_seq(i, ind)
+        if _split_key(lines[i][1]) is None:
+            return _parse_inline(lines[i][1]), i + 1
+        return parse_map(i, ind)
 
-def _scalar_with_continuation(lines, i, indent, rest):
-    text = rest
-    while i < len(lines.items) and lines.items[i][0] > indent:
-        if text[:1] in "[{\"'" and _brackets_balanced(text) and _quoted_closed(text):
-            break
-        text = text + " " + lines.items[i][1]
-        i += 1
-    return _parse_inline(text), i
-
-
-def _quoted_closed(text):
-    if text.startswith('"'):
-        try:
-            _read_double_quoted(text, 0)
-            return True
-        except ValueError:
-            return False
-    if text.startswith("'"):
-        try:
-            _read_single_quoted(text, 0)
-            return True
-        except ValueError:
-            return False
-    return True
-
-
-def _parse_block(lines, i, indent):
-    if _is_seq(lines.items[i][1]):
-        return _parse_seq(lines, i, indent)
-    return _parse_map(lines, i, indent)
-
-
-def _parse_seq(lines, i, indent):
-    items = []
-    while (
-        i < len(lines.items)
-        and lines.items[i][0] == indent
-        and _is_seq(lines.items[i][1])
-    ):
-        content = lines.items[i][1]
-        rest = content[1:].lstrip(" ")
-        if not rest:
+    def parse_seq(i, ind):
+        items = []
+        while i < len(lines) and lines[i][0] == ind and _is_seq_line(lines[i][1]):
+            rest = lines[i][1][1:].strip()
+            if not rest:
+                if i + 1 < len(lines) and lines[i + 1][0] > ind:
+                    val, i = parse_block(i + 1, lines[i + 1][0])
+                else:
+                    val, i = None, i + 1
+                items.append(val)
+                continue
+            if rest[0] not in "[{" and _split_key(rest) is not None:
+                offset = len(lines[i][1]) - len(lines[i][1][1:].lstrip(" "))
+                lines[i] = [ind + offset, rest]
+                val, i = parse_map(i, ind + offset)
+                items.append(val)
+                continue
+            items.append(_parse_inline(rest))
             i += 1
-            if i < len(lines.items) and lines.items[i][0] > indent:
-                value, i = _parse_block(lines, i, lines.items[i][0])
-            else:
-                value = None
-            items.append(value)
-            continue
-        new_indent = indent + (len(content) - len(rest))
-        if _is_seq(rest) or _split_key(rest) is not None:
-            lines.items[i] = [new_indent, rest]
-            value, i = _parse_block(lines, i, new_indent)
-            items.append(value)
-            continue
-        value, i = _scalar_with_continuation(lines, i + 1, indent, rest)
-        items.append(value)
-    return items, i
+        return items, i
 
-
-def _parse_map(lines, i, indent):
-    mapping = {}
-    while (
-        i < len(lines.items)
-        and lines.items[i][0] == indent
-        and not _is_seq(lines.items[i][1])
-    ):
-        split = _split_key(lines.items[i][1])
-        if split is None:
-            raise ValueError("cannot parse YAML line: " + lines.items[i][1])
-        key, rest = split
-        i += 1
-        if not rest:
-            if i < len(lines.items) and (
-                lines.items[i][0] > indent
-                or (lines.items[i][0] == indent and _is_seq(lines.items[i][1]))
+    def parse_map(i, ind):
+        result = {}
+        while i < len(lines) and lines[i][0] == ind and not _is_seq_line(lines[i][1]):
+            split = _split_key(lines[i][1])
+            if split is None:
+                raise ValueError("cannot parse line: " + lines[i][1])
+            key, rest = split
+            if rest:
+                result[key] = _parse_inline(rest)
+                i += 1
+                continue
+            if i + 1 < len(lines) and (
+                lines[i + 1][0] > ind
+                or (lines[i + 1][0] == ind and _is_seq_line(lines[i + 1][1]))
             ):
-                value, i = _parse_block(lines, i, lines.items[i][0])
+                val, i = parse_block(i + 1, lines[i + 1][0])
+                result[key] = val
             else:
-                value = None
-        else:
-            value, i = _scalar_with_continuation(lines, i, indent, rest)
-        mapping[key] = value
-    return mapping, i
+                result[key] = None
+                i += 1
+        return result, i
 
-
-def parse_yaml(text):
-    lines = _Lines(text)
-    if not lines.items:
+    if not lines:
         return None
-    first = lines.items[0]
-    if first[1][:1] in "[{":
-        return _parse_inline(" ".join(item[1] for item in lines.items))
-    value, i = _parse_block(lines, 0, first[0])
-    assert i == len(lines.items), "unparsed YAML remains"
+    value, _ = parse_block(0, lines[0][0])
     return value
 
 
@@ -345,85 +269,58 @@ def parse_yaml(text):
 # ---------------------------------------------------------------------------
 
 
-def _column(mt, name, type_text, *, nullable=True, classification=None,
-            accepted_values=None):
-    return mt.Column(
-        name=name,
-        type=type_text,
-        nullable=nullable,
-        default=None,
-        identity=False,
-        description="",
-        classification=classification,
-        tags=[],
-        accepted_values=accepted_values,
-        meta={},
-        renamed_from=None,
-    )
-
-
-def _node(mt, name, *, description, tags, columns, primary_key, unique_keys,
-          foreign_keys):
-    return mt.Node(
-        unique_id="entity.shop." + name,
+def _build_manifest(mt):
+    customer = mt.Node(
+        unique_id="entity.shop.customer",
         resource_type="entity",
         package="shop",
-        name=name,
+        name="customer",
         database=None,
         schema="core",
         source_name=None,
-        description=description,
+        description="Customers",
         subject_area=None,
-        tags=tags,
+        tags=["crm"],
         owner=None,
         meta={},
-        columns=columns,
-        primary_key=primary_key,
-        unique_keys=unique_keys,
-        foreign_keys=foreign_keys,
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=False),
+            mt.Column(
+                name="email",
+                type="string(320)",
+                nullable=False,
+                classification="pii",
+            ),
+        ],
+        primary_key=mt.KeyConstraint(name="pk_customer", columns=["id"], enforcement="auto"),
+        unique_keys=[mt.KeyConstraint(name="uq_customer_email", columns=["email"], enforcement="auto")],
+        foreign_keys=[],
         checks=[],
         indexes=[],
         physical={},
         grants=[],
         renamed_from=None,
-        original_file_path="models/" + name + ".yml",
+        original_file_path="models/customer.yml",
     )
-
-
-def _build_manifest(mt):
-    customer = _node(
-        mt,
-        "customer",
-        description="Customers",
-        tags=["crm"],
-        columns=[
-            _column(mt, "id", "bigint", nullable=False),
-            _column(mt, "email", "string(320)", nullable=False,
-                    classification="pii"),
-        ],
-        primary_key=mt.KeyConstraint(
-            name="pk_customer", columns=["id"], enforcement="auto"
-        ),
-        unique_keys=[
-            mt.KeyConstraint(
-                name="uk_customer_email", columns=["email"], enforcement="auto"
-            )
-        ],
-        foreign_keys=[],
-    )
-    orders = _node(
-        mt,
-        "orders",
+    orders = mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database=None,
+        schema="core",
+        source_name=None,
         description="",
+        subject_area=None,
         tags=[],
+        owner=None,
+        meta={},
         columns=[
-            _column(mt, "id", "bigint", nullable=False),
-            _column(mt, "customer_id", "bigint", nullable=False),
-            _column(mt, "status", "string", accepted_values=["new", "paid"]),
+            mt.Column(name="id", type="bigint", nullable=False),
+            mt.Column(name="customer_id", type="bigint", nullable=False),
+            mt.Column(name="status", type="string", nullable=True, accepted_values=["new", "paid"]),
         ],
-        primary_key=mt.KeyConstraint(
-            name="pk_orders", columns=["id"], enforcement="auto"
-        ),
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"], enforcement="auto"),
         unique_keys=[],
         foreign_keys=[
             mt.ForeignKey(
@@ -438,6 +335,12 @@ def _build_manifest(mt):
                 enforcement="auto",
             )
         ],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path="models/orders.yml",
     )
     return mt.Manifest(
         metadata=mt.new_metadata(),
@@ -452,38 +355,50 @@ def _build_manifest(mt):
     )
 
 
-def test_ac_dbtx_001_sources_core_yml_shape():
-    mt = _load_dependency("manifest-types")
-    dc = _load_dependency("dialect-core")
+def _by_name(items, name):
+    matches = [x for x in items if field(x, "name") == name]
+    assert len(matches) == 1, "expected exactly one entry named " + repr(name) + " in " + repr(items)
+    return matches[0]
+
+
+def test_ac_dbtx_001_sources_core_yml():
+    mt = _load_dep("manifest-types")
+    dialect_core = _load_dep("dialect-core")
 
     manifest = _build_manifest(mt)
-    dialect = dc.BaseDialect()
+    dialect = dialect_core.BaseDialect()
 
     files = dbt_exporter.export(manifest, dialect)
 
+    assert isinstance(files, dict)
     assert "sources/core.yml" in files
-    doc = parse_yaml(files["sources/core.yml"])
+    text = files["sources/core.yml"]
+    assert isinstance(text, str)
 
-    assert doc["version"] == 2
-    sources = [s for s in doc["sources"] if s["name"] == "core"]
-    assert len(sources) == 1
-    source = sources[0]
+    doc = _parse_yaml(text)
+    assert isinstance(doc, dict)
+    assert doc.get("version") == 2
+
+    sources = doc["sources"]
+    assert isinstance(sources, list)
+    source = _by_name(sources, "core")
     assert source["schema"] == "core"
+    assert "database" not in source
 
-    table_names = [t["name"] for t in source["tables"]]
-    assert table_names == ["customer", "orders"]
+    tables = source["tables"]
+    assert [t["name"] for t in tables] == ["customer", "orders"]
 
-    customer = next(t for t in source["tables"] if t["name"] == "customer")
+    customer = _by_name(tables, "customer")
     assert customer["description"] == "Customers"
     assert customer["tags"] == ["crm"]
     assert customer["meta"]["dmt"]["unique_id"] == "entity.shop.customer"
 
-    columns = {c["name"]: c for c in customer["columns"]}
-    assert [c["name"] for c in customer["columns"]] == ["id", "email"]
+    columns = customer["columns"]
+    assert [c["name"] for c in columns] == ["id", "email"]
 
-    id_col = columns["id"]
+    id_col = _by_name(columns, "id")
     assert id_col["data_type"] == "BIGINT"
     assert id_col["data_tests"] == ["not_null", "unique"]
 
-    email_col = columns["email"]
+    email_col = _by_name(columns, "email")
     assert email_col["meta"]["dmt"]["classification"] == "pii"

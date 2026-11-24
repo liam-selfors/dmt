@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:361dbdd328f39bd32d30ad93dcf3b3fcbcdbab1a8b206a9fec28161167a64aaf
+# hotdocs-criterion: sha256:dcbae305dabf959bcc576735be0dc5e871424b070bfd1b97dc5aa93047bdca24
 import importlib.util
 import sys
 from pathlib import Path
@@ -14,11 +14,20 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _load_dialect_core():
     gen = next(p for p in Path(dbt_exporter.__file__).resolve().parents if p.name == "gen")
     base = gen / "dialect-core"
     flat = base / "dialect_core.py"
     path = flat if flat.is_file() else base / "dialect_core" / "__init__.py"
+    existing = sys.modules.get("dialect_core")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "dialect_core")
 
 
@@ -44,8 +53,8 @@ def _key(name, columns):
     return {"name": name, "columns": list(columns), "enforcement": "auto"}
 
 
-def _node(unique_id, resource_type, name, schema, database, source_name, columns,
-          primary_key=None, unique_keys=None, foreign_keys=None, path="models/shop.yml"):
+def _node(unique_id, resource_type, name, schema, database, columns,
+          primary_key=None, unique_keys=None, foreign_keys=None, source_name=None):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -68,13 +77,13 @@ def _node(unique_id, resource_type, name, schema, database, source_name, columns
         "physical": {},
         "grants": [],
         "renamed_from": None,
-        "original_file_path": path,
+        "original_file_path": "models/" + name + ".yml",
     }
 
 
 def _manifest():
     customer = _node(
-        "entity.shop.customer", "entity", "customer", "core", "wh", None,
+        "entity.shop.customer", "entity", "customer", "core", "wh",
         [_column("id", "bigint", False), _column("email", "string(320)")],
         primary_key=_key("pk_customer", ["id"]),
         unique_keys=[
@@ -83,7 +92,7 @@ def _manifest():
         ],
     )
     orders = _node(
-        "entity.shop.orders", "entity", "orders", "core", "wh", None,
+        "entity.shop.orders", "entity", "orders", "core", "wh",
         [_column("id", "bigint", False), _column("region_id", "bigint", False)],
         primary_key=_key("pk_orders", ["id"]),
         foreign_keys=[{
@@ -99,16 +108,16 @@ def _manifest():
         }],
     )
     regions = _node(
-        "source.shop.erp.regions", "source", "regions", "erp", None, "erp",
+        "source.shop.erp.regions", "source", "regions", "erp", "wh",
         [_column("region_id", "bigint", False)],
-        path="models/sources.yml",
+        source_name="erp",
     )
     return {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
+            "invocation_id": "test-invocation",
         },
         "project_name": "shop",
         "target_name": "dev",
@@ -169,10 +178,8 @@ EXPECTED_LINES = [
 def test_ac_dbtx_005_sources_file_exact_text():
     dialect_core = _load_dialect_core()
     dialect = dialect_core.BaseDialect()
-
     result = dbt_exporter.export(_manifest(), dialect)
-
     assert isinstance(result, dict)
-    assert set(result.keys()) == {"sources/core.yml"}
+    assert sorted(result.keys()) == ["sources/core.yml"]
     expected = "\n".join(EXPECTED_LINES) + "\n"
     assert result["sources/core.yml"] == expected

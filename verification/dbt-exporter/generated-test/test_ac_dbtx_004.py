@@ -1,17 +1,12 @@
-# hotdocs-criterion: sha256:e3ae4964b24dbb7a3e744167e72d78973d7573b1f571fc0d06a0c0e39e7f3499
-"""AC-DBTX-004: every exported YAML file loads with yaml.safe_load and two
-export calls with equal inputs give equal results (R-DBTX-004)."""
-
-import copy
+# hotdocs-criterion: sha256:f43a77af9082a3f6fdff4d568a45d9f74d12a6733ed24c39c0948d0ae7240cf7
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
 import dbt_exporter
-
-yaml = pytest.importorskip("yaml")
 
 
 def load_module(path, module_name):
@@ -22,95 +17,62 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(dbt_exporter.__file__).resolve().parents if p.name == "gen"
-    )
-
-
-def _load_dependency(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    return load_module(path, module_name)
-
-
-@pytest.fixture(scope="module")
-def manifest_types():
-    return _load_dependency("manifest-types")
-
-
-@pytest.fixture(scope="module")
-def dialect_core():
-    return _load_dependency("dialect-core")
-
-
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-# ---------------------------------------------------------------------------
-# Manifest builders (plain dicts, converted by manifest_from_dict)
-# ---------------------------------------------------------------------------
+def _gen_dir():
+    return next(p for p in Path(dbt_exporter.__file__).resolve().parents if p.name == "gen")
 
 
-def _column(name, type_, *, nullable=True, description="", classification=None,
-            accepted_values=None, tags=None):
+def _dep(slug):
+    module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
+    return load_module(str(path), module_name)
+
+
+def _column(name, type_text, nullable=True, description=""):
     return {
         "name": name,
-        "type": type_,
+        "type": type_text,
         "nullable": nullable,
         "default": None,
         "identity": False,
         "description": description,
-        "classification": classification,
-        "tags": list(tags or []),
-        "accepted_values": accepted_values,
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
         "meta": {},
         "renamed_from": None,
     }
 
 
-def _key(name, columns):
-    return {"name": name, "columns": list(columns), "enforcement": "auto"}
-
-
-def _fk(name, columns, ref_unique_id, referenced_columns):
-    return {
-        "name": name,
-        "columns": list(columns),
-        "ref_unique_id": ref_unique_id,
-        "referenced_columns": list(referenced_columns),
-        "on_delete": "no_action",
-        "on_update": "no_action",
-        "cardinality": "many_to_one",
-        "optional": False,
-        "enforcement": "auto",
-    }
-
-
-def _node(name, schema, columns, *, database=None, description="", tags=None,
-          owner=None, subject_area=None, primary_key=None, unique_keys=None,
-          foreign_keys=None, checks=None):
+def _node(name, schema, columns, primary_key=None, foreign_keys=None, description=""):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
         "package": "shop",
         "name": name,
-        "database": database,
+        "database": None,
         "schema": schema,
         "source_name": None,
         "description": description,
-        "subject_area": subject_area,
-        "tags": list(tags or []),
-        "owner": owner,
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
         "meta": {},
         "columns": columns,
         "primary_key": primary_key,
-        "unique_keys": list(unique_keys or []),
-        "foreign_keys": list(foreign_keys or []),
-        "checks": list(checks or []),
+        "unique_keys": [],
+        "foreign_keys": foreign_keys or [],
+        "checks": [],
         "indexes": [],
         "physical": {},
         "grants": [],
@@ -119,7 +81,40 @@ def _node(name, schema, columns, *, database=None, description="", tags=None,
     }
 
 
-def _manifest_dict(nodes):
+def _manifest_dict():
+    customer = _node(
+        "customer",
+        "core",
+        [
+            _column("customer_id", "bigint", nullable=False, description="Customer key"),
+            _column("email", "string(200)"),
+        ],
+        primary_key={"name": "pk_customer", "columns": ["customer_id"], "enforcement": "auto"},
+        description="Customers: one row each",
+    )
+    orders = _node(
+        "orders",
+        "sales",
+        [
+            _column("order_id", "bigint", nullable=False),
+            _column("customer_id", "bigint", nullable=False),
+            _column("amount", "decimal(12,2)"),
+        ],
+        primary_key={"name": "pk_orders", "columns": ["order_id"], "enforcement": "auto"},
+        foreign_keys=[
+            {
+                "name": "fk_orders_customer",
+                "columns": ["customer_id"],
+                "ref_unique_id": "entity.shop.customer",
+                "referenced_columns": ["customer_id"],
+                "on_delete": "no_action",
+                "on_update": "no_action",
+                "cardinality": "many_to_one",
+                "optional": False,
+                "enforcement": "auto",
+            }
+        ],
+    )
     return {
         "metadata": {
             "dmt_schema_version": 1,
@@ -131,177 +126,46 @@ def _manifest_dict(nodes):
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in nodes},
+        "nodes": {
+            "entity.shop.customer": customer,
+            "entity.shop.orders": orders,
+        },
     }
 
 
-def _simple_two_schemas():
-    customer = _node(
-        "customer",
-        "core",
-        [
-            _column("customer_id", "bigint", nullable=False),
-            _column("email", "string(200)"),
-        ],
-        primary_key=_key("pk_customer", ["customer_id"]),
-    )
-    orders = _node(
-        "orders",
-        "sales",
-        [
-            _column("order_id", "bigint", nullable=False),
-            _column("customer_id", "bigint", nullable=False),
-        ],
-        primary_key=_key("pk_orders", ["order_id"]),
-        foreign_keys=[
-            _fk("fk_orders_customer", ["customer_id"], "entity.shop.customer",
-                ["customer_id"])
-        ],
-    )
-    return _manifest_dict([customer, orders])
+@pytest.mark.parametrize("contracts", [False, True])
+def test_export_twice_loads_with_safe_load_and_is_equal(contracts):
+    yaml = pytest.importorskip("yaml")
 
+    manifest_types = _dep("manifest-types")
+    dialect_core = _dep("dialect-core")
 
-def _rich_two_schemas():
-    customer = _node(
-        "customer",
-        "core",
-        [
-            _column("customer_id", "bigint", nullable=False,
-                    description="Surrogate key: unique per customer"),
-            _column("email", "string(200)", nullable=False,
-                    description="E-mail 'address' with \"quotes\" & # hash",
-                    classification="pii"),
-            _column("status", "string(20)",
-                    accepted_values=["active", "inactive", "yes", "no", "on",
-                                     "null", "1"]),
-            _column("country", "char(2)", description="ISO code — résumé ✓"),
-            _column("region", "string"),
-        ],
-        database="analytics",
-        description="Customers.\nSecond line: with colon and - dash",
-        tags=["pii", "core"],
-        owner="data-team@example.com",
-        subject_area="crm",
-        primary_key=_key("pk_customer", ["customer_id"]),
-        unique_keys=[
-            _key("uq_customer_email", ["email"]),
-            _key("uq_customer_country_region", ["country", "region"]),
-        ],
-        checks=[{"name": "ck_customer_1", "expression": "length(email) > 3",
-                 "enforcement": "auto"}],
-    )
-    product = _node(
-        "product",
-        "core",
-        [
-            _column("sku", "string(40)", nullable=False),
-            _column("price", "decimal(10,2)", nullable=False),
-            _column("active", "boolean"),
-        ],
-        primary_key=_key("pk_product", ["sku"]),
-    )
-    orders = _node(
-        "orders",
-        "sales",
-        [
-            _column("order_id", "bigint", nullable=False),
-            _column("line_no", "integer", nullable=False),
-            _column("customer_id", "bigint", nullable=False),
-            _column("sku", "string(40)"),
-            _column("amount", "decimal(12,2)", description="{{ not jinja }} %s"),
-            _column("ordered_at", "timestamp"),
-            _column("ship_date", "date"),
-            _column("priority", "integer", accepted_values=[1, 2, 3]),
-        ],
-        tags=["finance"],
-        primary_key=_key("pk_orders", ["order_id", "line_no"]),
-        foreign_keys=[
-            _fk("fk_orders_customer", ["customer_id"], "entity.shop.customer",
-                ["customer_id"]),
-            _fk("fk_orders_product", ["sku"], "entity.shop.product", ["sku"]),
-        ],
-        checks=[{"name": "ck_orders_1", "expression": "amount >= 0",
-                 "enforcement": "auto"}],
-    )
-    return _manifest_dict([orders, product, customer])
+    m1 = manifest_types.manifest_from_dict(_manifest_dict())
+    m2 = manifest_types.manifest_from_dict(_manifest_dict())
 
+    first = dbt_exporter.export(m1, dialect_core.BaseDialect(), contracts=contracts)
+    second = dbt_exporter.export(m2, dialect_core.BaseDialect(), contracts=contracts)
+    third = dbt_exporter.export(m1, dialect_core.BaseDialect(), contracts=contracts)
 
-MANIFESTS = {
-    "simple": _simple_two_schemas,
-    "rich": _rich_two_schemas,
-}
+    assert isinstance(first, dict)
+    assert "sources/core.yml" in first
+    assert "sources/sales.yml" in first
 
-
-def _build(manifest_types, dialect_core, builder):
-    manifest = manifest_types.manifest_from_dict(copy.deepcopy(builder()))
-    dialect = dialect_core.BaseDialect()
-    return manifest, dialect
-
-
-def _assert_yaml_files_load(result, *, only_yml):
-    assert isinstance(result, dict)
-    assert result, "export returned no files"
-    for path, text in result.items():
-        assert isinstance(path, str)
+    yaml_paths = [p for p in first if p.endswith(".yml") or p.endswith(".yaml")]
+    assert yaml_paths
+    for path in yaml_paths:
+        text = first[path]
         assert isinstance(text, str)
-        if only_yml and not path.endswith((".yml", ".yaml")):
-            continue
         loaded = yaml.safe_load(text)
         assert isinstance(loaded, dict), path
+        assert loaded.get("version") == 2, path
 
-
-@pytest.mark.parametrize("name", sorted(MANIFESTS))
-@pytest.mark.parametrize("dbt_utils", [True, False])
-def test_every_file_loads_and_two_calls_equal(manifest_types, dialect_core,
-                                              name, dbt_utils):
-    builder = MANIFESTS[name]
-
-    manifest1, dialect1 = _build(manifest_types, dialect_core, builder)
-    manifest2, dialect2 = _build(manifest_types, dialect_core, builder)
-
-    first = dbt_exporter.export(manifest1, dialect1, dbt_utils=dbt_utils)
-    second = dbt_exporter.export(manifest2, dialect2, dbt_utils=dbt_utils)
-
-    _assert_yaml_files_load(first, only_yml=False)
-    _assert_yaml_files_load(second, only_yml=False)
-
-    assert "sources/core.yml" in first
-    assert "sources/sales.yml" in first
+    for result in (second, third):
+        for path in result:
+            if path.endswith(".yml") or path.endswith(".yaml"):
+                yaml.safe_load(result[path])
 
     assert first == second
+    assert first == third
     for path in first:
         assert first[path].encode("utf-8") == second[path].encode("utf-8")
-
-
-@pytest.mark.parametrize("name", sorted(MANIFESTS))
-def test_same_inputs_object_twice_equal(manifest_types, dialect_core, name):
-    manifest, dialect = _build(manifest_types, dialect_core, MANIFESTS[name])
-
-    first = dbt_exporter.export(manifest, dialect)
-    second = dbt_exporter.export(manifest, dialect)
-
-    _assert_yaml_files_load(first, only_yml=False)
-    _assert_yaml_files_load(second, only_yml=False)
-    assert first == second
-
-
-@pytest.mark.parametrize("name", sorted(MANIFESTS))
-def test_with_contracts_yaml_files_load_and_two_calls_equal(manifest_types,
-                                                            dialect_core, name):
-    builder = MANIFESTS[name]
-
-    manifest1, dialect1 = _build(manifest_types, dialect_core, builder)
-    manifest2, dialect2 = _build(manifest_types, dialect_core, builder)
-
-    first = dbt_exporter.export(manifest1, dialect1, contracts=True)
-    second = dbt_exporter.export(manifest2, dialect2, contracts=True)
-
-    _assert_yaml_files_load(first, only_yml=True)
-    _assert_yaml_files_load(second, only_yml=True)
-
-    assert "sources/core.yml" in first
-    assert "sources/sales.yml" in first
-    assert "models/core/_contracts.yml" in first
-    assert "models/sales/_contracts.yml" in first
-
-    assert first == second

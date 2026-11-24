@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:70d9f02ecb6eee2d7bba90ac99d14a736b781879fb17eeef013b187e21079c0d",
+  "spec_bundle_hash": "sha256:59b45634d2f61f142a5c5ced8d3999005bacfef88dcf8be3a39c0bc2c6cf55b5",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 3,
+  "attempts": 7,
   "attempt_history": [
     {
       "number": 1,
@@ -22,7 +22,7 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v1",
+  "pipeline_version": "v3",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T02:28:19Z",
-  "verification_run_id": "package-manager-attempt-3",
+  "generated_at": "2026-11-24T13:24:37Z",
+  "verification_run_id": "package-manager-attempt-7",
   "verification_report": {
     "component_id": "comp-package-manager",
     "criteria": [
@@ -53,13 +53,7 @@
         "id": "AC-PKG-002",
         "covers": "R-PKG-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-PKG-003",
@@ -77,29 +71,23 @@
         "id": "AC-PKG-004",
         "covers": "R-PKG-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-PKG-005",
         "covers": "R-PKG-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-PKG-006",
         "covers": "R-PKG-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-PKG-007",
+        "covers": "R-PKG-005",
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
@@ -119,7 +107,7 @@
       "R-PKG-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8235294117647058,
+    "mutation_score": 0.9459459459459459,
     "mutation_error": null,
     "assets": [
       {
@@ -164,7 +152,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 65
+        "line": 76
       }
     ],
     "allowed": [],

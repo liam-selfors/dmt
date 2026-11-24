@@ -1,4 +1,4 @@
-"""dmt's platform-neutral logical type system."""
+"""dmt platform-neutral logical type system."""
 
 import re
 from dataclasses import dataclass
@@ -6,7 +6,7 @@ from typing import Optional, Tuple
 
 
 class TypeParseError(ValueError):
-    """Raised when text is not a valid logical type."""
+    """Raised when type text is not a valid logical type."""
 
 
 @dataclass(frozen=True)
@@ -21,155 +21,206 @@ class LogicalType:
 
 _MAX_LENGTH = 16777216
 
-# alias (lowercase) -> (canonical name, parameter kind)
-_NAMES = {}
+_ALIASES = {
+    "string": "string",
+    "varchar": "string",
+    "text": "string",
+    "nvarchar": "string",
+    "char": "char",
+    "nchar": "char",
+    "smallint": "smallint",
+    "int2": "smallint",
+    "int16": "smallint",
+    "integer": "integer",
+    "int": "integer",
+    "int4": "integer",
+    "int32": "integer",
+    "bigint": "bigint",
+    "int8": "bigint",
+    "int64": "bigint",
+    "long": "bigint",
+    "decimal": "decimal",
+    "numeric": "decimal",
+    "number": "decimal",
+    "float32": "float32",
+    "real": "float32",
+    "float4": "float32",
+    "float64": "float64",
+    "float": "float64",
+    "double": "float64",
+    "float8": "float64",
+    "boolean": "boolean",
+    "bool": "boolean",
+    "date": "date",
+    "time": "time",
+    "timestamp": "timestamp",
+    "datetime": "timestamp",
+    "timestamp_ntz": "timestamp",
+    "timestamp_tz": "timestamp_tz",
+    "timestamptz": "timestamp_tz",
+    "timestamp_ltz": "timestamp_tz",
+    "binary": "binary",
+    "bytes": "binary",
+    "varbinary": "binary",
+    "blob": "binary",
+    "json": "json",
+    "variant": "json",
+    "jsonb": "json",
+    "uuid": "uuid",
+    "geography": "geography",
+    "array": "array",
+    "struct": "struct",
+}
 
-
-def _register(canon, kind, *aliases):
-    for alias in (canon,) + aliases:
-        _NAMES[alias] = (canon, kind)
-
-
-_register("string", "len", "varchar", "text", "nvarchar")
-_register("char", "char", "nchar")
-_register("smallint", "plain", "int2", "int16")
-_register("integer", "plain", "int", "int4", "int32")
-_register("bigint", "plain", "int8", "int64", "long")
-_register("decimal", "decimal", "numeric", "number")
-_register("float64", "plain", "float", "double", "float8")
-_register("float32", "plain", "real", "float4")
-_register("boolean", "plain", "bool")
-_register("date", "plain")
-_register("time", "plain")
-_register("timestamp", "plain", "datetime", "timestamp_ntz")
-_register("timestamp_tz", "plain", "timestamptz", "timestamp_ltz")
-_register("binary", "len", "bytes", "varbinary", "blob")
-_register("json", "plain", "variant", "jsonb")
-_register("uuid", "plain")
-_register("geography", "plain")
-_register("array", "array")
-_register("struct", "struct")
-
-_TOKEN_RE = re.compile(
-    r"([A-Za-z_][A-Za-z0-9_]*)|(\d+)|([()<>,:])|(\s+)|(.)", re.DOTALL
-)
+_TOKEN_RE = re.compile(r"\s*(?:([A-Za-z_][A-Za-z0-9_]*)|(\d+)|([()<>,:]))")
+_WS_RE = re.compile(r"\s*")
 
 
 class _Parser:
     def __init__(self, text):
         self.text = text
-        self.tokens = []
-        for m in _TOKEN_RE.finditer(text):
-            ident, num, punct, _space, bad = m.groups()
-            if ident is not None:
-                self.tokens.append(("id", ident))
-            elif num is not None:
-                self.tokens.append(("num", num))
-            elif punct is not None:
-                self.tokens.append(("p", punct))
-            elif bad is not None:
-                self.fail()
+        self.tokens = self._tokenize(text)
         self.pos = 0
 
-    def fail(self):
-        raise TypeParseError(f"invalid logical type: '{self.text}'")
+    def fail(self, reason):
+        raise TypeParseError("invalid type '%s': %s" % (self.text, reason))
 
-    def peek_punct(self, ch):
-        return self.pos < len(self.tokens) and self.tokens[self.pos] == ("p", ch)
+    def _tokenize(self, text):
+        tokens = []
+        i = 0
+        n = len(text)
+        while True:
+            i = _WS_RE.match(text, i).end()
+            if i >= n:
+                break
+            m = _TOKEN_RE.match(text, i)
+            if m is None:
+                self.fail("unexpected character %r" % text[i])
+            if m.group(1) is not None:
+                tokens.append(("ident", m.group(1)))
+            elif m.group(2) is not None:
+                tokens.append(("int", int(m.group(2))))
+            else:
+                tokens.append(("punct", m.group(3)))
+            i = m.end()
+        return tokens
 
-    def next(self, kind):
-        if self.pos >= len(self.tokens) or self.tokens[self.pos][0] != kind:
-            self.fail()
-        value = self.tokens[self.pos][1]
+    def peek(self):
+        if self.pos < len(self.tokens):
+            return self.tokens[self.pos]
+        return None
+
+    def next(self):
+        tok = self.peek()
+        if tok is None:
+            self.fail("unexpected end of text")
         self.pos += 1
-        return value
+        return tok
 
-    def expect(self, ch):
-        if not self.peek_punct(ch):
-            self.fail()
-        self.pos += 1
+    def expect_punct(self, ch):
+        tok = self.next()
+        if tok != ("punct", ch):
+            self.fail("expected %r" % ch)
 
-    def number(self):
-        return int(self.next("num"))
+    def expect_int(self):
+        tok = self.next()
+        if tok[0] != "int":
+            self.fail("expected an integer")
+        return tok[1]
 
-    def length(self):
-        self.expect("(")
-        n = self.number()
-        self.expect(")")
-        if not 1 <= n <= _MAX_LENGTH:
-            self.fail()
+    def at_punct(self, ch):
+        return self.peek() == ("punct", ch)
+
+    def parse_length(self):
+        self.expect_punct("(")
+        n = self.expect_int()
+        self.expect_punct(")")
+        if n < 1 or n > _MAX_LENGTH:
+            self.fail("length %d out of range" % n)
         return n
 
-    def parse(self):
-        word = self.next("id").lower()
-        entry = _NAMES.get(word)
-        if entry is None:
-            self.fail()
-        canon, kind = entry
-        if kind == "plain":
-            return LogicalType(name=canon)
-        if kind == "len":
-            n = self.length() if self.peek_punct("(") else None
-            return LogicalType(name=canon, length=n)
-        if kind == "char":
-            n = self.length() if self.peek_punct("(") else 1
-            return LogicalType(name=canon, length=n)
-        if kind == "decimal":
-            p, s = 38, 0
-            if self.peek_punct("("):
-                self.pos += 1
-                p = self.number()
-                if self.peek_punct(","):
-                    self.pos += 1
-                    s = self.number()
-                self.expect(")")
-            if not (1 <= p <= 38 and 0 <= s <= p):
-                self.fail()
-            return LogicalType(name=canon, precision=p, scale=s)
-        if kind == "array":
-            self.expect("<")
-            element = self.parse()
-            self.expect(">")
-            return LogicalType(name=canon, element=element)
-        # struct
-        self.expect("<")
-        fields = []
-        seen = set()
-        while True:
-            fname = self.next("id")
-            key = fname.lower()
-            if key in seen:
-                self.fail()
-            seen.add(key)
-            self.expect(":")
-            fields.append((fname, self.parse()))
-            if self.peek_punct(","):
-                self.pos += 1
-                continue
-            self.expect(">")
-            break
-        return LogicalType(name=canon, fields=tuple(fields))
+    def parse_type(self):
+        tok = self.next()
+        if tok[0] != "ident":
+            self.fail("expected a type name")
+        name = _ALIASES.get(tok[1].lower())
+        if name is None:
+            self.fail("unknown type name %r" % tok[1])
+
+        if name in ("string", "binary"):
+            length = self.parse_length() if self.at_punct("(") else None
+            return LogicalType(name=name, length=length)
+        if name == "char":
+            length = self.parse_length() if self.at_punct("(") else 1
+            return LogicalType(name=name, length=length)
+        if name == "decimal":
+            precision, scale = 38, 0
+            if self.at_punct("("):
+                self.next()
+                precision = self.expect_int()
+                scale = 0
+                if self.at_punct(","):
+                    self.next()
+                    scale = self.expect_int()
+                self.expect_punct(")")
+                if precision < 1 or precision > 38:
+                    self.fail("precision %d out of range" % precision)
+                if scale > precision:
+                    self.fail("scale %d out of range" % scale)
+            return LogicalType(name=name, precision=precision, scale=scale)
+        if name == "array":
+            self.expect_punct("<")
+            element = self.parse_type()
+            self.expect_punct(">")
+            return LogicalType(name=name, element=element)
+        if name == "struct":
+            self.expect_punct("<")
+            fields = []
+            seen = set()
+            while True:
+                ftok = self.next()
+                if ftok[0] != "ident":
+                    self.fail("expected a field name")
+                fname = ftok[1]
+                key = fname.lower()
+                if key in seen:
+                    self.fail("duplicate struct field %r" % fname)
+                seen.add(key)
+                self.expect_punct(":")
+                fields.append((fname, self.parse_type()))
+                if self.at_punct(","):
+                    self.next()
+                    continue
+                break
+            self.expect_punct(">")
+            return LogicalType(name=name, fields=tuple(fields))
+        if self.at_punct("("):
+            self.fail("type %r takes no parameters" % name)
+        return LogicalType(name=name)
 
 
 def parse_type(text: str) -> LogicalType:
     parser = _Parser(text)
-    result = parser.parse()
-    if parser.pos != len(parser.tokens):
-        parser.fail()
+    result = parser.parse_type()
+    if parser.peek() is not None:
+        parser.fail("trailing text")
     return result
 
 
 def format_type(t: LogicalType) -> str:
     name = t.name
+    if name in ("string", "char", "binary"):
+        if t.length is None:
+            return name
+        return "%s(%d)" % (name, t.length)
     if name == "decimal":
-        return f"decimal({t.precision},{t.scale})"
+        return "decimal(%d,%d)" % (t.precision, t.scale)
     if name == "array":
-        return f"array<{format_type(t.element)}>"
+        return "array<%s>" % format_type(t.element)
     if name == "struct":
-        inner = ",".join(f"{n}:{format_type(ft)}" for n, ft in t.fields)
-        return f"struct<{inner}>"
-    if t.length is not None:
-        return f"{name}({t.length})"
+        return "struct<%s>" % ",".join(
+            "%s:%s" % (fname, format_type(ftype)) for fname, ftype in t.fields
+        )
     return name
 
 
@@ -184,23 +235,21 @@ def classify_change(old: LogicalType, new: LogicalType) -> str:
         return "identical"
     o, n = old.name, new.name
 
-    # 1. strings and binary
+    # 1. Strings and binary.
     if o in _STRING_FAMILY and n in _STRING_FAMILY:
-        if n == "string" and new.length is None:
-            return "widening" if old.length is not None else "narrowing"
         if o == "char" and n == "string":
-            return "widening" if new.length >= old.length else "narrowing"
-        if o == "string" and n == "string" and old.length is not None:
-            return "widening" if new.length > old.length else "narrowing"
+            if new.length is None or new.length >= old.length:
+                return "widening"
+        elif o == "string" and n == "string":
+            if old.length is not None and (new.length is None or new.length > old.length):
+                return "widening"
         return "narrowing"
     if o == "binary" and n == "binary":
-        if old.length is not None and (
-            new.length is None or new.length > old.length
-        ):
+        if old.length is not None and (new.length is None or new.length > old.length):
             return "widening"
         return "narrowing"
 
-    # 2. integers
+    # 2. Integers.
     if o in _INT_RANK and n in _INT_RANK:
         return "widening" if _INT_RANK[n] > _INT_RANK[o] else "narrowing"
     if o in _INT_RANK and n == "decimal":
@@ -208,60 +257,53 @@ def classify_change(old: LogicalType, new: LogicalType) -> str:
             return "widening"
         return "narrowing"
 
-    # 3. decimals
+    # 3. Decimals.
     if o == "decimal" and n == "decimal":
-        if new.scale >= old.scale and (
-            new.precision - new.scale >= old.precision - old.scale
-        ):
+        if new.scale >= old.scale and new.precision - new.scale >= old.precision - old.scale:
             return "widening"
         return "narrowing"
     if o == "decimal" and n in _INT_RANK:
         return "narrowing"
 
-    # 4. floats
+    # 4. Floats.
     if o == "float32" and n == "float64":
         return "widening"
     if o == "float64" and n == "float32":
         return "narrowing"
     if o in ("smallint", "integer") and n == "float64":
         return "widening"
-    numeric = ("decimal",) + tuple(_INT_RANK)
-    if (o in numeric and n in _FLOATS) or (o in _FLOATS and n in numeric):
+    exact = ("decimal",) + tuple(_INT_RANK)
+    if (o in exact and n in _FLOATS) or (o in _FLOATS and n in exact):
         return "narrowing"
 
-    # 5. dates and timestamps
+    # 5. Dates and timestamps.
     if o == "date" and n in ("timestamp", "timestamp_tz"):
         return "widening"
     if o == "timestamp" and n == "date":
         return "narrowing"
-    if {o, n} == {"timestamp", "timestamp_tz"}:
+    if (o, n) in (("timestamp", "timestamp_tz"), ("timestamp_tz", "timestamp")):
         return "narrowing"
 
-    # 6. uuid
-    if o == "uuid" and n == "string" and (
-        new.length is None or new.length >= 36
-    ):
+    # 6. uuid to string.
+    if o == "uuid" and n == "string" and (new.length is None or new.length >= 36):
         return "widening"
 
-    # 7. arrays
+    # 7. Arrays.
     if o == "array" and n == "array":
         return classify_change(old.element, new.element)
 
-    # 8. structs
+    # 8. Structs.
     if o == "struct" and n == "struct":
-        new_fields = {fname.lower(): ft for fname, ft in new.fields}
-        for fname, ft in old.fields:
-            key = fname.lower()
-            if key not in new_fields:
+        new_fields = {fname.lower(): ftype for fname, ftype in new.fields}
+        for fname, ftype in old.fields:
+            target = new_fields.get(fname.lower())
+            if target is None:
                 return "narrowing"
-            if classify_change(ft, new_fields[key]) in (
-                "narrowing",
-                "incompatible",
-            ):
+            if classify_change(ftype, target) in ("narrowing", "incompatible"):
                 return "narrowing"
         return "widening"
 
-    # 9.
+    # 9. Anything else.
     return "incompatible"
 
 
@@ -275,4 +317,6 @@ def fk_compatible(child: LogicalType, parent: LogicalType) -> bool:
         return True
     if c == "decimal" and p == "decimal":
         return child.scale == parent.scale
-    return c == "binary" and p == "binary"
+    if c == "binary" and p == "binary":
+        return True
+    return False

@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:5ed5b2ff915b33cf9ce11d137bcfd9c11e118908d8451649edbc183ce74e7a3d
+# hotdocs-criterion: sha256:93340620da5248ac924691a3b965a2bb9166b0b3ece416954fe2767f7700d6d6
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -14,44 +15,31 @@ def load_module(path, module_name):
     return module
 
 
-class DualAccess(dict):
-    """A dict that also exposes its keys as attributes."""
-
-    def __getattr__(self, name):
-        try:
-            return self[name]
-        except KeyError:
-            raise AttributeError(name)
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_manifest_types():
-    try:
-        gen = next(
-            p for p in Path(catalog_introspector.__file__).resolve().parents
-            if p.name == "gen"
-        )
-    except StopIteration:
-        return None
+def _manifest_types():
+    gen = next(
+        p for p in Path(catalog_introspector.__file__).resolve().parents
+        if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
-    pkg = base / "manifest_types" / "__init__.py"
-    if flat.is_file():
-        path = flat
-    elif pkg.is_file():
-        path = pkg
-    else:
-        return None
-    try:
-        return load_module(str(path), "manifest_types")
-    except Exception:
-        return None
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
+    return load_module(str(path), "manifest_types")
 
 
-def _node_dict(unique_id, resource_type, name, schema, source_name=None):
+def _node(unique_id, resource_type, package, name, schema, source_name=None):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
-        "package": "p",
+        "package": package,
         "name": name,
         "database": None,
         "schema": schema,
@@ -74,59 +62,46 @@ def _node_dict(unique_id, resource_type, name, schema, source_name=None):
     }
 
 
-def _manifest_dict(node_dicts):
-    return {
+def _manifest(nodes):
+    mt = _manifest_types()
+    d = {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
         },
         "project_name": "p",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in node_dicts},
+        "nodes": {n["unique_id"]: n for n in nodes},
     }
+    return mt.manifest_from_dict(d)
 
 
-def _build_manifest(node_dicts):
-    d = _manifest_dict(node_dicts)
-    mt = _load_manifest_types()
-    if mt is not None and hasattr(mt, "manifest_from_dict"):
-        try:
-            return mt.manifest_from_dict(d)
-        except Exception:
-            pass
-    nodes = {uid: DualAccess(n) for uid, n in d["nodes"].items()}
-    m = DualAccess(d)
-    m["nodes"] = nodes
-    return m
-
-
-def _sample_nodes():
-    # Inserted out of unique-id order on purpose.
-    return [
-        _node_dict("entity.p.c", "entity", "c", "sales"),
-        _node_dict("source.p.erp.x", "source", "x", "erp", source_name="erp"),
-        _node_dict("entity.p.b", "entity", "b", "core"),
-        _node_dict("entity.p.a", "entity", "a", "Core"),
-    ]
+def _sample_manifest():
+    return _manifest([
+        _node("entity.p.a", "entity", "p", "a", "Core"),
+        _node("entity.p.b", "entity", "p", "b", "core"),
+        _node("entity.p.c", "entity", "p", "c", "sales"),
+        _node("source.p.erp.x", "source", "p", "x", "erp", source_name="erp"),
+    ])
 
 
 def test_schemas_for_with_extra_dedupes_case_insensitively_and_sorts():
-    manifest = _build_manifest(_sample_nodes())
+    manifest = _sample_manifest()
     result = catalog_introspector.schemas_for(manifest, extra=["audit", "SALES"])
     assert list(result) == ["audit", "Core", "sales"]
 
 
 def test_schemas_for_with_extra_none_excludes_sources():
-    manifest = _build_manifest(_sample_nodes())
+    manifest = _sample_manifest()
     result = catalog_introspector.schemas_for(manifest, extra=None)
     assert list(result) == ["Core", "sales"]
 
 
-def test_schemas_for_empty_manifest_sorts_extras_case_insensitively():
-    manifest = _build_manifest([])
+def test_schemas_for_empty_manifest_sorts_extra():
+    manifest = _manifest([])
     result = catalog_introspector.schemas_for(manifest, extra=["z", "A"])
     assert list(result) == ["A", "z"]

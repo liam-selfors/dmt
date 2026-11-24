@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:0901d2fdf598e30bfb1a92e61d2c4610ce503df89ab5fbe1bfc9956fd376937d
+# hotdocs-criterion: sha256:042a2e1c4d5eef4e84af876f5379162b1ba869f6d71be89950f30c5ee2d489b0
+import copy
 import importlib.util
 import sys
 from pathlib import Path
@@ -18,11 +19,18 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_manifest_types():
-    gen = next(p for p in Path(state_compare.__file__).resolve().parents if p.name == "gen")
+def _manifest_types():
+    gen = next(
+        p for p in Path(state_compare.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "manifest_types")
 
 
@@ -42,7 +50,7 @@ def _column(name, description=""):
     }
 
 
-def _node(name, columns, original_file_path):
+def _node(name, description="", path=None):
     return {
         "unique_id": "entity.s." + name,
         "resource_type": "entity",
@@ -56,7 +64,7 @@ def _node(name, columns, original_file_path):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": columns,
+        "columns": [_column("id", description)],
         "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [],
@@ -65,7 +73,7 @@ def _node(name, columns, original_file_path):
         "physical": {},
         "grants": [],
         "renamed_from": None,
-        "original_file_path": original_file_path,
+        "original_file_path": path or ("models/" + name + ".yml"),
     }
 
 
@@ -80,16 +88,18 @@ def _manifest_dict(mt, nodes):
     }
 
 
-def test_ac_state_001_compare_partitions_nodes():
-    mt = _load_manifest_types()
+def test_ac_state_001_compare_partitions_ids():
+    mt = _manifest_types()
 
-    prev_a = _node("a", [_column("id", "the id")], "models/a.yml")
-    prev_b = _node("b", [_column("id", "old description")], "models/b.yml")
-    prev_c = _node("c", [_column("id", "")], "models/c.yml")
+    prev_a = _node("a", description="col a")
+    prev_b = _node("b", description="original description")
+    prev_c = _node("c")
 
-    cur_a = _node("a", [_column("id", "the id")], "models/a.yml")
-    cur_b = _node("b", [_column("id", "new description")], "models/moved/b.yml")
-    cur_d = _node("d", [_column("id", "")], "models/d.yml")
+    cur_a = copy.deepcopy(prev_a)
+    cur_b = copy.deepcopy(prev_b)
+    cur_b["columns"][0]["description"] = "changed description"
+    cur_b["original_file_path"] = "models/moved/b.yml"
+    cur_d = _node("d")
 
     previous = mt.manifest_from_dict(_manifest_dict(mt, [prev_a, prev_b, prev_c]))
     current = mt.manifest_from_dict(_manifest_dict(mt, [cur_a, cur_b, cur_d]))

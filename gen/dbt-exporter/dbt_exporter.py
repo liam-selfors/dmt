@@ -1,60 +1,61 @@
-"""dbt Exporter: renders a dmt manifest as dbt project files."""
+"""dbt Exporter: renders a dmt manifest as dbt sources, contracts and staging models."""
 
 import re
 
 import yaml
 
 
-def _get(obj, key, default=None):
+def _g(obj, key, default=None):
+    """Read ``key`` from a dict or an object attribute."""
     if isinstance(obj, dict):
         return obj.get(key, default)
     return getattr(obj, key, default)
 
 
-def _dump(doc):
-    return yaml.safe_dump(doc, sort_keys=False, default_flow_style=False)
+def _dump(data):
+    return yaml.safe_dump(data, sort_keys=False, default_flow_style=False)
 
 
 def _entities(manifest):
-    nodes = _get(manifest, "nodes") or {}
-    return [n for n in nodes.values() if _get(n, "resource_type") == "entity"]
+    nodes = _g(manifest, "nodes", {}) or {}
+    return [n for n in nodes.values() if _g(n, "resource_type") == "entity"]
 
 
 def _key_columns(key):
-    return list(_get(key, "columns") or [])
+    return list(_g(key, "columns", []) or [])
 
 
-def _column_tests(node, column, entity_nodes):
-    name = _get(column, "name")
-    tests = []
-    if not _get(column, "nullable", True):
-        tests.append("not_null")
+def _node_keys(node):
     keys = []
-    pk = _get(node, "primary_key")
+    pk = _g(node, "primary_key")
     if pk is not None:
         keys.append(pk)
-    keys.extend(_get(node, "unique_keys") or [])
-    if any(_key_columns(k) == [name] for k in keys):
+    keys.extend(_g(node, "unique_keys", []) or [])
+    return keys
+
+
+def _column_tests(node, column, nodes):
+    name = _g(column, "name")
+    tests = []
+    if not _g(column, "nullable", True):
+        tests.append("not_null")
+    if any(_key_columns(k) == [name] for k in _node_keys(node)):
         tests.append("unique")
-    for fk in _get(node, "foreign_keys") or []:
-        cols = list(_get(fk, "columns") or [])
+    for fk in _g(node, "foreign_keys", []) or []:
+        cols = list(_g(fk, "columns", []) or [])
         if cols != [name]:
             continue
-        target = entity_nodes.get(_get(fk, "ref_unique_id"))
-        if target is None:
+        target = nodes.get(_g(fk, "ref_unique_id"))
+        if target is None or _g(target, "resource_type") != "entity":
             continue
-        ref_cols = list(_get(fk, "referenced_columns") or [])
-        tests.append({
-            "relationships": {
-                "arguments": {
-                    "to": "source('%s', '%s')" % (_get(target, "schema"), _get(target, "name")),
-                    "field": ref_cols[0],
-                }
-            }
-        })
-    accepted = _get(column, "accepted_values")
-    if accepted is not None:
-        tests.append({"accepted_values": {"arguments": {"values": list(accepted)}}})
+        ref_cols = list(_g(fk, "referenced_columns", []) or [])
+        tests.append({"relationships": {"arguments": {
+            "to": "source('%s', '%s')" % (_g(target, "schema"), _g(target, "name")),
+            "field": ref_cols[0],
+        }}})
+    values = _g(column, "accepted_values")
+    if values:
+        tests.append({"accepted_values": {"arguments": {"values": list(values)}}})
     return tests
 
 
@@ -62,121 +63,107 @@ def _table_tests(node, dbt_utils):
     tests = []
     if not dbt_utils:
         return tests
-    keys = []
-    pk = _get(node, "primary_key")
-    if pk is not None:
-        keys.append(pk)
-    keys.extend(_get(node, "unique_keys") or [])
-    for key in keys:
+    for key in _node_keys(node):
         cols = _key_columns(key)
         if len(cols) > 1:
-            tests.append({
-                "dbt_utils.unique_combination_of_columns": {
-                    "arguments": {"combination_of_columns": cols}
-                }
-            })
+            tests.append({"dbt_utils.unique_combination_of_columns": {
+                "arguments": {"combination_of_columns": cols}}})
     return tests
 
 
-def _source_table(node, dialect, entity_nodes, dbt_utils):
-    table = {"name": _get(node, "name")}
-    description = _get(node, "description")
+def _table_entry(node, dialect, nodes, dbt_utils):
+    entry = {"name": _g(node, "name")}
+    description = _g(node, "description", "")
     if description:
-        table["description"] = description
-    tags = _get(node, "tags")
+        entry["description"] = description
+    tags = list(_g(node, "tags", []) or [])
     if tags:
-        table["tags"] = list(tags)
-    dmt_meta = {"unique_id": _get(node, "unique_id")}
-    owner = _get(node, "owner")
+        entry["tags"] = tags
+    dmt = {"unique_id": _g(node, "unique_id")}
+    owner = _g(node, "owner")
     if owner is not None:
-        dmt_meta["owner"] = owner
-    subject_area = _get(node, "subject_area")
+        dmt["owner"] = owner
+    subject_area = _g(node, "subject_area")
     if subject_area is not None:
-        dmt_meta["subject_area"] = subject_area
-    table["meta"] = {"dmt": dmt_meta}
+        dmt["subject_area"] = subject_area
+    entry["meta"] = {"dmt": dmt}
     table_tests = _table_tests(node, dbt_utils)
     if table_tests:
-        table["data_tests"] = table_tests
+        entry["data_tests"] = table_tests
     columns = []
-    for column in _get(node, "columns") or []:
-        col = {"name": _get(column, "name")}
-        col_description = _get(column, "description")
+    for column in _g(node, "columns", []) or []:
+        col = {"name": _g(column, "name")}
+        col_description = _g(column, "description", "")
         if col_description:
             col["description"] = col_description
-        col["data_type"] = dialect.render_type(_get(column, "type"))
-        classification = _get(column, "classification")
+        col["data_type"] = dialect.render_type(_g(column, "type"))
+        classification = _g(column, "classification")
         if classification is not None:
             col["meta"] = {"dmt": {"classification": classification}}
-        col_tests = _column_tests(node, column, entity_nodes)
-        if col_tests:
-            col["data_tests"] = col_tests
+        tests = _column_tests(node, column, nodes)
+        if tests:
+            col["data_tests"] = tests
         columns.append(col)
-    table["columns"] = columns
-    return table
+    entry["columns"] = columns
+    return entry
 
 
-def _column_checks(node, name):
-    pattern = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])")
-    return [
-        _get(check, "expression")
-        for check in _get(node, "checks") or []
-        if pattern.search(_get(check, "expression") or "")
-    ]
-
-
-def _contract_model(node, dialect):
-    pk = _get(node, "primary_key")
+def _contract_columns(node, dialect):
+    pk = _g(node, "primary_key")
     pk_cols = _key_columns(pk) if pk is not None else []
-    columns = []
-    for column in _get(node, "columns") or []:
-        name = _get(column, "name")
+    checks = list(_g(node, "checks", []) or [])
+    result = []
+    for column in _g(node, "columns", []) or []:
+        name = _g(column, "name")
         constraints = []
-        if not _get(column, "nullable", True):
+        if not _g(column, "nullable", True):
             constraints.append({"type": "not_null"})
         if pk_cols == [name]:
             constraints.append({"type": "primary_key"})
-        for expression in _column_checks(node, name):
-            constraints.append({"type": "check", "expression": expression})
-        columns.append({
+        pattern = re.compile(r"\b%s\b" % re.escape(name))
+        for check in checks:
+            expression = _g(check, "expression")
+            if pattern.search(expression):
+                constraints.append({"type": "check", "expression": expression})
+        result.append({
             "name": name,
-            "data_type": dialect.render_type(_get(column, "type")),
+            "data_type": dialect.render_type(_g(column, "type")),
             "constraints": constraints,
         })
-    return {
-        "name": "stg_%s" % _get(node, "name"),
-        "config": {"contract": {"enforced": True}, "materialized": "view"},
-        "columns": columns,
-    }
+    return result
 
 
 def _staging_sql(node):
-    cols = ",\n    ".join(_get(c, "name") for c in _get(node, "columns") or [])
+    cols = [_g(c, "name") for c in _g(node, "columns", []) or []]
     return "select\n    %s\nfrom {{ source('%s', '%s') }}\n" % (
-        cols, _get(node, "schema"), _get(node, "name"))
+        ",\n    ".join(cols), _g(node, "schema"), _g(node, "name"))
 
 
 def export(manifest, dialect, *, contracts=False, dbt_utils=True, repo_root=None):
-    entities = _entities(manifest)
-    entity_nodes = {_get(n, "unique_id"): n for n in entities}
+    """Return a dict of relative path to dbt file text for ``manifest``."""
+    nodes = _g(manifest, "nodes", {}) or {}
     by_schema = {}
-    for node in entities:
-        by_schema.setdefault(_get(node, "schema"), []).append(node)
+    for node in _entities(manifest):
+        by_schema.setdefault(_g(node, "schema"), []).append(node)
 
     files = {}
     for schema in sorted(by_schema):
-        nodes = by_schema[schema]
+        entities = by_schema[schema]
         source = {"name": schema, "schema": schema}
-        database = next((_get(n, "database") for n in nodes if _get(n, "database") is not None), None)
+        database = _g(entities[0], "database")
         if database is not None:
             source["database"] = database
-        source["tables"] = [_source_table(n, dialect, entity_nodes, dbt_utils) for n in nodes]
+        source["tables"] = [_table_entry(n, dialect, nodes, dbt_utils) for n in entities]
         files["sources/%s.yml" % schema] = _dump({"version": 2, "sources": [source]})
 
         if contracts:
-            files["models/%s/_contracts.yml" % schema] = _dump({
-                "version": 2,
-                "models": [_contract_model(n, dialect) for n in nodes],
-            })
-            for node in nodes:
-                files["models/%s/stg_%s.sql" % (schema, _get(node, "name"))] = _staging_sql(node)
+            models = []
+            for node in entities:
+                models.append({
+                    "name": "stg_%s" % _g(node, "name"),
+                    "config": {"contract": {"enforced": True}, "materialized": "view"},
+                    "columns": _contract_columns(node, dialect),
+                })
+                files["models/%s/stg_%s.sql" % (schema, _g(node, "name"))] = _staging_sql(node)
+            files["models/%s/_contracts.yml" % schema] = _dump({"version": 2, "models": models})
     return files

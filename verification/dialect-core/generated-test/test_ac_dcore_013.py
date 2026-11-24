@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:c5968fad8a8b063cf6961c7f4bbf6ea6c13a3a7d862d6cc91e8044f41095b844
-"""AC-DCORE-013: build_catalog over introspection_queries against DuckDB (R-DCORE-008)."""
-
+# hotdocs-criterion: sha256:a4ceebc831a243b14c36b13f48bf70fe4324508c879f57040db9fa468c13ac1a
 import re
 
 import duckdb
@@ -57,7 +55,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _make_connection():
+def _setup_connection():
     con = duckdb.connect(":memory:")
     con.execute("CREATE SCHEMA core")
     con.execute("CREATE SCHEMA other")
@@ -75,24 +73,23 @@ def _make_connection():
 
 def _run(con, sql):
     cur = con.execute(sql)
-    names = [d[0] for d in cur.description]
+    names = [desc[0] for desc in cur.description]
     rows = [dict(zip(names, row)) for row in cur.fetchall()]
     return names, rows
 
 
-def test_build_catalog_from_duckdb_introspection():
-    con = _make_connection()
+def test_ac_dcore_013_introspect_duckdb_catalog():
+    con = _setup_connection()
     d = dialect_core.BaseDialect()
 
     queries = d.introspection_queries(["CORE"])
     assert set(queries.keys()) == set(EXPECTED_COLUMNS.keys())
 
     rows = {}
-    for name, sql in queries.items():
-        names, result = _run(con, sql)
-        assert name in EXPECTED_COLUMNS, name
-        assert names == EXPECTED_COLUMNS[name], (name, names)
-        rows[name] = result
+    for qname, sql in queries.items():
+        names, qrows = _run(con, sql)
+        assert names == EXPECTED_COLUMNS[qname], (qname, names)
+        rows[qname] = qrows
 
     catalog = d.build_catalog(rows)
     nodes = field(catalog, "nodes")
@@ -100,18 +97,19 @@ def test_build_catalog_from_duckdb_introspection():
 
     customers = nodes["table.core.customers"]
     orders = nodes["table.core.orders"]
+
     assert field(customers, "description") == ""
     assert field(orders, "description") == ""
 
-    # Columns of orders
+    # orders columns
     cols = field(orders, "columns")
     assert [field(c, "name") for c in cols] == ["id", "customer_id", "amount"]
     assert [field(c, "type") for c in cols] == ["integer", "integer", "decimal(10,2)"]
-    assert [field(c, "nullable") for c in cols] == [False, True, False]
+    assert [bool(field(c, "nullable")) for c in cols] == [False, True, False]
     assert [field(c, "default") for c in cols] == [None, None, "0"]
     assert [field(c, "description") for c in cols] == ["", "", ""]
 
-    # Keys of customers
+    # customers keys
     cpk = field(customers, "primary_key")
     assert cpk is not None
     assert list(field(cpk, "columns")) == ["id"]
@@ -119,7 +117,7 @@ def test_build_catalog_from_duckdb_introspection():
     assert len(cuks) == 1
     assert list(field(cuks[0], "columns")) == ["email"]
 
-    # Keys and foreign keys of orders
+    # orders keys and foreign keys
     opk = field(orders, "primary_key")
     assert opk is not None
     assert list(field(opk, "columns")) == ["id"]
@@ -132,25 +130,26 @@ def test_build_catalog_from_duckdb_introspection():
     assert field(fk, "on_delete") == "no_action"
     assert field(fk, "on_update") == "no_action"
 
-    # Checks of orders
+    # checks
     checks = field(orders, "checks")
     assert any("amount >= 0" in field(ck, "expression") for ck in checks), checks
 
-    # No indexes
+    # indexes
     assert list(field(customers, "indexes")) == []
     assert list(field(orders, "indexes")) == []
 
 
-def test_introspection_queries_with_database_prefix():
+def test_ac_dcore_013_database_prefix_on_information_schema():
     d = dialect_core.BaseDialect()
     queries = d.introspection_queries(["core"], "wh")
     assert set(queries.keys()) == set(EXPECTED_COLUMNS.keys())
     assert len(queries) == 6
 
     total = 0
-    for name, sql in queries.items():
-        for m in re.finditer(r"information_schema", sql, re.IGNORECASE):
+    for qname, sql in queries.items():
+        for m in re.finditer("information_schema", sql, flags=re.IGNORECASE):
             total += 1
             start = m.start()
-            assert start >= 3 and sql[start - 3:start] == "wh.", (name, sql)
+            assert start >= 3, (qname, sql)
+            assert sql[start - 3:start] == "wh.", (qname, sql)
     assert total > 0
