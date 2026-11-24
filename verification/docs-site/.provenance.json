@@ -1,6 +1,6 @@
 {
-  "spec_bundle_hash": "sha256:bcfe677c71fc82b42e280943d81997f643958c18cd60e37e93c86cf782617d00",
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "spec_bundle_hash": "sha256:f5b45baf863e181507fe2320b5ba647e4bcb1321c7cef70434229ca1baa9f48f",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 8,
   "attempt_history": [
     {
       "number": 1,
@@ -22,7 +22,7 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v1",
+  "pipeline_version": "v3",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T02:04:23Z",
-  "verification_run_id": "docs-site-attempt-4",
+  "generated_at": "2026-11-24T12:42:07Z",
+  "verification_run_id": "docs-site-attempt-8",
   "verification_report": {
     "component_id": "comp-docs-site",
     "criteria": [
@@ -41,37 +41,19 @@
         "id": "AC-DOCS-001",
         "covers": "R-DOCS-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-002",
         "covers": "R-DOCS-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-003",
         "covers": "R-DOCS-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-004",
@@ -79,7 +61,7 @@
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
+          "model": "claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
@@ -89,32 +71,20 @@
         "id": "AC-DOCS-005",
         "covers": "R-DOCS-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-006",
         "covers": "R-DOCS-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-007",
         "covers": "R-DOCS-003",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) wires the page as interface/assets/page.js.md states. (1) Tabs: it collects the .dmt-tab-header elements and their data-tab ids. On a header click it calls tabState(ids, clicked id), toggles each header's 'active' class with st.active[id] and sets each #<id> section's hidden from st.hidden[id]. (2) Dictionary filter: on input to #dmt-dictionary-filter it gathers each #dmt-dictionary-body row's td textContent, calls rowsHidden(cells, filter.value) and assigns row.hidden from the result. (3) Export: a click on #dmt-export dispatches new CustomEvent('dmt:export') on document. The body of init has no comparison, logical or arithmetic operator, no boolean literal and no if, ternary or other condition. It uses only arrow functions, property access, indexing, assignment, method calls and `new`. Every decision is delegated to tabState, rowsHidden and classList.toggle's force argument."
+        "rationale": "init(document) wires the page as interface/assets/page.js.md states. (1) Tabs: it collects every .dmt-tab-header and maps each to its data-tab id via tabOf. On a header click it calls tabState(tabIds, tabOf(header)). It then toggles each header's 'active' class with classList.toggle('active', state.active[tabOf(h)]) and sets each #<id> section's hidden to state.hidden[id]. (2) Dictionary filter: on 'input' to #dmt-dictionary-filter it collects the #dmt-dictionary-body rows and maps each to its td textContent list (cellTexts). It calls rowsHidden(texts, filter.value) and assigns row.hidden = hidden[i]. (3) Export: a click on #dmt-export runs document.dispatchEvent(new CustomEvent('dmt:export')). The body of init, and the helpers it uses (tabOf, cellTexts), contain no comparison operator (===, !==, <, >, etc.), logical operator (!, &&, ||, ??), arithmetic operator or boolean literal. They also contain no if, ternary, loop condition or other conditional. They use only declarations, property access, indexing, assignment, function expressions, method calls and `new`. Every decision is delegated to tabState, rowsHidden and classList.toggle's force argument. The comparisons and conditions in the file sit inside rowsHidden and tabState, where the interface puts them."
       }
     ],
     "requirement_results": {
@@ -125,7 +95,7 @@
       "R-DOCS-005": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 1.0,
+    "mutation_score": 0.9210526315789473,
     "mutation_error": null,
     "assets": [
       {
@@ -180,7 +150,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

@@ -1,6 +1,7 @@
-# hotdocs-criterion: sha256:487c01fa8404a439a4a5117c1e57ddf12c7f5ae064fa06515d0413e806f7940f
+# hotdocs-criterion: sha256:23fd717fdaea4a8a2c85f56d478bc3163572da4d1bd7bc69e0ad8f851659bec7
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -20,11 +21,15 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_manifest_types():
+def _manifest_types():
     gen = next(p for p in Path(docs_site.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "manifest_types")
 
 
@@ -44,12 +49,12 @@ def _column(name, type_, nullable):
     }
 
 
-def _fk(name, columns, ref, ref_cols):
+def _fk(name, columns, ref, ref_columns):
     return {
         "name": name,
         "columns": columns,
         "ref_unique_id": ref,
-        "referenced_columns": ref_cols,
+        "referenced_columns": ref_columns,
         "on_delete": "no_action",
         "on_update": "no_action",
         "cardinality": "many_to_one",
@@ -58,10 +63,9 @@ def _fk(name, columns, ref, ref_cols):
     }
 
 
-def _node(name, columns, pk_name, pk_cols, fks):
-    uid = "entity.shop." + name
+def _node(name, columns, pk_cols, fks):
     return {
-        "unique_id": uid,
+        "unique_id": "entity.shop." + name,
         "resource_type": "entity",
         "package": "shop",
         "name": name,
@@ -74,7 +78,7 @@ def _node(name, columns, pk_name, pk_cols, fks):
         "owner": None,
         "meta": {},
         "columns": columns,
-        "primary_key": {"name": pk_name, "columns": pk_cols, "enforcement": "auto"},
+        "primary_key": {"name": "pk_" + name, "columns": pk_cols, "enforcement": "auto"},
         "unique_keys": [],
         "foreign_keys": fks,
         "checks": [],
@@ -87,71 +91,59 @@ def _node(name, columns, pk_name, pk_cols, fks):
 
 
 def _manifest():
-    mt = _load_manifest_types()
-    customer = _node(
-        "customer",
-        [_column("id", "bigint", False), _column("email", "varchar", True)],
-        "pk_customer",
-        ["id"],
-        [],
-    )
-    orders = _node(
-        "orders",
-        [_column("id", "bigint", False), _column("customer_id", "bigint", False)],
-        "pk_orders",
-        ["id"],
-        [_fk("fk_orders_customer", ["customer_id"], "entity.shop.customer", ["id"])],
-    )
-    items = _node(
-        "order_items",
-        [_column("id", "bigint", False), _column("order_id", "bigint", False)],
-        "pk_order_items",
-        ["id"],
-        [_fk("fk_order_items_orders", ["order_id"], "entity.shop.orders", ["id"])],
-    )
+    mt = _manifest_types()
+    nodes = {
+        "entity.shop.customer": _node(
+            "customer",
+            [_column("id", "bigint", False), _column("name", "varchar", True)],
+            ["id"],
+            [],
+        ),
+        "entity.shop.orders": _node(
+            "orders",
+            [_column("id", "bigint", False), _column("customer_id", "bigint", False)],
+            ["id"],
+            [_fk("fk_orders_customer", ["customer_id"], "entity.shop.customer", ["id"])],
+        ),
+        "entity.shop.order_items": _node(
+            "order_items",
+            [_column("id", "bigint", False), _column("order_id", "bigint", False)],
+            ["id"],
+            [_fk("fk_order_items_order", ["order_id"], "entity.shop.orders", ["id"])],
+        ),
+    }
     d = {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "inv-1",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
         },
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            customer["unique_id"]: customer,
-            orders["unique_id"]: orders,
-            items["unique_id"]: items,
-        },
+        "nodes": nodes,
     }
     return mt.manifest_from_dict(d)
 
 
-def _has_id(html, ident):
-    return re.search(r"id\s*=\s*[\"']" + re.escape(ident) + r"[\"']", html) is not None
-
-
 def test_ac_docs_001_generate_writes_graph_and_index(tmp_path):
     manifest = _manifest()
-    out_dir = tmp_path / "docs"
+    out_dir = os.path.join(str(tmp_path), "docs")
 
-    result = docs_site.generate(manifest, str(out_dir))
+    result = docs_site.generate(manifest, out_dir)
 
-    expected = [str(out_dir / "graph.json"), str(out_dir / "index.html")]
+    expected = [os.path.join(out_dir, "graph.json"), os.path.join(out_dir, "index.html")]
     assert [str(p) for p in result] == expected
+    assert os.path.isdir(out_dir)
 
-    graph_path = out_dir / "graph.json"
-    index_path = out_dir / "index.html"
-    assert graph_path.is_file()
-    assert index_path.is_file()
+    with open(os.path.join(out_dir, "graph.json"), encoding="utf-8") as fh:
+        data = json.load(fh)
 
-    data = json.loads(graph_path.read_text(encoding="utf-8"))
     graph = data["graph"]
     assert len(graph["nodes"]) == 3
     assert len(graph["edges"]) == 2
-
     node_ids = {n["id"] for n in graph["nodes"]}
     assert node_ids == {
         "entity.shop.customer",
@@ -163,16 +155,17 @@ def test_ac_docs_001_generate_writes_graph_and_index(tmp_path):
     assert set(layouts.keys()) == {"keys", "all", "none"}
     for mode in ("keys", "all", "none"):
         positions = layouts[mode]["positions"]
-        for nid in node_ids:
-            assert nid in positions, (mode, nid)
+        assert set(positions.keys()) == node_ids
 
     assert "plan" in data
     assert data["plan"] is None
 
-    html = index_path.read_text(encoding="utf-8")
+    with open(os.path.join(out_dir, "index.html"), encoding="utf-8") as fh:
+        html = fh.read()
+
     assert "<title>shop data model</title>" in html
-    assert _has_id(html, "dmt-erd")
-    assert _has_id(html, "dmt-search")
-    assert _has_id(html, "tab-dictionary")
-    assert not _has_id(html, "tab-changes")
-    assert re.search(r"data-tab\s*=\s*[\"']tab-changes[\"']", html) is None
+    assert re.search(r"id=[\"']dmt-erd[\"']", html)
+    assert re.search(r"id=[\"']dmt-search[\"']", html)
+    assert re.search(r"id=[\"']tab-dictionary[\"']", html)
+    assert not re.search(r"id=[\"']tab-changes[\"']", html)
+    assert not re.search(r"data-tab=[\"']tab-changes[\"']", html)
