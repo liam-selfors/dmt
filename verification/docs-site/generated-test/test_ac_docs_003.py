@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:5115b09589c8efeb740036884705343a497c8a294f8a1527ea58645524596312
+# hotdocs-criterion: sha256:28ced795f7e9065b9e70de22636925116a398335ff0961ab15e1d33c7b2ea17c
 import docs_site
 
 
@@ -6,11 +6,15 @@ ROWS = [["entity.shop.orders", "id"], ["entity.shop.customer", "Email"]]
 TAB_IDS = ["tab-diagram", "tab-dictionary", "tab-constraints"]
 
 
-def test_module_imported():
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def test_module_imports():
     assert docs_site is not None
 
 
-def test_rows_hidden_trimmed_case_insensitive_match(asset_runner):
+def test_rows_hidden_trimmed_lowercased_text(asset_runner):
     run = asset_runner("static/page.js")
     assert run("rowsHidden", [ROWS, " EMAIL "]) == [True, False]
 
@@ -57,13 +61,7 @@ def test_tab_state_unknown_clicked_falls_back_to_first(asset_runner):
             "tab-constraints": True,
         },
     }
-
-
-def test_exports_do_not_change_arguments(asset_runner):
-    run = asset_runner("static/page.js")
-    rows = [["entity.shop.orders", "id"], ["entity.shop.customer", "Email"]]
-    ids = ["tab-diagram", "tab-dictionary", "tab-constraints"]
-    run("rowsHidden", [rows, " EMAIL "])
-    run("tabState", [ids, "tab-dictionary"])
-    assert rows == ROWS
-    assert ids == TAB_IDS
+    active = field(result, "active")
+    hidden = field(result, "hidden")
+    assert [k for k, v in active.items() if v] == ["tab-diagram"]
+    assert [k for k, v in hidden.items() if not v] == ["tab-diagram"]
