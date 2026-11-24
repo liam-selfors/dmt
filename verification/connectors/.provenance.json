@@ -1,8 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:da618e7959c0d04ff60242deb4a6928482c64d4b8c15021bb962599aabf2a6d5",
+  "spec_bundle_hash": "sha256:acc06ace0431153cab037237a65699b0baf1a462a88b42f2c5509dbd8de0fc32",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-CONN-008"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -11,18 +13,42 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 7,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-CONN-008"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "verification_failed",
+      "retry_feedback": [
+        "R-CONN-008"
+      ],
+      "error_category": null,
+      "failed_requirements": [
+        "R-CONN-008"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 3,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-CONN-008"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v1",
+  "pipeline_version": "v3",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +58,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T02:20:28Z",
-  "verification_run_id": "connectors-attempt-4",
+  "generated_at": "2026-11-24T13:08:23Z",
+  "verification_run_id": "connectors-attempt-7",
   "verification_report": {
     "component_id": "comp-connectors",
     "criteria": [
@@ -41,85 +67,43 @@
         "id": "AC-CONN-001",
         "covers": "R-CONN-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CONN-002",
         "covers": "R-CONN-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CONN-003",
         "covers": "R-CONN-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CONN-004",
         "covers": "R-CONN-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CONN-005",
         "covers": "R-CONN-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CONN-006",
         "covers": "R-CONN-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CONN-007",
         "covers": "R-CONN-007",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CONN-008",
@@ -137,25 +121,13 @@
         "id": "AC-CONN-009",
         "covers": "R-CONN-008",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CONN-010",
         "covers": "R-CONN-008",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -169,7 +141,7 @@
       "R-CONN-008": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9285714285714286,
+    "mutation_score": 0.9489795918367347,
     "mutation_error": null,
     "assets": [
       {
@@ -214,7 +186,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

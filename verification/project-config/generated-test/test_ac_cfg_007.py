@@ -1,56 +1,46 @@
-# hotdocs-criterion: sha256:500ad59f6ee8c232b4644e4dcfd092c2791dac204c19cf7afcdeb18301106f55
+# hotdocs-criterion: sha256:74c9814eda31fda5e154a5d43715aec23bf9b0d1fc29481ae9b397f938fccead
 import pytest
 
 import project_config
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-BASE_YAML = (
+PROJECT_YML = (
     "name: shop\n"
     "config-version: 1\n"
-)
-
-MODELS_YAML = (
     "models:\n"
     "  shop:\n"
-    "    \"+tags\":\n"
-    "      - a\n"
-    "    \"+schema\": core\n"
+    "    +tags: [a]\n"
+    "    +schema: core\n"
     "    finance:\n"
-    "      \"+tags\":\n"
-    "        - b\n"
-    "        - a\n"
-    "      \"+schema\": fin\n"
-    "      \"+meta\":\n"
+    "      +tags: [b, a]\n"
+    "      +schema: fin\n"
+    "      +meta:\n"
     "        x: 1\n"
     "      ledger:\n"
-    "        \"+meta\":\n"
+    "        +meta:\n"
     "          y: 2\n"
 )
 
-COLOUR_YAML = (
+COLOUR_YML = (
+    "name: shop\n"
+    "config-version: 1\n"
     "models:\n"
     "  shop:\n"
-    "    \"+tags\":\n"
-    "      - a\n"
-    "    \"+schema\": core\n"
-    "    \"+colour\": red\n"
+    "    +tags: [a]\n"
+    "    +colour: red\n"
 )
 
 
-def _write_project(tmp_path, dirname, extra):
-    project_dir = tmp_path / dirname
+def _write_project(tmp_path, name, text):
+    project_dir = tmp_path / name
     project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text(text, encoding="utf-8")
     (project_dir / "models").mkdir()
-    (project_dir / "dmt_project.yml").write_text(BASE_YAML + extra)
     return project_dir
 
 
-def test_ac_cfg_007_folder_config_merges_nested_levels(tmp_path):
-    project_dir = _write_project(tmp_path, "shop", MODELS_YAML)
+def test_ac_cfg_007_folder_config_merging(tmp_path):
+    project_dir = _write_project(tmp_path, "shop_project", PROJECT_YML)
     project = project_config.load_project(str(project_dir))
 
     top = project_config.folder_config(project, "shop", "")
@@ -68,11 +58,9 @@ def test_ac_cfg_007_folder_config_merges_nested_levels(tmp_path):
     assert dict(other) == {"tags": ["a"], "schema": "core"}
 
 
-def test_ac_cfg_007_unknown_plus_key_raises_config_error(tmp_path):
-    project_dir = _write_project(tmp_path, "shop_colour", COLOUR_YAML)
+def test_ac_cfg_007_unknown_plus_key_raises(tmp_path):
+    project_dir = _write_project(tmp_path, "colour_project", COLOUR_YML)
     with pytest.raises(project_config.ConfigError) as excinfo:
         project = project_config.load_project(str(project_dir))
         project_config.folder_config(project, "shop", "")
-    err = excinfo.value
-    text = str(err) + " " + str(field(err, "message"))
-    assert "colour" in text
+    assert "colour" in str(excinfo.value)

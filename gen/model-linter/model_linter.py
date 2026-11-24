@@ -4,11 +4,9 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-__all__ = ["lint", "rules", "LintConfigError", "LintFinding"]
-
 
 class LintConfigError(ValueError):
-    """Raised for an invalid lint configuration."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -32,15 +30,15 @@ _RULES = [
     ("require-owner", "off"),
 ]
 
-_DEFAULTS = dict(_RULES)
+_RULE_DEFAULTS = dict(_RULES)
 
 _SEVERITIES = ("off", "warn", "error")
 
 _CASE_PATTERNS = {
-    "snake": re.compile(r"[a-z][a-z0-9_]*"),
-    "upper_snake": re.compile(r"[A-Z][A-Z0-9_]*"),
-    "camel": re.compile(r"[a-z][a-zA-Z0-9]*"),
-    "pascal": re.compile(r"[A-Z][a-zA-Z0-9]*"),
+    "snake": r"^[a-z][a-z0-9_]*$",
+    "upper_snake": r"^[A-Z][A-Z0-9_]*$",
+    "camel": r"^[a-z][a-zA-Z0-9]*$",
+    "pascal": r"^[A-Z][a-zA-Z0-9]*$",
     "any": None,
 }
 
@@ -63,41 +61,39 @@ RESERVED_WORDS = frozenset([
     "window", "with",
 ])
 
-_PII_OK = ("pii", "restricted", "confidential")
+_PROTECTED_CLASSIFICATIONS = ("pii", "restricted", "confidential")
 
 
-def _check_columns(v):
-    return isinstance(v, bool)
+def _option_columns(value):
+    return isinstance(value, bool)
 
 
-def _check_case(v):
-    return isinstance(v, str) and v in _CASE_PATTERNS
+def _option_case(value):
+    return isinstance(value, str) and value in _CASE_PATTERNS
 
 
-def _check_patterns(v):
-    return isinstance(v, list) and all(isinstance(p, str) for p in v)
+def _option_patterns(value):
+    return isinstance(value, list) and all(isinstance(p, str) for p in value)
 
 
-def _check_max(v):
-    return isinstance(v, int) and not isinstance(v, bool) and v > 0
+def _option_max(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
-_OPTIONS = {
-    "require-description": {"columns": (_check_columns, False, "a bool")},
-    "naming-convention": {
-        "case": (_check_case, "snake",
-                 "one of snake, upper_snake, camel, pascal, any"),
-    },
-    "pii-classification": {
-        "patterns": (_check_patterns, DEFAULT_PII_PATTERNS,
-                     "a list of strings"),
-    },
-    "max-columns": {"max": (_check_max, 200, "a positive int")},
+_RULE_OPTIONS = {
+    "require-primary-key": {},
+    "require-description": {"columns": (_option_columns, False)},
+    "naming-convention": {"case": (_option_case, "snake")},
+    "no-reserved-words": {},
+    "pii-classification": {"patterns": (_option_patterns, DEFAULT_PII_PATTERNS)},
+    "fk-type-match": {},
+    "fk-index": {},
+    "max-columns": {"max": (_option_max, 200)},
+    "require-owner": {},
 }
 
 
 def rules():
-    """Return (rule_id, default_severity) tuples in documented order."""
     return list(_RULES)
 
 
@@ -107,63 +103,62 @@ def _get(obj, name, default=None):
     return getattr(obj, name, default)
 
 
+def _check_severity(rule_id, severity):
+    if severity not in _SEVERITIES:
+        raise LintConfigError(
+            "invalid severity %r for rule %s (expected off, warn or error)"
+            % (severity, rule_id))
+    return severity
+
+
 def _resolve_config(config):
     config = config or {}
     for key in config:
         if key != "rules":
-            raise LintConfigError("unknown top-level lint config key: %r" % (key,))
-    configured = config.get("rules") or {}
+            raise LintConfigError("unknown lint config key %r" % (key,))
+    user_rules = config.get("rules") or {}
     resolved = {}
-    for rule_id, default in _RULES:
-        opts = {name: spec[1] for name, spec in _OPTIONS.get(rule_id, {}).items()}
-        resolved[rule_id] = [default, opts]
-    for rule_id, value in configured.items():
-        if rule_id not in _DEFAULTS:
-            raise LintConfigError("unknown lint rule: %r" % (rule_id,))
+    for rule_id, default_sev in _RULES:
+        opts = {name: spec[1] for name, spec in _RULE_OPTIONS[rule_id].items()}
+        resolved[rule_id] = [default_sev, opts]
+    for rule_id, value in user_rules.items():
+        if rule_id not in _RULE_DEFAULTS:
+            raise LintConfigError("unknown lint rule %r" % (rule_id,))
         entry = resolved[rule_id]
         if isinstance(value, dict):
-            severity = value.get("severity", _DEFAULTS[rule_id])
-            allowed = _OPTIONS.get(rule_id, {})
-            for opt, opt_val in value.items():
+            for opt, opt_value in value.items():
                 if opt == "severity":
+                    entry[0] = _check_severity(rule_id, opt_value)
                     continue
-                if opt not in allowed:
+                spec = _RULE_OPTIONS[rule_id].get(opt)
+                if spec is None:
                     raise LintConfigError(
-                        "unknown option %r for lint rule %r" % (opt, rule_id))
-                check, _default, desc = allowed[opt]
-                if not check(opt_val):
+                        "unknown option %r for rule %s" % (opt, rule_id))
+                if not spec[0](opt_value):
                     raise LintConfigError(
-                        "option %r of lint rule %r must be %s, got %r"
-                        % (opt, rule_id, desc, opt_val))
-                entry[1][opt] = opt_val
+                        "invalid value %r for option %s of rule %s"
+                        % (opt_value, opt, rule_id))
+                entry[1][opt] = opt_value
         else:
-            severity = value
-        if severity not in _SEVERITIES:
-            raise LintConfigError(
-                "invalid severity %r for lint rule %r (expected off, warn or error)"
-                % (severity, rule_id))
-        entry[0] = severity
+            entry[0] = _check_severity(rule_id, value)
     return resolved
 
 
-def _blank(text):
-    return not (text or "").strip()
-
-
 def lint(manifest, config=None):
-    """Lint every entity node of the manifest; return sorted LintFindings."""
-    cfg = _resolve_config(config)
-    active = {rid: v for rid, v in cfg.items() if v[0] != "off"}
+    resolved = _resolve_config(config)
+    active = {rid: v for rid, v in resolved.items() if v[0] != "off"}
     nodes = _get(manifest, "nodes") or {}
     findings = []
 
-    def add(rule, uid, column, message):
+    def emit(rule, uid, column, message):
         findings.append(LintFinding(rule, active[rule][0], uid, column, message))
 
-    case_re = None
+    naming_regex = None
     if "naming-convention" in active:
-        case_re = _CASE_PATTERNS[active["naming-convention"][1]["case"]]
-    pii_patterns = []
+        pattern = _CASE_PATTERNS[active["naming-convention"][1]["case"]]
+        if pattern is not None:
+            naming_regex = re.compile(pattern)
+    pii_patterns = None
     if "pii-classification" in active:
         pii_patterns = [p.lower() for p in active["pii-classification"][1]["patterns"]]
 
@@ -171,56 +166,58 @@ def lint(manifest, config=None):
         if _get(node, "resource_type") != "entity":
             continue
         uid = _get(node, "unique_id") or key
-        name = _get(node, "name")
+        ename = _get(node, "name") or ""
         columns = _get(node, "columns") or []
         foreign_keys = _get(node, "foreign_keys") or []
-        primary_key = _get(node, "primary_key")
 
-        if "require-primary-key" in active and primary_key is None:
-            add("require-primary-key", uid, None,
-                "entity %s has no primary key" % name)
+        if "require-primary-key" in active and not _get(node, "primary_key"):
+            emit("require-primary-key", uid, None,
+                 "entity %s has no primary key" % ename)
 
         if "require-description" in active:
-            if _blank(_get(node, "description")):
-                add("require-description", uid, None,
-                    "entity %s has no description" % name)
+            if not (_get(node, "description") or "").strip():
+                emit("require-description", uid, None,
+                     "entity %s has no description" % ename)
             if active["require-description"][1]["columns"]:
                 for col in columns:
-                    if _blank(_get(col, "description")):
-                        cname = _get(col, "name")
-                        add("require-description", uid, cname,
-                            "column %s.%s has no description" % (name, cname))
+                    if not (_get(col, "description") or "").strip():
+                        cname = _get(col, "name") or ""
+                        emit("require-description", uid, cname,
+                             "column %s of entity %s has no description"
+                             % (cname, ename))
 
-        if case_re is not None:
-            case = active["naming-convention"][1]["case"]
-            if not case_re.fullmatch(name or ""):
-                add("naming-convention", uid, None,
-                    "entity %s does not follow %s case" % (name, case))
+        if naming_regex is not None:
+            if not naming_regex.match(ename):
+                emit("naming-convention", uid, None,
+                     "entity name %s does not match the %s naming convention"
+                     % (ename, active["naming-convention"][1]["case"]))
             for col in columns:
-                cname = _get(col, "name")
-                if not case_re.fullmatch(cname or ""):
-                    add("naming-convention", uid, cname,
-                        "column %s.%s does not follow %s case" % (name, cname, case))
+                cname = _get(col, "name") or ""
+                if not naming_regex.match(cname):
+                    emit("naming-convention", uid, cname,
+                         "column %s of entity %s does not match the %s naming convention"
+                         % (cname, ename, active["naming-convention"][1]["case"]))
 
         if "no-reserved-words" in active:
-            if (name or "").lower() in RESERVED_WORDS:
-                add("no-reserved-words", uid, None,
-                    "entity %s is named with a reserved word" % name)
+            if ename.lower() in RESERVED_WORDS:
+                emit("no-reserved-words", uid, None,
+                     "entity name %s is a reserved word" % ename)
             for col in columns:
-                cname = _get(col, "name")
-                if (cname or "").lower() in RESERVED_WORDS:
-                    add("no-reserved-words", uid, cname,
-                        "column %s.%s is named with a reserved word" % (name, cname))
+                cname = _get(col, "name") or ""
+                if cname.lower() in RESERVED_WORDS:
+                    emit("no-reserved-words", uid, cname,
+                         "column %s of entity %s is a reserved word"
+                         % (cname, ename))
 
-        if "pii-classification" in active:
+        if pii_patterns is not None:
             for col in columns:
-                cname = _get(col, "name")
-                lowered = (cname or "").lower()
-                if any(p in lowered for p in pii_patterns) and \
-                        _get(col, "classification") not in _PII_OK:
-                    add("pii-classification", uid, cname,
-                        "column %s.%s looks like personal data but is not classified "
-                        "pii, restricted or confidential" % (name, cname))
+                cname = _get(col, "name") or ""
+                lowered = cname.lower()
+                if (any(p in lowered for p in pii_patterns)
+                        and _get(col, "classification") not in _PROTECTED_CLASSIFICATIONS):
+                    emit("pii-classification", uid, cname,
+                         "column %s of entity %s looks like personal data but is not classified"
+                         % (cname, ename))
 
         if "fk-type-match" in active:
             local_types = {_get(c, "name"): _get(c, "type") for c in columns}
@@ -230,39 +227,38 @@ def lint(manifest, config=None):
                     continue
                 ref_types = {_get(c, "name"): _get(c, "type")
                              for c in (_get(ref, "columns") or [])}
-                for lc, rc in zip(_get(fk, "columns") or [],
-                                  _get(fk, "referenced_columns") or []):
-                    if rc in ref_types and local_types.get(lc) != ref_types[rc]:
-                        add("fk-type-match", uid, lc,
-                            "column %s.%s type %s differs from referenced %s.%s type %s"
-                            % (name, lc, local_types.get(lc), _get(ref, "name"),
-                               rc, ref_types[rc]))
+                for local, remote in zip(_get(fk, "columns") or [],
+                                         _get(fk, "referenced_columns") or []):
+                    if remote in ref_types and local_types.get(local) != ref_types[remote]:
+                        emit("fk-type-match", uid, local,
+                             "column %s of entity %s has type %s but references %s of type %s"
+                             % (local, ename, local_types.get(local), remote,
+                                ref_types[remote]))
 
         if "fk-index" in active:
             candidates = []
-            if primary_key is not None:
-                candidates.append(list(_get(primary_key, "columns") or []))
+            pk = _get(node, "primary_key")
+            if pk:
+                candidates.append(list(_get(pk, "columns") or []))
             for uk in _get(node, "unique_keys") or []:
                 candidates.append(list(_get(uk, "columns") or []))
             for ix in _get(node, "indexes") or []:
                 candidates.append(list(_get(ix, "columns") or []))
             for fk in foreign_keys:
                 fk_cols = list(_get(fk, "columns") or [])
-                n = len(fk_cols)
-                if not any(c[:n] == fk_cols for c in candidates):
-                    add("fk-index", uid, None,
-                        "entity %s foreign key %s (%s) is not covered by a key or index"
-                        % (name, _get(fk, "name"), ", ".join(fk_cols)))
+                if not any(c[:len(fk_cols)] == fk_cols for c in candidates):
+                    emit("fk-index", uid, None,
+                         "foreign key %s of entity %s is not covered by a key or index"
+                         % (_get(fk, "name"), ename))
 
         if "max-columns" in active:
             limit = active["max-columns"][1]["max"]
             if len(columns) > limit:
-                add("max-columns", uid, None,
-                    "entity %s has %d columns, more than %d"
-                    % (name, len(columns), limit))
+                emit("max-columns", uid, None,
+                     "entity %s has %d columns (max %d)" % (ename, len(columns), limit))
 
         if "require-owner" in active and not _get(node, "owner"):
-            add("require-owner", uid, None, "entity %s has no owner" % name)
+            emit("require-owner", uid, None, "entity %s has no owner" % ename)
 
     findings.sort(key=lambda f: (f.node, f.column is not None, f.column or "", f.rule))
     return findings

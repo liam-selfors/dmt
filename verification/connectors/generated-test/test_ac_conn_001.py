@@ -1,9 +1,8 @@
-# hotdocs-criterion: sha256:899491148e714e5004bb97e1cbb4aa7bc3e813d54233af98774e3c760c960548
+# hotdocs-criterion: sha256:7af056c008e678ea5c7aa2190b5502915fbcce31ebf269fc4fc452408360bd1b
 import importlib.util
 import os
 import sys
 import types
-from dataclasses import dataclass, field as dc_field
 from pathlib import Path
 
 import pytest
@@ -19,44 +18,25 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-@dataclass
-class _FallbackTargetConfig:
-    profile_name: str
-    target_name: str
-    type: str
-    schema: str
-    database: object = None
-    threads: int = 4
-    credentials: dict = dc_field(default_factory=dict)
-
-
-def _target_config_class():
-    try:
-        gen = next(
-            p for p in Path(connectors.__file__).resolve().parents if p.name == "gen"
-        )
-    except StopIteration:
-        return _FallbackTargetConfig
+def _project_config():
+    gen = next(p for p in Path(connectors.__file__).resolve().parents if p.name == "gen")
     base = gen / "project-config"
     flat = base / "project_config.py"
-    pkg = base / "project_config" / "__init__.py"
-    path = flat if flat.is_file() else pkg
-    if not path.is_file():
-        return _FallbackTargetConfig
-    module = load_module(str(path), "project_config")
-    return getattr(module, "TargetConfig", _FallbackTargetConfig)
+    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
+    existing = sys.modules.get("project_config")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(str(path), "project_config")
 
 
-TargetConfig = _target_config_class()
-
-
-def make_target(adapter_type, schema, credentials, database=None):
-    return TargetConfig(
-        profile_name="p",
+def make_target(adapter_type, credentials, schema="main", database=None):
+    pc = _project_config()
+    return pc.TargetConfig(
+        profile_name="test",
         target_name="dev",
         type=adapter_type,
         schema=schema,
@@ -75,34 +55,36 @@ def _run_select_one(target):
 
 
 def test_duckdb_select_one():
-    target = make_target("duckdb", "main", {"path": ":memory:"})
+    pytest.importorskip("duckdb")
+    target = make_target("duckdb", {"path": ":memory:"})
     rows = _run_select_one(target)
-    assert [dict(r) for r in rows] == [{"one": 1}]
+    assert rows == [{"one": 1}]
 
 
 def test_postgres_select_one():
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
-        pytest.skip("DMT_TEST_POSTGRES_DSN is unset")
-    target = make_target("postgres", "public", {"dsn": dsn})
+        pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
+    pytest.importorskip("psycopg")
+    target = make_target("postgres", {"dsn": dsn}, schema="public")
     rows = _run_select_one(target)
-    assert [dict(r) for r in rows] == [{"one": 1}]
+    assert rows == [{"one": 1}]
 
 
-def _fail_connect(*args, **kwargs):
-    raise AssertionError("snowflake.connector.connect must not be called")
+def test_snowflake_missing_account_key(monkeypatch):
+    # Make the driver importable so the missing-key check is what fails.
+    def _fake_connect(*args, **kwargs):
+        raise AssertionError("driver connect must not be called with a missing key")
 
+    snowflake_pkg = types.ModuleType("snowflake")
+    snowflake_pkg.__path__ = []
+    connector_mod = types.ModuleType("snowflake.connector")
+    connector_mod.connect = _fake_connect
+    snowflake_pkg.connector = connector_mod
+    monkeypatch.setitem(sys.modules, "snowflake", snowflake_pkg)
+    monkeypatch.setitem(sys.modules, "snowflake.connector", connector_mod)
 
-def test_snowflake_missing_account_names_key(monkeypatch):
-    fake_pkg = types.ModuleType("snowflake")
-    fake_pkg.__path__ = []
-    fake_connector = types.ModuleType("snowflake.connector")
-    fake_connector.connect = _fail_connect
-    fake_pkg.connector = fake_connector
-    monkeypatch.setitem(sys.modules, "snowflake", fake_pkg)
-    monkeypatch.setitem(sys.modules, "snowflake.connector", fake_connector)
-
-    target = make_target("snowflake", "public", {"user": "u"})
+    target = make_target("snowflake", {"user": "u"}, schema="PUBLIC")
     with pytest.raises(connectors.ConnectionFailed) as excinfo:
         connectors.connect(target)
     assert "account" in str(excinfo.value)
@@ -114,8 +96,16 @@ def test_snowflake_driver_not_importable(monkeypatch):
 
     target = make_target(
         "snowflake",
-        "public",
-        {"account": "acct", "user": "u", "password": "pw"},
+        {
+            "account": "acct",
+            "user": "u",
+            "password": "p",
+            "role": "r",
+            "warehouse": "wh",
+            "database": "DB",
+        },
+        schema="PUBLIC",
+        database="DB",
     )
     with pytest.raises(connectors.ConnectionFailed) as excinfo:
         connectors.connect(target)

@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:932ef9ab601338f1ea059804922c804f4ab0a5cb495fe0f40faf0ae1a94a9bad
+# hotdocs-criterion: sha256:eeee7d3bdf877cf52534b8dbcf123411738e21d36139ff5fae5f622f8e5a8b69
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -18,82 +19,85 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_manifest_types():
-    gen = next(
-        p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen"
-    )
+def _manifest_types():
+    gen = next(p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    path = base / "manifest_types.py"
+    if not path.is_file():
+        path = base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
     return load_module(str(path), "manifest_types")
 
 
-def _build_manifest(mt):
-    id_col = mt.Column(
-        name="id",
-        type="bigint",
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
-    )
-    email_col = mt.Column(
-        name="email",
-        type="string",
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
-    )
-    node = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=[id_col, email_col],
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path="models/orders.yml",
-    )
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.orders": node},
-    )
+def _column(name, type_, description):
+    return {
+        "name": name,
+        "type": type_,
+        "nullable": True,
+        "default": None,
+        "identity": False,
+        "description": description,
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+
+
+def _manifest_dict():
+    node = {
+        "unique_id": "entity.shop.orders",
+        "resource_type": "entity",
+        "package": "shop",
+        "name": "orders",
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": [
+            _column("id", "bigint", ""),
+            _column("email", "string", ""),
+        ],
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/orders.yml",
+    }
+    return {
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
+        },
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {"entity.shop.orders": node},
+    }
 
 
 def test_ac_lint_001_default_rules_findings():
-    mt = _load_manifest_types()
-    manifest = _build_manifest(mt)
+    mt = _manifest_types()
+    manifest = mt.manifest_from_dict(_manifest_dict())
 
     findings = model_linter.lint(manifest, None)
+    findings = list(findings)
 
     got = sorted(
         (
@@ -117,5 +121,9 @@ def test_ac_lint_001_default_rules_findings():
     assert field(by_rule["require-primary-key"], "column") is None
     assert field(by_rule["require-description"], "column") is None
     assert field(by_rule["pii-classification"], "column") == "email"
-    assert "require-owner" not in by_rule
-    assert all(field(f, "rule") != "require-owner" for f in findings)
+
+    assert "require-owner" not in [field(f, "rule") for f in findings]
+
+    for f in findings:
+        assert "orders" in field(f, "message")
+    assert "email" in field(by_rule["pii-classification"], "message")

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:31d2906663455d10241dc1785a2fdf0fcd6c72c589c4f6822cecc81bd5b8108a
+# hotdocs-criterion: sha256:d3dfd41696128ab6a1fd061a5d0bbcd9160ca9c7b1959b0b23005770668de5e2
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,30 +19,23 @@ def field(value, name):
 
 
 def _load_manifest_types():
-    gen = next(p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "manifest_types")
 
 
-def _column(name):
-    return {
-        "name": name,
-        "type": "bigint",
-        "nullable": True,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
-
-
-def _entity(name):
+def _node(name):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
@@ -51,12 +44,26 @@ def _entity(name):
         "database": None,
         "schema": "core",
         "source_name": None,
-        "description": "Entity " + name + " for ordering test",
+        "description": "entity " + name + " described",
         "subject_area": None,
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [_column("BadCol")],
+        "columns": [
+            {
+                "name": "BadCol",
+                "type": "bigint",
+                "nullable": True,
+                "default": None,
+                "identity": False,
+                "description": "a column",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            }
+        ],
         "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [],
@@ -71,24 +78,37 @@ def _entity(name):
 
 def test_findings_sorted_by_node_then_column_then_rule():
     mt = _load_manifest_types()
-    nodes = {}
-    nodes["entity.shop.b"] = _entity("b")
-    nodes["entity.shop.a"] = _entity("a")
     manifest_dict = {
         "metadata": mt.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": nodes,
+        "nodes": {
+            "entity.shop.b": _node("b"),
+            "entity.shop.a": _node("a"),
+        },
     }
     manifest = mt.manifest_from_dict(manifest_dict)
 
-    findings = model_linter.lint(manifest)
+    config = {
+        "rules": {
+            "require-primary-key": "error",
+            "naming-convention": "warn",
+            "require-description": "off",
+            "no-reserved-words": "off",
+            "pii-classification": "off",
+            "fk-type-match": "off",
+            "fk-index": "off",
+            "max-columns": "off",
+            "require-owner": "off",
+        }
+    }
+
+    findings = model_linter.lint(manifest, config)
 
     actual = [
-        (field(f, "node"), field(f, "column"), field(f, "rule"))
-        for f in findings
+        (field(f, "node"), field(f, "column"), field(f, "rule")) for f in findings
     ]
     expected = [
         ("entity.shop.a", None, "require-primary-key"),
