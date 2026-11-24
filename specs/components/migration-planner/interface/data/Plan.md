@@ -15,7 +15,7 @@ Dataclasses, fields in this order; `plan.json` is `plan_to_dict`:
  "warnings": [], "unmanaged": []}
 ```
 
-`summary` counts changes (not statements) per classification.
+`summary` counts the diff's planned changes (not statements, and not the planner's own `create_schema` steps) per classification.
 `enforcement` is every planned entity's resolved modes, whether or not it
 has steps.
 
