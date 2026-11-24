@@ -1,9 +1,11 @@
 {
-  "spec_bundle_hash": "sha256:f3ca2742dae50bcfb4cd3fb55e40cae96eb7cfc1831b2dc22bc2f611710d90e0",
+  "spec_bundle_hash": "sha256:93b4f695f308e20954c5ef5c40b9ca7a0762cbcdb8c89384af6cd2607fb9b905",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": [
-    "R-DCORE-005"
+    "R-DCORE-005",
+    "R-DCORE-006",
+    "R-DCORE-008"
   ],
   "generation": {
     "mode": "single",
@@ -13,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 11,
+  "attempts": 13,
   "attempt_history": [
     {
       "number": 1,
@@ -21,7 +23,9 @@
       "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [
-        "R-DCORE-005"
+        "R-DCORE-005",
+        "R-DCORE-006",
+        "R-DCORE-008"
       ],
       "transcript_sha256": null
     },
@@ -29,7 +33,9 @@
       "number": 2,
       "outcome": "passed",
       "retry_feedback": [
-        "R-DCORE-005"
+        "R-DCORE-005",
+        "R-DCORE-006",
+        "R-DCORE-008"
       ],
       "error_category": null,
       "failed_requirements": [],
@@ -46,8 +52,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T13:48:53Z",
-  "verification_run_id": "dialect-core-attempt-11",
+  "generated_at": "2026-11-24T14:33:46Z",
+  "verification_run_id": "dialect-core-attempt-13",
   "verification_report": {
     "component_id": "comp-dialect-core",
     "criteria": [
@@ -128,6 +134,12 @@
         "covers": "R-DCORE-008",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-014",
+        "covers": "R-DCORE-003",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -142,7 +154,7 @@
       "R-DCORE-009": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9074074074074074,
+    "mutation_score": 0.9333333333333333,
     "mutation_error": null,
     "assets": [
       {
