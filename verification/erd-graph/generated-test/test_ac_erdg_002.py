@@ -1,9 +1,13 @@
-# hotdocs-criterion: sha256:340cedd87814909489ee1f35c338a0d07f3cadaac06a750025c62a67ca103352
+# hotdocs-criterion: sha256:9e951dd12c3daa5142e1128ada5c8217f7fb9c60e5c55b6c15646a2fca9641e4
 import importlib.util
 import sys
 from pathlib import Path
 
 import erd_graph
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,16 +18,17 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _load_manifest_types():
     gen = next(p for p in Path(erd_graph.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    return load_module(path, "manifest_types")
+    path = base / "manifest_types.py"
+    if not path.is_file():
+        path = base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
+    return load_module(str(path), "manifest_types")
 
 
 def _column(name, type_, nullable):
@@ -69,11 +74,12 @@ def _node(unique_id, name, columns, primary_key, foreign_keys):
     }
 
 
-def _manifest(mt):
+def _build_manifest():
+    mt = _load_manifest_types()
     customer = _node(
         "entity.shop.customer",
         "customer",
-        [_column("id", "bigint", False), _column("name", "string", True)],
+        [_column("id", "bigint", False)],
         {"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
         [],
     )
@@ -115,17 +121,25 @@ def _manifest(mt):
     return mt.manifest_from_dict(d)
 
 
-def test_ac_erdg_002_plan_changes_and_enforcement_modes():
-    mt = _load_manifest_types()
-    manifest = _manifest(mt)
+def test_ac_erdg_002_plan_changes_dropped_node_and_edge_mode():
+    manifest = _build_manifest()
     plan = {
         "steps": [
-            {"kind": "create_table", "unique_id": "entity.shop.orders",
-             "relation_key": "core.orders"},
-            {"kind": "add_column", "unique_id": "entity.shop.customer",
-             "relation_key": "core.customer"},
-            {"kind": "drop_table", "unique_id": "entity.shop.old",
-             "relation_key": "core.old"},
+            {
+                "kind": "create_table",
+                "unique_id": "entity.shop.orders",
+                "relation_key": "core.orders",
+            },
+            {
+                "kind": "add_column",
+                "unique_id": "entity.shop.customer",
+                "relation_key": "core.customer",
+            },
+            {
+                "kind": "drop_table",
+                "unique_id": "entity.shop.old",
+                "relation_key": "core.old",
+            },
         ],
         "enforcement": {"entity.shop.orders": {"fk_orders_customer": "test"}},
     }
@@ -149,8 +163,11 @@ def test_ac_erdg_002_plan_changes_and_enforcement_modes():
     assert field(dropped, "relation_key") == "core.old"
     assert list(field(dropped, "columns")) == []
 
-    edges = [e for e in field(graph, "edges")
-             if field(e, "source") == "entity.shop.orders"
-             and field(e, "name") == "fk_orders_customer"]
+    edges = [
+        e
+        for e in field(graph, "edges")
+        if field(e, "source") == "entity.shop.orders"
+        and field(e, "name") == "fk_orders_customer"
+    ]
     assert len(edges) == 1
     assert field(edges[0], "mode") == "test"

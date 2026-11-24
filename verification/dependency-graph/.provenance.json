@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:dc5b0a17bf8b3013e5f7059ef65a0dd134cc18775b4078d3d089cadb357aa803",
+  "spec_bundle_hash": "sha256:b73d9bd39fd388d2404fc6ab6b467cc1190c4753ebd21711dea80c019c9f2e8a",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 5,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-23T14:15:48Z",
-  "verification_run_id": "dependency-graph-attempt-4",
+  "generated_at": "2026-11-24T03:47:48Z",
+  "verification_run_id": "dependency-graph-attempt-5",
   "verification_report": {
     "component_id": "comp-dependency-graph",
     "criteria": [
@@ -106,7 +106,7 @@
       "R-GRAPH-005": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9375,
+    "mutation_score": 0.9696969696969697,
     "mutation_error": null,
     "assets": [
       {
@@ -151,7 +151,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

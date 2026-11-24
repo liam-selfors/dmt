@@ -1,59 +1,72 @@
-# hotdocs-criterion: sha256:4ec3ac503a48013921b6c15c0912d8736d5c3a1febb1d6f67b083fbb4c0535f9
+# hotdocs-criterion: sha256:b77087f015564a1f51a2f5e6d335205f4546a89e03c7b59fcf51c82090cbff50
+import pytest
+
 import dmt_cli
 
 
 USAGE = "usage: dmt <verb> [args]"
 
 
-def _verb_and_description(entry):
-    if isinstance(entry, dict):
-        return entry["verb"], entry["description"]
-    if isinstance(entry, (tuple, list)):
-        return entry[0], entry[2]
-    return getattr(entry, "verb"), getattr(entry, "description")
+def _tool_roots(tmp_path):
+    return [None, str(tmp_path)]
 
 
-def _run(argv, tool_root, capsys):
-    capsys.readouterr()
-    rc = dmt_cli.main(list(argv), tool_root=tool_root)
+def _call(argv, tool_root):
+    if tool_root is None:
+        return dmt_cli.main(list(argv))
+    return dmt_cli.main(list(argv), tool_root=tool_root)
+
+
+def _lines(text):
+    return text.splitlines()
+
+
+@pytest.mark.parametrize("use_tmp_root", [False, True])
+@pytest.mark.parametrize("argv", [["--version"], ["-V"]])
+def test_version_prints_name_and_returns_zero(argv, use_tmp_root, tmp_path, capsys):
+    tool_root = str(tmp_path) if use_tmp_root else None
+    rc = _call(argv, tool_root)
     captured = capsys.readouterr()
-    return rc, captured.out, captured.err
+    assert rc == 0
+    combined = captured.out + captured.err
+    assert "dmt 0.1.0" in [line.strip() for line in _lines(combined)]
 
 
-def test_version_flags_print_version_and_return_zero(tmp_path, capsys):
-    for argv in (["--version"], ["-V"]):
-        rc, out, err = _run(argv, str(tmp_path), capsys)
-        assert rc == 0, (argv, rc, out, err)
-        lines = [line.strip() for line in out.splitlines()]
-        assert "dmt 0.1.0" in lines, (argv, out, err)
+@pytest.mark.parametrize("use_tmp_root", [False, True])
+@pytest.mark.parametrize("argv", [[], ["help"]])
+def test_help_prints_usage_and_every_verb_and_returns_zero(argv, use_tmp_root, tmp_path, capsys):
+    tool_root = str(tmp_path) if use_tmp_root else None
+    rc = _call(argv, tool_root)
+    captured = capsys.readouterr()
+    assert rc == 0
+    combined = captured.out + captured.err
+    lines = _lines(combined)
+    assert USAGE in [line.strip() for line in lines]
+
+    verbs = dmt_cli.verbs()
+    assert len(verbs) > 0
+    for entry in verbs:
+        verb = entry[0]
+        description = entry[2]
+        prefix = "  " + verb.ljust(12)
+        matching = [
+            line
+            for line in lines
+            if line.startswith(prefix)
+            and line.rstrip().endswith(description)
+            and line[2:].split()[0] == verb
+        ]
+        assert matching, "no help line for verb " + repr(verb) + " in output " + repr(combined)
 
 
-def test_no_args_and_help_print_usage_and_every_verb(tmp_path, capsys):
-    verb_entries = [_verb_and_description(e) for e in dmt_cli.verbs()]
-    assert verb_entries, "verbs() returned no verbs"
-    for argv in ([], ["help"]):
-        rc, out, err = _run(argv, str(tmp_path), capsys)
-        assert rc == 0, (argv, rc, out, err)
-        lines = out.splitlines()
-        assert any(line.strip() == USAGE for line in lines), (argv, out)
-        for verb, description in verb_entries:
-            expected = "  " + verb.ljust(12) + " " + description
-            matching = [
-                line for line in lines
-                if line.rstrip() == expected.rstrip()
-                or (
-                    line.startswith("  ")
-                    and line.split() [:1] == [verb]
-                    and line.rstrip().endswith(description)
-                )
-            ]
-            assert matching, (argv, verb, description, out)
-
-
-def test_unknown_verb_and_unknown_option_return_three(tmp_path, capsys):
-    for argv in (["frobnicate"], ["--nope"]):
-        rc, out, err = _run(argv, str(tmp_path), capsys)
-        assert rc == 3, (argv, rc, out, err)
-        assert "dmt: unknown verb" in err, (argv, out, err)
-        assert "dmt: unknown verb " + argv[0] in err, (argv, out, err)
-        assert USAGE in err, (argv, out, err)
+@pytest.mark.parametrize("use_tmp_root", [False, True])
+@pytest.mark.parametrize("argv", [["frobnicate"], ["--nope"]])
+def test_unknown_verb_or_option_returns_three(argv, use_tmp_root, tmp_path, capsys):
+    tool_root = str(tmp_path) if use_tmp_root else None
+    rc = _call(argv, tool_root)
+    captured = capsys.readouterr()
+    assert rc == 3
+    err = captured.err
+    assert "dmt: unknown verb" in err
+    assert "dmt: unknown verb " + argv[0] in err
+    assert USAGE in [line.strip() for line in _lines(err)]

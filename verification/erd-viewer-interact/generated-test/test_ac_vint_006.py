@@ -1,5 +1,7 @@
-# hotdocs-criterion: sha256:4142b1d1514652d0f23280c588e53ed94af756d131f8490917e6b316e69500d8
+# hotdocs-criterion: sha256:b439cffe0bf4a9cc44479f05e8e66b1a098aec3c737b2a809009c72163bf1b13
 import copy
+
+import pytest
 
 import erd_viewer_interact
 
@@ -8,20 +10,20 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _column(name, pk=False, fk=False):
+def _col(name, ctype, pk=False, fk=False, unique=False, nullable=False):
     return {
         "name": name,
-        "type": "bigint",
-        "nullable": not pk,
+        "type": ctype,
+        "nullable": nullable,
         "pk": pk,
         "fk": fk,
-        "unique": False,
+        "unique": unique,
         "description": "",
         "classification": None,
     }
 
 
-def _node(name, columns, description=""):
+def _node(name, columns, description="", subject_area="sales"):
     return {
         "id": name,
         "name": name,
@@ -30,7 +32,7 @@ def _node(name, columns, description=""):
         "package": "shop",
         "resource_type": "entity",
         "relation_key": "core." + name,
-        "subject_area": "sales",
+        "subject_area": subject_area,
         "tags": [],
         "owner": None,
         "description": description,
@@ -40,13 +42,13 @@ def _node(name, columns, description=""):
     }
 
 
-def _edge(source, target, name, column):
+def _edge(source, target, name, columns):
     return {
         "id": source + "|" + name,
         "source": source,
         "target": target,
         "name": name,
-        "columns": [column],
+        "columns": columns,
         "referenced_columns": ["id"],
         "cardinality": "many_to_one",
         "optional": False,
@@ -57,46 +59,79 @@ def _edge(source, target, name, column):
 
 def _graph():
     nodes = [
-        _node("customer", [_column("id", pk=True), _column("region_id", fk=True)], "people who buy"),
-        _node("line", [_column("id", pk=True), _column("order_id", fk=True)]),
-        _node("orders", [_column("id", pk=True), _column("customer_id", fk=True)]),
-        _node("region", [_column("id", pk=True), _column("label")], "sales regions"),
+        _node("audit", [_col("id", "bigint", pk=True)], subject_area="ops"),
+        _node(
+            "customer",
+            [
+                _col("id", "bigint", pk=True),
+                _col("region_id", "bigint", fk=True),
+                _col("email", "varchar", unique=True, nullable=True),
+            ],
+            description="People who buy",
+        ),
+        _node(
+            "line",
+            [
+                _col("id", "bigint", pk=True),
+                _col("orders_id", "bigint", fk=True),
+                _col("qty", "integer"),
+            ],
+        ),
+        _node(
+            "orders",
+            [
+                _col("id", "bigint", pk=True),
+                _col("customer_id", "bigint", fk=True),
+                _col("placed_at", "timestamp", nullable=True),
+            ],
+        ),
+        _node(
+            "region",
+            [_col("id", "bigint", pk=True), _col("label", "varchar")],
+            subject_area="geo",
+        ),
     ]
     edges = [
-        _edge("customer", "region", "fk_customer_region", "region_id"),
-        _edge("line", "orders", "fk_line_orders", "order_id"),
-        _edge("orders", "customer", "fk_orders_customer", "customer_id"),
+        _edge("customer", "region", "fk_customer_region", ["region_id"]),
+        _edge("line", "orders", "fk_line_orders", ["orders_id"]),
+        _edge("orders", "customer", "fk_orders_customer", ["customer_id"]),
     ]
     return {
         "nodes": nodes,
         "edges": edges,
-        "subject_areas": ["sales"],
+        "subject_areas": ["geo", "ops", "sales"],
         "schemas": ["core"],
         "packages": ["shop"],
     }
 
 
-INITIAL = {"focus": None, "hops": 1, "q": "", "path": [], "selected": None}
+EXPECTED_INITIAL = {"focus": None, "hops": 1, "q": "", "path": [], "selected": None}
 
 
-def test_ac_vint_006_reduce_load_choose_search(asset_runner):
-    run = asset_runner("static/explorer.js")
+@pytest.fixture
+def run(asset_runner):
+    return asset_runner("static/explorer.js")
+
+
+def test_ac_vint_006(run):
     G = _graph()
-    G_copy = copy.deepcopy(G)
-    nodes = {n["id"]: n for n in G["nodes"]}
+    G_snapshot = copy.deepcopy(G)
+    nodes_by_id = {n["id"]: n for n in G["nodes"]}
 
     I = run("initialState", [])
-    assert I == INITIAL
-    I_copy = copy.deepcopy(I)
+    assert I == EXPECTED_INITIAL
+    I_snapshot = copy.deepcopy(I)
 
     def D(n):
-        return run("detailHtml", [nodes[n], G])
+        return run("detailHtml", [nodes_by_id[n], G])
 
     def R(t):
         return run("resultsHtml", [run("search", [G, t]), G])
 
-    # load with focus, hops, q
+    # load with focus, hops and q
     out = run("reduce", [I, {"type": "load", "hash": "#focus=orders&hops=2&q=cust"}, G])
+    assert I == I_snapshot
+    n2 = ["customer", "line", "orders", "region"]
     assert field(out, "state") == {
         "focus": "orders",
         "hops": 2,
@@ -104,25 +139,28 @@ def test_ac_vint_006_reduce_load_choose_search(asset_runner):
         "path": [],
         "selected": "orders",
     }
-    ids2 = ["customer", "line", "orders", "region"]
     assert field(out, "effects") == [
         {"type": "searchText", "text": "cust"},
         {"type": "results", "html": R("cust")},
-        {"type": "viewer", "event": {"type": "highlight", "ids": ids2}},
-        {"type": "viewer", "event": {"type": "fit", "ids": ids2}},
+        {"type": "viewer", "event": {"type": "highlight", "ids": n2}},
+        {"type": "viewer", "event": {"type": "fit", "ids": n2}},
         {"type": "detail", "html": D("orders")},
     ]
-    assert I == I_copy
 
-    # load with unknown focus, and empty hash
-    for h in ["#focus=zz", ""]:
-        out = run("reduce", [I, {"type": "load", "hash": h}, G])
-        assert field(out, "state") == I_copy
-        assert field(out, "effects") == []
-        assert I == I_copy
+    # load with unknown focus, and with an empty hash
+    out_zz = run("reduce", [I, {"type": "load", "hash": "#focus=zz"}, G])
+    assert I == I_snapshot
+    out_empty = run("reduce", [I, {"type": "load", "hash": ""}, G])
+    assert I == I_snapshot
+    assert field(out_zz, "state") == EXPECTED_INITIAL
+    assert field(out_empty, "state") == EXPECTED_INITIAL
+    assert field(out_zz, "effects") == []
+    assert field(out_empty, "effects") == []
 
     # choose
     out = run("reduce", [I, {"type": "choose", "id": "customer"}, G])
+    assert I == I_snapshot
+    n1 = ["customer", "orders", "region"]
     assert field(out, "state") == {
         "focus": "customer",
         "hops": 1,
@@ -130,22 +168,21 @@ def test_ac_vint_006_reduce_load_choose_search(asset_runner):
         "path": [],
         "selected": "customer",
     }
-    ids1 = ["customer", "orders", "region"]
     assert field(out, "effects") == [
-        {"type": "viewer", "event": {"type": "highlight", "ids": ids1}},
-        {"type": "viewer", "event": {"type": "fit", "ids": ids1}},
+        {"type": "viewer", "event": {"type": "highlight", "ids": n1}},
+        {"type": "viewer", "event": {"type": "fit", "ids": n1}},
         {"type": "detail", "html": D("customer")},
         {"type": "hash", "value": "#focus=customer&hops=1"},
     ]
-    assert I == I_copy
 
     # search
     out = run("reduce", [I, {"type": "search", "text": "re"}, G])
+    assert I == I_snapshot
     assert field(field(out, "state"), "q") == "re"
     assert field(out, "effects") == [
         {"type": "results", "html": R("re")},
         {"type": "hash", "value": "#q=re"},
     ]
-    assert I == I_copy
-    assert I == INITIAL
-    assert G == G_copy
+
+    assert I == EXPECTED_INITIAL
+    assert G == G_snapshot

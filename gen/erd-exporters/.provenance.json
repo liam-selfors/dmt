@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:15d79d2958713138777e0968d757dadaacb03f8692a4e58558060e5f52fc7e36",
+  "spec_bundle_hash": "sha256:adbff6f0aa2221d0a8e0549723f95e712bea8dad3145a16c20460c8af9c17867",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 7,
+  "attempts": 8,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-23T14:24:04Z",
-  "verification_run_id": "erd-exporters-attempt-7",
+  "generated_at": "2026-11-24T03:56:44Z",
+  "verification_run_id": "erd-exporters-attempt-8",
   "verification_report": {
     "component_id": "comp-erd-exporters",
     "criteria": [
@@ -129,7 +129,7 @@
       "R-ERDX-004": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9345794392523364,
+    "mutation_score": 0.8909090909090909,
     "mutation_error": null,
     "assets": [
       {
@@ -174,7 +174,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

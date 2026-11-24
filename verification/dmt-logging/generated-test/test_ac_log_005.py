@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:4caff40c6f70392bdebf4713614732bb815bdc1a483b98ca717289b8cd4570d6
+# hotdocs-criterion: sha256:ad025853cf52c0c350bfd8f16be5b835962ff237369b872809db788039b70bab
 import io
 import json
 
@@ -12,6 +12,10 @@ def _reset_logging():
     dmt_logging.reset()
     yield
     dmt_logging.reset()
+
+
+def _written_lines(buf):
+    return [line for line in buf.getvalue().splitlines() if line.strip()]
 
 
 def test_ac_log_005_secrets_redacted_longest_first():
@@ -28,9 +32,8 @@ def test_ac_log_005_secrets_redacted_longest_first():
         detail="abc hunter22",
     )
 
-    output = buf.getvalue()
-    lines = [line for line in output.splitlines() if line.strip()]
-    assert len(lines) == 1, "expected exactly one written line, got: " + repr(output)
+    lines = _written_lines(buf)
+    assert len(lines) == 1, lines
     line = lines[0]
 
     assert "hunter22" not in line

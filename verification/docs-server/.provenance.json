@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:d4d08651af90dc5bb355fb1fba1dbf921e8a54d02a790de16e8d03527f532200",
+  "spec_bundle_hash": "sha256:21639be27e52f4861e5e0fec7f6e570e93bc4dfd08cf69da02b9600532641539",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 6,
+  "attempts": 7,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-23T14:11:04Z",
-  "verification_run_id": "docs-server-attempt-6",
+  "generated_at": "2026-11-24T03:42:27Z",
+  "verification_run_id": "docs-server-attempt-7",
   "verification_report": {
     "component_id": "comp-docs-server",
     "criteria": [
@@ -189,7 +189,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

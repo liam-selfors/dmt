@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:2a3ec40e48eccd98ed2f8258672ad55f0219caf5104e7bf165f22a94a96eda8c",
+  "spec_bundle_hash": "sha256:2a0f11b5d237d41efe64f337d22f9c35f2afcfa558e0b5749de331e813137129",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 5,
+  "attempts": 6,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T01:51:24Z",
-  "verification_run_id": "erd-viewer-render-attempt-5",
+  "generated_at": "2026-11-24T04:05:18Z",
+  "verification_run_id": "erd-viewer-render-attempt-6",
   "verification_report": {
     "component_id": "comp-erd-viewer-render",
     "criteria": [
@@ -114,7 +114,7 @@
         "covers": "R-VREN-006",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init matches every clause of the init paragraph. It parses #dmt-data's textContent with JSON.parse and appends a scene host and a minimap host to #dmt-erd. Every change goes through apply, which calls reduce and schedules exactly one requestAnimationFrame. That frame sets scene.innerHTML to sceneSvg and mini.innerHTML to minimapSvg. reduce is fed from five sources: wheel events (deltaY with offsetX/offsetY), mouse drags (movementX/Y, with the mousemove listener added on mousedown and removed on mouseup), a ResizeObserver on the host reporting its client size, minimap clicks (offsetX/offsetY), and document dmt:viewer CustomEvents (e.detail). After every render, render calls scene.querySelectorAll('.dmt-node').forEach(attach). This gives each rendered node its own click listener, which dispatches CustomEvent('dmt:select', {detail: {id: el.getAttribute('data-id'), shift: e.shiftKey}}) on document. No handler inspects the click target, so the earlier closest/filter(Boolean) decision is gone. dmt:export creates a Blob of exportSvg(data, state) and downloads it as erd.svg through an anchor. The body of init has no comparison, logical or arithmetic operator, no boolean literal, and no if, ternary, short-circuit or filter-based condition. Every decision goes through the pure exports initialState, reduce, sceneSvg, minimapSvg and exportSvg."
+        "rationale": "init(document) matches every clause of the init paragraph. Data: it reads data as JSON.parse of #dmt-data's textContent. Hosts: it appends a scene div and a minimap div to #dmt-erd. Initial state: it builds state with initialState from the host's client size. Rendering: every change goes through apply, which calls reduce and schedules exactly one requestAnimationFrame(render). render sets scene.innerHTML to sceneSvg(data, state) and mini.innerHTML to minimapSvg(data, state), and the initial render uses the same frame path. Inputs to reduce: wheel events pass deltaY and offsetX/offsetY as x/y. Mouse drags pass movementX/movementY as dx/dy, with mousemove attached on mousedown and detached on mouseup. A ResizeObserver on the host reports clientWidth/clientHeight as resize. Minimap clicks on the minimap host pass offsetX/offsetY as minimap. document dmt:viewer CustomEvents pass ev.detail straight to reduce. Node clicks: after every render, render attaches a click listener to each .dmt-node found by querySelectorAll on the scene host. Each listener dispatches CustomEvent('dmt:select', {detail: {id: el.getAttribute('data-id'), shift: ev.shiftKey}}) on document, so no handler inspects the click target. Export: a dmt:export listener builds a data URL from exportSvg(data, state) and downloads it through an anchor with download='erd.svg'. Decisions: init's body has no comparison, logical or arithmetic operator, no boolean literal, and no if, ternary, short-circuit or filter-based condition. The template literal for the data URL and ev.preventDefault() are not decisions. Every decision is delegated to the pure exports initialState, reduce, sceneSvg, minimapSvg and exportSvg."
       }
     ],
     "requirement_results": {
@@ -126,7 +126,7 @@
       "R-VREN-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9078947368421053,
+    "mutation_score": 0.9024390243902439,
     "mutation_error": null,
     "assets": [
       {
@@ -181,7 +181,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

@@ -1,5 +1,5 @@
-# hotdocs-criterion: sha256:cff8b60061e930f35b32a0dda9c58a6acf58264d3100830e654ae4ff80e22264
-"""AC-VINT-008: asset_text() returns the text of static/explorer.js unchanged (R-VINT-004)."""
+# hotdocs-criterion: sha256:91354db89ab223bd2ca6d80562c24f0c6d07cee058652d575650eedd467a26de
+"""AC-VINT-008: asset_text() returns the text of static/explorer.js unchanged."""
 
 from pathlib import Path
 
@@ -14,8 +14,7 @@ def _asset_path():
 
 def test_asset_text_equals_explorer_js_file_text():
     path = _asset_path()
-    assert path.is_file(), "asset file missing: " + repr(str(path))
-
+    assert path.is_file(), "asset file missing: " + str(path)
     expected = path.read_bytes().decode("utf-8")
 
     result = erd_viewer_interact.asset_text()
@@ -25,7 +24,8 @@ def test_asset_text_equals_explorer_js_file_text():
 
 
 def test_asset_text_is_stable_across_calls():
+    expected = _asset_path().read_bytes().decode("utf-8")
     first = erd_viewer_interact.asset_text()
     second = erd_viewer_interact.asset_text()
-    assert first == second
-    assert first == _asset_path().read_bytes().decode("utf-8")
+    assert first == expected
+    assert second == expected

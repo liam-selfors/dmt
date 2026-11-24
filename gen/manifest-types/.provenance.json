@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:f20737430d123cd7aff2ffd8bb36296bcf4e020693bfa959043f2d69005e0775",
+  "spec_bundle_hash": "sha256:eb2034c47c1d29d0d1488cfea815fd3db90e65827011260431d982f3f14825c2",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 5,
+  "attempts": 6,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-23T14:13:20Z",
-  "verification_run_id": "manifest-types-attempt-5",
+  "generated_at": "2026-11-24T03:45:00Z",
+  "verification_run_id": "manifest-types-attempt-6",
   "verification_report": {
     "component_id": "comp-manifest-types",
     "criteria": [
@@ -132,7 +132,7 @@
       "R-MAN-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.975,
+    "mutation_score": 0.925,
     "mutation_error": null,
     "assets": [
       {
@@ -177,7 +177,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:6df6a6cb00d36341c320200ee333109a7ec5af3162a63e114357a65e9084b92f",
+  "spec_bundle_hash": "sha256:28ebca504949196aa45e5f03598725b96f6360a9b76b6f9417afb58aeb144cd8",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 7,
+  "attempts": 8,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-23T14:06:26Z",
-  "verification_run_id": "dmt-init-attempt-7",
+  "generated_at": "2026-11-24T03:37:54Z",
+  "verification_run_id": "dmt-init-attempt-8",
   "verification_report": {
     "component_id": "comp-dmt-init",
     "criteria": [
@@ -137,7 +137,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

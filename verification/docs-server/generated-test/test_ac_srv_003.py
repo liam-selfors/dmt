@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:b4ca17696ab03c670827c7d7056f402298238880f732529e8436afe804dec85f
+# hotdocs-criterion: sha256:ef3b4b3fe55787da4e753f91c17bd767b79d0285596c42f387c0ee9b8e5353ae
+"""AC-SRV-003: make_server raises FileNotFoundError for a directory with no index.html."""
+
 import pytest
 
 import docs_server

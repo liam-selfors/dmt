@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:34c7346d070d575987e611003a4aed5d5b2759c82aff2288bf3f5b3bfda1b732",
+  "spec_bundle_hash": "sha256:77d43c3c6a2689f46ec286b1524bf5640200149b9cf9b6f9adfb65ebc8869492",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 8,
+  "attempts": 9,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-23T14:20:56Z",
-  "verification_run_id": "erd-layout-attempt-8",
+  "generated_at": "2026-11-24T03:53:05Z",
+  "verification_run_id": "erd-layout-attempt-9",
   "verification_report": {
     "component_id": "comp-erd-layout",
     "criteria": [
@@ -155,7 +155,7 @@
       "R-LAY-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9090909090909091,
+    "mutation_score": 0.926605504587156,
     "mutation_error": null,
     "assets": [
       {
@@ -200,7 +200,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

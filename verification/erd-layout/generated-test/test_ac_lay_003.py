@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:730acdab91ca8c64c19e153a84cbea03d8938d565ef69b18b43ac3fca7a04719
+# hotdocs-criterion: sha256:a6332c99730bd58660218b3a072cd911241225d871a7fe29ddfa83047d2d10b6
 import erd_layout
 
 
@@ -26,7 +26,7 @@ def make_node(name, fk_columns):
         "package": "shop",
         "resource_type": "entity",
         "relation_key": "core." + name,
-        "subject_area": None,
+        "subject_area": "sales",
         "tags": [],
         "owner": None,
         "description": "",
@@ -60,56 +60,43 @@ def build_graph():
         make_node("p1", []),
         make_node("p2", []),
     ]
-    nodes.sort(key=lambda n: n["id"])
     edges = [
         make_edge("ca", "p2"),
         make_edge("cb", "p1"),
         make_edge("cc", "p1"),
         make_edge("cc", "p2"),
     ]
+    nodes.sort(key=lambda n: n["id"])
     edges.sort(key=lambda e: e["id"])
     return {
         "nodes": nodes,
         "edges": edges,
-        "subject_areas": [],
+        "subject_areas": ["sales"],
         "schemas": ["core"],
         "packages": ["shop"],
     }
 
 
-def test_ac_lay_003_barycentre_sweeps_uncross_edges():
+def test_ac_lay_003_barycentre_ordering_uncrosses_edges():
     graph = build_graph()
-    # Sanity: id order alone would put ca above cb.
-    ids = [n["id"] for n in graph["nodes"]]
-    assert ids.index("entity.shop.ca") < ids.index("entity.shop.cb")
-
     result = erd_layout.layout(graph, direction="LR")
+
     positions = field(result, "positions")
 
     def pos(name):
         return positions["entity.shop." + name]
 
-    p1, p2 = pos("p1"), pos("p2")
-    ca, cb, cc = pos("ca"), pos("cb"), pos("cc")
+    for name in ("p1", "p2"):
+        assert field(pos(name), "layer") == 0
+    for name in ("ca", "cb", "cc"):
+        assert field(pos(name), "layer") == 1
 
-    # Layer assignment as described by the criterion.
-    assert field(p1, "layer") == 0
-    assert field(p2, "layer") == 0
-    assert field(ca, "layer") == 1
-    assert field(cb, "layer") == 1
-    assert field(cc, "layer") == 1
+    # Layer 0: p1 above p2
+    assert field(pos("p1"), "y") < field(pos("p2"), "y")
 
-    # LR: nodes in the same layer share x.
-    assert field(p1, "x") == field(p2, "x")
-    assert field(ca, "x") == field(cb, "x") == field(cc, "x")
+    # Layer 1 order from top: cb, cc, ca
+    assert field(pos("cb"), "y") < field(pos("cc"), "y")
+    assert field(pos("cc"), "y") < field(pos("ca"), "y")
 
-    # p1 is above p2.
-    assert field(p1, "y") < field(p2, "y")
-
-    # Layer 1 order from top is cb, cc, ca.
-    layer1 = sorted(
-        [("cb", field(cb, "y")), ("cc", field(cc, "y")), ("ca", field(ca, "y"))],
-        key=lambda item: item[1],
-    )
-    assert [name for name, _ in layer1] == ["cb", "cc", "ca"]
-    assert field(cb, "y") < field(cc, "y") < field(ca, "y")
+    layer1_order = sorted(["ca", "cb", "cc"], key=lambda n: field(pos(n), "y"))
+    assert layer1_order == ["cb", "cc", "ca"]

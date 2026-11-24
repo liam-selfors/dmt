@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:5d0812af8c560802e1bc660731c42f8d77a2c46c61191f9dbab0b437a2037870
+# hotdocs-criterion: sha256:832af77f418cd967ae7f4aa8b96be8189c85a0cb7cefeb983fe83733239db0f0
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,14 +19,37 @@ def _load_manifest_types():
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    return load_module(str(path), "manifest_types")
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(path, "manifest_types")
 
 
-def _fk(name, ref):
+def _column(name):
     return {
         "name": name,
-        "columns": ["id"],
-        "ref_unique_id": ref,
+        "type": "bigint",
+        "nullable": False,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+
+
+def _fk(name, column, ref_unique_id):
+    return {
+        "name": name,
+        "columns": [column],
+        "ref_unique_id": ref_unique_id,
         "referenced_columns": ["id"],
         "on_delete": "no_action",
         "on_update": "no_action",
@@ -37,6 +60,9 @@ def _fk(name, ref):
 
 
 def _node(name, fks):
+    columns = [_column("id")]
+    for fk in fks:
+        columns.append(_column(fk["columns"][0]))
     return {
         "unique_id": "entity.s." + name,
         "resource_type": "entity",
@@ -50,21 +76,7 @@ def _node(name, fks):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [
-            {
-                "name": "id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
-        ],
+        "columns": columns,
         "primary_key": {"name": "pk_" + name, "columns": ["id"], "enforcement": "auto"},
         "unique_keys": [],
         "foreign_keys": fks,
@@ -82,11 +94,14 @@ def _manifest():
     nodes = {
         "entity.s.x": _node(
             "x",
-            [_fk("fk_x_y", "entity.s.y"), _fk("fk_x_z", "entity.s.z")],
+            [
+                _fk("fk_x_y", "y_id", "entity.s.y"),
+                _fk("fk_x_z", "z_id", "entity.s.z"),
+            ],
         ),
-        "entity.s.y": _node("y", [_fk("fk_y_x", "entity.s.x")]),
+        "entity.s.y": _node("y", [_fk("fk_y_x", "x_id", "entity.s.x")]),
         "entity.s.z": _node("z", []),
-        "entity.s.v": _node("v", [_fk("fk_v_v", "entity.s.v")]),
+        "entity.s.v": _node("v", [_fk("fk_v_v", "parent_id", "entity.s.v")]),
     }
     d = {
         "metadata": {
@@ -107,6 +122,4 @@ def _manifest():
 def test_ac_graph_004_cyclic_foreign_keys():
     m = _manifest()
     result = dependency_graph.cyclic_foreign_keys(m)
-    assert isinstance(result, list)
-    as_tuples = [tuple(item) for item in result]
-    assert as_tuples == [("entity.s.x", "fk_x_y"), ("entity.s.y", "fk_y_x")]
+    assert list(result) == [("entity.s.x", "fk_x_y"), ("entity.s.y", "fk_y_x")]

@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:ed674cc78ea534a8af6ba28a892b1bb3fe6f973a12e6e7ee93d77e66d75b46c4",
+  "spec_bundle_hash": "sha256:086821288158386ec96132384bfec502b7a6d243a21923fcaea933a8b2a98b73",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,10 +11,18 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 5,
+  "attempts": 7,
   "attempt_history": [
     {
       "number": 1,
+      "outcome": "verification_failed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
       "outcome": "passed",
       "retry_feedback": [],
       "error_category": null,
@@ -32,8 +40,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-23T14:03:47Z",
-  "verification_run_id": "dbt-importer-attempt-5",
+  "generated_at": "2026-11-24T03:32:23Z",
+  "verification_run_id": "dbt-importer-attempt-7",
   "verification_report": {
     "component_id": "comp-dbt-importer",
     "criteria": [
@@ -41,37 +49,19 @@
         "id": "AC-DBTI-001",
         "covers": "R-DBTI-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DBTI-002",
         "covers": "R-DBTI-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DBTI-003",
         "covers": "R-DBTI-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -125,7 +115,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

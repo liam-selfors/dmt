@@ -1,18 +1,13 @@
-# hotdocs-criterion: sha256:d4349630cc8ed250a5ef95002b7f25497acf3c54ca18fcc0e04d510b5d09d24d
+# hotdocs-criterion: sha256:c66ab5ac35a22d14b22b70a7b09276e383c09876edf7b55075f26a617e8c9d74
 import xml.etree.ElementTree as ET
 
 import erd_exporters
 
 
-SVG_NS = "{http://www.w3.org/2000/svg}"
-
-STYLE_LINE = (
-    "<style>rect{fill:#fff;stroke:#333}text{font:12px sans-serif}"
-    ".edge,.crowsfoot,.bar{fill:none;stroke:#555}</style>"
-)
+NS = "{http://www.w3.org/2000/svg}"
 
 
-def _column(name, type_, nullable, pk, fk, unique):
+def _col(name, type_, nullable=True, pk=False, fk=False, unique=False):
     return {
         "name": name,
         "type": type_,
@@ -25,9 +20,9 @@ def _column(name, type_, nullable, pk, fk, unique):
     }
 
 
-def _node(node_id, name, columns):
+def _node(name, columns):
     return {
-        "id": node_id,
+        "id": "entity.shop." + name,
         "name": name,
         "schema": "core",
         "database": None,
@@ -44,22 +39,20 @@ def _node(node_id, name, columns):
     }
 
 
-def _graph():
+def make_graph():
     customer = _node(
-        "entity.shop.customer",
         "customer",
         [
-            _column("id", "bigint", False, True, False, False),
-            _column("email", "string(320)", True, False, False, False),
+            _col("id", "bigint", nullable=False, pk=True),
+            _col("email", "string(320)", nullable=True),
         ],
     )
     orders = _node(
-        "entity.shop.orders",
         "orders",
         [
-            _column("id", "bigint", False, True, False, False),
-            _column("customer_id", "bigint", False, False, True, False),
-            _column("amount", "decimal(10,2)", True, False, False, False),
+            _col("id", "bigint", nullable=False, pk=True),
+            _col("customer_id", "bigint", nullable=False, fk=True),
+            _col("amount", "decimal(10,2)", nullable=True),
         ],
     )
     edge = {
@@ -95,34 +88,36 @@ LAYOUT = {
     "height": 100,
 }
 
+STYLE_LINE = (
+    "<style>rect{fill:#fff;stroke:#333}text{font:12px sans-serif}"
+    ".edge,.crowsfoot,.bar{fill:none;stroke:#555}</style>"
+)
 
-def _tag(el):
-    tag = el.tag
-    if tag.startswith("{"):
-        tag = tag.split("}", 1)[1]
-    return tag
+
+def _children(elem, tag):
+    return [c for c in elem if c.tag in (NS + tag, tag)]
+
+
+def _iter(elem, tag):
+    return [e for e in elem.iter() if e.tag in (NS + tag, tag)]
 
 
 def _node_group(root, node_id):
-    for el in root.iter():
-        if _tag(el) == "g" and el.get("class") == "node" and el.get("data-id") == node_id:
-            return el
-    raise AssertionError("no node group for " + node_id)
+    groups = [g for g in _iter(root, "g") if g.get("data-id") == node_id]
+    assert len(groups) == 1, node_id
+    return groups[0]
 
 
-def _children(group, name):
-    return [c for c in group if _tag(c) == name]
+def _texts(group):
+    return [(t.text, t.get("x"), t.get("y")) for t in _children(group, "text")]
 
 
-def _path(root, cls):
-    found = [el for el in root.iter() if _tag(el) == "path" and el.get("class") == cls]
-    assert len(found) == 1, (cls, len(found))
-    return found[0]
+def _paths_by_class(root, cls):
+    return [p for p in _iter(root, "path") if p.get("class") == cls]
 
 
 def test_ac_erdx_003_svg_layout():
-    out = erd_exporters.export(_graph(), "svg", layout=LAYOUT)
-
+    out = erd_exporters.export(make_graph(), "svg", layout=LAYOUT)
     assert isinstance(out, str)
     assert out.endswith("</svg>\n")
     root = ET.fromstring(out)
@@ -133,16 +128,12 @@ def test_ac_erdx_003_svg_layout():
     assert root.get("height") == "140"
     assert root.get("viewBox") == "0 0 640 140"
 
-    customer = _node_group(root, "entity.shop.customer")
-    rects = _children(customer, "rect")
+    cust = _node_group(root, "entity.shop.customer")
+    rects = _children(cust, "rect")
     assert len(rects) == 1
-    rect = rects[0]
-    assert rect.get("x") == "20"
-    assert rect.get("y") == "20"
-    assert rect.get("width") == "240"
-    assert rect.get("height") == "72"
-    texts = [(t.text, t.get("x"), t.get("y")) for t in _children(customer, "text")]
-    assert texts == [
+    r = rects[0]
+    assert (r.get("x"), r.get("y"), r.get("width"), r.get("height")) == ("20", "20", "240", "72")
+    assert _texts(cust) == [
         ("customer", "28", "40"),
         ("id bigint", "28", "62"),
         ("email string(320)", "28", "80"),
@@ -151,20 +142,21 @@ def test_ac_erdx_003_svg_layout():
     orders = _node_group(root, "entity.shop.orders")
     rects = _children(orders, "rect")
     assert len(rects) == 1
-    rect = rects[0]
-    assert rect.get("x") == "380"
-    assert rect.get("y") == "30"
-    assert rect.get("width") == "240"
-    assert rect.get("height") == "90"
-    otexts = _children(orders, "text")
-    assert otexts
-    last = otexts[-1]
-    assert last.text == "amount decimal(10,2)"
-    assert last.get("x") == "388"
-    assert last.get("y") == "108"
+    r = rects[0]
+    assert (r.get("x"), r.get("y"), r.get("width"), r.get("height")) == ("380", "30", "240", "90")
+    otexts = _texts(orders)
+    assert otexts, "orders node has no text"
+    assert otexts[-1] == ("amount decimal(10,2)", "388", "108")
 
-    assert _path(root, "edge").get("d") == "M 380 75 L 320 75 L 320 56 L 260 56"
-    assert _path(root, "crowsfoot").get("d") == (
-        "M 368 75 L 380 81 M 368 75 L 380 75 M 368 75 L 380 69"
-    )
-    assert _path(root, "bar").get("d") == "M 268 50 L 268 62"
+    edges = _paths_by_class(root, "edge")
+    assert len(edges) == 1
+    assert edges[0].get("data-id") == "entity.shop.orders|fk_orders_customer"
+    assert edges[0].get("d") == "M 380 75 L 320 75 L 320 56 L 260 56"
+
+    crows = _paths_by_class(root, "crowsfoot")
+    assert len(crows) == 1
+    assert crows[0].get("d") == "M 368 75 L 380 81 M 368 75 L 380 75 M 368 75 L 380 69"
+
+    bars = _paths_by_class(root, "bar")
+    assert len(bars) == 1
+    assert bars[0].get("d") == "M 268 50 L 268 62"

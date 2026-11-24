@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:5f01e5b4861e05f48364f9fcc7d4913569169afca77fedaae1f0cca203ad222a
+# hotdocs-criterion: sha256:057ad499aac914d8016c1f5bc113d4a9a8a276e014e08cbca08d77f2f0e86969
 import erd_exporters
 
 
@@ -15,16 +15,16 @@ def _column(name, type_, *, nullable=True, pk=False, fk=False, unique=False):
     }
 
 
-def _node(node_id, name, columns):
+def _node(name, columns):
     return {
-        "id": node_id,
+        "id": "entity.shop." + name,
         "name": name,
         "schema": "core",
         "database": None,
         "package": "shop",
         "resource_type": "entity",
         "relation_key": "core." + name,
-        "subject_area": None,
+        "subject_area": "sales",
         "tags": [],
         "owner": None,
         "description": "",
@@ -36,7 +36,6 @@ def _node(node_id, name, columns):
 
 def _graph():
     customer = _node(
-        "entity.shop.customer",
         "customer",
         [
             _column("id", "bigint", nullable=False, pk=True),
@@ -44,7 +43,6 @@ def _graph():
         ],
     )
     orders = _node(
-        "entity.shop.orders",
         "orders",
         [
             _column("id", "bigint", nullable=False, pk=True),
@@ -67,7 +65,7 @@ def _graph():
     return {
         "nodes": [customer, orders],
         "edges": [edge],
-        "subject_areas": [],
+        "subject_areas": ["sales"],
         "schemas": ["core"],
         "packages": ["shop"],
     }
