@@ -1,15 +1,15 @@
-# hotdocs-criterion: sha256:9ae9a804876685b4a2829e53c3eb85956dedd07a1fe3f7f92103e30a7f0aad34
+# hotdocs-criterion: sha256:6be0b58c57827133dd776bbbeb3d8f867e5aeb145dbbad581f2c13a14a8709fe
 import re
 import uuid
 
 import manifest_types
 
 
+GENERATED_AT_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-GENERATED_AT_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
 
 def _assert_uuid4(text):
@@ -24,11 +24,16 @@ def test_ac_man_006_new_metadata_twice():
     second = manifest_types.new_metadata()
 
     for meta in (first, second):
-        assert field(meta, "dmt_schema_version") == 1
+        schema_version = field(meta, "dmt_schema_version")
+        assert schema_version == 1
+        assert not isinstance(schema_version, bool)
+
         assert field(meta, "dmt_version") == "0.1.0"
+
         generated_at = field(meta, "generated_at")
         assert isinstance(generated_at, str)
         assert GENERATED_AT_RE.match(generated_at), generated_at
+
         _assert_uuid4(field(meta, "invocation_id"))
 
     assert field(first, "invocation_id") != field(second, "invocation_id")

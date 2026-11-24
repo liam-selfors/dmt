@@ -1,12 +1,13 @@
-"""dmt logging: text or JSON-lines log events with secret redaction."""
+"""dmt logging: text or JSON log events with secret redaction."""
 
-import datetime
 import json
 import os
 import sys
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 
-_LEVELS = {"debug": 10, "info": 20, "warn": 30, "error": 40}
+_LEVELS = {"debug": 0, "info": 1, "warn": 2, "error": 3}
 _FORMATS = ("text", "json")
 _SENSITIVE_KEYS = frozenset(
     {
@@ -26,8 +27,8 @@ _level = "info"
 _stream = None
 _log_path = None
 _secrets = set()
-_secrets_ordered = []
-_invocation_id = None
+_ordered_secrets = ()
+_invocation_id = str(uuid.uuid4())
 
 
 def configure(*, fmt=None, level="info", stream=None, log_path=None):
@@ -46,35 +47,32 @@ def configure(*, fmt=None, level="info", stream=None, log_path=None):
 
 
 def register_secret(value):
-    global _secrets_ordered
+    global _ordered_secrets
     if len(value) < 4:
         return
     _secrets.add(value)
-    _secrets_ordered = sorted(_secrets, key=len, reverse=True)
+    _ordered_secrets = tuple(sorted(_secrets, key=len, reverse=True))
 
 
 def redact(text):
-    for secret in _secrets_ordered:
+    for secret in _ordered_secrets:
         text = text.replace(secret, _MASK)
     return text
 
 
 def invocation_id():
-    global _invocation_id
-    if _invocation_id is None:
-        _invocation_id = str(uuid.uuid4())
     return _invocation_id
 
 
 def reset():
-    global _fmt, _level, _stream, _log_path, _secrets, _secrets_ordered, _invocation_id
+    global _fmt, _level, _stream, _log_path, _secrets, _ordered_secrets, _invocation_id
     _fmt = "text"
     _level = "info"
     _stream = None
     _log_path = None
     _secrets = set()
-    _secrets_ordered = []
-    _invocation_id = None
+    _ordered_secrets = ()
+    _invocation_id = str(uuid.uuid4())
 
 
 def _mask_sensitive(value):
@@ -86,18 +84,34 @@ def _mask_sensitive(value):
     return value
 
 
+def _clean(value):
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {k: _clean(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_clean(v) for v in value]
+    return value
+
+
 def _json_line(now, level, event, msg, fields):
-    ts = now.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (now.microsecond // 1000)
     record = {
-        "ts": ts,
+        "ts": now.strftime("%Y-%m-%dT%H:%M:%S.")
+        + "%03dZ" % (now.microsecond // 1000),
         "level": level,
         "event": event,
         "msg": msg,
-        "invocation_id": invocation_id(),
+        "invocation_id": _invocation_id,
     }
     for name, value in fields.items():
-        record[name] = _MASK if name.lower() in _SENSITIVE_KEYS else _mask_sensitive(value)
-    return redact(json.dumps(record, default=str, ensure_ascii=False))
+        if name.lower() in _SENSITIVE_KEYS:
+            record[name] = _MASK
+        else:
+            record[name] = _mask_sensitive(value)
+    line = json.dumps(
+        _clean(record), ensure_ascii=False, default=lambda o: redact(str(o))
+    )
+    return redact(line)
 
 
 def _text_line(now, level, msg):
@@ -112,27 +126,24 @@ def _write_stream(now, level, event, msg, fields):
     else:
         line = _text_line(now, level, msg)
     stream.write(line + "\n")
+    stream.flush()
 
 
 def log(level, event, msg, **fields):
-    try:
-        now = datetime.datetime.now(datetime.timezone.utc)
-        if _LEVELS[level] >= _LEVELS[_level]:
-            _write_stream(now, level, event, msg, fields)
-        if _log_path is not None:
-            try:
-                parent = os.path.dirname(_log_path)
-                if parent:
-                    os.makedirs(parent, exist_ok=True)
-                with open(_log_path, "a", encoding="utf-8") as fh:
-                    fh.write(_json_line(now, level, event, msg, fields) + "\n")
-            except Exception as exc:
-                _write_stream(
-                    datetime.datetime.now(datetime.timezone.utc),
-                    "warn",
-                    "log.file_error",
-                    "failed to write log file %s: %s" % (_log_path, exc),
-                    {},
-                )
-    except Exception:
-        pass
+    now = datetime.now(timezone.utc)
+    if _LEVELS[level] >= _LEVELS[_level]:
+        _write_stream(now, level, event, msg, fields)
+    if _log_path is not None:
+        try:
+            path = Path(_log_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(_json_line(now, level, event, msg, fields) + "\n")
+        except OSError as exc:
+            _write_stream(
+                datetime.now(timezone.utc),
+                "warn",
+                "log.file_sink.failed",
+                "could not write log file %s: %s" % (_log_path, exc),
+                {},
+            )

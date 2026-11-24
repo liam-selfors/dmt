@@ -1,9 +1,22 @@
-# hotdocs-criterion: sha256:af3eba7e1830a82308b07e8944b05b919d2fe054f3421d42b632690b908d3e30
+# hotdocs-criterion: sha256:9338921c2ec32ca24c001eaae098d8f1d73bc590064567e1844fcef8a2c39406
 import erd_layout
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def make_column(name, pk=False, fk=False, unique=False):
+    return {
+        "name": name,
+        "type": "bigint",
+        "nullable": not pk,
+        "pk": pk,
+        "fk": fk,
+        "unique": unique,
+        "description": "",
+        "classification": None,
+    }
 
 
 def make_node(node_id, columns):
@@ -25,19 +38,6 @@ def make_node(node_id, columns):
     }
 
 
-def make_column(name, pk=False, fk=False, unique=False):
-    return {
-        "name": name,
-        "type": "bigint",
-        "nullable": not pk,
-        "pk": pk,
-        "fk": fk,
-        "unique": unique,
-        "description": "",
-        "classification": None,
-    }
-
-
 def make_edge(edge_id, source, target, column):
     return {
         "id": edge_id,
@@ -55,12 +55,15 @@ def make_edge(edge_id, source, target, column):
 
 def build_graph():
     nodes = [
-        make_node("c1", [
-            make_column("id", pk=True),
-            make_column("p1_id", fk=True),
-            make_column("p2_id", fk=True),
-            make_column("note"),
-        ]),
+        make_node(
+            "c1",
+            [
+                make_column("id", pk=True),
+                make_column("p1_id", fk=True),
+                make_column("p2_id", fk=True),
+                make_column("note"),
+            ],
+        ),
         make_node("p1", [make_column("id", pk=True), make_column("label")]),
         make_node("p2", [make_column("id", pk=True), make_column("label")]),
     ]
@@ -77,16 +80,17 @@ def build_graph():
     }
 
 
-def normalize_route(route):
+def as_points(route):
     return [[int(p[0]), int(p[1])] for p in route]
 
 
-def test_ac_lay_008_tb_layout_column_mode_none():
-    result = erd_layout.layout(build_graph(), direction="TB", column_mode="none")
+def test_ac_lay_008_tb_column_mode_none():
+    graph = build_graph()
+    result = erd_layout.layout(graph, direction="TB", column_mode="none")
 
     positions = field(result, "positions")
-    expected = {"p1": (0, 0), "p2": (280, 0), "c1": (140, 156)}
-    for node_id, (x, y) in expected.items():
+    expected_xy = {"p1": (0, 0), "p2": (280, 0), "c1": (140, 156)}
+    for node_id, (x, y) in expected_xy.items():
         pos = positions[node_id]
         assert (field(pos, "x"), field(pos, "y")) == (x, y), node_id
         assert field(pos, "w") == 240
@@ -96,5 +100,5 @@ def test_ac_lay_008_tb_layout_column_mode_none():
     assert field(result, "height") == 192
 
     routes = field(result, "routes")
-    assert normalize_route(routes["e1"]) == [[260, 156], [260, 96], [120, 96], [120, 36]]
-    assert normalize_route(routes["e2"]) == [[260, 156], [260, 96], [400, 96], [400, 36]]
+    assert as_points(routes["e1"]) == [[260, 156], [260, 96], [120, 96], [120, 36]]
+    assert as_points(routes["e2"]) == [[260, 156], [260, 96], [400, 96], [400, 36]]

@@ -1,5 +1,5 @@
-# hotdocs-criterion: sha256:8d7ef2069bb9e6317dd7556279abdf6cdfee942e43c7c3836e1650201d8ef3d1
-import erd_viewer_interact  # noqa: F401
+# hotdocs-criterion: sha256:da3bd8cbc8448be1a84290141b2da7d2e96258cdfc5a8e4dcdf7326402c73bf5
+import erd_viewer_interact
 
 import pytest
 
@@ -33,19 +33,19 @@ def make_node(node_id, name, schema="core", package="shop", description="", colu
         "tags": [],
         "owner": None,
         "description": description,
-        "columns": columns if columns is not None else [],
+        "columns": list(columns or []),
         "change": None,
-        "dbt": {"sources": [], "models": models if models is not None else []},
+        "dbt": {"sources": [], "models": list(models or [])},
     }
 
 
-def make_edge(source, target, name, columns, mode):
+def make_edge(source, target, name, mode):
     return {
         "id": source + "|" + name,
         "source": source,
         "target": target,
         "name": name,
-        "columns": columns,
+        "columns": ["x"],
         "referenced_columns": ["id"],
         "cardinality": "many_to_one",
         "optional": False,
@@ -66,7 +66,12 @@ def make_graph(nodes, edges):
     }
 
 
-def orders_graph():
+@pytest.fixture
+def run(asset_runner):
+    return asset_runner(ASSET)
+
+
+def test_detail_html_exact(run):
     orders = make_node(
         "entity.shop.orders",
         "orders",
@@ -86,40 +91,37 @@ def orders_graph():
     line = make_node(
         "entity.shop.line",
         "line",
-        columns=[
-            make_column("id", "bigint", False, pk=True),
-            make_column("order_id", "bigint", False, fk=True),
-        ],
+        columns=[make_column("order_id", "bigint", False, fk=True)],
     )
     edges = [
-        make_edge("entity.shop.orders", "entity.shop.customer", "fk_orders_customer", ["customer_id"], "test"),
-        make_edge("entity.shop.line", "entity.shop.orders", "fk_line_orders", ["order_id"], None),
+        make_edge("entity.shop.orders", "entity.shop.customer", "fk_orders_customer", "test"),
+        make_edge("entity.shop.line", "entity.shop.orders", "fk_line_orders", None),
     ]
-    return orders, make_graph([orders, customer, line], edges)
+    graph = make_graph([orders, customer, line], edges)
 
+    result = run("detailHtml", [orders, graph])
 
-def test_detail_html_full_node(asset_runner):
-    run = asset_runner(ASSET)
-    orders, graph = orders_graph()
     expected = (
         "<h2>orders</h2><p class=\"dmt-sub\">core · shop</p>"
         "<table class=\"dmt-cols\"><tr><th>column</th><th>type</th><th>nullable</th>"
         "<th>keys</th><th>classification</th></tr>"
         "<tr><td>id</td><td>bigint</td><td>no</td><td>PK</td><td></td></tr>"
         "<tr><td>customer_id</td><td>bigint</td><td>no</td><td>FK</td><td></td></tr>"
-        "<tr><td>note</td><td>text</td><td>yes</td><td></td><td>pii</td></tr></table>"
+        "<tr><td>note</td><td>text</td><td>yes</td><td></td><td>pii</td></tr>"
+        "</table>"
         "<h3>References</h3><ul><li>fk_orders_customer → customer (test)</li></ul>"
         "<h3>Referenced by</h3><ul><li>fk_line_orders ← line (-)</li></ul>"
         "<h3>dbt</h3><ul><li>stg_orders</li></ul>"
     )
-    assert run("detailHtml", [orders, graph]) == expected
+    assert result == expected
 
 
-def test_detail_html_escapes_and_omits_empty_sections(asset_runner):
-    run = asset_runner(ASSET)
+def test_detail_html_escapes_and_omits_empty_sections(run):
     node = make_node("entity.shop.script", "<script>", description="a & b", columns=[], models=[])
     graph = make_graph([node], [])
+
     result = run("detailHtml", [node, graph])
+
     assert isinstance(result, str)
     assert "<h2>&lt;script&gt;</h2>" in result
     assert "<p>a &amp; b</p>" in result
@@ -127,17 +129,18 @@ def test_detail_html_escapes_and_omits_empty_sections(asset_runner):
     assert "<h3>" not in result
 
 
-def test_results_html(asset_runner):
-    run = asset_runner(ASSET)
-    c = make_node("c", "cust<")
-    o = make_node("o", "orders")
-    g = make_graph([c, o], [])
+def test_results_html_exact(run):
+    c = make_node("c", "cust<", columns=[make_column("c_id", "bigint", False)])
+    o = make_node("o", "orders", columns=[make_column("c_id", "bigint", False)])
+    graph = make_graph([c, o], [])
     hits = [
         {"id": "c", "score": 100, "match": "name", "column": None},
         {"id": "o", "score": 40, "match": "column", "column": "c_id"},
     ]
-    expected = (
+
+    result = run("resultsHtml", [hits, graph])
+
+    assert result == (
         "<li class=\"dmt-result\" data-id=\"c\">cust&lt;</li>"
         "<li class=\"dmt-result\" data-id=\"o\">orders <small>c_id</small></li>"
     )
-    assert run("resultsHtml", [hits, g]) == expected

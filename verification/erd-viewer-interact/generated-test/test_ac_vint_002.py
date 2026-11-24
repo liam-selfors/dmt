@@ -1,16 +1,16 @@
-# hotdocs-criterion: sha256:5f0320286ccdf66509fc1e10fa9c6c3d1d1a4f47da9a7d39501d8241a71d3e27
+# hotdocs-criterion: sha256:900e2adced2b590492ecf78c7f048124890b64f88644c80e8e30e60776e0d168
 import erd_viewer_interact
 
 
-def make_node(node_id, schema):
+def make_node(name, schema):
     return {
-        "id": node_id,
-        "name": node_id,
+        "id": name,
+        "name": name,
         "schema": schema,
         "database": None,
         "package": "shop",
         "resource_type": "entity",
-        "relation_key": schema + "." + node_id,
+        "relation_key": schema + "." + name,
         "subject_area": None,
         "tags": [],
         "owner": None,
@@ -71,7 +71,6 @@ def make_graph():
 
 
 def test_ac_vint_002_neighborhood_and_shortest_path(asset_runner):
-    assert erd_viewer_interact is not None
     run = asset_runner("static/explorer.js")
     graph = make_graph()
 

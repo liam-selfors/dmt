@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8a9c75e934739f5996643b45cf7b847b40edea2142658f221af51944084941ce
+# hotdocs-criterion: sha256:362e13cf163fb8ba47bfd11b63d62857c0c112c49ac25c76d4a0a60dea98e2fa
 import importlib.util
 import sys
 from pathlib import Path
@@ -23,14 +23,35 @@ def _load_manifest_types():
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_="bigint", nullable=False):
+def _fk(name, column, ref, ref_column):
     return {
         "name": name,
-        "type": type_,
-        "nullable": nullable,
+        "columns": [column],
+        "ref_unique_id": ref,
+        "referenced_columns": [ref_column],
+        "on_delete": "no_action",
+        "on_update": "no_action",
+        "cardinality": "many_to_one",
+        "optional": False,
+        "enforcement": "auto",
+    }
+
+
+def _column(name):
+    return {
+        "name": name,
+        "type": "bigint",
+        "nullable": False,
         "default": None,
         "identity": False,
         "description": "",
@@ -42,21 +63,7 @@ def _column(name, type_="bigint", nullable=False):
     }
 
 
-def _fk(name, columns, ref_unique_id, referenced_columns):
-    return {
-        "name": name,
-        "columns": list(columns),
-        "ref_unique_id": ref_unique_id,
-        "referenced_columns": list(referenced_columns),
-        "on_delete": "no_action",
-        "on_update": "no_action",
-        "cardinality": "many_to_one",
-        "optional": False,
-        "enforcement": "auto",
-    }
-
-
-def _node(name, columns, pk_columns, foreign_keys):
+def _node(name, columns, foreign_keys):
     return {
         "unique_id": "entity.s." + name,
         "resource_type": "entity",
@@ -70,10 +77,10 @@ def _node(name, columns, pk_columns, foreign_keys):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": columns,
+        "columns": [_column(c) for c in columns],
         "primary_key": {
             "name": "pk_" + name,
-            "columns": list(pk_columns),
+            "columns": [columns[0]],
             "enforcement": "auto",
         },
         "unique_keys": [],
@@ -89,48 +96,19 @@ def _node(name, columns, pk_columns, foreign_keys):
 
 def _build_manifest():
     mt = _load_manifest_types()
-    customer = _node(
-        "customer",
-        [_column("customer_id")],
-        ["customer_id"],
-        [],
-    )
-    product = _node(
-        "product",
-        [_column("product_id")],
-        ["product_id"],
-        [],
-    )
     orders = _node(
         "orders",
+        ["order_id", "billing_customer_id", "shipping_customer_id", "product_id"],
         [
-            _column("order_id"),
-            _column("customer_id"),
-            _column("billing_customer_id"),
-            _column("product_id"),
-        ],
-        ["order_id"],
-        [
-            _fk(
-                "fk_orders_customer",
-                ["customer_id"],
-                "entity.s.customer",
-                ["customer_id"],
-            ),
-            _fk(
-                "fk_orders_billing_customer",
-                ["billing_customer_id"],
-                "entity.s.customer",
-                ["customer_id"],
-            ),
-            _fk(
-                "fk_orders_product",
-                ["product_id"],
-                "entity.s.product",
-                ["product_id"],
-            ),
+            _fk("fk_orders_billing_customer", "billing_customer_id",
+                "entity.s.customer", "customer_id"),
+            _fk("fk_orders_shipping_customer", "shipping_customer_id",
+                "entity.s.customer", "customer_id"),
+            _fk("fk_orders_product", "product_id", "entity.s.product", "product_id"),
         ],
     )
+    customer = _node("customer", ["customer_id"], [])
+    product = _node("product", ["product_id"], [])
     d = {
         "metadata": {
             "dmt_schema_version": 1,

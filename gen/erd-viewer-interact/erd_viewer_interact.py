@@ -1,4 +1,4 @@
-"""ERD viewer interaction: the browser-side explorer asset ``static/explorer.js``."""
+"""Browser-side ERD exploration asset (``static/explorer.js``)."""
 
 from pathlib import Path
 

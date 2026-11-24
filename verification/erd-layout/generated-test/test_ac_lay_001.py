@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:7bb240b25a5fc76dac7c30eabd1898fc23897b108243fdb077bd7c29e32d2667
+# hotdocs-criterion: sha256:0403e3cdc6ff0c4e944d0abc407e112afa51e3aec17bedf8ac2c1cd9ddf68edb
 import erd_layout
 
 
@@ -39,7 +39,7 @@ def _node():
     }
 
 
-def test_ac_lay_001_node_size_per_column_mode():
+def test_ac_lay_001_node_size_by_column_mode():
     node = _node()
 
     size_all = erd_layout.node_size(node, "all")
@@ -49,12 +49,3 @@ def test_ac_lay_001_node_size_per_column_mode():
     assert tuple(size_all) == (240, 108)
     assert tuple(size_keys) == (240, 90)
     assert tuple(size_none) == (240, 36)
-
-
-def test_ac_lay_001_node_size_does_not_mutate_node():
-    node = _node()
-    before = repr(node)
-    erd_layout.node_size(node, "all")
-    erd_layout.node_size(node, "keys")
-    erd_layout.node_size(node, "none")
-    assert repr(node) == before

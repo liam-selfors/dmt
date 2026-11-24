@@ -1,21 +1,31 @@
-# hotdocs-criterion: sha256:7df0553890ce6c5e18e69c167f7121d35428562d6cbb3d823f3f2cbe8cb8ed49
+# hotdocs-criterion: sha256:87bc61a86d1e16b6c439a7711be616bac607009e2290d1011fb6ccf915d4e321
+import os
+from pathlib import Path
+
 import dmt_cli
 
 
-def test_ac_cli_003_missing_component_returns_3_and_reports_cannot_load(tmp_path, monkeypatch, capsys):
-    # A tool root that has a gen directory but no gen/docs-task.
-    root = tmp_path / "tool"
+def test_ac_cli_003_missing_component_reports_cannot_load(tmp_path, capsys):
+    root = tmp_path / "toolroot"
     (root / "gen").mkdir(parents=True)
     assert not (root / "gen" / "docs-task").exists()
 
-    # Run from an empty working directory so no repo-root copy of
-    # gen/docs-task can be found either.
-    workdir = tmp_path / "work"
-    workdir.mkdir()
-    monkeypatch.chdir(workdir)
-
-    code = dmt_cli.main(["docs", "generate"], tool_root=str(root))
+    rc = dmt_cli.main(["docs", "generate"], tool_root=str(root))
 
     captured = capsys.readouterr()
-    assert code == 3
-    assert "dmt: cannot load docs-task" in captured.err
+    assert rc == 3
+    prefix = "dmt: cannot load docs-task: no module docs_task in "
+    assert prefix in captured.err
+
+    candidates = {
+        str(root / "gen" / "docs-task"),
+        os.path.join(str(root), "gen", "docs-task"),
+        str(Path(os.path.realpath(str(root))) / "gen" / "docs-task"),
+        str(root.resolve() / "gen" / "docs-task"),
+    }
+    after = captured.err.split(prefix, 1)[1]
+    first_line = after.splitlines()[0] if after.splitlines() else after
+    stripped = first_line.strip().rstrip("/").rstrip(os.sep)
+    assert any(
+        stripped == c or stripped == c.rstrip("/") for c in candidates
+    ), "unexpected path in stderr: " + repr(first_line) + " expected one of " + repr(sorted(candidates))

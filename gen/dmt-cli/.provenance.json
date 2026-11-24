@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:15b9cfb15e8c6fc5690feaadf3def509643f7eb4e65b560ab15dbc8210c1db75",
+  "spec_bundle_hash": "sha256:a9d21c3b32a2646d7adaefc694678755d047e70fa88cc1d4c795f95917860258",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 5,
+  "attempts": 9,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-23T14:04:56Z",
-  "verification_run_id": "dmt-cli-attempt-5",
+  "generated_at": "2026-11-24T03:36:28Z",
+  "verification_run_id": "dmt-cli-attempt-9",
   "verification_report": {
     "component_id": "comp-dmt-cli",
     "criteria": [
@@ -41,17 +41,17 @@
         "id": "AC-CLI-001",
         "covers": "R-CLI-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CLI-002",
         "covers": "R-CLI-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CLI-003",
+        "covers": "R-CLI-003",
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
@@ -62,8 +62,8 @@
         }
       },
       {
-        "id": "AC-CLI-003",
-        "covers": "R-CLI-003",
+        "id": "AC-CLI-004",
+        "covers": "R-CLI-001",
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
@@ -80,7 +80,7 @@
       "R-CLI-003": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8421052631578947,
+    "mutation_score": 1.0,
     "mutation_error": null,
     "assets": [
       {
@@ -125,7 +125,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

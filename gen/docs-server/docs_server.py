@@ -1,57 +1,58 @@
 """Docs Server: a static, read-only HTTP server for a generated docs directory."""
 
-import http.server
 import mimetypes
 import os
-import urllib.parse
 import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlsplit
+
+_ALLOW = "GET, HEAD"
 
 
 def _content_type(path):
-    lower = path.lower()
-    if lower.endswith(".html"):
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".html":
         return "text/html; charset=utf-8"
-    if lower.endswith(".json"):
+    if ext == ".json":
         return "application/json"
-    guessed, _ = mimetypes.guess_type(path)
+    guessed = mimetypes.guess_type(path)[0]
     return guessed or "application/octet-stream"
 
 
 def _make_handler(root):
-    class _DocsHandler(http.server.BaseHTTPRequestHandler):
+    class _DocsHandler(BaseHTTPRequestHandler):
         def _resolve(self):
-            raw_path = urllib.parse.urlsplit(self.path).path
-            path = urllib.parse.unquote(raw_path)
-            if path == "/":
+            url_path = unquote(urlsplit(self.path).path)
+            if url_path == "/":
                 return os.path.join(root, "index.html")
-            candidate = os.path.realpath(os.path.join(root, path.lstrip("/")))
-            if os.path.commonpath([root, candidate]) != root:
+            target = os.path.realpath(os.path.join(root, url_path.lstrip("/")))
+            if os.path.commonpath([root, target]) != root:
                 return None
-            if not os.path.isfile(candidate):
+            if not os.path.isfile(target):
                 return None
-            return candidate
+            return target
 
-        def _send_empty(self, status, allow=False):
-            self.send_response(status)
-            if allow:
-                self.send_header("Allow", "GET, HEAD")
+        def _send_empty(self, code, allow):
+            self.send_response(code)
             self.send_header("Content-Length", "0")
             self.send_header("Cache-Control", "no-store")
+            if allow:
+                self.send_header("Allow", _ALLOW)
             self.end_headers()
 
-        def _serve(self, send_body):
+        def _serve(self, with_body):
             target = self._resolve()
             if target is None:
-                self._send_empty(404)
+                self._send_empty(404, False)
                 return
-            with open(target, "rb") as handle:
-                data = handle.read()
+            with open(target, "rb") as fh:
+                data = fh.read()
             self.send_response(200)
             self.send_header("Content-Type", _content_type(target))
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            if send_body:
+            if with_body:
                 self.wfile.write(data)
 
         def do_GET(self):
@@ -61,7 +62,7 @@ def _make_handler(root):
             self._serve(False)
 
         def _method_not_allowed(self):
-            self._send_empty(405, allow=True)
+            self._send_empty(405, True)
 
         def __getattr__(self, name):
             if name.startswith("do_"):
@@ -73,9 +74,10 @@ def _make_handler(root):
 
 def make_server(directory, *, host="127.0.0.1", port=8080):
     root = os.path.realpath(directory)
-    if not os.path.isfile(os.path.join(root, "index.html")):
-        raise FileNotFoundError(os.path.join(directory, "index.html"))
-    return http.server.ThreadingHTTPServer((host, port), _make_handler(root))
+    index = os.path.join(root, "index.html")
+    if not os.path.isfile(index):
+        raise FileNotFoundError(index)
+    return ThreadingHTTPServer((host, port), _make_handler(root))
 
 
 def run(directory, *, host="127.0.0.1", port=8080, open_browser=False):
@@ -86,8 +88,9 @@ def run(directory, *, host="127.0.0.1", port=8080, open_browser=False):
         print(f"Serving docs at {url}", flush=True)
         if open_browser:
             webbrowser.open(url)
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
     finally:
         server.server_close()

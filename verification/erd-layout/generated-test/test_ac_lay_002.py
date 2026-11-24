@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:70e76e5314f8a453218bd99291b13a43484b8781272c6f2a56cebf99d9b438bc
+# hotdocs-criterion: sha256:2fe265e7b655e4582288c7823b0036a7ef60ecfd1409fb2fa0118961caa4ab0d
 import erd_layout
 
 
@@ -6,7 +6,23 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _node(name):
+def _column(name, pk=False, fk=False):
+    return {
+        "name": name,
+        "type": "bigint",
+        "nullable": not pk,
+        "pk": pk,
+        "fk": fk,
+        "unique": False,
+        "description": "",
+        "classification": None,
+    }
+
+
+def _node(name, fk_columns):
+    columns = [_column("id", pk=True)]
+    for col in fk_columns:
+        columns.append(_column(col, fk=True))
     return {
         "id": "entity.shop." + name,
         "name": name,
@@ -19,14 +35,7 @@ def _node(name):
         "tags": [],
         "owner": None,
         "description": "",
-        "columns": [
-            {"name": "id", "type": "bigint", "nullable": False,
-             "pk": True, "fk": False, "unique": False,
-             "description": "", "classification": None},
-            {"name": "ref_id", "type": "bigint", "nullable": True,
-             "pk": False, "fk": True, "unique": False,
-             "description": "", "classification": None},
-        ],
+        "columns": columns,
         "change": None,
         "dbt": {"sources": [], "models": []},
     }
@@ -39,27 +48,32 @@ def _edge(source, target):
         "source": "entity.shop." + source,
         "target": "entity.shop." + target,
         "name": name,
-        "columns": ["ref_id"],
+        "columns": [target + "_id"],
         "referenced_columns": ["id"],
         "cardinality": "many_to_one",
-        "optional": True,
+        "optional": False,
         "mode": None,
         "change": None,
     }
 
 
-def _graph():
-    names = ["a", "b", "c", "d", "x", "y"]
-    nodes = sorted([_node(n) for n in names], key=lambda n: n["id"])
-    edges = [
-        _edge("a", "b"),
-        _edge("b", "c"),
-        _edge("d", "c"),
-        _edge("x", "y"),
-        _edge("y", "x"),
-        _edge("x", "c"),
+def _build_graph():
+    references = [
+        ("a", "b"),
+        ("b", "c"),
+        ("d", "c"),
+        ("x", "y"),
+        ("y", "x"),
+        ("x", "c"),
     ]
-    edges = sorted(edges, key=lambda e: e["id"])
+    fk_cols = {}
+    for src, tgt in references:
+        fk_cols.setdefault(src, []).append(tgt + "_id")
+    names = ["a", "b", "c", "d", "x", "y"]
+    nodes = [_node(n, fk_cols.get(n, [])) for n in names]
+    nodes.sort(key=lambda n: n["id"])
+    edges = [_edge(s, t) for s, t in references]
+    edges.sort(key=lambda e: e["id"])
     return {
         "nodes": nodes,
         "edges": edges,
@@ -70,15 +84,21 @@ def _graph():
 
 
 def test_ac_lay_002_layers_per_strongly_connected_component():
-    result = erd_layout.layout(_graph())
+    graph = _build_graph()
+    result = erd_layout.layout(graph)
     positions = field(result, "positions")
 
-    def layer(name):
-        return field(positions["entity.shop." + name], "layer")
+    def layer_of(name):
+        key = "entity.shop." + name
+        if isinstance(positions, dict):
+            pos = positions[key]
+        else:
+            pos = getattr(positions, key)
+        return field(pos, "layer")
 
-    assert layer("c") == 0
-    assert layer("b") == 1
-    assert layer("d") == 1
-    assert layer("a") == 2
-    assert layer("x") == 1
-    assert layer("y") == 1
+    assert layer_of("c") == 0
+    assert layer_of("b") == 1
+    assert layer_of("d") == 1
+    assert layer_of("a") == 2
+    assert layer_of("x") == 1
+    assert layer_of("y") == 1

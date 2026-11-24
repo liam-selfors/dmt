@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:67b41e32e7ac6d8eac94765a5583b38d16064b5a4a98b9144cd31517a4b5e348
+# hotdocs-criterion: sha256:5152bb87ea33cc37380f2d8fda7a703ba7f579e20ca49972f45b36d054d1fe12
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -18,11 +19,16 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_manifest_types():
+def _manifest_types():
     gen = next(p for p in Path(erd_graph.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
     return load_module(str(path), "manifest_types")
 
 
@@ -52,7 +58,7 @@ def _node(name, columns, primary_key, foreign_keys):
         "schema": "core",
         "source_name": None,
         "description": "",
-        "subject_area": None,
+        "subject_area": "sales",
         "tags": [],
         "owner": None,
         "meta": {},
@@ -69,8 +75,7 @@ def _node(name, columns, primary_key, foreign_keys):
     }
 
 
-def _manifest():
-    mt = _load_manifest_types()
+def _build_manifest(mt):
     customer = _node(
         "customer",
         [_column("id", "bigint", False)],
@@ -96,12 +101,7 @@ def _manifest():
         ],
     )
     d = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
-        },
+        "metadata": mt.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
@@ -114,40 +114,38 @@ def _manifest():
     return mt.manifest_from_dict(d)
 
 
-def _find_node(graph, unique_id):
-    for n in field(graph, "nodes"):
-        if field(n, "id") == unique_id:
+def _find_node(nodes, relation_key):
+    for n in nodes:
+        if field(n, "relation_key") == relation_key:
             return n
-    raise AssertionError("node not found: " + unique_id)
+    raise AssertionError("no node with relation_key " + repr(relation_key))
 
 
-def test_ac_erdg_003_dbt_links_applied_per_relation_key():
-    manifest = _manifest()
+def _as_plain(dbt):
+    return {
+        "sources": list(field(dbt, "sources")),
+        "models": list(field(dbt, "models")),
+    }
+
+
+def test_ac_erdg_003_dbt_taken_from_dbt_links():
+    mt = _manifest_types()
+    manifest = _build_manifest(mt)
     dbt_links = {
         "core.customer": {
             "sources": ["source.a.core.customer"],
             "models": ["model.a.stg"],
         }
     }
+
     graph = erd_graph.build_graph(manifest, dbt_links=dbt_links)
 
-    customer = _find_node(graph, "entity.shop.customer")
-    orders = _find_node(graph, "entity.shop.orders")
+    nodes = list(field(graph, "nodes"))
+    customer = _find_node(nodes, "core.customer")
+    orders = _find_node(nodes, "core.orders")
 
-    assert field(customer, "relation_key") == "core.customer"
-    assert field(orders, "relation_key") == "core.orders"
-
-    cdbt = field(customer, "dbt")
-    assert list(field(cdbt, "sources")) == ["source.a.core.customer"]
-    assert list(field(cdbt, "models")) == ["model.a.stg"]
-    if isinstance(cdbt, dict):
-        assert cdbt == {
-            "sources": ["source.a.core.customer"],
-            "models": ["model.a.stg"],
-        }
-
-    odbt = field(orders, "dbt")
-    assert list(field(odbt, "sources")) == []
-    assert list(field(odbt, "models")) == []
-    if isinstance(odbt, dict):
-        assert odbt == {"sources": [], "models": []}
+    assert _as_plain(field(customer, "dbt")) == {
+        "sources": ["source.a.core.customer"],
+        "models": ["model.a.stg"],
+    }
+    assert _as_plain(field(orders, "dbt")) == {"sources": [], "models": []}

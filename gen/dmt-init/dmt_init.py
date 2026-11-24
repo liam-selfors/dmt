@@ -4,7 +4,12 @@ import os
 import re
 import sys
 
+USAGE = "usage: dmt init NAME [--adapter TYPE] [--dir DIR]"
+
+_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
 ADAPTER_KEYS = {
+    "duckdb": [],
     "postgres": ["host", "port", "user", "password", "dbname", "sslmode"],
     "redshift": ["host", "port", "user", "password", "dbname"],
     "snowflake": ["account", "user", "password", "role", "warehouse", "database"],
@@ -14,14 +19,19 @@ ADAPTER_KEYS = {
     "synapse": ["server", "port", "database", "user", "password", "driver"],
     "fabric": ["server", "port", "database", "user", "password", "driver"],
     "oracle": ["user", "password", "dsn"],
-    "duckdb": [],
 }
 
-SECRET_KEYS = ("password", "token", "client_secret", "private_key_passphrase")
+SECRET_KEYS = {"password", "token", "client_secret", "private_key_passphrase"}
 
-NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+FILES = [
+    ".gitignore",
+    "README.md",
+    "dmt_project.yml",
+    "models/example.yml",
+    "profiles.yml",
+]
 
-USAGE = "usage: dmt init NAME [--adapter TYPE] [--dir DIR]"
+_VALUE_FLAGS = {"--adapter": "adapter", "--dir": "dir"}
 
 
 def _project_yml(name):
@@ -34,42 +44,38 @@ def _project_yml(name):
     ) % (name, name)
 
 
-EXAMPLE_YML = """version: 1
-entities:
-  - name: customer
-    description: A customer who places orders.
-    columns:
-      - name: id
-        type: bigint
-        primary_key: true
-        description: Surrogate key of the customer.
-      - name: email
-        type: string(320)
-        nullable: false
-        unique: true
-        description: Email address of the customer.
-      - name: created_at
-        type: timestamp_tz
-        default: current_timestamp
-        description: When the customer was created.
-  - name: orders
-    description: An order placed by a customer.
-    columns:
-      - name: id
-        type: bigint
-        primary_key: true
-        description: Surrogate key of the order.
-      - name: customer_id
-        type: bigint
-        nullable: false
-        references: "ref('customer')"
-        description: The customer who placed the order.
-      - name: amount
-        type: decimal(12,2)
-        checks:
-          - "amount >= 0"
-        description: Order amount.
-"""
+def _example_yml():
+    return (
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    description: A customer who places orders.\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: email\n"
+        "        type: string(320)\n"
+        "        nullable: false\n"
+        "        unique: true\n"
+        "      - name: created_at\n"
+        "        type: timestamp_tz\n"
+        "        default: current_timestamp\n"
+        "  - name: orders\n"
+        "    description: An order placed by a customer.\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "        references: \"ref('customer')\"\n"
+        "      - name: amount\n"
+        "        type: decimal(12,2)\n"
+        "        checks:\n"
+        '          - "amount >= 0"\n'
+    )
 
 
 def _profiles_yml(name, adapter):
@@ -94,7 +100,8 @@ def _profiles_yml(name, adapter):
     return "\n".join(lines) + "\n"
 
 
-GITIGNORE = "target/\ndmt_packages/\n*.duckdb\n*.duckdb.wal\n"
+def _gitignore():
+    return "target/\ndmt_packages/\n*.duckdb\n*.duckdb.wal\n"
 
 
 def _readme(name):
@@ -116,69 +123,66 @@ def _readme(name):
     ) % name
 
 
-def _files(name, adapter):
+def _contents(name, adapter):
     return {
-        "dmt_project.yml": _project_yml(name),
-        "models/example.yml": EXAMPLE_YML,
-        "profiles.yml": _profiles_yml(name, adapter),
-        ".gitignore": GITIGNORE,
+        ".gitignore": _gitignore(),
         "README.md": _readme(name),
+        "dmt_project.yml": _project_yml(name),
+        "models/example.yml": _example_yml(),
+        "profiles.yml": _profiles_yml(name, adapter),
     }
 
 
 def scaffold(name, directory, adapter="duckdb"):
+    contents = _contents(name, adapter)
     os.makedirs(directory, exist_ok=True)
     created = []
-    for rel, content in _files(name, adapter).items():
+    for rel in FILES:
         path = os.path.join(directory, *rel.split("/"))
         if os.path.exists(path):
             continue
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "x", encoding="utf-8") as fh:
-            fh.write(content)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(contents[rel])
         created.append(rel)
     return sorted(created)
 
 
 def _usage():
-    sys.stderr.write(USAGE + "\n")
+    print(USAGE, file=sys.stderr)
     return 3
 
 
 def main(argv, *, repo_root=None):
     args = list(argv[1:])
+    opts = {"adapter": "duckdb", "dir": None}
     name = None
-    opts = {"--adapter": "duckdb", "--dir": None}
     i = 0
     while i < len(args):
-        arg = args[i]
-        if arg.startswith("-"):
-            if "=" in arg:
-                flag, value = arg.split("=", 1)
-            else:
-                flag = arg
+        tok = args[i]
+        if tok.startswith("-"):
+            flag, eq, value = tok.partition("=")
+            if flag not in _VALUE_FLAGS:
+                return _usage()
+            if not eq:
                 if i + 1 >= len(args):
                     return _usage()
                 i += 1
                 value = args[i]
-            if flag not in opts:
-                return _usage()
-            opts[flag] = value
+            opts[_VALUE_FLAGS[flag]] = value
         else:
             if name is not None:
                 return _usage()
-            name = arg
+            name = tok
         i += 1
-    if name is None or not NAME_RE.match(name):
+    if name is None or not _NAME_RE.match(name):
         return _usage()
-    adapter = opts["--adapter"]
+    adapter = opts["adapter"]
     if adapter not in ADAPTER_KEYS:
         return _usage()
-    directory = opts["--dir"]
-    if directory is None:
-        directory = os.path.join(".", name)
-    created = scaffold(name, directory, adapter)
-    for rel in sorted(_files(name, adapter)):
+    directory = opts["dir"] if opts["dir"] is not None else os.path.join(".", name)
+    created = set(scaffold(name, directory, adapter))
+    for rel in FILES:
         if rel in created:
             print("Created %s" % rel)
         else:

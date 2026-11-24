@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:2b2e2a8b57ed129fc2cb97c704d64546a857ca5d30d737977dfd1c460775b86d
+# hotdocs-criterion: sha256:2052e5a8956355dbf98cab7ae3e82a212d96bcc056465b7114c6f75f4b34ca0d
 import http.client
 import threading
 
@@ -7,14 +7,14 @@ import pytest
 import docs_server
 
 
-INDEX_BODY = b"<!doctype html><html><head><title>idx</title></head><body>INDEX-MARKER-AC-SRV-006</body></html>"
+INDEX_BODY = b"<!doctype html><html><body><h1>Index page marker 7f3a</h1></body></html>"
 CSS_BODY = b"body { color: red; }\n"
 JS_BODY = b"console.log('hello');\n"
 BIN_BODY = bytes(range(256))
 
 
 @pytest.fixture
-def served_dir(tmp_path):
+def served(tmp_path):
     (tmp_path / "index.html").write_bytes(INDEX_BODY)
     (tmp_path / "site.css").write_bytes(CSS_BODY)
     (tmp_path / "app.js").write_bytes(JS_BODY)
@@ -45,11 +45,16 @@ def _get(host, port, path):
 
 def _media_type(content_type):
     assert content_type is not None
-    return content_type.split(";", 1)[0].strip().lower()
+    return content_type.split(";")[0].strip().lower()
 
 
-def test_ac_srv_006_content_types_and_query_fragment_ignored(served_dir):
-    host, port = served_dir
+def _normalize(content_type):
+    assert content_type is not None
+    return content_type.replace(" ", "").lower()
+
+
+def test_ac_srv_006_content_types_and_query_fragment_ignored(served):
+    host, port = served
 
     status, ctype, body = _get(host, port, "/site.css")
     assert status == 200
@@ -72,6 +77,5 @@ def test_ac_srv_006_content_types_and_query_fragment_ignored(served_dir):
 
     status, ctype, body = _get(host, port, "/index.html?x=1#frag")
     assert status == 200
-    assert ctype is not None
-    assert ctype.replace(" ", "").lower() == "text/html;charset=utf-8"
+    assert _normalize(ctype) == "text/html;charset=utf-8"
     assert body == INDEX_BODY

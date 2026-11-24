@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:a362c758af5d5a22aa511c10bed19ef4573d8ba2feab3d672a17168f854bc389
+# hotdocs-criterion: sha256:230ba977485863f7626d8c056581e26a842bcfd376585a3e2759c3ce6da8726f
 import copy
 
 import pytest
@@ -10,7 +10,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _valid_node():
+def _node_dict():
     return {
         "unique_id": "entity.shop.orders",
         "resource_type": "entity",
@@ -57,13 +57,13 @@ def _valid_manifest_dict():
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "abc-123",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
         },
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.orders": _valid_node()},
+        "nodes": {"entity.shop.orders": _node_dict()},
     }
 
 
@@ -104,9 +104,7 @@ def test_unknown_node_key_is_ignored():
     node = nodes["entity.shop.orders"]
     assert field(node, "unique_id") == "entity.shop.orders"
     assert field(node, "name") == "orders"
-    assert field(node, "resource_type") == "entity"
     columns = field(node, "columns")
     assert len(columns) == 1
     assert field(columns[0], "name") == "customer_id"
-    # Input should still be the same shape we passed in (not required, but sanity)
-    assert d["nodes"]["entity.shop.orders"]["future_field"] == original["nodes"]["entity.shop.orders"]["future_field"]
+    assert original["nodes"]["entity.shop.orders"]["future_field"] == {"anything": [1, 2, 3]}

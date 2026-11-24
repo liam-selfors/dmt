@@ -1,8 +1,8 @@
-# hotdocs-criterion: sha256:69cd1fd67bf12779813792beee70d8beb59c2fcdb38347602c47a8ad72d74439
+# hotdocs-criterion: sha256:39467bcde3087000aadaa5e3762a00efc52effe4e18ddfa7544e545b3e8931ac
 import erd_exporters
 
 
-def _column(name, type_, nullable, pk=False, fk=False, unique=False, description=""):
+def _column(name, type_, *, nullable=True, pk=False, fk=False, unique=False, description=""):
     return {
         "name": name,
         "type": type_,
@@ -39,17 +39,17 @@ def _graph():
         "customer",
         "People's data",
         [
-            _column("id", "bigint", False, pk=True),
-            _column("name", "varchar", True),
+            _column("id", "bigint", nullable=False, pk=True),
+            _column("name", "text"),
         ],
     )
     orders = _node(
         "orders",
         "",
         [
-            _column("id", "bigint", False, pk=True),
-            _column("customer_id", "bigint", False, fk=True),
-            _column("amount", "decimal(10,2)", True),
+            _column("id", "bigint", nullable=False, pk=True),
+            _column("customer_id", "bigint", nullable=False, fk=True),
+            _column("amount", "decimal(10,2)"),
         ],
     )
     edge = {
@@ -77,23 +77,19 @@ def test_ac_erdx_002_formats():
     graph = _graph()
 
     dbml = erd_exporters.export(graph, "dbml")
+    plantuml = erd_exporters.export(graph, "plantuml")
+    dot = erd_exporters.export(graph, "dot")
+    mermaid_keys = erd_exporters.export(graph, "mermaid", column_mode="keys")
+
     assert "Table core.customer {" in dbml
     assert '  id "bigint" [pk, not null]' in dbml
-    assert (
-        "Ref fk_orders_customer: core.orders.customer_id > core.customer.id"
-        in dbml
-    )
+    assert "Ref fk_orders_customer: core.orders.customer_id > core.customer.id" in dbml
 
-    plantuml = erd_exporters.export(graph, "plantuml")
     assert plantuml.startswith("@startuml")
     assert "customer ||..|{ orders" in plantuml
 
-    dot = erd_exporters.export(graph, "dot")
     assert dot.startswith("digraph erd {")
     assert '-> "entity.shop.customer"' in dot
 
-    mermaid = erd_exporters.export(graph, "mermaid", column_mode="keys")
-    assert mermaid.startswith("erDiagram")
-    for line in mermaid.splitlines():
-        assert "amount" not in line.split(), line
-    assert "amount" not in mermaid
+    assert mermaid_keys.startswith("erDiagram")
+    assert not any("amount" in line for line in mermaid_keys.splitlines())

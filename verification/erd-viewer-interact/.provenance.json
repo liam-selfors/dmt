@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:ef10e7b4f7ea1d37fd241ea756306482aa511288ff4156c84e712efa5c3fb5f1",
+  "spec_bundle_hash": "sha256:af7421c51818d68755f35c69a0c83b570e05fe2bde2c7f0fe0649d819f27b69d",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 3,
+  "attempts": 4,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T02:00:10Z",
-  "verification_run_id": "erd-viewer-interact-attempt-3",
+  "generated_at": "2026-11-24T04:12:39Z",
+  "verification_run_id": "erd-viewer-interact-attempt-4",
   "verification_report": {
     "component_id": "comp-erd-viewer-interact",
     "criteria": [
@@ -138,7 +138,7 @@
         "covers": "R-VINT-005",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) matches the init paragraph on every point.\n\nInputs:\n- It reads JSON.parse of #dmt-data's textContent and uses .graph.\n- load is fed from document.location.hash.\n- search is fed from #dmt-search input events with the box's value.\n- choose comes from click listeners passing data-id. These are attached to every .dmt-result inside the results effect handler, so they are re-attached after each results effect.\n- select comes from dmt:select events' detail, spread with type 'select'.\n- key passes ev.key and ev.target.tagName from keydown.\n- filters is filtersFrom of the checked #dmt-filters boxes mapped to [data-filter, value].\n- columnMode is #dmt-column-mode's value.\n\nEffects are applied through an object table keyed by effect type, via effects[effect.type](effect):\n- viewer dispatches CustomEvent('dmt:viewer', {detail: event}) on document.\n- detail and results set innerHTML of #dmt-detail and #dmt-results.\n- searchText sets #dmt-search's value.\n- hash calls history.replaceState(null, '', value).\n- focusSearch focuses #dmt-search.\n\nThe body has no comparison, logical or arithmetic operator, no boolean literal and no if, ternary or other condition. It uses only assignments, spreads, calls, property access and arrow functions. All decisions live in reduce."
+        "rationale": "init(document) wires the page as the init paragraph states.\n\nInputs:\n- It reads JSON.parse of #dmt-data's textContent and takes .graph.\n- load is fed once with location.hash.\n- search is fed from #dmt-search 'input' events with the box's value.\n- choose comes from click listeners passing each item's data-id. The results effect handler attaches these to every .dmt-result after setting innerHTML, so they are re-attached after each results effect.\n- select is fed from dmt:select events, built from ev.detail's id and shift.\n- key passes ev.key and ev.target.tagName from document keydown.\n- filters is filtersFrom of the checked inputs in #dmt-filters, mapped to [data-filter, value].\n- columnMode is #dmt-column-mode's value.\n\nEffects are applied through an object table keyed by effect type, via apply[effect.type](effect):\n- viewer dispatches new CustomEvent('dmt:viewer', {detail: effect.event}) on document.\n- detail and results set the innerHTML of #dmt-detail and #dmt-results.\n- searchText sets #dmt-search's value.\n- hash calls history.replaceState(null, '', value).\n- focusSearch calls #dmt-search's focus().\n\nThe body contains no comparison, logical or arithmetic operator, no boolean literal, and no if, ternary or other condition. It has only declarations, assignments, property access, calls, `new`, function expressions and forEach iteration. All decisions are left to reduce."
       }
     ],
     "requirement_results": {
@@ -149,7 +149,7 @@
       "R-VINT-005": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9550561797752809,
+    "mutation_score": 0.95,
     "mutation_error": null,
     "assets": [
       {
@@ -204,7 +204,7 @@
         "rule_id": "Basic Auth Credentials",
         "risk_tier": "high",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 53
+        "line": 65
       }
     ],
     "allowed": [],

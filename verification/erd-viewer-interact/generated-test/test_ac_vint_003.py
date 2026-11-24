@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:ab6a4fe88cd1cc6072be085043397021cb628982da137163f8590a14310119e9
+# hotdocs-criterion: sha256:36536b134426109fa1d9fa263aeadbd917987e7c2e23734dab283646ac14fe1c
 import erd_viewer_interact
 
 
@@ -48,8 +48,10 @@ def make_graph():
 
 
 def test_ac_vint_003_apply_filters(asset_runner):
+    assert erd_viewer_interact is not None
     run = asset_runner("static/explorer.js")
     graph = make_graph()
+
     assert run("applyFilters", [graph, {"schemas": ["core"]}]) == ["a", "c"]
     assert run("applyFilters", [graph, {"schemas": ["core"], "tags": ["y"]}]) == ["c"]
     assert run("applyFilters", [graph, {"changedOnly": True}]) == ["b"]
@@ -59,6 +61,7 @@ def test_ac_vint_003_apply_filters(asset_runner):
 
 def test_ac_vint_003_filters_from(asset_runner):
     run = asset_runner("static/explorer.js")
+
     pairs = [
         ["schemas", "core"],
         ["changedOnly", "1"],
