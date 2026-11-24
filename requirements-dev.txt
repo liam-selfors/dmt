@@ -1,8 +1,5 @@
-# Development environment for this repository: dmt's runtime dependencies
-# plus the hotdocs toolchain that generates and verifies gen/ from specs/.
-# Create it with:
-#   python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
 -r requirements.txt
-# hotdocs, the released toolchain from PyPI (exact pin; an alpha, so
-# pip needs the version spelled out).
-hotdocs==0.1.0a1
+# hotdocs, pinned to the main commit that carries D369 (closes #21); the
+# PyPI release 0.1.0a1 predates it. Only an editable install of a full
+# checkout carries the tool's gen/ tree. Return to a PyPI pin once released.
+-e git+https://github.com/liam-selfors/hotdocs.git@ae62b3b#egg=hotdocs
