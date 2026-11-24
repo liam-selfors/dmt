@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:458ad2295230363c5d26a357f84a355869deca258ab686d3778952e2c49ed0c8
+# hotdocs-criterion: sha256:4e52271bca7960d184265c7b0bfa237bbdd9d5dd69e7dc240f1054f967c34e67
 import importlib.util
 import re
 import sys
@@ -15,26 +15,19 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types():
+def _load_manifest_types():
     gen = next(
-        (p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"),
-        None,
+        p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
     )
-    if gen is None:
-        return None
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
-    pkg = base / "manifest_types" / "__init__.py"
-    if flat.is_file():
-        return load_module(str(flat), "manifest_types")
-    if pkg.is_file():
-        return load_module(str(pkg), "manifest_types")
-    return None
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    return load_module(str(path), "manifest_types")
 
 
-def _catalog_dict():
-    column = {
-        "name": "ID",
+def _column(name):
+    return {
+        "name": name,
         "type": "bigint",
         "nullable": False,
         "default": None,
@@ -46,6 +39,9 @@ def _catalog_dict():
         "meta": {},
         "renamed_from": None,
     }
+
+
+def _catalog(mt):
     node = {
         "unique_id": "table.CORE.ORDERS",
         "resource_type": "table",
@@ -59,7 +55,7 @@ def _catalog_dict():
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [column],
+        "columns": [_column("ID")],
         "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [],
@@ -70,51 +66,40 @@ def _catalog_dict():
         "renamed_from": None,
         "original_file_path": None,
     }
-    return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
-        },
+    d = {
+        "metadata": mt.new_metadata(),
         "project_name": None,
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {"table.CORE.ORDERS": node},
     }
-
-
-def _catalog():
-    mt = _manifest_types()
-    d = _catalog_dict()
-    if mt is not None:
-        return mt.manifest_from_dict(d)
-    return d
+    return mt.manifest_from_dict(d)
 
 
 def _has_name(text, value):
-    pattern = r"name:\s*['\"]?" + re.escape(value) + r"['\"]?\s*$"
+    pattern = r"name:\s*['\"]?" + re.escape(value) + r"['\"]?\s*(?=[,}\]\r\n]|$)"
     return re.search(pattern, text, re.MULTILINE) is not None
 
 
-def test_fold_case_lower_lowercases_paths_and_names():
-    files = reverse_engineer.to_model_files(_catalog(), fold_case="lower")
-    assert set(files.keys()) == {"core/orders.yml"}
-    text = files["core/orders.yml"]
-    assert isinstance(text, str)
-    assert _has_name(text, "orders")
-    assert _has_name(text, "id")
-    assert "ORDERS" not in text
-    assert not _has_name(text, "ID")
+def test_ac_rev_004_fold_case_lower_and_preserve():
+    mt = _load_manifest_types()
 
+    lower = reverse_engineer.to_model_files(_catalog(mt), fold_case="lower")
+    assert isinstance(lower, dict)
+    assert list(lower.keys()) == ["core/orders.yml"]
+    lower_text = lower["core/orders.yml"]
+    assert _has_name(lower_text, "orders")
+    assert _has_name(lower_text, "id")
+    assert not _has_name(lower_text, "ORDERS")
+    assert not _has_name(lower_text, "ID")
+    assert "CORE" not in lower_text
 
-def test_fold_case_preserve_keeps_catalog_case():
-    files = reverse_engineer.to_model_files(_catalog(), fold_case="preserve")
-    assert set(files.keys()) == {"CORE/ORDERS.yml"}
-    text = files["CORE/ORDERS.yml"]
-    assert isinstance(text, str)
-    assert _has_name(text, "ORDERS")
-    assert _has_name(text, "ID")
-    assert not _has_name(text, "orders")
-    assert not _has_name(text, "id")
+    preserve = reverse_engineer.to_model_files(_catalog(mt), fold_case="preserve")
+    assert isinstance(preserve, dict)
+    assert list(preserve.keys()) == ["CORE/ORDERS.yml"]
+    preserve_text = preserve["CORE/ORDERS.yml"]
+    assert _has_name(preserve_text, "ORDERS")
+    assert _has_name(preserve_text, "ID")
+    assert not _has_name(preserve_text, "orders")
+    assert not _has_name(preserve_text, "id")

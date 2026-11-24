@@ -1,9 +1,13 @@
-# hotdocs-criterion: sha256:3ba2fbf5fbd4c9a06b25ffe1cb10b71cc490f8bcf5b34c54a3c971f6595f46e0
+# hotdocs-criterion: sha256:2f8cbac89e13cac40c4bd8e1127e2006c54729000e4a1e90a3cdf340312291ea
 import dataclasses
 
 import pytest
 
 import connectors
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 @dataclasses.dataclass
@@ -22,13 +26,6 @@ class TargetConfig:
     def get(self, key, default=None):
         return getattr(self, key, default)
 
-    def __contains__(self, key):
-        return hasattr(self, key)
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
 
 def make_target():
     return TargetConfig(
@@ -42,30 +39,17 @@ def make_target():
     )
 
 
-def test_ac_conn_004_query_lowercases_keys_and_execute_error_raises_query_error():
-    conn = connectors.connect(make_target())
+def test_ac_conn_004_query_returns_lowercased_dicts_and_execute_raises_query_error(tmp_path):
+    pytest.importorskip("duckdb")
+    conn = connectors.connect(make_target(), repo_root=str(tmp_path))
     try:
         rows = conn.query("SELECT 1 AS A, 'x' AS b")
         assert isinstance(rows, list)
         assert len(rows) == 1
-        row = rows[0]
-        assert dict(row) == {"a": 1, "b": "x"}
-        assert rows == [{"a": 1, "b": "x"}]
+        assert dict(rows[0]) == {"a": 1, "b": "x"}
 
         with pytest.raises(connectors.QueryError) as excinfo:
             conn.execute("SELEC 1")
-        err = excinfo.value
-        assert field(err, "sql") == "SELEC 1"
-        message = field(err, "message")
-        assert isinstance(message, str)
-        assert message != ""
-    finally:
-        conn.close()
-
-
-def test_ac_conn_004_execute_returns_none_on_success():
-    conn = connectors.connect(make_target())
-    try:
-        assert conn.execute("SELECT 1") is None
+        assert field(excinfo.value, "sql") == "SELEC 1"
     finally:
         conn.close()

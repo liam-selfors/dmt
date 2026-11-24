@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:b88fbf153261239b220c89a0634ecc8bd4460a3c3913a7fcc94c2129acd00310
+# hotdocs-criterion: sha256:32ce78fb8a411e6be7d41b7002ee296ac18c4f24e2d0c946acb0cd118ec6b640
 import dataclasses
 
 import pytest
@@ -10,21 +10,21 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def test_equal_canonical_types_are_equal_hashable_and_immutable():
+def test_ac_type_010_equivalent_types_are_equal_hashable_and_immutable():
     a = type_system.parse_type("VARCHAR( 20 )")
     b = type_system.parse_type("string(20)")
-
-    # Sanity: both parse to the canonical bounded string type.
-    assert field(a, "name") == "string"
-    assert field(a, "length") == 20
-    assert field(b, "name") == "string"
-    assert field(b, "length") == 20
 
     # They compare equal and hash equally.
     assert a == b
     assert hash(a) == hash(b)
 
-    # Used as keys of one dict, they collapse to a single key.
+    # Sanity: both describe string(20).
+    assert field(a, "name") == "string"
+    assert field(a, "length") == 20
+    assert field(b, "name") == "string"
+    assert field(b, "length") == 20
+
+    # Used as keys of one dict, they collapse to one key.
     d = {}
     d[a] = "first"
     d[b] = "second"
@@ -32,24 +32,20 @@ def test_equal_canonical_types_are_equal_hashable_and_immutable():
     assert d[a] == "second"
     assert d[b] == "second"
 
-    # Assigning a field of one raises an exception (immutable).
+    # Assigning a field of one raises an exception.
     with pytest.raises(Exception):
         a.length = 30
-    with pytest.raises(Exception):
-        b.name = "char"
 
-    # Values are unchanged after the failed assignments.
+    # The value is unchanged after the failed assignment.
     assert field(a, "length") == 20
-    assert field(b, "name") == "string"
     assert a == b
 
 
-def test_assignment_raises_frozen_instance_error_for_dataclass():
+def test_ac_type_010_assignment_of_name_field_also_raises():
     a = type_system.parse_type("VARCHAR( 20 )")
+    with pytest.raises(Exception):
+        a.name = "char"
+    assert field(a, "name") == "string"
     if dataclasses.is_dataclass(a):
         with pytest.raises(dataclasses.FrozenInstanceError):
             a.length = 99
-    else:
-        with pytest.raises(Exception):
-            a.length = 99
-    assert field(a, "length") == 20

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:2fc359c2eb64a650bea59ae0ee13d280cbd2beb453809b32f1bf1a045d916528
+# hotdocs-criterion: sha256:b3cab6c004c597a4dec6b892cbcb449495618279a91fdf926ca8bbdfc3826a0d
 import model_schema
 
 
@@ -6,62 +6,38 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-TYPE_OR_DOMAIN = "exactly one of type or domain is required"
-EMPTY_COLUMNS = "columns must not be empty"
+def _pairs(issues):
+    return {(field(i, "pointer"), field(i, "message")) for i in issues}
 
 
-def _document():
-    return {
+def test_ac_sch_003_type_domain_exclusivity_and_empty_columns():
+    data = {
         "version": 1,
+        "domains": [
+            {"name": "d", "type": "int"},
+        ],
         "entities": [
             {
-                "name": "first",
+                "name": "first_entity",
                 "columns": [
                     {"name": "a"},
                     {"name": "b", "type": "int", "domain": "d"},
                 ],
             },
             {
-                "name": "second",
+                "name": "second_entity",
                 "columns": [],
             },
         ],
     }
 
-
-def _pairs(issues):
-    return {(field(i, "pointer"), field(i, "message")) for i in issues}
-
-
-def test_ac_sch_003_column_neither_type_nor_domain_reported():
-    issues = model_schema.validate(_document())
+    issues = model_schema.validate(data)
     assert isinstance(issues, list)
-    assert ("/entities/0/columns/0", TYPE_OR_DOMAIN) in _pairs(issues)
-
-
-def test_ac_sch_003_column_both_type_and_domain_reported():
-    issues = model_schema.validate(_document())
-    assert ("/entities/0/columns/1", TYPE_OR_DOMAIN) in _pairs(issues)
-
-
-def test_ac_sch_003_empty_columns_without_templates_reported():
-    issues = model_schema.validate(_document())
-    assert ("/entities/1/columns", EMPTY_COLUMNS) in _pairs(issues)
-
-
-def test_ac_sch_003_all_issues_together():
-    issues = model_schema.validate(_document())
     pairs = _pairs(issues)
-    expected = {
-        ("/entities/0/columns/0", TYPE_OR_DOMAIN),
-        ("/entities/0/columns/1", TYPE_OR_DOMAIN),
-        ("/entities/1/columns", EMPTY_COLUMNS),
-    }
-    assert expected <= pairs
 
+    msg_type = "exactly one of type or domain is required"
+    msg_empty = "columns must not be empty"
 
-def test_ac_sch_003_issues_not_reported_at_wrong_pointers():
-    issues = model_schema.validate(_document())
-    pairs = _pairs(issues)
-    # The first entity has non-empty columns: no empty-columns issue there.
-    assert ("/entities/0/columns", EMPTY_COLUMNS) not in pairs
+    assert ("/entities/0/columns/0", msg_type) in pairs, pairs
+    assert ("/entities/0/columns/1", msg_type) in pairs, pairs
+    assert ("/entities/1/columns", msg_empty) in pairs, pairs

@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:b23ab00620b26b0d97dd6ce561ad77ec8d7405581faadba96b6261d16ac8aee7
-"""AC-TYPE-003: parse_type rejects malformed type texts with TypeParseError."""
-
+# hotdocs-criterion: sha256:27d55b9531f9655aab1d232d9cd293f172e034b5d2dbf2a0e065e9f420a177a4
 import pytest
 
 import type_system

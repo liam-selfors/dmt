@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:6f50411abcd7176c1faa72c22a193b01359a8d0beb80110d649f4a15143d7e51
+# hotdocs-criterion: sha256:3526bd177e69a4d918983a092e71fbbeb2d384adc95a3ac966ecaf6271251b76
 import pytest
 
 import type_system
@@ -19,11 +19,14 @@ CASES = [
 
 
 @pytest.mark.parametrize("old_text,new_text,expected", CASES)
-def test_classify_change_pairs(old_text, new_text, expected):
+def test_classify_change_pair(old_text, new_text, expected):
     old = type_system.parse_type(old_text)
     new = type_system.parse_type(new_text)
     result = type_system.classify_change(old, new)
-    assert result == expected, (old_text, new_text, result)
+    assert result == expected, (
+        "classify_change(" + repr(old_text) + ", " + repr(new_text) + ") returned "
+        + repr(result) + ", expected " + repr(expected)
+    )
 
 
 def test_classify_change_all_pairs_in_order():
@@ -33,15 +36,4 @@ def test_classify_change_all_pairs_in_order():
         )
         for old_text, new_text, _ in CASES
     ]
-    assert results == [
-        "widening",
-        "widening",
-        "narrowing",
-        "widening",
-        "narrowing",
-        "widening",
-        "incompatible",
-        "incompatible",
-        "incompatible",
-        "identical",
-    ]
+    assert results == [expected for _, _, expected in CASES]

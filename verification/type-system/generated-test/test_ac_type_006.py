@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:9a97c0326415bd166041721bbc481238d25acf6aef10955b68c85e0a07730881
-"""AC-TYPE-006: classify_change on integer/decimal pairs (covers R-TYPE-005)."""
-
+# hotdocs-criterion: sha256:86022b523d22d41766a6a200568104a3581ec5b5ae50f5f98514937c40fe0af4
 import pytest
 
 import type_system
@@ -18,17 +16,14 @@ CASES = [
 
 
 @pytest.mark.parametrize("old_text,new_text,expected", CASES)
-def test_classify_change_numeric_pairs(old_text, new_text, expected):
+def test_ac_type_006_numeric_classification(old_text, new_text, expected):
     old = type_system.parse_type(old_text)
     new = type_system.parse_type(new_text)
     result = type_system.classify_change(old, new)
-    assert result == expected, (
-        "classify_change(" + repr(old_text) + ", " + repr(new_text) + ") returned "
-        + repr(result) + ", expected " + repr(expected)
-    )
+    assert result == expected, (old_text, new_text, result)
 
 
-def test_classify_change_numeric_pairs_in_order():
+def test_ac_type_006_all_results_in_order():
     results = [
         type_system.classify_change(
             type_system.parse_type(old_text), type_system.parse_type(new_text)

@@ -1,6 +1,5 @@
-"""Package manager: installs the dmt packages a project declares in packages.yml."""
+"""Package manager: installs dmt packages declared in packages.yml."""
 
-import dataclasses
 import hashlib
 import importlib.util
 import os
@@ -9,71 +8,73 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 
 import yaml
 
-_ENTRY_KEYS = {"local", "git", "revision", "subdirectory"}
-_LOCAL_EXCLUDES = (".git", "target", "dmt_packages")
-_GIT_EXCLUDES = (".git",)
-_USERINFO = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)[^/@\s]*@")
+_ALLOWED_KEYS = ("local", "git", "revision", "subdirectory")
+_LOCAL_IGNORE = (".git", "target", "dmt_packages")
+_GIT_IGNORE = (".git",)
+_GIT_TIMEOUT = 300
+
+_DEP_CACHE = {}
 
 
 class PackageError(Exception):
     pass
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclass(frozen=True)
 class PackageSpec:
     kind: str
     location: str
     revision: object = None
-    subdirectory: object = None
+    subdirectory: str = None
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclass(frozen=True)
 class InstalledPackage:
     name: str
     kind: str
     location: str
     revision: object
-    commit: object
+    commit: str
     path: str
 
 
 def _get(obj, key):
     if isinstance(obj, dict):
         return obj.get(key)
-    return getattr(obj, key)
+    return getattr(obj, key, None)
 
 
 def _redact(text):
-    return _USERINFO.sub(r"\1", text)
+    return re.sub(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]+@", r"\1", text)
 
 
 def _tool_root():
-    d = os.path.dirname(os.path.abspath(__file__))
-    while os.path.basename(d) != "gen" and os.path.dirname(d) != d:
-        d = os.path.dirname(d)
-    return os.path.dirname(d)
+    path = os.path.dirname(os.path.abspath(__file__))
+    while True:
+        if os.path.basename(path) == "gen":
+            return os.path.dirname(path)
+        parent = os.path.dirname(path)
+        if parent == path:
+            return None
+        path = parent
 
 
-def _load_dependency(repo_root, slug, module_name):
-    rel = os.path.join("gen", slug)
-    if repo_root and os.path.isdir(os.path.join(repo_root, rel)):
-        base = os.path.join(repo_root, rel)
-    else:
-        base = os.path.join(_tool_root(), rel)
-    path = os.path.join(base, module_name + ".py")
-    search = None
-    if not os.path.isfile(path):
-        path = os.path.join(base, module_name, "__init__.py")
-        search = [os.path.dirname(path)]
-    spec = importlib.util.spec_from_file_location(
-        module_name, path, submodule_search_locations=search
-    )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
+def _load_project_config(repo_root):
+    dep_dir = os.path.join(repo_root, "gen", "project-config") if repo_root else None
+    if dep_dir is None or not os.path.isdir(dep_dir):
+        dep_dir = os.path.join(_tool_root(), "gen", "project-config")
+    file_path = os.path.join(dep_dir, "project_config.py")
+    module = _DEP_CACHE.get(file_path)
+    if module is None:
+        spec = importlib.util.spec_from_file_location("project_config", file_path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["project_config"] = module
+        spec.loader.exec_module(module)
+        _DEP_CACHE[file_path] = module
     return module
 
 
@@ -81,156 +82,169 @@ def read_packages(project):
     path = os.path.join(_get(project, "project_dir"), "packages.yml")
     if not os.path.isfile(path):
         return []
-    with open(path, "r", encoding="utf-8") as f:
-        data = yaml.safe_load(f)
+    with open(path, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
     if not isinstance(data, dict) or not isinstance(data.get("packages"), list):
         raise PackageError(f"{path}: top level must be a mapping with a 'packages' list")
     specs = []
     for index, entry in enumerate(data["packages"]):
-        unknown = sorted(set(entry) - _ENTRY_KEYS)
-        if unknown:
-            raise PackageError(f"{path}: entry {index}: unknown key(s) {', '.join(unknown)}")
+        where = f"{path}: packages entry {index}"
+        if not isinstance(entry, dict) or set(entry) - set(_ALLOWED_KEYS):
+            raise PackageError(
+                f"{where}: must be a mapping with keys among local, git, revision, subdirectory"
+            )
         if ("local" in entry) == ("git" in entry):
-            raise PackageError(f"{path}: entry {index}: must have exactly one of 'local' and 'git'")
+            raise PackageError(f"{where}: must have exactly one of 'local' and 'git'")
         if "local" in entry:
             specs.append(PackageSpec("local", entry["local"], None, None))
-        else:
-            if "revision" not in entry:
-                raise PackageError(f"{path}: entry {index}: git package lacks 'revision'")
-            specs.append(
-                PackageSpec("git", entry["git"], entry["revision"], entry.get("subdirectory"))
-            )
+            continue
+        if "revision" not in entry:
+            raise PackageError(f"{where}: git package has no 'revision'")
+        specs.append(
+            PackageSpec("git", entry["git"], entry["revision"], entry.get("subdirectory"))
+        )
     return specs
 
 
-def _git(args, location, cwd=None):
+def _run_git(args, location, cwd=None):
     result = subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, text=True, timeout=300
+        ["git", *args], cwd=cwd, capture_output=True, text=True, timeout=_GIT_TIMEOUT
     )
     if result.returncode != 0:
         raise PackageError(
             _redact(f"git {args[0]} failed for {location}: {result.stderr.strip()}")
         )
-    return result.stdout.strip()
+    return result.stdout
 
 
-def _ignore(excluded):
-    def ignore(directory, names):
-        return [
-            n for n in names
-            if n in excluded and os.path.isdir(os.path.join(directory, n))
-        ]
-    return ignore
+def _place(spec, src, identity, commit, ignore, ctx):
+    if not os.path.isfile(os.path.join(src, "dmt_project.yml")):
+        raise PackageError(_redact(f"{spec.location}: package source has no dmt_project.yml"))
+    pkg_project = ctx["load_project"](src)
+    name = _get(pkg_project, "name")
+    if name == ctx["root_name"]:
+        raise PackageError(
+            _redact(
+                f"package {name!r} at {spec.location} has the same name as the root "
+                f"project at {ctx['root_dir']}"
+            )
+        )
+    if name in ctx["seen"]:
+        if ctx["seen"][name][0] == identity:
+            return
+        raise PackageError(
+            _redact(
+                f"package {name!r} is declared from two locations: "
+                f"{ctx['seen'][name][1]} and {spec.location}"
+            )
+        )
+    ctx["seen"][name] = (identity, spec.location)
+    shutil.copytree(
+        src, os.path.join(ctx["staging"], name), ignore=shutil.ignore_patterns(*ignore)
+    )
+    ctx["installed"].append(
+        InstalledPackage(
+            name,
+            spec.kind,
+            spec.location,
+            spec.revision,
+            commit,
+            os.path.join(ctx["install_path"], name),
+        )
+    )
+    _install_specs(read_packages(pkg_project), src, ctx, {})
+
+
+def _install_one(spec, base_dir, ctx, locked):
+    if spec.kind == "local":
+        src = os.path.normpath(os.path.join(base_dir, spec.location))
+        _place(spec, src, src, None, _LOCAL_IGNORE, ctx)
+        return None
+    clone_dir = tempfile.mkdtemp(prefix="dmt-git-")
+    try:
+        _run_git(["clone", spec.location, clone_dir], spec.location)
+        ref = locked.get((spec.location, spec.revision, spec.subdirectory), spec.revision)
+        _run_git(["checkout", str(ref)], spec.location, cwd=clone_dir)
+        commit = _run_git(["rev-parse", "HEAD"], spec.location, cwd=clone_dir).strip()
+        src = os.path.normpath(os.path.join(clone_dir, spec.subdirectory or ""))
+        _place(spec, src, spec.location, commit, _GIT_IGNORE, ctx)
+    finally:
+        shutil.rmtree(clone_dir, ignore_errors=True)
+    return commit
+
+
+def _install_specs(specs, base_dir, ctx, locked):
+    return [_install_one(spec, base_dir, ctx, locked) for spec in specs]
+
+
+def _read_bytes(path):
+    if not os.path.isfile(path):
+        return b""
+    with open(path, "rb") as fh:
+        return fh.read()
 
 
 def install(project, *, upgrade=False, repo_root=None):
-    pc = _load_dependency(repo_root, "project-config", "project_config")
-    project_dir = _get(project, "project_dir")
-    root_name = _get(project, "name")
-    install_path = os.path.normpath(
-        os.path.join(project_dir, _get(project, "packages_install_path"))
-    )
+    load_project = _get(_load_project_config(repo_root), "load_project")
+    project_dir = os.path.abspath(_get(project, "project_dir"))
+    install_path = os.path.join(project_dir, _get(project, "packages_install_path"))
     packages_file = os.path.join(project_dir, "packages.yml")
-    lock_path = os.path.join(project_dir, "package-lock.yml")
+    lock_file = os.path.join(project_dir, "package-lock.yml")
 
     specs = read_packages(project)
-    raw = b""
-    if os.path.isfile(packages_file):
-        with open(packages_file, "rb") as f:
-            raw = f.read()
-    sha = hashlib.sha256(raw).hexdigest()
+    sha = hashlib.sha256(_read_bytes(packages_file)).hexdigest()
 
     locked = {}
-    if not upgrade and os.path.isfile(lock_path):
-        with open(lock_path, "r", encoding="utf-8") as f:
-            lock = yaml.safe_load(f)
-        if lock.get("packages_sha256") == sha:
+    if os.path.isfile(lock_file) and not upgrade:
+        with open(lock_file, encoding="utf-8") as fh:
+            lock = yaml.safe_load(fh)
+        if lock["packages_sha256"] == sha:
             locked = {
                 (e["git"], e["revision"], e.get("subdirectory")): e["commit"]
-                for e in lock.get("packages") or []
+                for e in lock["packages"]
             }
 
     parent = os.path.dirname(install_path)
     os.makedirs(parent, exist_ok=True)
-    tmp = tempfile.mkdtemp(prefix=".dmt-packages-", dir=parent)
-    installed = []
-    seen = {}
-
-    def place(src, display, key, spec, commit, excluded):
-        if not os.path.isfile(os.path.join(src, "dmt_project.yml")):
-            raise PackageError(f"{display}: package has no dmt_project.yml")
-        cfg = pc.load_project(src)
-        name = _get(cfg, "name")
-        if name == root_name:
-            raise PackageError(
-                f"package {name!r} at {display} has the same name as the root project at {project_dir}"
-            )
-        if name in seen:
-            if seen[name][0] != key:
-                raise PackageError(
-                    f"two packages named {name!r}: {seen[name][1]} and {display}"
-                )
-            return
-        seen[name] = (key, display)
-        shutil.copytree(src, os.path.join(tmp, name), ignore=_ignore(excluded))
-        installed.append(
-            InstalledPackage(
-                name, spec.kind, spec.location, spec.revision, commit,
-                os.path.join(install_path, name),
-            )
-        )
-        for sub in read_packages(cfg):
-            visit(sub, _get(cfg, "project_dir"), sub.revision)
-
-    def visit(spec, base_dir, ref):
-        if spec.kind == "local":
-            display = os.path.join(base_dir, spec.location)
-            place(display, display, ("local", os.path.realpath(display)), spec, None,
-                  _LOCAL_EXCLUDES)
-            return None
-        clone = tempfile.mkdtemp(prefix="dmt-git-")
-        try:
-            _git(["clone", "--quiet", "--", spec.location, clone], spec.location)
-            _git(["checkout", "--quiet", ref], spec.location, cwd=clone)
-            commit = _git(["rev-parse", "HEAD"], spec.location, cwd=clone)
-            src = os.path.join(clone, spec.subdirectory or "")
-            place(src, _redact(spec.location), ("git", spec.location, spec.subdirectory),
-                  spec, commit, _GIT_EXCLUDES)
-            return commit
-        finally:
-            shutil.rmtree(clone, ignore_errors=True)
-
+    staging = tempfile.mkdtemp(prefix=".dmt-packages-", dir=parent)
+    ctx = {
+        "load_project": load_project,
+        "root_name": _get(project, "name"),
+        "root_dir": project_dir,
+        "staging": staging,
+        "install_path": install_path,
+        "seen": {},
+        "installed": [],
+    }
+    backup = None
     try:
-        commits = {}
-        for index, spec in enumerate(specs):
-            ref = locked.get((spec.location, spec.revision, spec.subdirectory), spec.revision)
-            commits[index] = visit(spec, project_dir, ref)
-        old = tmp + ".old"
-        if os.path.isdir(install_path):
-            os.replace(install_path, old)
-        os.replace(tmp, install_path)
-        shutil.rmtree(old, ignore_errors=True)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        commits = _install_specs(specs, project_dir, ctx, locked)
+        if os.path.exists(install_path):
+            backup = staging + ".old"
+            os.rename(install_path, backup)
+        os.rename(staging, install_path)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    if backup:
+        shutil.rmtree(backup, ignore_errors=True)
 
-    entries = [
+    lock_entries = [
         {
             "git": spec.location,
             "revision": spec.revision,
             "subdirectory": spec.subdirectory,
-            "commit": commits[index],
+            "commit": commit,
         }
-        for index, spec in enumerate(specs)
+        for spec, commit in zip(specs, commits)
         if spec.kind == "git"
     ]
-    with open(lock_path, "w", encoding="utf-8") as f:
-        yaml.safe_dump({"packages_sha256": sha, "packages": entries}, f, sort_keys=False)
-    return installed
+    with open(lock_file, "w", encoding="utf-8") as fh:
+        yaml.safe_dump({"packages_sha256": sha, "packages": lock_entries}, fh, sort_keys=False)
+    return ctx["installed"]
 
 
 def clean(project):
-    install_path = os.path.join(
-        _get(project, "project_dir"), _get(project, "packages_install_path")
-    )
-    if os.path.isdir(install_path):
-        shutil.rmtree(install_path)
+    path = os.path.join(_get(project, "project_dir"), _get(project, "packages_install_path"))
+    if os.path.exists(path):
+        shutil.rmtree(path)

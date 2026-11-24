@@ -9,122 +9,133 @@ class ReverseEngineerError(ValueError):
     """Raised when a catalog cannot be turned into model files or written."""
 
 
-def _identity(s):
-    return s
+def _get(obj, key):
+    if isinstance(obj, dict):
+        return obj.get(key)
+    return getattr(obj, key, None)
 
 
-def _lower(s):
-    return s.lower()
+def _folder(fold_case):
+    if fold_case == "lower":
+        return lambda s: s.lower()
+    return lambda s: s
 
 
-def _named(item, keep, f, body):
-    out = {}
-    if keep and item.name:
-        out["name"] = f(item.name)
-    out.update(body)
-    return out
-
-
-def _column(col, pk_cols, f):
-    out = {"name": f(col.name), "type": col.type}
-    if not col.nullable and col.name not in pk_cols:
-        out["nullable"] = False
-    if col.default is not None:
-        out["default"] = col.default
-    if col.identity:
-        out["identity"] = True
-    if col.description:
-        out["description"] = col.description
-    return out
-
-
-def _target_name(catalog, ref_unique_id):
-    target = catalog.nodes.get(ref_unique_id)
+def _ref_name(fk, nodes, fold):
+    target_id = _get(fk, "ref_unique_id")
+    target = nodes.get(target_id)
     if target is not None:
-        return target.name
-    return ref_unique_id.rsplit(".", 1)[-1]
+        return fold(_get(target, "name"))
+    return fold(str(target_id).rsplit(".", 1)[-1])
 
 
-def _entity(node, catalog, keep, f):
-    entity = {"name": f(node.name), "schema": f(node.schema)}
-    if node.description:
-        entity["description"] = node.description
+def _column(col, pk_cols, fold):
+    out = {"name": fold(_get(col, "name")), "type": _get(col, "type")}
+    if not _get(col, "nullable") and _get(col, "name") not in pk_cols:
+        out["nullable"] = False
+    if _get(col, "default") is not None:
+        out["default"] = _get(col, "default")
+    if _get(col, "identity"):
+        out["identity"] = True
+    if _get(col, "description"):
+        out["description"] = _get(col, "description")
+    return out
 
-    pk = node.primary_key
-    pk_cols = list(pk.columns) if pk is not None else []
-    entity["columns"] = [_column(c, pk_cols, f) for c in node.columns]
 
-    if pk_cols:
-        folded = [f(c) for c in pk_cols]
-        if keep and pk.name:
-            entity["primary_key"] = {"columns": folded, "name": f(pk.name)}
+def _entity(node, nodes, fold, keep):
+    ent = {"name": fold(_get(node, "name"))}
+    if _get(node, "schema") is not None:
+        ent["schema"] = fold(_get(node, "schema"))
+    if _get(node, "description"):
+        ent["description"] = _get(node, "description")
+
+    pk = _get(node, "primary_key")
+    pk_cols = list(_get(pk, "columns") or []) if pk is not None else []
+    ent["columns"] = [_column(c, pk_cols, fold) for c in (_get(node, "columns") or [])]
+
+    if pk is not None:
+        cols = [fold(c) for c in pk_cols]
+        if keep:
+            ent["primary_key"] = {"columns": cols, "name": fold(_get(pk, "name"))}
         else:
-            entity["primary_key"] = folded
+            ent["primary_key"] = cols
 
-    if node.unique_keys:
-        entity["unique_keys"] = [
-            _named(uk, keep, f, {"columns": [f(c) for c in uk.columns]})
-            for uk in node.unique_keys
-        ]
+    uks = []
+    for uk in _get(node, "unique_keys") or []:
+        item = {}
+        if keep:
+            item["name"] = fold(_get(uk, "name"))
+        item["columns"] = [fold(c) for c in (_get(uk, "columns") or [])]
+        uks.append(item)
+    if uks:
+        ent["unique_keys"] = uks
 
-    if node.foreign_keys:
-        fks = []
-        for fk in node.foreign_keys:
-            body = {
-                "columns": [f(c) for c in fk.columns],
-                "references": "ref('%s')" % f(_target_name(catalog, fk.ref_unique_id)),
-                "referenced_columns": [f(c) for c in fk.referenced_columns],
-            }
-            if fk.on_delete != "no_action":
-                body["on_delete"] = fk.on_delete
-            if fk.on_update != "no_action":
-                body["on_update"] = fk.on_update
-            fks.append(_named(fk, keep, f, body))
-        entity["foreign_keys"] = fks
+    fks = []
+    for fk in _get(node, "foreign_keys") or []:
+        item = {}
+        if keep:
+            item["name"] = fold(_get(fk, "name"))
+        item["columns"] = [fold(c) for c in (_get(fk, "columns") or [])]
+        item["references"] = "ref('%s')" % _ref_name(fk, nodes, fold)
+        item["referenced_columns"] = [fold(c) for c in (_get(fk, "referenced_columns") or [])]
+        if _get(fk, "on_delete") != "no_action":
+            item["on_delete"] = _get(fk, "on_delete")
+        if _get(fk, "on_update") != "no_action":
+            item["on_update"] = _get(fk, "on_update")
+        fks.append(item)
+    if fks:
+        ent["foreign_keys"] = fks
 
-    if node.checks:
-        entity["checks"] = [
-            _named(ck, keep, f, {"expression": ck.expression}) for ck in node.checks
-        ]
+    checks = []
+    for ck in _get(node, "checks") or []:
+        item = {}
+        if keep:
+            item["name"] = fold(_get(ck, "name"))
+        item["expression"] = _get(ck, "expression")
+        checks.append(item)
+    if checks:
+        ent["checks"] = checks
 
-    if node.indexes:
-        idxs = []
-        for ix in node.indexes:
-            body = {"columns": [f(c) for c in ix.columns]}
-            if ix.unique:
-                body["unique"] = True
-            idxs.append(_named(ix, keep, f, body))
-        entity["indexes"] = idxs
+    indexes = []
+    for ix in _get(node, "indexes") or []:
+        item = {}
+        if keep:
+            item["name"] = fold(_get(ix, "name"))
+        item["columns"] = [fold(c) for c in (_get(ix, "columns") or [])]
+        if _get(ix, "unique"):
+            item["unique"] = True
+        indexes.append(item)
+    if indexes:
+        ent["indexes"] = indexes
 
-    return entity
+    return ent
 
 
 def to_model_files(catalog, *, fold_case="preserve", keep_constraint_names=True):
-    f = _lower if fold_case == "lower" else _identity
-    tables = [n for n in catalog.nodes.values() if n.resource_type == "table"]
+    fold = _folder(fold_case)
+    nodes = dict(_get(catalog, "nodes") or {})
+    tables = [n for n in nodes.values() if _get(n, "resource_type") == "table"]
 
     by_name = {}
-    for node in tables:
-        by_name.setdefault(f(node.name), []).append(node)
-    clashes = []
-    for folded in sorted(by_name):
-        group = by_name[folded]
-        if len(group) > 1:
-            clashes.append(
-                "%s: %s"
-                % (folded, ", ".join(sorted("%s.%s" % (n.schema, n.name) for n in group)))
-            )
+    for n in tables:
+        key = fold(_get(n, "name")).lower()
+        by_name.setdefault(key, []).append(
+            "%s.%s" % (_get(n, "schema"), _get(n, "name"))
+        )
+    clashes = sorted(
+        label for labels in by_name.values() if len(labels) > 1 for label in labels
+    )
     if clashes:
         raise ReverseEngineerError(
-            "tables fold to the same entity name: " + "; ".join(clashes)
+            "tables fold to the same entity name: " + ", ".join(clashes)
         )
 
     files = {}
-    for node in tables:
-        path = "%s/%s.yml" % (f(node.schema), f(node.name))
+    for n in tables:
+        path = "%s/%s.yml" % (fold(_get(n, "schema")), fold(_get(n, "name")))
         doc = {
             "version": 1,
-            "entities": [_entity(node, catalog, keep_constraint_names, f)],
+            "entities": [_entity(n, nodes, fold, keep_constraint_names)],
         }
         files[path] = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
     return {p: files[p] for p in sorted(files)}
@@ -132,15 +143,15 @@ def to_model_files(catalog, *, fold_case="preserve", keep_constraint_names=True)
 
 def write_model_files(files, out_dir, *, overwrite=False):
     targets = {
-        rel: os.path.abspath(os.path.join(out_dir, rel)) for rel in files
+        os.path.abspath(os.path.join(out_dir, rel)): text for rel, text in files.items()
     }
-    existing = sorted(p for p in targets.values() if os.path.exists(p))
+    existing = sorted(p for p in targets if os.path.exists(p))
     if existing and not overwrite:
         raise ReverseEngineerError(
             "refusing to overwrite existing files: " + ", ".join(existing)
         )
-    for rel, path in targets.items():
+    for path in sorted(targets):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
-            fh.write(files[rel])
-    return sorted(targets.values())
+            fh.write(targets[path])
+    return sorted(targets)

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:edcd8328c073e8e7561b79c59e1f78c81bbf0115bed46539d60c818976cc72c8
+# hotdocs-criterion: sha256:523d1c8dc0c579ad2553da1dacadb1cd7a4ddda60592ba8b1dbcb5934b5b9296
 import importlib.util
 import sys
 from pathlib import Path
@@ -20,7 +20,7 @@ def load_module(path, module_name):
     return module
 
 
-def _project_config_module():
+def _load_project_config():
     gen = next(
         p for p in Path(model_file_loader.__file__).resolve().parents if p.name == "gen"
     )
@@ -30,13 +30,16 @@ def _project_config_module():
     return load_module(str(path), "project_config")
 
 
-def _setup(tmp_path):
+def _make_project(tmp_path):
     repo_root = tmp_path / "repo"
     repo_root.mkdir()
-    proj = repo_root / "proj"
-    models = proj / "models"
-    models.mkdir(parents=True)
-    (proj / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    project_dir = repo_root / "proj"
+    project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+    )
+    models = project_dir / "models"
+    models.mkdir()
     good_lines = [
         "version: 1",
         "entities:",
@@ -45,42 +48,42 @@ def _setup(tmp_path):
         "      - name: id",
         "        type: bigint",
     ]
-    (models / "good.yml").write_text("\n".join(good_lines) + "\n")
-    (models / "bad.yml").write_text("entities: [unclosed\n")
+    (models / "good.yml").write_text("\n".join(good_lines) + "\n", encoding="utf-8")
+    (models / "bad.yml").write_text("entities: [unclosed\n", encoding="utf-8")
+    return repo_root, project_dir
 
-    project_config = _project_config_module()
-    project = project_config.load_project(str(proj))
-    refs = model_file_loader.discover(project, repo_root=str(repo_root))
-    by_rel = {field(r, "rel_path"): r for r in refs}
-    return repo_root, project, by_rel
+
+def _ref_named(refs, filename):
+    for ref in refs:
+        if Path(field(ref, "path")).name == filename:
+            return ref
+    raise AssertionError("no discovered ref for " + repr(filename))
 
 
 def test_ac_load_004_positions_and_syntax_error(tmp_path):
-    repo_root, project, by_rel = _setup(tmp_path)
-    assert "models/good.yml" in by_rel
-    assert "models/bad.yml" in by_rel
+    repo_root, project_dir = _make_project(tmp_path)
+    project_config = _load_project_config()
+    project = project_config.load_project(str(project_dir))
 
-    doc = model_file_loader.load_file(
-        by_rel["models/good.yml"], project, repo_root=str(repo_root)
-    )
+    refs = model_file_loader.discover(project, repo_root=str(repo_root))
+    good_ref = _ref_named(refs, "good.yml")
+    bad_ref = _ref_named(refs, "bad.yml")
+
+    doc = model_file_loader.load_file(good_ref, project, repo_root=str(repo_root))
     positions = field(doc, "positions")
+
     assert positions["/version"] == 1
     assert positions["/entities/0/name"] == 3
     assert positions["/entities/0/columns/0/type"] == 6
     assert positions[""] == 1
 
-    data = field(doc, "data")
-    assert data["version"] == 1
-    assert data["entities"][0]["name"] == "customer"
-    assert data["entities"][0]["columns"][0]["type"] == "bigint"
-
     with pytest.raises(model_file_loader.LoadError) as excinfo:
-        model_file_loader.load_file(
-            by_rel["models/bad.yml"], project, repo_root=str(repo_root)
-        )
+        model_file_loader.load_file(bad_ref, project, repo_root=str(repo_root))
+
     err = excinfo.value
-    assert isinstance(err.line, int)
-    assert not isinstance(err.line, bool)
-    assert err.line >= 1
-    assert err.message
-    assert (":" + str(err.line) + ": ") in str(err)
+    line = field(err, "line")
+    assert isinstance(line, int) and not isinstance(line, bool)
+    assert line >= 1
+    message = field(err, "message")
+    assert isinstance(message, str) and message
+    assert (":" + str(line) + ":") in str(err)

@@ -1,26 +1,16 @@
-# hotdocs-criterion: sha256:da95fabaee6d941850406dd35102457b1569a164afcb357a7145b1aa60eb618d
-import json
-import shutil
-import subprocess
-
-import pytest
-
+# hotdocs-criterion: sha256:5f0320286ccdf66509fc1e10fa9c6c3d1d1a4f47da9a7d39501d8241a71d3e27
 import erd_viewer_interact
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def make_node(name):
+def make_node(node_id, schema):
     return {
-        "id": name,
-        "name": name,
-        "schema": "core",
+        "id": node_id,
+        "name": node_id,
+        "schema": schema,
         "database": None,
         "package": "shop",
         "resource_type": "entity",
-        "relation_key": "core." + name,
+        "relation_key": schema + "." + node_id,
         "subject_area": None,
         "tags": [],
         "owner": None,
@@ -42,8 +32,7 @@ def make_node(name):
     }
 
 
-def make_edge(source, target):
-    name = "fk_" + source + "_" + target
+def make_edge(name, source, target):
     return {
         "id": source + "|" + name,
         "source": source,
@@ -59,61 +48,40 @@ def make_edge(source, target):
 
 
 def make_graph():
-    names = sorted(["line", "orders", "customer", "region", "z"])
+    nodes = [
+        make_node("customer", "core"),
+        make_node("line", "core"),
+        make_node("orders", "core"),
+        make_node("region", "core"),
+        make_node("z", "sales"),
+    ]
     edges = [
-        make_edge("line", "orders"),
-        make_edge("orders", "customer"),
-        make_edge("customer", "region"),
+        make_edge("fk_c_r", "customer", "region"),
+        make_edge("fk_l_o", "line", "orders"),
+        make_edge("fk_o_c", "orders", "customer"),
     ]
     edges.sort(key=lambda e: e["id"])
     return {
-        "nodes": [make_node(n) for n in names],
+        "nodes": nodes,
         "edges": edges,
         "subject_areas": [],
-        "schemas": ["core"],
+        "schemas": ["core", "sales"],
         "packages": ["shop"],
     }
 
 
-DRIVER = (
-    "const fs = require('fs');\n"
-    "const vm = require('vm');\n"
-    "const code = fs.readFileSync(process.argv[2], 'utf8');\n"
-    "const graph = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));\n"
-    "vm.runInThisContext(code);\n"
-    "const q = globalThis.DMT.query;\n"
-    "const out = {\n"
-    "  neighborhood: q.neighborhood(graph, ['orders'], 1),\n"
-    "  path: q.shortestPath(graph, 'line', 'region'),\n"
-    "  unreachable: q.shortestPath(graph, 'line', 'z'),\n"
-    "  same: q.shortestPath(graph, 'z', 'z'),\n"
-    "};\n"
-    "process.stdout.write(JSON.stringify(out));\n"
-)
+def test_ac_vint_002_neighborhood_and_shortest_path(asset_runner):
+    assert erd_viewer_interact is not None
+    run = asset_runner("static/explorer.js")
+    graph = make_graph()
 
-
-def test_ac_vint_002_neighborhood_and_shortest_path(tmp_path):
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is not installed")
-
-    script_path = tmp_path / "interact.js"
-    script_path.write_text(erd_viewer_interact.script(), encoding="utf-8")
-    graph_path = tmp_path / "graph.json"
-    graph_path.write_text(json.dumps(make_graph()), encoding="utf-8")
-    driver_path = tmp_path / "driver.js"
-    driver_path.write_text(DRIVER, encoding="utf-8")
-
-    proc = subprocess.run(
-        [node, str(driver_path), str(script_path), str(graph_path)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert proc.returncode == 0, proc.stderr
-    result = json.loads(proc.stdout)
-
-    assert list(field(result, "neighborhood")) == ["customer", "line", "orders"]
-    assert list(field(result, "path")) == ["line", "orders", "customer", "region"]
-    assert list(field(result, "unreachable")) == []
-    assert list(field(result, "same")) == ["z"]
+    assert run("neighborhood", [graph, ["orders"], 1]) == ["customer", "line", "orders"]
+    assert run("neighborhood", [graph, ["orders"], 0]) == ["orders"]
+    assert run("shortestPath", [graph, "line", "region"]) == [
+        "line",
+        "orders",
+        "customer",
+        "region",
+    ]
+    assert run("shortestPath", [graph, "line", "z"]) == []
+    assert run("shortestPath", [graph, "z", "z"]) == ["z"]

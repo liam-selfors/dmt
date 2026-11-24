@@ -1,151 +1,91 @@
-# hotdocs-criterion: sha256:deb1c707afa469590819b101f939843905504cb7568402b52231b5c4db714ad3
-"""AC-VREN-003: nodeSvg and edgeSvg return well-formed, XML-escaped SVG fragments."""
-
-import json
-import shutil
-import subprocess
-import xml.etree.ElementTree as ET
-
-import pytest
+# hotdocs-criterion: sha256:654c44789f5f07009cf06a12143a847fabbb96a91eeeedf8748aca78a406284b
+import re
+import copy
 
 import erd_viewer_render
 
 
-SVG_NS = "http://www.w3.org/2000/svg"
-
-EDGE_ID = "entity.shop.a_lt_b|fk_x"
-
-NODE = {
-    "id": "entity.shop.a_lt_b",
-    "name": "a<b",
-    "schema": "core",
-    "database": None,
-    "package": "shop",
-    "resource_type": "entity",
-    "relation_key": "core.a<b",
-    "subject_area": None,
-    "tags": [],
-    "owner": None,
-    "description": "",
-    "columns": [
-        {
-            "name": "id",
-            "type": "bigint",
-            "nullable": False,
-            "pk": True,
-            "fk": False,
-            "unique": False,
-            "description": "",
-            "classification": None,
-        },
-        {
-            "name": "x",
-            "type": "bigint",
-            "nullable": False,
-            "pk": False,
-            "fk": True,
-            "unique": False,
-            "description": "",
-            "classification": None,
-        },
-    ],
-    "change": None,
-    "dbt": {"sources": [], "models": []},
-}
-
-EDGE = {
-    "id": EDGE_ID,
-    "source": "entity.shop.a_lt_b",
-    "target": "entity.shop.other",
-    "name": "fk_x",
-    "columns": ["x"],
-    "referenced_columns": ["id"],
-    "cardinality": "many_to_one",
-    "optional": False,
-    "mode": None,
-    "change": None,
-}
-
-ROUTE = [[240, 32], [300, 32], [300, 120], [360, 120]]
-
-RUNNER_JS = (
-    "const fs = require('fs');\n"
-    "const vm = require('vm');\n"
-    "vm.runInThisContext(fs.readFileSync(process.argv[2], 'utf8'));\n"
-    "const input = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));\n"
-    "const r = globalThis.DMT.render;\n"
-    "const nodeOut = r.nodeSvg(input.node, {x: 0, y: 0, w: 240, h: 72}, 'all');\n"
-    "const edgeOut = r.edgeSvg(input.edge, input.route);\n"
-    "process.stdout.write(JSON.stringify({node: nodeOut, edge: edgeOut}));\n"
-)
+ASSET = "static/viewer.js"
 
 
-def _wrap(fragment):
-    return '<svg xmlns="http://www.w3.org/2000/svg">' + fragment + "</svg>"
+def make_node():
+    return {
+        "id": "e.s.a<b",
+        "name": "a<b",
+        "subject_area": None,
+        "change": "added",
+        "columns": [
+            {"name": "id", "type": "bigint", "pk": True, "fk": False, "unique": False},
+            {"name": "x", "type": "int", "pk": False, "fk": True, "unique": False},
+            {"name": "n", "type": "text", "pk": False, "fk": False, "unique": False},
+        ],
+    }
 
 
-def _class_list(elem):
-    return (elem.get("class") or "").split()
+def make_pos():
+    return {"x": 10, "y": 20, "w": 240, "h": 90}
 
 
-@pytest.fixture
-def rendered(tmp_path):
-    node_bin = shutil.which("node")
-    if node_bin is None:
-        pytest.skip("node is not installed")
+def make_edge():
+    return {"id": "e1", "cardinality": "many_to_one", "optional": True, "change": None}
 
-    script_path = tmp_path / "viewer.js"
-    script_path.write_text(erd_viewer_render.script(), encoding="utf-8")
-    input_path = tmp_path / "input.json"
-    input_path.write_text(
-        json.dumps({"node": NODE, "edge": EDGE, "route": ROUTE}), encoding="utf-8"
+
+def make_route():
+    return [[360, 55], [300, 55], [300, 36], [240, 36]]
+
+
+def test_ac_vren_003_node_svg_keys_with_dim(asset_runner):
+    run = asset_runner(ASSET)
+    result = run("nodeSvg", [make_node(), make_pos(), "keys", "dmt-dim"])
+    expected = (
+        "<g class=\"dmt-node chg-added dmt-dim\" data-id=\"e.s.a&lt;b\" "
+        "transform=\"translate(10 20)\">"
+        "<rect width=\"240\" height=\"90\" fill=\"#ffffff\"/>"
+        "<text class=\"dmt-title\" x=\"8\" y=\"20\">a&lt;b</text>"
+        "<text class=\"dmt-col\" x=\"8\" y=\"42\">\U0001F511 id bigint</text>"
+        "<text class=\"dmt-col\" x=\"8\" y=\"60\">\U0001F517 x int</text>"
+        "</g>"
     )
-    runner_path = tmp_path / "runner.js"
-    runner_path.write_text(RUNNER_JS, encoding="utf-8")
+    assert result == expected
 
-    proc = subprocess.run(
-        [node_bin, str(runner_path), str(script_path), str(input_path)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-        cwd=str(tmp_path),
+
+def test_ac_vren_003_node_svg_all_no_cls(asset_runner):
+    run = asset_runner(ASSET)
+    result = run("nodeSvg", [make_node(), make_pos(), "all", ""])
+    assert isinstance(result, str)
+    assert result.endswith("<text class=\"dmt-col\" x=\"8\" y=\"78\">n text</text></g>")
+    assert result.startswith("<g class=\"dmt-node chg-added\" ")
+
+
+def test_ac_vren_003_node_svg_none_no_change(asset_runner):
+    run = asset_runner(ASSET)
+    node = make_node()
+    node["change"] = None
+    result = run("nodeSvg", [node, make_pos(), "none", ""])
+    assert isinstance(result, str)
+    assert result.startswith("<g class=\"dmt-node\" ")
+    assert "dmt-col" not in result
+
+
+def test_ac_vren_003_edge_svg(asset_runner):
+    run = asset_runner(ASSET)
+    result = run("edgeSvg", [make_edge(), make_route()])
+    expected = (
+        "<g class=\"dmt-edge\" data-id=\"e1\">"
+        "<path d=\"M 360 55 L 300 55 L 300 36 L 240 36\"/>"
+        "<path class=\"dmt-marker\" d=\"M 348 55 L 360 61 M 348 55 L 360 55 M 348 55 L 360 49\"/>"
+        "<path class=\"dmt-marker\" d=\"M 248 30 L 248 42 M 264 36 A 4 4 0 1 0 256 36 A 4 4 0 1 0 264 36\"/>"
+        "</g>"
     )
-    assert proc.returncode == 0, "node failed:\n" + proc.stderr
-    out = json.loads(proc.stdout)
-    assert isinstance(out["node"], str)
-    assert isinstance(out["edge"], str)
-    return out
+    assert result == expected
 
 
-def test_node_svg_parses_and_escapes_name(rendered):
-    node_src = rendered["node"]
-
-    # The name is escaped in the source.
-    assert "a&lt;b" in node_src
-    assert "a<b" not in node_src
-
-    root = ET.fromstring(_wrap(node_src))
-    groups = [
-        g for g in root.iter("{" + SVG_NS + "}g") if "dmt-node" in _class_list(g)
-    ]
-    assert groups, "no <g class=\"dmt-node\"> in nodeSvg output"
-    group = groups[0]
-    assert group.get("data-id") == NODE["id"]
-
-    text = "".join(group.itertext())
-    assert "a<b" in text
-
-
-def test_edge_svg_parses_with_data_id(rendered):
-    edge_src = rendered["edge"]
-    root = ET.fromstring(_wrap(edge_src))
-
-    groups = [
-        g for g in root.iter("{" + SVG_NS + "}g") if "dmt-edge" in _class_list(g)
-    ]
-    assert groups, "no <g class=\"dmt-edge\"> in edgeSvg output"
-    assert groups[0].get("data-id") == EDGE_ID
-
-    paths = list(groups[0].iter("{" + SVG_NS + "}path"))
-    assert paths, "edge group has no <path>"
+def test_ac_vren_003_edge_svg_one_to_one_source_marker(asset_runner):
+    run = asset_runner(ASSET)
+    edge = copy.deepcopy(make_edge())
+    edge["cardinality"] = "one_to_one"
+    result = run("edgeSvg", [edge, make_route()])
+    assert isinstance(result, str)
+    markers = re.findall(r'<path class="dmt-marker" d="([^"]*)"/>', result)
+    assert len(markers) == 2
+    assert markers[0] == "M 352 61 L 352 49"

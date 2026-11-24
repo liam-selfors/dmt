@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:4c0af22969602ac63b2b6d89f5bcf4a8c20b9fdcbad53eb2dc77d1869b073b97
+# hotdocs-criterion: sha256:31d2906663455d10241dc1785a2fdf0fcd6c72c589c4f6822cecc81bd5b8108a
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,13 +19,11 @@ def field(value, name):
 
 
 def _load_manifest_types():
-    gen = next(
-        p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    return load_module(path, "manifest_types")
+    return load_module(str(path), "manifest_types")
 
 
 def _column(name):
@@ -35,7 +33,7 @@ def _column(name):
         "nullable": True,
         "default": None,
         "identity": False,
-        "description": "a column",
+        "description": "",
         "classification": None,
         "tags": [],
         "accepted_values": None,
@@ -53,7 +51,7 @@ def _entity(name):
         "database": None,
         "schema": "core",
         "source_name": None,
-        "description": "entity " + name,
+        "description": "Entity " + name + " for ordering test",
         "subject_area": None,
         "tags": [],
         "owner": None,
@@ -71,35 +69,31 @@ def _entity(name):
     }
 
 
-def test_ac_lint_002_findings_sorted_by_node_column_rule():
+def test_findings_sorted_by_node_then_column_then_rule():
     mt = _load_manifest_types()
+    nodes = {}
+    nodes["entity.shop.b"] = _entity("b")
+    nodes["entity.shop.a"] = _entity("a")
     manifest_dict = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
-        },
+        "metadata": mt.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        # Insert b before a so ordering cannot come from insertion order.
-        "nodes": {
-            "entity.shop.b": _entity("b"),
-            "entity.shop.a": _entity("a"),
-        },
+        "nodes": nodes,
     }
     manifest = mt.manifest_from_dict(manifest_dict)
 
     findings = model_linter.lint(manifest)
 
-    observed = [
-        (field(f, "node"), field(f, "column"), field(f, "rule")) for f in findings
+    actual = [
+        (field(f, "node"), field(f, "column"), field(f, "rule"))
+        for f in findings
     ]
-    assert observed == [
+    expected = [
         ("entity.shop.a", None, "require-primary-key"),
         ("entity.shop.a", "BadCol", "naming-convention"),
         ("entity.shop.b", None, "require-primary-key"),
         ("entity.shop.b", "BadCol", "naming-convention"),
     ]
+    assert actual == expected

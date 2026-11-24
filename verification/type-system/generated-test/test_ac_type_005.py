@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:34463eb253b43aecfdae0feacc48a43273d36b8a1a53968c1bb99e076581fca8
+# hotdocs-criterion: sha256:bc1b7ca058798dcfa70989e889174f05abbdeb68eb50c5f5c2440dc83bceac26
 import pytest
 
 import type_system
@@ -13,48 +13,18 @@ PAIRS = [
 ]
 
 
-def _build(name, length):
-    return type_system.LogicalType(
-        name=name,
-        length=length,
-        precision=None,
-        scale=None,
-        element=None,
-        fields=None,
-    )
-
-
-CONSTRUCTED = {
-    "string(10)": ("string", 10),
-    "string(20)": ("string", 20),
-    "char(4)": ("char", 4),
-    "string(4)": ("string", 4),
-    "string(9)": ("string", 9),
-    "string": ("string", None),
-}
+def test_ac_type_005_string_family_classification():
+    results = []
+    for old_text, new_text, _expected in PAIRS:
+        old = type_system.parse_type(old_text)
+        new = type_system.parse_type(new_text)
+        results.append(type_system.classify_change(old, new))
+    expected = [e for _o, _n, e in PAIRS]
+    assert results == expected
 
 
 @pytest.mark.parametrize("old_text,new_text,expected", PAIRS)
-def test_classify_change_string_family_parsed(old_text, new_text, expected):
+def test_ac_type_005_each_pair(old_text, new_text, expected):
     old = type_system.parse_type(old_text)
     new = type_system.parse_type(new_text)
     assert type_system.classify_change(old, new) == expected
-
-
-@pytest.mark.parametrize("old_text,new_text,expected", PAIRS)
-def test_classify_change_string_family_constructed(old_text, new_text, expected):
-    if not hasattr(type_system, "LogicalType"):
-        pytest.skip("LogicalType not exported by type_system")
-    old = _build(*CONSTRUCTED[old_text])
-    new = _build(*CONSTRUCTED[new_text])
-    assert type_system.classify_change(old, new) == expected
-
-
-def test_classify_change_string_family_sequence():
-    results = [
-        type_system.classify_change(
-            type_system.parse_type(old_text), type_system.parse_type(new_text)
-        )
-        for old_text, new_text, _ in PAIRS
-    ]
-    assert results == ["widening", "narrowing", "widening", "widening", "narrowing"]

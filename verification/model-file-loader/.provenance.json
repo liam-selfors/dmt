@@ -1,19 +1,39 @@
 {
-  "spec_bundle_hash": "sha256:65e893168fceebfa18857e0cbbf05ff47118c6ef7e12f07f180565e543c66cb4",
+  "spec_bundle_hash": "sha256:d5d49c4958d0f9925cb40ec33ed337c18c754cd87a84b1cd41ba5620d2f83b98",
   "model_pin": "claude-cli:claude-opus-5-5",
-  "prompt_version": "v10",
+  "prompt_version": "v12",
   "retry_feedback": null,
+  "generation": {
+    "mode": "single",
+    "generator_version": "generator@3.2.0+v12",
+    "transcript_sha256": null,
+    "turns": 1,
+    "tool_calls": 0,
+    "isolation": null
+  },
+  "attempts": 2,
+  "attempt_history": [
+    {
+      "number": 1,
+      "outcome": "passed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    }
+  ],
   "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
-    "generated_test": "generated_test@1.1.0",
-    "verifier": "verifier-orchestrator@2.2.0",
+    "generated_test": "generated_test@3.0.0",
+    "verifier": "verifier-orchestrator@3.5.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0"
+    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-18T17:23:12Z",
-  "verification_run_id": "model-file-loader-attempt-0",
+  "generated_at": "2026-11-24T02:23:56Z",
+  "verification_run_id": "model-file-loader-attempt-2",
   "verification_report": {
     "component_id": "comp-model-file-loader",
     "criteria": [
@@ -21,73 +41,73 @@
         "id": "AC-LOAD-001",
         "covers": "R-LOAD-001",
         "kind": "generated-test",
+        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        },
-        "result": "pass"
+        }
       },
       {
         "id": "AC-LOAD-002",
         "covers": "R-LOAD-002",
         "kind": "generated-test",
+        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        },
-        "result": "pass"
+        }
       },
       {
         "id": "AC-LOAD-003",
         "covers": "R-LOAD-003",
         "kind": "generated-test",
+        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        },
-        "result": "pass"
+        }
       },
       {
         "id": "AC-LOAD-004",
         "covers": "R-LOAD-004",
         "kind": "generated-test",
+        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        },
-        "result": "pass"
+        }
       },
       {
         "id": "AC-LOAD-005",
         "covers": "R-LOAD-005",
         "kind": "generated-test",
+        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        },
-        "result": "pass"
+        }
       },
       {
         "id": "AC-LOAD-006",
         "covers": "R-LOAD-006",
         "kind": "generated-test",
+        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        },
-        "result": "pass"
+        }
       }
     ],
     "requirement_results": {
@@ -99,8 +119,21 @@
       "R-LOAD-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9259259259259259,
+    "mutation_score": 0.9655172413793104,
     "mutation_error": null,
+    "assets": [
+      {
+        "kind": "python",
+        "path": ".",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+        "versions": {
+          "python": "3.14.10",
+          "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+        },
+        "lockfile_sha256": null
+      }
+    ],
     "overall": "pass"
   },
   "license_scan": {
@@ -126,6 +159,12 @@
         "risk_tier": "high",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
         "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "risk_tier": "high",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
+        "line": 53
       }
     ],
     "allowed": [],
@@ -133,5 +172,18 @@
     "notified": false,
     "notification_delivery_error": null,
     "cache_hit": false
-  }
+  },
+  "assets": [
+    {
+      "kind": "python",
+      "path": ".",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+      "versions": {
+        "python": "3.14.10",
+        "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+      },
+      "lockfile_sha256": null
+    }
+  ]
 }

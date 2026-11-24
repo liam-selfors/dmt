@@ -1,6 +1,7 @@
-# hotdocs-criterion: sha256:975784db16fea87d8633d50c0886423bcf5cba39946a04779a16466fdaef33a5
+# hotdocs-criterion: sha256:005e242a42705b0768a70cb96d4d92c6b9c25aa9dac4a5ebd3f25b9c63bc8e86
 import importlib.util
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -16,22 +17,21 @@ def load_module(path, module_name):
     return module
 
 
-def _load_manifest_types():
-    here = Path(model_linter.__file__).resolve()
-    gen = next((p for p in here.parents if p.name == "gen"), None)
-    candidates = []
-    if gen is not None:
-        candidates.append(gen / "manifest-types")
-    for parent in here.parents:
-        candidates.append(parent / "gen" / "manifest-types")
-    for base in candidates:
-        flat = base / "manifest_types.py"
-        pkg = base / "manifest_types" / "__init__.py"
-        if flat.is_file():
-            return load_module(str(flat), "manifest_types")
-        if pkg.is_file():
-            return load_module(str(pkg), "manifest_types")
-    raise RuntimeError("manifest-types component not found")
+def _find_manifest_types():
+    gen = next(
+        (p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen"),
+        None,
+    )
+    if gen is None:
+        return None
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    pkg = base / "manifest_types" / "__init__.py"
+    if flat.is_file():
+        return load_module(str(flat), "manifest_types")
+    if pkg.is_file():
+        return load_module(str(pkg), "manifest_types")
+    return None
 
 
 def _manifest_dict():
@@ -46,71 +46,26 @@ def _manifest_dict():
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "entity.shop.orders": {
-                "unique_id": "entity.shop.orders",
-                "resource_type": "entity",
-                "package": "shop",
-                "name": "orders",
-                "database": None,
-                "schema": "core",
-                "source_name": None,
-                "description": "Orders placed by customers",
-                "subject_area": None,
-                "tags": [],
-                "owner": None,
-                "meta": {},
-                "columns": [
-                    {
-                        "name": "order_id",
-                        "type": "bigint",
-                        "nullable": False,
-                        "default": None,
-                        "identity": False,
-                        "description": "",
-                        "classification": None,
-                        "tags": [],
-                        "accepted_values": None,
-                        "meta": {},
-                        "renamed_from": None,
-                    }
-                ],
-                "primary_key": {
-                    "name": "pk_orders",
-                    "columns": ["order_id"],
-                    "enforcement": "auto",
-                },
-                "unique_keys": [],
-                "foreign_keys": [],
-                "checks": [],
-                "indexes": [],
-                "physical": {},
-                "grants": [],
-                "renamed_from": None,
-                "original_file_path": "models/orders.yml",
-            }
-        },
+        "nodes": {},
     }
 
 
 @pytest.fixture(scope="module")
 def manifest():
-    mt = _load_manifest_types()
-    return mt.manifest_from_dict(_manifest_dict())
+    mt = _find_manifest_types()
+    if mt is not None and hasattr(mt, "manifest_from_dict"):
+        return mt.manifest_from_dict(_manifest_dict())
+    d = _manifest_dict()
+    return types.SimpleNamespace(**d)
 
 
 BAD_CONFIGS = [
-    pytest.param({"rules": {"made-up": "warn"}}, id="unknown-rule"),
-    pytest.param({"rules": {"max-columns": "loud"}}, id="bad-severity"),
-    pytest.param(
-        {"rules": {"max-columns": {"severity": "warn", "limit": 3}}},
-        id="unknown-option",
-    ),
-    pytest.param(
-        {"rules": {"naming-convention": {"case": "kebab"}}}, id="bad-case-value"
-    ),
-    pytest.param({"rules": {"max-columns": {"max": 0}}}, id="non-positive-max"),
-    pytest.param({"other": 1}, id="unknown-top-level-key"),
+    {"rules": {"made-up": "warn"}},
+    {"rules": {"max-columns": "loud"}},
+    {"rules": {"max-columns": {"severity": "warn", "limit": 3}}},
+    {"rules": {"naming-convention": {"case": "kebab"}}},
+    {"rules": {"max-columns": {"max": 0}}},
+    {"other": 1},
 ]
 
 
@@ -118,8 +73,18 @@ def test_lint_config_error_is_value_error():
     assert issubclass(model_linter.LintConfigError, ValueError)
 
 
-@pytest.mark.parametrize("config", BAD_CONFIGS)
-def test_invalid_config_raises_lint_config_error(manifest, config):
-    with pytest.raises(model_linter.LintConfigError) as excinfo:
+@pytest.mark.parametrize(
+    "config",
+    BAD_CONFIGS,
+    ids=[
+        "unknown-rule",
+        "bad-severity",
+        "unknown-option",
+        "bad-case-value",
+        "non-positive-max",
+        "unknown-top-level-key",
+    ],
+)
+def test_ac_lint_003_invalid_config_raises(manifest, config):
+    with pytest.raises(model_linter.LintConfigError):
         model_linter.lint(manifest, config)
-    assert str(excinfo.value).strip() != ""

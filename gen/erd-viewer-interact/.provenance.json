@@ -1,19 +1,39 @@
 {
-  "spec_bundle_hash": "sha256:5ac9aa11a83ec215e765fb24471e8913645f82b0970f82c7b4bb2ea2f58de815",
+  "spec_bundle_hash": "sha256:ef10e7b4f7ea1d37fd241ea756306482aa511288ff4156c84e712efa5c3fb5f1",
   "model_pin": "claude-cli:claude-opus-5-5",
-  "prompt_version": "v10",
+  "prompt_version": "v12",
   "retry_feedback": null,
+  "generation": {
+    "mode": "single",
+    "generator_version": "generator@3.2.0+v12",
+    "transcript_sha256": null,
+    "turns": 1,
+    "tool_calls": 0,
+    "isolation": null
+  },
+  "attempts": 3,
+  "attempt_history": [
+    {
+      "number": 1,
+      "outcome": "passed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    }
+  ],
   "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
-    "generated_test": "generated_test@1.1.0",
-    "verifier": "verifier-orchestrator@2.2.0",
+    "generated_test": "generated_test@3.0.0",
+    "verifier": "verifier-orchestrator@3.5.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0"
+    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-18T16:45:15Z",
-  "verification_run_id": "erd-viewer-interact-attempt-0",
+  "generated_at": "2026-11-24T02:00:10Z",
+  "verification_run_id": "erd-viewer-interact-attempt-3",
   "verification_report": {
     "component_id": "comp-erd-viewer-interact",
     "criteria": [
@@ -21,59 +41,139 @@
         "id": "AC-VINT-001",
         "covers": "R-VINT-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-VINT-002",
         "covers": "R-VINT-001",
         "kind": "generated-test",
+        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        },
-        "result": "pass"
+        }
       },
       {
         "id": "AC-VINT-003",
         "covers": "R-VINT-001",
         "kind": "generated-test",
-        "result": "pass"
-      },
-      {
-        "id": "AC-VINT-004",
-        "covers": "R-VINT-001",
-        "kind": "generated-test",
-        "result": "pass"
-      },
-      {
-        "id": "AC-VINT-005",
-        "covers": "R-VINT-002",
-        "kind": "generated-test",
-        "result": "pass"
-      },
-      {
-        "id": "AC-VINT-006",
-        "covers": "R-VINT-003",
-        "kind": "generated-test",
+        "result": "pass",
         "test_authoring": {
           "model": "claude-cli:claude-opus-5-5",
           "seed": 0,
           "prompt_version": "v1",
           "cache_hit": false
-        },
-        "result": "pass"
+        }
+      },
+      {
+        "id": "AC-VINT-004",
+        "covers": "R-VINT-001",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-VINT-005",
+        "covers": "R-VINT-002",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-VINT-006",
+        "covers": "R-VINT-003",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-VINT-007",
+        "covers": "R-VINT-003",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-VINT-008",
+        "covers": "R-VINT-004",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-VINT-009",
+        "covers": "R-VINT-005",
+        "kind": "llm-judge",
+        "result": "pass",
+        "rationale": "init(document) matches the init paragraph on every point.\n\nInputs:\n- It reads JSON.parse of #dmt-data's textContent and uses .graph.\n- load is fed from document.location.hash.\n- search is fed from #dmt-search input events with the box's value.\n- choose comes from click listeners passing data-id. These are attached to every .dmt-result inside the results effect handler, so they are re-attached after each results effect.\n- select comes from dmt:select events' detail, spread with type 'select'.\n- key passes ev.key and ev.target.tagName from keydown.\n- filters is filtersFrom of the checked #dmt-filters boxes mapped to [data-filter, value].\n- columnMode is #dmt-column-mode's value.\n\nEffects are applied through an object table keyed by effect type, via effects[effect.type](effect):\n- viewer dispatches CustomEvent('dmt:viewer', {detail: event}) on document.\n- detail and results set innerHTML of #dmt-detail and #dmt-results.\n- searchText sets #dmt-search's value.\n- hash calls history.replaceState(null, '', value).\n- focusSearch focuses #dmt-search.\n\nThe body has no comparison, logical or arithmetic operator, no boolean literal and no if, ternary or other condition. It uses only assignments, spreads, calls, property access and arrow functions. All decisions live in reduce."
       }
     ],
     "requirement_results": {
       "R-VINT-001": "pass",
       "R-VINT-002": "pass",
-      "R-VINT-003": "pass"
+      "R-VINT-003": "pass",
+      "R-VINT-004": "pass",
+      "R-VINT-005": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 1.0,
+    "mutation_score": 0.9550561797752809,
     "mutation_error": null,
+    "assets": [
+      {
+        "kind": "python",
+        "path": ".",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+        "versions": {
+          "python": "3.14.10",
+          "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+        },
+        "lockfile_sha256": null
+      },
+      {
+        "kind": "javascript",
+        "path": "static/explorer.js",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:0dcef0425f8f30ed8a6c3a848b365a03fc45655de4bc3b2c6dd79cda3801bd37",
+        "versions": {
+          "node": "26.13.1"
+        },
+        "lockfile_sha256": null
+      }
+    ],
     "overall": "pass"
   },
   "license_scan": {
@@ -99,6 +199,12 @@
         "risk_tier": "high",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
         "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "risk_tier": "high",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
+        "line": 53
       }
     ],
     "allowed": [],
@@ -106,5 +212,28 @@
     "notified": false,
     "notification_delivery_error": null,
     "cache_hit": false
-  }
+  },
+  "assets": [
+    {
+      "kind": "python",
+      "path": ".",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+      "versions": {
+        "python": "3.14.10",
+        "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+      },
+      "lockfile_sha256": null
+    },
+    {
+      "kind": "javascript",
+      "path": "static/explorer.js",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:0dcef0425f8f30ed8a6c3a848b365a03fc45655de4bc3b2c6dd79cda3801bd37",
+      "versions": {
+        "node": "26.13.1"
+      },
+      "lockfile_sha256": null
+    }
+  ]
 }

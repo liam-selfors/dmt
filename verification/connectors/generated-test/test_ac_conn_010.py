@@ -1,11 +1,9 @@
-# hotdocs-criterion: sha256:bf73bce767415a607b8e34897381b50890ba24e9c5f1c1c30496ec44a79926ad
+# hotdocs-criterion: sha256:18b43a32bb1a5939b05d402e9ffffe1d1dcaa164999a8015ed99f8f928adcb8b
 import dataclasses
-import importlib.machinery
 import json
 import sys
 import time
 import types
-from pathlib import Path
 
 import pytest
 
@@ -39,329 +37,239 @@ def make_target(adapter_type, credentials, database=None):
     )
 
 
-def write_fake_logging(repo_root, log_path):
-    d = Path(repo_root) / "gen" / "dmt-logging"
+def write_fake_logging(repo_root, log_file):
+    d = repo_root / "gen" / "dmt-logging"
     d.mkdir(parents=True, exist_ok=True)
     src = (
         "import json\n"
-        "import sys\n"
-        "import uuid\n"
-        "\n"
-        "_LOG_PATH = " + repr(str(log_path)) + "\n"
-        "_STATE = {'fmt': None, 'level': 'info', 'stream': None, 'log_path': None,\n"
-        "          'secrets': [], 'invocation_id': uuid.uuid4().hex}\n"
+        "_LOG = " + repr(str(log_file)) + "\n"
+        "_secrets = []\n"
         "\n"
         "def configure(*, fmt=None, level='info', stream=None, log_path=None):\n"
-        "    _STATE['fmt'] = fmt\n"
-        "    _STATE['level'] = level\n"
-        "    _STATE['stream'] = stream\n"
-        "    _STATE['log_path'] = log_path\n"
         "    return None\n"
         "\n"
         "def log(level, event, msg, **fields):\n"
-        "    record = {'ts': '2026-11-16T10:00:00.000Z', 'level': level, 'event': event,\n"
-        "              'msg': msg, 'invocation_id': _STATE['invocation_id']}\n"
-        "    for k, v in fields.items():\n"
-        "        record[k] = v\n"
-        "    with open(_LOG_PATH, 'a') as fh:\n"
-        "        fh.write(json.dumps(record, default=str) + '\\n')\n"
-        "    return None\n"
+        "    rec = {'level': level, 'event': event, 'msg': msg}\n"
+        "    rec.update(fields)\n"
+        "    with open(_LOG, 'a') as f:\n"
+        "        f.write(json.dumps(rec, default=str) + '\\n')\n"
         "\n"
         "def register_secret(value):\n"
         "    if value:\n"
-        "        _STATE['secrets'].append(value)\n"
-        "    return None\n"
+        "        _secrets.append(value)\n"
         "\n"
         "def redact(text):\n"
-        "    for s in _STATE['secrets']:\n"
+        "    for s in _secrets:\n"
         "        text = text.replace(s, '***')\n"
         "    return text\n"
         "\n"
         "def invocation_id():\n"
-        "    return _STATE['invocation_id']\n"
+        "    return '00000000-0000-0000-0000-000000000000'\n"
         "\n"
         "def reset():\n"
-        "    _STATE['fmt'] = None\n"
-        "    _STATE['level'] = 'info'\n"
-        "    _STATE['stream'] = None\n"
-        "    _STATE['log_path'] = None\n"
-        "    _STATE['secrets'] = []\n"
-        "    _STATE['invocation_id'] = uuid.uuid4().hex\n"
-        "    return None\n"
+        "    del _secrets[:]\n"
     )
     (d / "dmt_logging.py").write_text(src)
 
 
-def read_log(log_path):
-    p = Path(log_path)
-    if not p.exists():
-        return []
-    return [json.loads(line) for line in p.read_text().splitlines() if line.strip()]
+@pytest.fixture
+def repo_root(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    log_file = tmp_path / "log.jsonl"
+    write_fake_logging(root, log_file)
+    return root, log_file
 
 
-def new_module(name):
-    mod = types.ModuleType(name)
-    mod.__spec__ = importlib.machinery.ModuleSpec(name, None)
-    return mod
+class _Cursor:
+    description = None
 
-
-class FakeCursor:
-    def __init__(self):
-        self.description = [("x",)]
-        self.rowcount = 0
-
-    def execute(self, *args, **kwargs):
+    def execute(self, sql, params=None):
         return self
 
     def fetchall(self):
-        return [(1,)]
+        return []
 
     def fetchone(self):
-        return (1,)
+        return None
 
     def close(self):
         pass
 
-    def __enter__(self):
-        return self
 
-    def __exit__(self, *exc):
-        return False
+def test_postgres_transactions(monkeypatch, repo_root):
+    root, _ = repo_root
+    connect_calls = []
+    events = []
 
+    class FakePgConn:
+        def __init__(self):
+            object.__setattr__(self, "_autocommit", None)
 
-class PgRaw:
-    def __init__(self):
-        object.__setattr__(self, "autocommit_log", [])
-        object.__setattr__(self, "calls", [])
-        object.__setattr__(self, "autocommit", True)
+        @property
+        def autocommit(self):
+            return self._autocommit
 
-    def __setattr__(self, name, value):
-        if name == "autocommit":
-            self.autocommit_log.append(value)
-        object.__setattr__(self, name, value)
+        @autocommit.setter
+        def autocommit(self, value):
+            events.append(("autocommit", value))
+            object.__setattr__(self, "_autocommit", value)
 
-    def commit(self):
-        self.calls.append("commit")
+        def commit(self):
+            events.append(("commit",))
 
-    def rollback(self):
-        self.calls.append("rollback")
+        def rollback(self):
+            events.append(("rollback",))
 
-    def cursor(self, *args, **kwargs):
-        return FakeCursor()
+        def cursor(self, *a, **k):
+            return _Cursor()
 
-    def execute(self, *args, **kwargs):
-        return FakeCursor()
+        def close(self):
+            pass
 
-    def close(self):
-        self.calls.append("close")
+    def fake_connect(*args, **kwargs):
+        connect_calls.append((args, kwargs))
+        return FakePgConn()
 
-
-class SfRaw:
-    def __init__(self):
-        self.autocommit_calls = []
-        self.calls = []
-
-    def autocommit(self, flag):
-        self.autocommit_calls.append(flag)
-
-    def commit(self):
-        self.calls.append("commit")
-
-    def rollback(self):
-        self.calls.append("rollback")
-
-    def cursor(self, *args, **kwargs):
-        return FakeCursor()
-
-    def execute(self, *args, **kwargs):
-        return FakeCursor()
-
-    def close(self):
-        self.calls.append("close")
-
-
-def _error_classes(mod):
-    class Error(Exception):
-        pass
-
-    class DatabaseError(Error):
-        pass
-
-    class OperationalError(DatabaseError):
-        pass
-
-    class InterfaceError(Error):
-        pass
-
-    class ProgrammingError(DatabaseError):
-        pass
-
-    mod.Error = Error
-    mod.DatabaseError = DatabaseError
-    mod.OperationalError = OperationalError
-    mod.InterfaceError = InterfaceError
-    mod.ProgrammingError = ProgrammingError
-
-
-def _close(conn):
-    try:
-        conn.close()
-    except Exception:
-        pass
-
-
-def test_postgres_transactions(tmp_path, monkeypatch):
-    repo_root = tmp_path / "repo"
-    log_path = tmp_path / "log.jsonl"
-    write_fake_logging(repo_root, log_path)
-
-    recorded = {"calls": [], "raws": []}
-    psycopg = new_module("psycopg")
-    _error_classes(psycopg)
-
-    def connect(*args, **kwargs):
-        recorded["calls"].append((args, kwargs))
-        raw = PgRaw()
-        recorded["raws"].append(raw)
-        return raw
-
-    psycopg.connect = connect
+    psycopg = types.ModuleType("psycopg")
+    psycopg.connect = fake_connect
     monkeypatch.setitem(sys.modules, "psycopg", psycopg)
 
-    target = make_target("postgres", {"dsn": "postgresql://x"})
-    conn = connectors.connect(target, repo_root=str(repo_root))
-    try:
-        conn.begin()
-        conn.commit()
-        conn.begin()
-        conn.rollback()
+    conn = connectors.connect(
+        make_target("postgres", {"dsn": "postgresql://x"}), repo_root=str(root)
+    )
+    conn.begin()
+    conn.commit()
+    conn.begin()
+    conn.rollback()
 
-        assert len(recorded["calls"]) == 1
-        args, kwargs = recorded["calls"][0]
-        assert args == ("postgresql://x",)
-        assert kwargs == {"application_name": "dmt", "connect_timeout": None, "autocommit": True}
+    assert len(connect_calls) == 1
+    args, kwargs = connect_calls[0]
+    assert args == ("postgresql://x",)
+    assert kwargs == {
+        "application_name": "dmt",
+        "connect_timeout": None,
+        "autocommit": True,
+    }
 
-        raw = recorded["raws"][0]
-        assert raw.autocommit_log == [True, False, True, False, True]
-        tx_calls = [c for c in raw.calls if c in ("commit", "rollback")]
-        assert tx_calls == ["commit", "rollback"]
-    finally:
-        _close(conn)
+    autocommit_values = [e[1] for e in events if e[0] == "autocommit"]
+    assert autocommit_values == [True, False, True, False, True]
+    others = [e[0] for e in events if e[0] != "autocommit"]
+    assert others == ["commit", "rollback"]
 
 
-def test_snowflake_transactions(tmp_path, monkeypatch):
-    repo_root = tmp_path / "repo"
-    log_path = tmp_path / "log.jsonl"
-    write_fake_logging(repo_root, log_path)
+def test_snowflake_transactions(monkeypatch, repo_root):
+    root, _ = repo_root
+    calls = []
 
-    recorded = {"calls": [], "raws": []}
-    snowflake = new_module("snowflake")
-    connector = new_module("snowflake.connector")
-    errors = new_module("snowflake.connector.errors")
-    _error_classes(errors)
-    _error_classes(connector)
-    connector.errors = errors
+    class FakeSfConn:
+        def autocommit(self, flag):
+            calls.append(("autocommit", flag))
 
-    def connect(*args, **kwargs):
-        recorded["calls"].append((args, kwargs))
-        raw = SfRaw()
-        recorded["raws"].append(raw)
-        return raw
+        def commit(self):
+            calls.append(("commit",))
 
-    connector.connect = connect
-    connector.DictCursor = FakeCursor
-    snowflake.connector = connector
+        def rollback(self):
+            calls.append(("rollback",))
+
+        def cursor(self, *a, **k):
+            return _Cursor()
+
+        def close(self):
+            pass
+
+    def fake_connect(*args, **kwargs):
+        return FakeSfConn()
+
+    snowflake = types.ModuleType("snowflake")
     snowflake.__path__ = []
-    connector.__path__ = []
+    connector_mod = types.ModuleType("snowflake.connector")
+    connector_mod.connect = fake_connect
+    snowflake.connector = connector_mod
     monkeypatch.setitem(sys.modules, "snowflake", snowflake)
-    monkeypatch.setitem(sys.modules, "snowflake.connector", connector)
-    monkeypatch.setitem(sys.modules, "snowflake.connector.errors", errors)
+    monkeypatch.setitem(sys.modules, "snowflake.connector", connector_mod)
 
-    target = make_target("snowflake", {"account": "a", "user": "u", "password": "p"})
-    conn = connectors.connect(target, repo_root=str(repo_root))
-    try:
-        assert len(recorded["raws"]) == 1
-        raw = recorded["raws"][0]
-        before = len(raw.autocommit_calls)
-        conn.begin()
-        conn.commit()
-        assert raw.autocommit_calls[before:] == [False, True]
-        assert [c for c in raw.calls if c in ("commit", "rollback")] == ["commit"]
-    finally:
-        _close(conn)
+    conn = connectors.connect(
+        make_target("snowflake", {"account": "a", "user": "u", "password": "p"}),
+        repo_root=str(root),
+    )
+    start = len(calls)
+    conn.begin()
+    conn.commit()
 
-
-class FakeDuckRaw:
-    def __init__(self):
-        self.description = None
-
-    def execute(self, sql, *args, **kwargs):
-        self.description = [("x",)]
-        return self
-
-    def fetchall(self):
-        return [(1,)]
-
-    def fetchone(self):
-        return (1,)
-
-    def cursor(self):
-        return self
-
-    def begin(self):
-        pass
-
-    def commit(self):
-        pass
-
-    def rollback(self):
-        pass
-
-    def close(self):
-        pass
+    after = calls[start:]
+    autocommit_flags = [c[1] for c in after if c[0] == "autocommit"]
+    assert autocommit_flags == [False, True]
+    assert ("commit",) in after
+    assert after.index(("autocommit", False)) < after.index(("autocommit", True))
 
 
-def test_duckdb_query_duration_ms(tmp_path, monkeypatch):
-    repo_root = tmp_path / "repo"
-    log_path = tmp_path / "log.jsonl"
-    write_fake_logging(repo_root, log_path)
+def test_duckdb_sql_run_duration(monkeypatch, repo_root):
+    root, log_file = repo_root
 
-    try:
-        import duckdb  # noqa: F401
-    except ImportError:
-        duck = new_module("duckdb")
-        _error_classes(duck)
-        duck.connect = lambda *a, **k: FakeDuckRaw()
-        monkeypatch.setitem(sys.modules, "duckdb", duck)
+    class FakeDuck:
+        def __init__(self):
+            self.description = None
+            self._rows = []
 
-    target = make_target("duckdb", {"path": ":memory:"})
-    conn = connectors.connect(target, repo_root=str(repo_root))
-    try:
-        Path(log_path).write_text("")
+        def execute(self, sql, params=None):
+            self.description = [("1", None, None, None, None, None, None)]
+            self._rows = [(1,)]
+            return self
 
-        values = [10.0, 10.25]
-        state = {"i": 0}
+        def fetchall(self):
+            return list(self._rows)
 
-        def fake_monotonic():
-            i = state["i"]
-            state["i"] = i + 1
-            return values[i] if i < len(values) else values[-1]
+        def fetchone(self):
+            return self._rows[0] if self._rows else None
 
-        orig_time_monotonic = time.monotonic
-        had_attr = hasattr(connectors, "monotonic")
-        orig_attr = getattr(connectors, "monotonic", None)
-        time.monotonic = fake_monotonic
-        if had_attr:
-            connectors.monotonic = fake_monotonic
-        try:
-            conn.query("SELECT 1")
-        finally:
-            time.monotonic = orig_time_monotonic
-            if had_attr:
-                connectors.monotonic = orig_attr
+        def begin(self):
+            pass
 
-        records = [r for r in read_log(log_path) if r.get("event") == "sql.run"]
-        assert records, "no sql.run event was logged"
-        assert field(records[-1], "duration_ms") == 250
-    finally:
-        _close(conn)
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+        def cursor(self):
+            return self
+
+        def close(self):
+            pass
+
+    def fake_connect(database=":memory:", read_only=False, **kwargs):
+        return FakeDuck()
+
+    duckdb = types.ModuleType("duckdb")
+    duckdb.connect = fake_connect
+    monkeypatch.setitem(sys.modules, "duckdb", duckdb)
+
+    conn = connectors.connect(make_target("duckdb", {}), repo_root=str(root))
+
+    if log_file.exists():
+        log_file.write_text("")
+
+    values = [10.0, 10.25]
+    state = {"i": 0}
+
+    def fake_monotonic():
+        i = state["i"]
+        state["i"] = i + 1
+        return values[i] if i < len(values) else values[-1]
+
+    monkeypatch.setattr(time, "monotonic", fake_monotonic)
+    if hasattr(connectors, "monotonic"):
+        monkeypatch.setattr(connectors, "monotonic", fake_monotonic)
+
+    conn.query("SELECT 1")
+
+    assert log_file.exists()
+    records = [
+        json.loads(line)
+        for line in log_file.read_text().splitlines()
+        if line.strip()
+    ]
+    runs = [r for r in records if r.get("event") == "sql.run"]
+    assert runs, records
+    assert runs[-1]["duration_ms"] == 250

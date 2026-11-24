@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:f990d193f00d140a04110299e411e8c2a532f2860fbeb8137868048dcc181fd3
+# hotdocs-criterion: sha256:4bbf3b894cb50cf6f4da253879ed66763983d5ec55c02c86f19ca1e876d57155
 import importlib.util
 import sys
 from pathlib import Path
@@ -16,63 +16,72 @@ def load_module(path, module_name):
     return module
 
 
-def _load_project_config():
-    gen = next(p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen")
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _load_project_config_module():
+    gen = next(
+        p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "project-config"
     flat = base / "project_config.py"
     path = flat if flat.is_file() else base / "project_config" / "__init__.py"
     return load_module(str(path), "project_config")
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def test_install_failure_keeps_previous_dir_and_clean_is_idempotent(tmp_path):
-    project_config = _load_project_config()
-
-    project_dir = tmp_path / "proj"
-    project_dir.mkdir()
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+def _write_minimal_project(directory, name):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "dmt_project.yml").write_text(
+        "name: " + name + "\n" + "config-version: 1\n", encoding="utf-8"
     )
 
-    # A local package named "dims".
-    dims_src = project_dir / "local_pkgs" / "dims"
-    dims_src.mkdir(parents=True)
-    (dims_src / "dmt_project.yml").write_text(
-        "name: dims\nconfig-version: 1\n", encoding="utf-8"
-    )
+
+def test_ac_pkg_006_install_atomic_and_clean_idempotent(tmp_path):
+    project_config = _load_project_config_module()
+
+    # A local package "dims" next to the project.
+    dims_src = tmp_path / "dims"
+    _write_minimal_project(dims_src, "dims")
     (dims_src / "models").mkdir()
 
-    (project_dir / "packages.yml").write_text(
-        "packages:\n  - local: local_pkgs/dims\n", encoding="utf-8"
+    # The project itself.
+    proj = tmp_path / "proj"
+    _write_minimal_project(proj, "shop")
+    (proj / "models").mkdir()
+    packages_yml = proj / "packages.yml"
+    packages_yml.write_text(
+        "packages:\n" + "  - local: " + "../dims" + "\n", encoding="utf-8"
     )
 
-    project = project_config.load_project(str(project_dir))
+    project = project_config.load_project(str(proj))
 
     installed = package_manager.install(project)
-    install_dir = project_dir / "dmt_packages"
-    dims_installed = install_dir / "dims"
-    assert dims_installed.exists()
-    assert any(field(p, "name") == "dims" for p in installed)
+    names = [field(p, "name") for p in installed]
+    assert "dims" in names
 
-    # Now packages.yml lists a missing local path.
-    (project_dir / "packages.yml").write_text(
-        "packages:\n  - local: local_pkgs/does_not_exist\n", encoding="utf-8"
+    install_dir = proj / "dmt_packages"
+    dims_dir = install_dir / "dims"
+    assert dims_dir.is_dir()
+
+    # Change packages.yml to list a missing local path.
+    packages_yml.write_text(
+        "packages:\n" + "  - local: " + "../does_not_exist_pkg" + "\n",
+        encoding="utf-8",
     )
-    project = project_config.load_project(str(project_dir))
+    project = project_config.load_project(str(proj))
 
     with pytest.raises(package_manager.PackageError):
         package_manager.install(project)
 
-    # Failure leaves the previous install directory unchanged.
-    assert dims_installed.exists()
+    # A failure leaves the previous directory unchanged.
+    assert dims_dir.is_dir()
 
     # First clean removes the install directory.
     package_manager.clean(project)
     assert not install_dir.exists()
 
     # Second clean does nothing and raises nothing.
-    package_manager.clean(project)
+    result = package_manager.clean(project)
+    assert result is None
     assert not install_dir.exists()

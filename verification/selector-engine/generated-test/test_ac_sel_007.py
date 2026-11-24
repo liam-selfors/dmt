@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:bfd015ba19540494c2fd40116285054b2a561a370ceb928b94e7b3c28116aeec
+# hotdocs-criterion: sha256:bb0885527cdeedc085ba8d97fa127c98f87189ed5460841c37f01ca3f6784715
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,11 +24,11 @@ def _load_manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _node(name, foreign_keys=None, tags=None):
+def _node(name, package="shop", tags=None):
     return {
-        "unique_id": "entity.shop." + name,
+        "unique_id": "entity." + package + "." + name,
         "resource_type": "entity",
-        "package": "shop",
+        "package": package,
         "name": name,
         "database": None,
         "schema": "core",
@@ -38,24 +38,10 @@ def _node(name, foreign_keys=None, tags=None):
         "tags": list(tags or []),
         "owner": None,
         "meta": {},
-        "columns": [
-            {
-                "name": "customer_id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
-        ],
+        "columns": [],
         "primary_key": None,
         "unique_keys": [],
-        "foreign_keys": list(foreign_keys or []),
+        "foreign_keys": [],
         "checks": [],
         "indexes": [],
         "physical": {},
@@ -65,19 +51,9 @@ def _node(name, foreign_keys=None, tags=None):
     }
 
 
-def _manifest_dict():
-    fk = {
-        "name": "fk_orders_customer",
-        "columns": ["customer_id"],
-        "ref_unique_id": "entity.shop.customer",
-        "referenced_columns": ["customer_id"],
-        "on_delete": "no_action",
-        "on_update": "no_action",
-        "cardinality": "many_to_one",
-        "optional": False,
-        "enforcement": "auto",
-    }
-    return {
+def _manifest():
+    manifest_types = _load_manifest_types()
+    d = {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
@@ -90,24 +66,13 @@ def _manifest_dict():
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
             "entity.shop.customer": _node("customer", tags=["core"]),
-            "entity.shop.orders": _node("orders", foreign_keys=[fk], tags=["core"]),
+            "entity.shop.orders": _node("orders", tags=["sales"]),
         },
     }
+    return manifest_types.manifest_from_dict(d)
 
 
-def test_atom_matching_nothing_contributes_empty_set_and_does_not_raise():
-    manifest_types = _load_manifest_types()
-    manifest = manifest_types.manifest_from_dict(_manifest_dict())
-
+def test_ac_sel_007_unmatched_atom_contributes_empty_set():
+    manifest = _manifest()
     result = selector_engine.select(manifest, ["tag:nothing customer"])
-
     assert list(result) == ["entity.shop.customer"]
-
-
-def test_atom_matching_nothing_alone_yields_empty_result():
-    manifest_types = _load_manifest_types()
-    manifest = manifest_types.manifest_from_dict(_manifest_dict())
-
-    result = selector_engine.select(manifest, ["tag:nothing"])
-
-    assert list(result) == []

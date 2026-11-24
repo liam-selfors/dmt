@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:088f26796e0c8892f89942c09ae0214d5a497bc6e7aac2248fe45e20fc6de590
+# hotdocs-criterion: sha256:13dcfa0a55c51a9695f95e395f98305e2efe9c0cf67c954e8e03dc1d2cc206c2
+import copy
 import importlib.util
 import sys
 from pathlib import Path
@@ -21,10 +22,10 @@ def _load_manifest_types():
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    return load_module(str(path), "manifest_types")
+    return load_module(path, "manifest_types")
 
 
-def _column(name, type_="bigint", nullable=True):
+def _column(name, type_, nullable=True):
     return {
         "name": name,
         "type": type_,
@@ -40,7 +41,7 @@ def _column(name, type_="bigint", nullable=True):
     }
 
 
-def _node(name, columns):
+def _node(name, columns, foreign_keys=None):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
@@ -55,9 +56,13 @@ def _node(name, columns):
         "owner": None,
         "meta": {},
         "columns": columns,
-        "primary_key": None,
+        "primary_key": {
+            "name": "pk_" + name,
+            "columns": [columns[0]["name"]],
+            "enforcement": "auto",
+        },
         "unique_keys": [],
-        "foreign_keys": [],
+        "foreign_keys": foreign_keys or [],
         "checks": [],
         "indexes": [],
         "physical": {},
@@ -83,32 +88,45 @@ def _manifest_dict(nodes):
     }
 
 
-def _manifests():
+def test_ac_sel_006_state_modified_and_state_new():
     mt = _load_manifest_types()
-    previous_nodes = [
-        _node("customer", [_column("customer_id", nullable=False)]),
-        _node("orders", [_column("order_id", nullable=False)]),
-    ]
-    current_nodes = [
-        _node("customer", [_column("customer_id", nullable=False)]),
-        _node(
-            "orders",
-            [_column("order_id", nullable=False), _column("amount", "decimal(18,2)")],
-        ),
-        _node("refund", [_column("refund_id", nullable=False)]),
-    ]
-    previous = mt.manifest_from_dict(_manifest_dict(previous_nodes))
-    current = mt.manifest_from_dict(_manifest_dict(current_nodes))
-    return current, previous
 
+    customer = _node(
+        "customer",
+        [_column("customer_id", "bigint", False), _column("name", "string")],
+    )
+    fk = {
+        "name": "fk_orders_customer",
+        "columns": ["customer_id"],
+        "ref_unique_id": "entity.shop.customer",
+        "referenced_columns": ["customer_id"],
+        "on_delete": "no_action",
+        "on_update": "no_action",
+        "cardinality": "many_to_one",
+        "optional": False,
+        "enforcement": "auto",
+    }
+    orders_prev = _node(
+        "orders",
+        [_column("order_id", "bigint", False), _column("customer_id", "bigint", False)],
+        [fk],
+    )
+    orders_curr = copy.deepcopy(orders_prev)
+    orders_curr["columns"].append(_column("amount", "decimal(18,2)"))
+    refund = _node(
+        "refund",
+        [_column("refund_id", "bigint", False), _column("order_id", "bigint", False)],
+    )
 
-def test_state_modified_includes_new_and_modified():
-    current, previous = _manifests()
-    result = selector_engine.select(current, ["state:modified"], previous=previous)
-    assert list(result) == ["entity.shop.orders", "entity.shop.refund"]
+    previous = mt.manifest_from_dict(
+        _manifest_dict([copy.deepcopy(customer), orders_prev])
+    )
+    current = mt.manifest_from_dict(
+        _manifest_dict([copy.deepcopy(customer), orders_curr, refund])
+    )
 
+    modified = selector_engine.select(current, ["state:modified"], previous=previous)
+    new = selector_engine.select(current, ["state:new"], previous=previous)
 
-def test_state_new_only_new():
-    current, previous = _manifests()
-    result = selector_engine.select(current, ["state:new"], previous=previous)
-    assert list(result) == ["entity.shop.refund"]
+    assert list(modified) == ["entity.shop.orders", "entity.shop.refund"]
+    assert list(new) == ["entity.shop.refund"]

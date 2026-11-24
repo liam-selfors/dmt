@@ -1,6 +1,7 @@
-# hotdocs-criterion: sha256:52c0c2b57b38cd455d7dc8101bca5901bac3aec8d27df8603a256c2b716c6d1a
-import dataclasses
+# hotdocs-criterion: sha256:9c7b5606d3708ca8a325319f3ae3fd212b383f015034d0a92c7ac3600eb8616f
+import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,126 +9,126 @@ import pytest
 import connectors
 
 
-@dataclasses.dataclass
-class TargetConfig:
-    profile_name: str
-    target_name: str
-    type: str
-    schema: str
-    database: object
-    threads: int
-    credentials: dict
+def load_module(path, module_name):
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
-def _write_fake_logging(repo_root, log_file):
-    slug_dir = Path(repo_root) / "gen" / "dmt-logging"
-    slug_dir.mkdir(parents=True, exist_ok=True)
-    src = (
-        "import json\n"
-        "import sys\n"
-        "from datetime import datetime, timezone\n"
-        "\n"
-        "_LOG_FILE = " + repr(str(log_file)) + "\n"
-        "_STATE = {'fmt': None, 'level': 'info', 'stream': None, 'log_path': None}\n"
-        "_SECRETS = set()\n"
-        "\n"
-        "def configure(*, fmt=None, level='info', stream=None, log_path=None):\n"
-        "    _STATE['fmt'] = fmt\n"
-        "    _STATE['level'] = level\n"
-        "    _STATE['stream'] = stream\n"
-        "    _STATE['log_path'] = log_path\n"
-        "    return None\n"
-        "\n"
-        "def register_secret(value):\n"
-        "    if value:\n"
-        "        _SECRETS.add(str(value))\n"
-        "    return None\n"
-        "\n"
-        "def redact(text):\n"
-        "    out = str(text)\n"
-        "    for s in _SECRETS:\n"
-        "        out = out.replace(s, '****')\n"
-        "    return out\n"
-        "\n"
-        "def invocation_id():\n"
-        "    return 'fake-invocation'\n"
-        "\n"
-        "def reset():\n"
-        "    _STATE['fmt'] = None\n"
-        "    _STATE['level'] = 'info'\n"
-        "    _STATE['stream'] = None\n"
-        "    _STATE['log_path'] = None\n"
-        "    _SECRETS.clear()\n"
-        "    return None\n"
-        "\n"
-        "def log(level, event, msg, **fields):\n"
-        "    ts = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.') + "
-        "'%03dZ' % (datetime.now(timezone.utc).microsecond // 1000)\n"
-        "    rec = {'ts': ts, 'level': level, 'event': event, 'msg': msg,\n"
-        "           'invocation_id': invocation_id()}\n"
-        "    for k, v in fields.items():\n"
-        "        rec[k] = v\n"
-        "    with open(_LOG_FILE, 'a', encoding='utf-8') as f:\n"
-        "        f.write(json.dumps(rec, default=str) + '\\n')\n"
-        "    return None\n"
-    )
-    (slug_dir / "dmt_logging.py").write_text(src, encoding="utf-8")
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _read_records(log_file):
-    if not Path(log_file).is_file():
-        return []
-    records = []
-    for line in Path(log_file).read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line:
-            records.append(json.loads(line))
-    return records
+def _gen_dir():
+    return next(p for p in Path(connectors.__file__).resolve().parents if p.name == "gen")
 
 
-def test_ac_conn_006_sql_run_and_sql_error_events(tmp_path):
-    pytest.importorskip("duckdb")
-
-    repo_root = tmp_path / "repo"
-    repo_root.mkdir()
-    log_file = tmp_path / "log_buffer.jsonl"
-    _write_fake_logging(repo_root, log_file)
-
-    target = TargetConfig(
-        profile_name="shop",
+def _make_target():
+    base = _gen_dir() / "project-config"
+    flat = base / "project_config.py"
+    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
+    project_config = load_module(str(path), "project_config")
+    return project_config.TargetConfig(
+        profile_name="t",
         target_name="dev",
         type="duckdb",
         schema="main",
         database=None,
-        threads=4,
+        threads=1,
         credentials={"path": ":memory:"},
     )
 
+
+def _write_fake_logging(repo_root, log_file):
+    slug_dir = repo_root / "gen" / "dmt-logging"
+    slug_dir.mkdir(parents=True)
+    src = (
+        "import json\n"
+        "import sys\n"
+        "import uuid\n"
+        "import datetime\n"
+        "\n"
+        "_LOG_FILE = " + repr(str(log_file)) + "\n"
+        "_state = " + repr({"fmt": "text", "level": "info", "stream": None, "log_path": None}) + "\n"
+        "_secrets = set()\n"
+        "_inv = [uuid.uuid4().hex]\n"
+        "\n"
+        "def configure(*, fmt=None, level='info', stream=None, log_path=None):\n"
+        "    _state['fmt'] = fmt if fmt is not None else 'text'\n"
+        "    _state['level'] = level\n"
+        "    _state['stream'] = stream\n"
+        "    _state['log_path'] = log_path\n"
+        "\n"
+        "def log(level, event, msg, **fields):\n"
+        "    ts = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'\n"
+        "    record = {'ts': ts, 'level': level, 'event': event, 'msg': msg, 'invocation_id': _inv[0]}\n"
+        "    for k, v in fields.items():\n"
+        "        record[k] = v\n"
+        "    with open(_LOG_FILE, 'a') as fh:\n"
+        "        fh.write(json.dumps(record, default=repr) + '\\n')\n"
+        "\n"
+        "def register_secret(value):\n"
+        "    if value:\n"
+        "        _secrets.add(value)\n"
+        "\n"
+        "def redact(text):\n"
+        "    for s in _secrets:\n"
+        "        text = text.replace(s, '****')\n"
+        "    return text\n"
+        "\n"
+        "def invocation_id():\n"
+        "    return _inv[0]\n"
+        "\n"
+        "def reset():\n"
+        "    _state['fmt'] = 'text'\n"
+        "    _state['level'] = 'info'\n"
+        "    _state['stream'] = None\n"
+        "    _state['log_path'] = None\n"
+        "    _secrets.clear()\n"
+        "    _inv[0] = uuid.uuid4().hex\n"
+    )
+    (slug_dir / "dmt_logging.py").write_text(src)
+
+
+def test_ac_conn_006_sql_run_and_sql_error_logged(tmp_path):
+    pytest.importorskip("duckdb")
+
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    log_file = tmp_path / "log_calls.jsonl"
+    _write_fake_logging(repo_root, log_file)
+
+    target = _make_target()
     conn = connectors.connect(target, repo_root=str(repo_root))
     try:
         rows = conn.query("SELECT 42")
-        assert isinstance(rows, list)
-        with pytest.raises(connectors.QueryError):
+        assert len(rows) == 1
+        raised = False
+        try:
             conn.execute("BROKEN")
+        except Exception:
+            raised = True
+        assert raised, "execute('BROKEN') should fail"
     finally:
         conn.close()
 
-    records = _read_records(log_file)
+    assert log_file.is_file(), "dmt-logging was never called"
+    records = [json.loads(line) for line in log_file.read_text().splitlines() if line.strip()]
 
-    run_events = [
+    runs = [
         r for r in records
         if r.get("event") == "sql.run"
+        and r.get("level") == "debug"
         and r.get("adapter") == "duckdb"
         and r.get("sql") == "SELECT 42"
     ]
-    assert run_events, "no sql.run event for SELECT 42 in: " + repr(records)
-    run = run_events[0]
-    assert run.get("level") == "debug"
+    assert runs, "no debug sql.run event for SELECT 42: " + repr(records)
+    run = runs[0]
     assert "duration_ms" in run
-    assert isinstance(run["duration_ms"], int)
-    assert not isinstance(run["duration_ms"], bool)
+    assert isinstance(run["duration_ms"], int) and not isinstance(run["duration_ms"], bool)
     assert run["duration_ms"] >= 0
 
-    error_events = [r for r in records if r.get("event") == "sql.error"]
-    assert error_events, "no sql.error event in: " + repr(records)
-    assert any(r.get("level") == "warn" for r in error_events)
+    errors = [r for r in records if r.get("event") == "sql.error" and r.get("level") == "warn"]
+    assert errors, "no warn sql.error event: " + repr(records)

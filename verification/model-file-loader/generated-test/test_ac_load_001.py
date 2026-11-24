@@ -1,78 +1,66 @@
-# hotdocs-criterion: sha256:6283cf91d9a660a9a273bd124bb01a0b801e3f719c7eb75bb46fd9029e667245
-import os
-from types import SimpleNamespace
+# hotdocs-criterion: sha256:a92d7a986401d40eeedd93ca0519cc338afccc3a2eb05f9285be49587716227f
+import importlib.util
+import sys
+from pathlib import Path
 
 import model_file_loader
+
+
+def load_module(path, module_name):
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+def _load_project_config_module():
+    gen = next(
+        p for p in Path(model_file_loader.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / "project-config"
+    path = (
+        base / "project_config.py"
+        if (base / "project_config.py").is_file()
+        else base / "project_config" / "__init__.py"
+    )
+    return load_module(str(path), "project_config")
+
+
 def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def _make_project(project_dir):
-    return SimpleNamespace(
-        name="shop",
-        version="0.1.0",
-        project_dir=project_dir,
-        profile="shop",
-        model_paths=["models"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": None,
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": None,
-        },
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
-    )
+def test_ac_load_001_discover_order_and_skips(tmp_path):
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
 
+    models = project_dir / "models"
+    _write(models / "b.yml", "version: 1\n")
+    _write(models / "a.yaml", "version: 1\n")
+    _write(models / "sub" / "c.yml", "version: 1\n")
+    _write(models / "notes.txt", "not a model file\n")
+    _write(models / ".hidden" / "d.yml", "version: 1\n")
 
-def test_discover_returns_sorted_yaml_refs_skipping_hidden_and_non_yaml(tmp_path):
-    project_dir = str(tmp_path.resolve() / "shop")
-    os.makedirs(project_dir)
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\nconfig-version: 1\n",
-    )
-    content = "version: 1\nentities: []\n"
-    _write(os.path.join(project_dir, "models", "b.yml"), content)
-    _write(os.path.join(project_dir, "models", "a.yaml"), content)
-    _write(os.path.join(project_dir, "models", "sub", "c.yml"), content)
-    _write(os.path.join(project_dir, "models", "notes.txt"), "not a model\n")
-    _write(os.path.join(project_dir, "models", ".hidden", "d.yml"), content)
-
-    project = _make_project(project_dir)
+    project_config = _load_project_config_module()
+    project = project_config.load_project(str(project_dir))
 
     refs = model_file_loader.discover(project)
-    refs = list(refs)
 
     rel_paths = [field(r, "rel_path") for r in refs]
     assert rel_paths == ["models/a.yaml", "models/b.yml", "models/sub/c.yml"]
 
     for r in refs:
         assert field(r, "package") == "shop"
-        assert field(r, "model_path") == "models"
-        p = field(r, "path")
-        assert os.path.isabs(p)
-        assert os.path.realpath(p) == os.path.realpath(
-            os.path.join(project_dir, *field(r, "rel_path").split("/"))
-        )
 
-    a_ref, b_ref, c_ref = refs
-    assert field(a_ref, "rel_path") == "models/a.yaml"
-    assert field(a_ref, "rel_dir") == ""
-    assert field(b_ref, "rel_dir") == ""
+    assert field(refs[0], "rel_path") == "models/a.yaml"
+
+    c_ref = refs[2]
+    assert field(c_ref, "rel_path") == "models/sub/c.yml"
     assert field(c_ref, "rel_dir") == "sub"

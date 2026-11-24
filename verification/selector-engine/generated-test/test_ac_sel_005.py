@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:98cb081442ae580341a265a0320b68fa6948f8489cdf85b50cc3fbcdee0bbc71
+# hotdocs-criterion: sha256:b7499db75e2eef63f38309a711e21ea8fddf745607f2c560f789367366519f75
 import importlib.util
 import sys
 from pathlib import Path
@@ -17,14 +17,38 @@ def load_module(path, module_name):
 
 
 class AttrDict(dict):
+    """A dict that also allows attribute access, as a manifest stand-in."""
+
     def __getattr__(self, name):
         try:
             return self[name]
-        except KeyError as exc:
-            raise AttributeError(name) from exc
+        except KeyError:
+            raise AttributeError(name)
 
 
-def _node_dict(name):
+def _find_manifest_types_path():
+    candidates = []
+    try:
+        here = Path(selector_engine.__file__).resolve()
+        for p in here.parents:
+            if p.name == "gen":
+                candidates.append(p)
+            candidates.append(p / "gen")
+    except Exception:
+        pass
+    candidates.append(Path.cwd() / "gen")
+    for gen in candidates:
+        base = gen / "manifest-types"
+        flat = base / "manifest_types.py"
+        if flat.is_file():
+            return flat
+        pkg = base / "manifest_types" / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    return None
+
+
+def _node(name):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
@@ -57,58 +81,36 @@ def _manifest_dict():
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "inv-1",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
         },
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
-            "entity.shop.a": _node_dict("a"),
-            "entity.shop.b": _node_dict("b"),
+            "entity.shop.a": _node("a"),
+            "entity.shop.b": _node("b"),
         },
     }
 
 
-def _find_manifest_types():
-    try:
-        gen = next(
-            p
-            for p in Path(selector_engine.__file__).resolve().parents
-            if p.name == "gen"
-        )
-    except StopIteration:
-        return None
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    pkg = base / "manifest_types" / "__init__.py"
-    if flat.is_file():
-        path = flat
-    elif pkg.is_file():
-        path = pkg
-    else:
-        return None
-    try:
-        return load_module(path, "manifest_types")
-    except Exception:
-        return None
-
-
-@pytest.fixture(scope="module")
+@pytest.fixture
 def manifest():
-    d = _manifest_dict()
-    mt = _find_manifest_types()
-    if mt is not None and hasattr(mt, "manifest_from_dict"):
+    path = _find_manifest_types_path()
+    if path is not None:
         try:
-            return mt.manifest_from_dict(d)
+            mt = load_module(path, "manifest_types")
+            return mt.manifest_from_dict(_manifest_dict())
         except Exception:
             pass
-    nodes = AttrDict(
-        {uid: AttrDict(n) for uid, n in d["nodes"].items()}
-    )
-    m = AttrDict(d)
-    m["nodes"] = nodes
-    return m
+    d = _manifest_dict()
+    nodes = AttrDict()
+    for uid, n in d["nodes"].items():
+        nodes[uid] = AttrDict(n)
+    d["nodes"] = nodes
+    d["metadata"] = AttrDict(d["metadata"])
+    d["defaults"] = AttrDict(d["defaults"])
+    return AttrDict(d)
 
 
 MALFORMED = [
@@ -123,20 +125,20 @@ MALFORMED = [
 ]
 
 
-@pytest.mark.parametrize("selectors,atom", MALFORMED)
-def test_malformed_atom_raises_naming_atom(manifest, selectors, atom):
-    with pytest.raises(selector_engine.SelectorError) as excinfo:
-        selector_engine.select(manifest, selectors, previous=None)
-    message = str(excinfo.value)
-    assert atom in message
-    assert "state selection requires --state" not in message
+@pytest.mark.parametrize("sel,atom", MALFORMED)
+def test_malformed_atom_named(manifest, sel, atom):
+    with pytest.raises(selector_engine.SelectorError) as exc_info:
+        selector_engine.select(manifest, sel, previous=None)
+    msg = str(exc_info.value)
+    assert atom in msg
+    assert "state selection requires --state" not in msg
+
+
+def test_state_modified_without_previous(manifest):
+    with pytest.raises(selector_engine.SelectorError) as exc_info:
+        selector_engine.select(manifest, ["state:modified"], previous=None)
+    assert "state selection requires --state" in str(exc_info.value)
 
 
 def test_selector_error_is_value_error():
     assert issubclass(selector_engine.SelectorError, ValueError)
-
-
-def test_well_formed_state_without_previous_requires_state(manifest):
-    with pytest.raises(selector_engine.SelectorError) as excinfo:
-        selector_engine.select(manifest, ["state:modified"], previous=None)
-    assert "state selection requires --state" in str(excinfo.value)
