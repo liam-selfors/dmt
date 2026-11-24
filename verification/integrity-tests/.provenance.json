@@ -1,0 +1,179 @@
+{
+  "spec_bundle_hash": "sha256:50d63ab394bbd1b724d0f682eefa9826bbac9723eb3a2b117526b2331560c70e",
+  "model_pin": "claude-cli:claude-opus-5-5",
+  "prompt_version": "v12",
+  "retry_feedback": [
+    "R-ITEST-004"
+  ],
+  "generation": {
+    "mode": "single",
+    "generator_version": "generator@3.2.0+v12",
+    "transcript_sha256": null,
+    "turns": 1,
+    "tool_calls": 0,
+    "isolation": null
+  },
+  "attempts": 6,
+  "attempt_history": [
+    {
+      "number": 1,
+      "outcome": "verification_failed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-ITEST-004"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "verification_failed",
+      "retry_feedback": [
+        "R-ITEST-004"
+      ],
+      "error_category": null,
+      "failed_requirements": [
+        "R-ITEST-004"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 3,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-ITEST-004"
+      ],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    }
+  ],
+  "pipeline_version": "v3",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@3.0.0",
+    "verifier": "verifier-orchestrator@3.5.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "generator": "generator@3.2.0+v12"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-11-24T22:09:57Z",
+  "verification_run_id": "integrity-tests-attempt-6",
+  "verification_report": {
+    "component_id": "comp-integrity-tests",
+    "criteria": [
+      {
+        "id": "AC-ITEST-001",
+        "covers": "R-ITEST-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-ITEST-002",
+        "covers": "R-ITEST-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-ITEST-003",
+        "covers": "R-ITEST-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-ITEST-004",
+        "covers": "R-ITEST-004",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      }
+    ],
+    "requirement_results": {
+      "R-ITEST-001": "pass",
+      "R-ITEST-002": "pass",
+      "R-ITEST-003": "pass",
+      "R-ITEST-004": "pass"
+    },
+    "interface_drift": false,
+    "mutation_score": 0.8275862068965517,
+    "mutation_error": null,
+    "assets": [
+      {
+        "kind": "python",
+        "path": ".",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+        "versions": {
+          "python": "3.14.10",
+          "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+        },
+        "lockfile_sha256": null
+      }
+    ],
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-integrity-tests",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "flagged": false,
+    "matches": [],
+    "allowed": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
+        "line": 76
+      }
+    ],
+    "unused_allowlist_entries": [
+      {
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "type": "Basic Auth Credentials"
+      }
+    ],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "assets": [
+    {
+      "kind": "python",
+      "path": ".",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+      "versions": {
+        "python": "3.14.10",
+        "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+      },
+      "lockfile_sha256": null
+    }
+  ]
+}
