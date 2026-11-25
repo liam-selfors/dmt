@@ -1,0 +1,26 @@
+version: 1
+domains:
+  - name: money
+    type: decimal(18,2)
+    description: A monetary amount in the row's currency.
+    checks: ["{column} >= 0"]
+  - name: email_address
+    type: string(320)
+    classification: pii
+  - name: currency
+    type: string(3)
+templates:
+  - name: audit
+    columns:
+      - {name: created_at, type: timestamp_tz, nullable: false, default: current_timestamp, description: Row creation time.}
+      - {name: updated_at, type: timestamp_tz, description: Last update time.}
+sources:
+  - name: raw
+    schema: raw
+    description: Landing tables loaded by the ingestion pipeline.
+    tables:
+      - name: crm_contacts
+        description: Contacts exported nightly from the CRM.
+        columns:
+          - {name: contact_id, type: string(36)}
+          - {name: email, type: string(320)}

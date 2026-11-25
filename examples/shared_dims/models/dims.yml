@@ -1,0 +1,32 @@
+version: 1
+entities:
+  - name: dim_date
+    description: One row per calendar day.
+    subject_area: Conformed dimensions
+    tags: [conformed]
+    owner: data-platform
+    columns:
+      - {name: date_key, type: integer, primary_key: true, description: "yyyymmdd"}
+      - {name: calendar_date, type: date, nullable: false, unique: true}
+      - {name: year, type: smallint, nullable: false}
+      - {name: quarter, type: smallint, nullable: false, accepted_values: [1, 2, 3, 4]}
+      - {name: month, type: smallint, nullable: false}
+      - {name: is_weekend, type: boolean, nullable: false, default: "false"}
+  - name: dim_currency
+    description: ISO 4217 currencies.
+    subject_area: Conformed dimensions
+    tags: [conformed]
+    owner: data-platform
+    columns:
+      - {name: currency_code, type: string(3), primary_key: true}
+      - {name: currency_name, type: string(100), nullable: false}
+      - {name: minor_units, type: smallint, nullable: false, default: "2"}
+  - name: dim_country
+    description: ISO 3166 countries.
+    subject_area: Conformed dimensions
+    tags: [conformed]
+    owner: data-platform
+    columns:
+      - {name: country_code, type: string(2), primary_key: true}
+      - {name: country_name, type: string(100), nullable: false}
+      - {name: currency_code, type: string(3), references: "ref('dim_currency')"}

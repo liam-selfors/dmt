@@ -1,0 +1,15 @@
+jaffle_enterprise:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: jaffle.duckdb
+      schema: core
+    pg:
+      type: postgres
+      host: "{{ env_var('PGHOST', 'localhost') }}"
+      port: 5432
+      user: "{{ env_var('PGUSER', 'postgres') }}"
+      password: "{{ env_var('DMT_PASSWORD', '') }}"
+      dbname: "{{ env_var('PGDATABASE', 'postgres') }}"
+      schema: core

@@ -1,0 +1,4 @@
+target/
+dmt_packages/
+*.duckdb
+*.duckdb.wal

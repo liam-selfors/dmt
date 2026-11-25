@@ -1,0 +1,31 @@
+version: 1
+entities:
+  - name: department
+    schema: hr
+    description: An organisational unit.
+    subject_area: People
+    owner: people-analytics
+    templates: [audit]
+    columns:
+      - {name: department_id, type: integer, primary_key: true, identity: true}
+      - {name: department_name, type: string(100), nullable: false, unique: true}
+      - {name: head_employee_id, type: integer, description: The department head (cycle with employee).}
+    foreign_keys:
+      - {name: fk_department_head, columns: [head_employee_id], references: "ref('employee')", on_delete: set_null}
+  - name: employee
+    schema: hr
+    description: A person employed by the company.
+    subject_area: People
+    owner: people-analytics
+    tags: [pii]
+    templates: [audit]
+    columns:
+      - {name: employee_id, type: integer, primary_key: true, identity: true}
+      - {name: full_name, type: string(200), nullable: false, classification: pii}
+      - {name: work_email, domain: email_address, nullable: false, unique: true}
+      - {name: department_id, type: integer, nullable: false, references: "ref('department')"}
+      - {name: manager_id, type: integer, references: "ref('employee')", description: Self-reference to the line manager.}
+      - {name: hired_on, type: date, nullable: false}
+      - {name: employment_status, type: string(10), nullable: false, default: "'active'", accepted_values: [active, leave, left]}
+    indexes:
+      - {columns: [department_id]}
