@@ -3,7 +3,7 @@ id: comp-deploy-task
 title: Deploy Task
 status: draft
 owners: [dmt-core]
-depends_on: [comp-compile-task, comp-connectors, comp-catalog-introspector, comp-migration-planner, comp-deploy-executor, comp-integrity-tests, comp-selector-engine, comp-state-compare, comp-dialect-core, comp-manifest-types]
+depends_on: [comp-compile-task, comp-model-schema, comp-connectors, comp-catalog-introspector, comp-migration-planner, comp-deploy-executor, comp-integrity-tests, comp-selector-engine, comp-state-compare, comp-dialect-core, comp-manifest-types]
 realizes: [P-SAFE-MIGRATION, P-REFERENTIAL-INTEGRITY, P-MULTI-PLATFORM-DDL, P-GOVERNANCE, P-DBT-INTEROP]
 sealed: false
 ---
