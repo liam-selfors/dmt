@@ -20,3 +20,17 @@ succeeds), `orphan` (inserting an order with `customer_id` 999999 is
 rejected when the foreign key resolved to `native`; otherwise accepted
 and then reported as a failing integrity test), `integrity_tests` (the
 tests other than the orphan's foreign key pass), `cleanup`.
+
+Failure reasons (the `<reason>` of `FAIL <check>: <reason>`; several
+problems of one check are joined with `; `):
+
+- `deploy`: the `message` of the first apply step whose status is
+  `error`; when no step has one, `apply status <status>`.
+- `introspect`: `<entity> missing from the catalog`, or
+  `<entity> missing columns <c1>, <c2>` (entity names unqualified).
+- `idempotent`: `second plan has <n> steps: <descriptions joined with "; ">`.
+- `orphan`: `orphan row accepted although <foreign key> is native`, or
+  `the integrity test of <foreign key> did not report the orphan`.
+- `integrity_tests`: `<test name>: <status> <message>` per test that did
+  not pass.
+- any check that raises: `str()` of the exception.
