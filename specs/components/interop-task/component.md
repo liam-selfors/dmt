@@ -3,7 +3,7 @@ id: comp-interop-task
 title: Interop Task
 status: draft
 owners: [dmt-core]
-depends_on: [comp-compile-task, comp-connectors, comp-catalog-introspector, comp-reverse-engineer, comp-ddl-importer, comp-dbt-exporter, comp-dbt-importer, comp-dialect-registry]
+depends_on: [comp-compile-task, comp-model-schema, comp-connectors, comp-catalog-introspector, comp-reverse-engineer, comp-ddl-importer, comp-dbt-exporter, comp-dbt-importer, comp-dialect-registry]
 realizes: [P-REVERSE-ENGINEER, P-DBT-INTEROP]
 sealed: false
 ---

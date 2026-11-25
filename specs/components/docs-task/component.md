@@ -3,7 +3,7 @@ id: comp-docs-task
 title: Docs Task
 status: draft
 owners: [dmt-core]
-depends_on: [comp-compile-task, comp-connectors, comp-catalog-introspector, comp-docs-site, comp-docs-server, comp-erd-graph, comp-erd-exporters, comp-dbt-importer, comp-selector-engine, comp-migration-planner]
+depends_on: [comp-compile-task, comp-model-schema, comp-connectors, comp-catalog-introspector, comp-docs-site, comp-docs-server, comp-erd-graph, comp-erd-exporters, comp-dbt-importer, comp-selector-engine, comp-migration-planner]
 realizes: [P-ERD-EXPLORATION, P-DBT-INTEROP]
 sealed: false
 ---
