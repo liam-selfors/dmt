@@ -1,8 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:08d51c9adf3a22a781548c6f371090ca970fef9d6de63124a7d7dee6552089e7",
+  "spec_bundle_hash": "sha256:d0892e6405bcc5cac7ea771c89637bab89b4cd0e5cdf98f5398009a7cfd3dcf3",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-DOCT-004"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -11,18 +13,30 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 10,
+  "attempts": 19,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-DOCT-004"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-DOCT-004"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +46,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-25T02:36:13Z",
-  "verification_run_id": "docs-task-attempt-10",
+  "generated_at": "2026-11-25T15:54:24Z",
+  "verification_run_id": "docs-task-attempt-19",
   "verification_report": {
     "component_id": "comp-docs-task",
     "criteria": [
@@ -41,13 +55,7 @@
         "id": "AC-DOCT-001",
         "covers": "R-DOCT-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCT-002",
@@ -95,13 +103,7 @@
         "id": "AC-DOCT-009",
         "covers": "R-DOCT-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -111,7 +113,7 @@
       "R-DOCT-004": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9761904761904762,
+    "mutation_score": 0.8636363636363636,
     "mutation_error": null,
     "assets": [
       {
@@ -161,14 +163,14 @@
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
         "line": 76
-      }
-    ],
-    "unused_allowlist_entries": [
+      },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "type": "Basic Auth Credentials"
+        "line": 37
       }
     ],
+    "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
     "cache_hit": false

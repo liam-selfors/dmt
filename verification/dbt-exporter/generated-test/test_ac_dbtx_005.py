@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:dcbae305dabf959bcc576735be0dc5e871424b070bfd1b97dc5aa93047bdca24
+# hotdocs-criterion: sha256:ab4ba60a48335be1c91235f7ee5a6c24c496b5bf8a9a56623cfd831be7c15d59
 import importlib.util
 import sys
 from pathlib import Path
@@ -14,47 +14,23 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _load_dialect_core():
     gen = next(p for p in Path(dbt_exporter.__file__).resolve().parents if p.name == "gen")
     base = gen / "dialect-core"
     flat = base / "dialect_core.py"
     path = flat if flat.is_file() else base / "dialect_core" / "__init__.py"
     existing = sys.modules.get("dialect_core")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "dialect_core")
 
 
-def _column(name, type_text, nullable=None):
-    col = {
-        "name": name,
-        "type": type_text,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
-    if nullable is not None:
-        col["nullable"] = nullable
-    return col
-
-
-def _key(name, columns):
-    return {"name": name, "columns": list(columns), "enforcement": "auto"}
-
-
-def _node(unique_id, resource_type, name, schema, database, columns,
-          primary_key=None, unique_keys=None, foreign_keys=None, source_name=None):
+def _node(unique_id, resource_type, name, schema, database, source_name, columns,
+          primary_key=None, unique_keys=None, foreign_keys=None):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -81,20 +57,38 @@ def _node(unique_id, resource_type, name, schema, database, columns,
     }
 
 
+def _column(name, type_text, nullable=None):
+    c = {
+        "name": name,
+        "type": type_text,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+    if nullable is not None:
+        c["nullable"] = nullable
+    return c
+
+
 def _manifest():
     customer = _node(
-        "entity.shop.customer", "entity", "customer", "core", "wh",
+        "entity.shop.customer", "entity", "customer", "core", "wh", None,
         [_column("id", "bigint", False), _column("email", "string(320)")],
-        primary_key=_key("pk_customer", ["id"]),
+        primary_key={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
         unique_keys=[
-            _key("uk_customer_email", ["email"]),
-            _key("uk_customer_id_email", ["id", "email"]),
+            {"name": "uk_customer_email", "columns": ["email"], "enforcement": "auto"},
+            {"name": "uk_customer_id_email", "columns": ["id", "email"], "enforcement": "auto"},
         ],
     )
     orders = _node(
-        "entity.shop.orders", "entity", "orders", "core", "wh",
+        "entity.shop.orders", "entity", "orders", "core", "wh", None,
         [_column("id", "bigint", False), _column("region_id", "bigint", False)],
-        primary_key=_key("pk_orders", ["id"]),
+        primary_key={"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
         foreign_keys=[{
             "name": "fk_orders_region",
             "columns": ["region_id"],
@@ -108,9 +102,8 @@ def _manifest():
         }],
     )
     regions = _node(
-        "source.shop.erp.regions", "source", "regions", "erp", "wh",
+        "source.shop.erp.regions", "source", "regions", "erp", None, "erp",
         [_column("region_id", "bigint", False)],
-        source_name="erp",
     )
     return {
         "metadata": {

@@ -1,0 +1,31 @@
+{
+  "capability_id": "P-GOVERNANCE",
+  "capability_scenario_report": {
+    "P-GOVERNANCE": {
+      "overall": "pass",
+      "scenarios": [
+        {
+          "id": "CS-GOV-001",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-GOV-002",
+          "kind": "generated-test",
+          "result": "pass"
+        }
+      ]
+    }
+  },
+  "content_hash": "sha256:3c9ba4b3ba97be74cc1a33118391624bd6562de7aa7d98a284de55d6fe09deaa",
+  "gate_version": "capability_scenario_verifier@2.2.0",
+  "model": "claude-cli:claude-opus-5-5",
+  "realizing_components": [
+    "comp-compile-task",
+    "comp-deploy-task",
+    "comp-dmt-cli",
+    "comp-dmt-logging",
+    "comp-model-linter"
+  ],
+  "seed": 0
+}

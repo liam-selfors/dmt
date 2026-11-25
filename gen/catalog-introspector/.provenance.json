@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:e2f9896a20c67278a4b502620269e2f62bda00ac3204ffde581df72c29f3a37c",
+  "spec_bundle_hash": "sha256:cbec91bdde8d6751a61b48d2128b742d810527a2f5f2d38ce37ce6e2edaf1f39",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 12,
+  "attempts": 13,
   "attempt_history": [
     {
       "number": 1,
@@ -22,7 +22,7 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T15:30:09Z",
-  "verification_run_id": "catalog-introspector-attempt-12",
+  "generated_at": "2026-11-25T13:28:39Z",
+  "verification_run_id": "catalog-introspector-attempt-13",
   "verification_report": {
     "component_id": "comp-catalog-introspector",
     "criteria": [
@@ -59,13 +59,7 @@
         "id": "AC-INTRO-004",
         "covers": "R-INTRO-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -74,7 +68,7 @@
       "R-INTRO-003": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9166666666666666,
+    "mutation_score": 0.9230769230769231,
     "mutation_error": null,
     "assets": [
       {
@@ -107,22 +101,30 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
+    "flagged": false,
+    "matches": [],
+    "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
         "line": 7
       },
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
         "line": 76
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 37
       }
     ],
-    "allowed": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,

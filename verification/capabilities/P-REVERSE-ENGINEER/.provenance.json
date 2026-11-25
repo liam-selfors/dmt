@@ -1,0 +1,32 @@
+{
+  "capability_id": "P-REVERSE-ENGINEER",
+  "capability_scenario_report": {
+    "P-REVERSE-ENGINEER": {
+      "overall": "pass",
+      "scenarios": [
+        {
+          "id": "CS-REV-001",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-REV-002",
+          "kind": "generated-test",
+          "result": "pass"
+        }
+      ]
+    }
+  },
+  "content_hash": "sha256:8b3160f640e54b5a9f0400cb21003440e337aed46440516ae36272c1b95adc29",
+  "gate_version": "capability_scenario_verifier@2.2.0",
+  "model": "claude-cli:claude-opus-5-5",
+  "realizing_components": [
+    "comp-catalog-introspector",
+    "comp-connectors",
+    "comp-ddl-importer",
+    "comp-diff-engine",
+    "comp-interop-task",
+    "comp-reverse-engineer"
+  ],
+  "seed": 0
+}

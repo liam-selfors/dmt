@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:eb9394f94570253b55e850e909a5e53f0e8a3968122944cf5048af9f217dc999",
+  "spec_bundle_hash": "sha256:34309fdd5a6d9dc5c7918f4e945c841247326f725c4dc384c23f23f75d6a476c",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 7,
+  "attempts": 8,
   "attempt_history": [
     {
       "number": 1,
@@ -22,7 +22,7 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-25T02:58:38Z",
-  "verification_run_id": "interop-task-attempt-7",
+  "generated_at": "2026-11-25T14:40:07Z",
+  "verification_run_id": "interop-task-attempt-8",
   "verification_report": {
     "component_id": "comp-interop-task",
     "criteria": [
@@ -65,13 +65,7 @@
         "id": "AC-ITASK-005",
         "covers": "R-ITASK-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-ITASK-006",
@@ -89,13 +83,7 @@
         "id": "AC-ITASK-008",
         "covers": "R-ITASK-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-ITASK-009",
@@ -112,7 +100,7 @@
       "R-ITASK-005": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9285714285714286,
+    "mutation_score": 0.8837209302325582,
     "mutation_error": null,
     "assets": [
       {
@@ -162,14 +150,14 @@
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
         "line": 76
-      }
-    ],
-    "unused_allowlist_entries": [
+      },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "type": "Basic Auth Credentials"
+        "line": 37
       }
     ],
+    "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
     "cache_hit": false

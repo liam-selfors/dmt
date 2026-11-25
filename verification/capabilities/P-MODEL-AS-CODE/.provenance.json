@@ -1,0 +1,39 @@
+{
+  "capability_id": "P-MODEL-AS-CODE",
+  "capability_scenario_report": {
+    "P-MODEL-AS-CODE": {
+      "overall": "pass",
+      "scenarios": [
+        {
+          "id": "CS-MAC-001",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-MAC-002",
+          "kind": "generated-test",
+          "result": "pass"
+        }
+      ]
+    }
+  },
+  "content_hash": "sha256:7eff5318a393960014543b37d7f649624b92473487c074f9d1d27e2c1c597b78",
+  "gate_version": "capability_scenario_verifier@2.2.0",
+  "model": "claude-cli:claude-opus-5-5",
+  "realizing_components": [
+    "comp-compile-task",
+    "comp-dependency-graph",
+    "comp-dmt-cli",
+    "comp-dmt-init",
+    "comp-manifest-types",
+    "comp-model-compiler",
+    "comp-model-file-loader",
+    "comp-model-schema",
+    "comp-package-manager",
+    "comp-project-config",
+    "comp-selector-engine",
+    "comp-state-compare",
+    "comp-type-system"
+  ],
+  "seed": 0
+}

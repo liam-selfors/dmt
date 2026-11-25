@@ -1,10 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:215e2b1f5e238cee0dc8422457fbad1f7b9ebde738dacdc9e0d7d4df320be8a6",
+  "spec_bundle_hash": "sha256:16fe6bded5543b4aafc4aaf550cd0a19f3d3ee557d6fd1868368ebd3cb306b38",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-DIFF-007"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -13,30 +11,18 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 5,
+  "attempts": 8,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-DIFF-007"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-DIFF-007"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -46,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T22:01:27Z",
-  "verification_run_id": "diff-engine-attempt-5",
+  "generated_at": "2026-11-25T14:58:40Z",
+  "verification_run_id": "diff-engine-attempt-8",
   "verification_report": {
     "component_id": "comp-diff-engine",
     "criteria": [
@@ -91,13 +77,25 @@
         "id": "AC-DIFF-007",
         "covers": "R-DIFF-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-008",
         "covers": "R-DIFF-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-009",
@@ -122,6 +120,42 @@
         "covers": "R-DIFF-012",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-013",
+        "covers": "R-DIFF-007",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DIFF-014",
+        "covers": "R-DIFF-008",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DIFF-015",
+        "covers": "R-DIFF-007",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -139,7 +173,7 @@
       "R-DIFF-012": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8602150537634409,
+    "mutation_score": 0.9014084507042254,
     "mutation_error": null,
     "assets": [
       {
@@ -189,14 +223,14 @@
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
         "line": 76
-      }
-    ],
-    "unused_allowlist_entries": [
+      },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "type": "Basic Auth Credentials"
+        "line": 37
       }
     ],
+    "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
     "cache_hit": false

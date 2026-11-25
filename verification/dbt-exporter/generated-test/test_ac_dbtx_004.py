@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:f43a77af9082a3f6fdff4d568a45d9f74d12a6733ed24c39c0948d0ae7240cf7
+# hotdocs-criterion: sha256:34fe58db137b32d804808ac5e1d5d005b16e39423bb4f23557caf39af261be48
 import importlib.util
 import os
 import sys
@@ -22,14 +22,27 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(p for p in Path(dbt_exporter.__file__).resolve().parents if p.name == "gen")
+    here = Path(dbt_exporter.__file__).resolve()
+    for p in here.parents:
+        if p.name == "gen":
+            return p
+    # Fallback: the component lives at <root>/gen/<slug>/<module>.py or similar
+    return here.parent.parent
 
 
-def _dep(slug):
+def _dep_path(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    if flat.is_file():
+        return flat, module_name
+    return base / module_name / "__init__.py", module_name
+
+
+def _load_dep(slug):
+    path, module_name = _dep_path(slug)
+    if not path.is_file():
+        pytest.skip("dependency not found: " + slug)
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
@@ -38,7 +51,8 @@ def _dep(slug):
     return load_module(str(path), module_name)
 
 
-def _column(name, type_text, nullable=True, description=""):
+def _column(name, type_text, nullable=True, description="", classification=None,
+            accepted_values=None):
     return {
         "name": name,
         "type": type_text,
@@ -46,17 +60,19 @@ def _column(name, type_text, nullable=True, description=""):
         "default": None,
         "identity": False,
         "description": description,
-        "classification": None,
+        "classification": classification,
         "tags": [],
-        "accepted_values": None,
+        "accepted_values": accepted_values,
         "meta": {},
         "renamed_from": None,
     }
 
 
-def _node(name, schema, columns, primary_key=None, foreign_keys=None, description=""):
+def _node(unique_id, name, schema, columns, primary_key=None, unique_keys=None,
+          foreign_keys=None, checks=None, description="", tags=None, owner=None,
+          subject_area=None):
     return {
-        "unique_id": "entity.shop." + name,
+        "unique_id": unique_id,
         "resource_type": "entity",
         "package": "shop",
         "name": name,
@@ -64,15 +80,15 @@ def _node(name, schema, columns, primary_key=None, foreign_keys=None, descriptio
         "schema": schema,
         "source_name": None,
         "description": description,
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
+        "subject_area": subject_area,
+        "tags": tags or [],
+        "owner": owner,
         "meta": {},
         "columns": columns,
         "primary_key": primary_key,
-        "unique_keys": [],
+        "unique_keys": unique_keys or [],
         "foreign_keys": foreign_keys or [],
-        "checks": [],
+        "checks": checks or [],
         "indexes": [],
         "physical": {},
         "grants": [],
@@ -83,37 +99,45 @@ def _node(name, schema, columns, primary_key=None, foreign_keys=None, descriptio
 
 def _manifest_dict():
     customer = _node(
+        "entity.shop.customer",
         "customer",
         "core",
         [
             _column("customer_id", "bigint", nullable=False, description="Customer key"),
-            _column("email", "string(200)"),
+            _column("email", "string(200)", nullable=False, classification="pii"),
+            _column("status", "string(20)", accepted_values=["active", "closed"]),
         ],
         primary_key={"name": "pk_customer", "columns": ["customer_id"], "enforcement": "auto"},
-        description="Customers: one row each",
+        unique_keys=[{"name": "uq_customer_email", "columns": ["email"], "enforcement": "auto"}],
+        description="A customer: with a colon",
+        tags=["core", "pii"],
+        owner="data-team",
+        subject_area="crm",
     )
     orders = _node(
+        "entity.shop.orders",
         "orders",
         "sales",
         [
             _column("order_id", "bigint", nullable=False),
+            _column("line_no", "integer", nullable=False),
             _column("customer_id", "bigint", nullable=False),
-            _column("amount", "decimal(12,2)"),
+            _column("amount", "decimal(10,2)"),
+            _column("note", "string", description="yes"),
         ],
-        primary_key={"name": "pk_orders", "columns": ["order_id"], "enforcement": "auto"},
-        foreign_keys=[
-            {
-                "name": "fk_orders_customer",
-                "columns": ["customer_id"],
-                "ref_unique_id": "entity.shop.customer",
-                "referenced_columns": ["customer_id"],
-                "on_delete": "no_action",
-                "on_update": "no_action",
-                "cardinality": "many_to_one",
-                "optional": False,
-                "enforcement": "auto",
-            }
-        ],
+        primary_key={"name": "pk_orders", "columns": ["order_id", "line_no"], "enforcement": "auto"},
+        foreign_keys=[{
+            "name": "fk_orders_customer",
+            "columns": ["customer_id"],
+            "ref_unique_id": "entity.shop.customer",
+            "referenced_columns": ["customer_id"],
+            "on_delete": "no_action",
+            "on_update": "no_action",
+            "cardinality": "many_to_one",
+            "optional": False,
+            "enforcement": "auto",
+        }],
+        checks=[{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
     )
     return {
         "metadata": {
@@ -133,39 +157,58 @@ def _manifest_dict():
     }
 
 
+def _yaml_paths(files):
+    return sorted(p for p in files if p.endswith(".yml") or p.endswith(".yaml"))
+
+
 @pytest.mark.parametrize("contracts", [False, True])
-def test_export_twice_loads_with_safe_load_and_is_equal(contracts):
+def test_ac_dbtx_004_yaml_safe_loads_and_is_deterministic(contracts):
     yaml = pytest.importorskip("yaml")
+    manifest_types = _load_dep("manifest-types")
+    dialect_core = _load_dep("dialect-core")
 
-    manifest_types = _dep("manifest-types")
-    dialect_core = _dep("dialect-core")
+    manifest_a = manifest_types.manifest_from_dict(_manifest_dict())
+    manifest_b = manifest_types.manifest_from_dict(_manifest_dict())
 
-    m1 = manifest_types.manifest_from_dict(_manifest_dict())
-    m2 = manifest_types.manifest_from_dict(_manifest_dict())
-
-    first = dbt_exporter.export(m1, dialect_core.BaseDialect(), contracts=contracts)
-    second = dbt_exporter.export(m2, dialect_core.BaseDialect(), contracts=contracts)
-    third = dbt_exporter.export(m1, dialect_core.BaseDialect(), contracts=contracts)
+    first = dbt_exporter.export(manifest_a, dialect_core.BaseDialect(), contracts=contracts)
+    second = dbt_exporter.export(manifest_b, dialect_core.BaseDialect(), contracts=contracts)
 
     assert isinstance(first, dict)
+    assert isinstance(second, dict)
     assert "sources/core.yml" in first
     assert "sources/sales.yml" in first
+    if contracts:
+        assert "models/core/_contracts.yml" in first
+        assert "models/sales/_contracts.yml" in first
 
-    yaml_paths = [p for p in first if p.endswith(".yml") or p.endswith(".yaml")]
+    # Byte-identical across calls with equal inputs.
+    assert sorted(first) == sorted(second)
+    for path in first:
+        assert first[path] == second[path], path
+
+    yaml_paths = _yaml_paths(first)
     assert yaml_paths
     for path in yaml_paths:
-        text = first[path]
-        assert isinstance(text, str)
-        loaded = yaml.safe_load(text)
-        assert isinstance(loaded, dict), path
-        assert loaded.get("version") == 2, path
+        loaded_first = yaml.safe_load(first[path])
+        loaded_second = yaml.safe_load(second[path])
+        assert isinstance(loaded_first, dict), path
+        assert loaded_first.get("version") == 2, path
+        assert loaded_first == loaded_second, path
 
-    for result in (second, third):
-        for path in result:
-            if path.endswith(".yml") or path.endswith(".yaml"):
-                yaml.safe_load(result[path])
+
+def test_ac_dbtx_004_same_manifest_object_exported_twice():
+    yaml = pytest.importorskip("yaml")
+    manifest_types = _load_dep("manifest-types")
+    dialect_core = _load_dep("dialect-core")
+
+    manifest = manifest_types.manifest_from_dict(_manifest_dict())
+    dialect = dialect_core.BaseDialect()
+
+    first = dbt_exporter.export(manifest, dialect)
+    second = dbt_exporter.export(manifest, dialect)
 
     assert first == second
-    assert first == third
-    for path in first:
-        assert first[path].encode("utf-8") == second[path].encode("utf-8")
+    yaml_paths = _yaml_paths(first)
+    assert yaml_paths
+    for path in yaml_paths:
+        assert yaml.safe_load(first[path]) == yaml.safe_load(second[path])

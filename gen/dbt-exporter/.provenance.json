@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:cbea76bace3e803aca68676a1867305b306451e48118cabc2c0adbec30d46a30",
+  "spec_bundle_hash": "sha256:6594e81f04a6252af60e246fe4fce4d56a0f95410e850b090a4732a220c98c2f",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": [
@@ -13,7 +13,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 7,
+  "attempts": 9,
   "attempt_history": [
     {
       "number": 1,
@@ -36,7 +36,7 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -46,8 +46,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T15:31:48Z",
-  "verification_run_id": "dbt-exporter-attempt-7",
+  "generated_at": "2026-11-25T14:01:38Z",
+  "verification_run_id": "dbt-exporter-attempt-9",
   "verification_report": {
     "component_id": "comp-dbt-exporter",
     "criteria": [
@@ -89,7 +89,7 @@
       "R-DBTX-004": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9534883720930233,
+    "mutation_score": 0.9565217391304348,
     "mutation_error": null,
     "assets": [
       {
@@ -122,22 +122,30 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
+    "flagged": false,
+    "matches": [],
+    "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
         "line": 7
       },
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
         "line": 76
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 37
       }
     ],
-    "allowed": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,

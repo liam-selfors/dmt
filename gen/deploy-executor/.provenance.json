@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:f813fe40126ab7003c28fc61b07e260ba54e262e4ffb84d09a1aa2d484736cc2",
+  "spec_bundle_hash": "sha256:c399e1de00fc0560bc6fe1c861675ca0f0dda7cdbd82e62412cb2cae798e8e26",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 7,
+  "attempts": 9,
   "attempt_history": [
     {
       "number": 1,
@@ -22,7 +22,7 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T23:51:43Z",
-  "verification_run_id": "deploy-executor-attempt-7",
+  "generated_at": "2026-11-25T15:37:50Z",
+  "verification_run_id": "deploy-executor-attempt-9",
   "verification_report": {
     "component_id": "comp-deploy-executor",
     "criteria": [
@@ -65,13 +65,7 @@
         "id": "AC-EXEC-005",
         "covers": "R-EXEC-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-EXEC-006",
@@ -95,13 +89,7 @@
         "id": "AC-EXEC-009",
         "covers": "R-EXEC-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -115,7 +103,7 @@
       "R-EXEC-008": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9387755102040817,
+    "mutation_score": 0.9259259259259259,
     "mutation_error": null,
     "assets": [
       {
@@ -165,14 +153,14 @@
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
         "line": 76
-      }
-    ],
-    "unused_allowlist_entries": [
+      },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "type": "Basic Auth Credentials"
+        "line": 37
       }
     ],
+    "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
     "cache_hit": false

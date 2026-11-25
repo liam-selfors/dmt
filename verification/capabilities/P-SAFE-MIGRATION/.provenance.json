@@ -1,0 +1,43 @@
+{
+  "capability_id": "P-SAFE-MIGRATION",
+  "capability_scenario_report": {
+    "P-SAFE-MIGRATION": {
+      "overall": "pass",
+      "scenarios": [
+        {
+          "id": "CS-SAFE-001",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-SAFE-002",
+          "kind": "generated-test",
+          "result": "pass"
+        }
+      ]
+    }
+  },
+  "content_hash": "sha256:0728251326edeefa1ccd3b9515e6ac43dcb1dc5decfa687748a5e133f1069ac2",
+  "gate_version": "capability_scenario_verifier@2.2.0",
+  "model": "claude-cli:claude-opus-5-5",
+  "realizing_components": [
+    "comp-catalog-introspector",
+    "comp-conformance-task",
+    "comp-connectors",
+    "comp-dependency-graph",
+    "comp-deploy-executor",
+    "comp-deploy-task",
+    "comp-dialect-bigquery",
+    "comp-dialect-databricks",
+    "comp-dialect-duckdb",
+    "comp-dialect-oracle",
+    "comp-dialect-postgres",
+    "comp-dialect-redshift",
+    "comp-dialect-snowflake",
+    "comp-dialect-tsql",
+    "comp-diff-engine",
+    "comp-migration-planner",
+    "comp-type-system"
+  ],
+  "seed": 0
+}
