@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:669cf59d4b6990da6fe01def29a7db10d624180280431a15f44e2f895ce8e5ee
+# hotdocs-criterion: sha256:c8dfc86c6ac1c523c2084a4e014b0ce4ed8f551601c98fa9e65478668231dd68
 import json
 import os
 
@@ -11,21 +11,20 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def write(path, text):
+def _write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
 
-def make_project(root):
-    project_dir = os.path.join(str(root), "proj")
-    os.makedirs(project_dir)
+def _make_project(root):
+    project_dir = str(root)
     db_path = os.path.join(project_dir, "dev.duckdb")
-    write(
+    _write(
         os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
+        "name: shop\n" + "config-version: 1\n",
     )
-    write(
+    _write(
         os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
         + "  target: dev\n"
@@ -35,12 +34,11 @@ def make_project(root):
         + "      path: " + json.dumps(db_path) + "\n"
         + "      schema: main\n",
     )
-    write(
+    _write(
         os.path.join(project_dir, "models", "customer.yml"),
         "version: 1\n"
         + "entities:\n"
         + "  - name: customer\n"
-        + "    tags: [core]\n"
         + "    columns:\n"
         + "      - name: customer_id\n"
         + "        type: bigint\n"
@@ -51,22 +49,31 @@ def make_project(root):
     return project_dir, db_path
 
 
-def read_run_results(project_dir):
-    with open(os.path.join(project_dir, "target", "run_results.json"), encoding="utf-8") as fh:
+def _read_run_results(project_dir):
+    path = os.path.join(project_dir, "target", "run_results.json")
+    assert os.path.isfile(path), "run_results.json was not written"
+    with open(path, "r", encoding="utf-8") as fh:
         return json.load(fh)
 
 
-def test_ac_dtask_012_lock_refusal_break_lock_and_usage_errors(tmp_path, capsys):
+def _remove_run_results(project_dir):
+    path = os.path.join(project_dir, "target", "run_results.json")
+    if os.path.exists(path):
+        os.remove(path)
+
+
+def test_ac_dtask_012_lock_held_then_break_lock_and_usage_errors(tmp_path, capsys):
     duckdb = pytest.importorskip("duckdb")
-    project_dir, db_path = make_project(tmp_path)
+
+    project_dir, db_path = _make_project(tmp_path / "proj")
     common = ["--project-dir", project_dir, "--profiles-dir", project_dir]
 
-    # Given: the project applied once
-    rc0 = deploy_task.main(["apply"] + common)
+    # Given: the project applied once.
+    rc = deploy_task.main(["apply"] + common)
+    assert rc == 0, capsys.readouterr().err
     capsys.readouterr()
-    assert rc0 == 0
 
-    # and a foreign lock row inserted
+    # And a foreign lock row inserted.
     con = duckdb.connect(database=db_path)
     try:
         con.execute(
@@ -77,29 +84,30 @@ def test_ac_dtask_012_lock_refusal_break_lock_and_usage_errors(tmp_path, capsys)
     finally:
         con.close()
 
-    # When: first apply (lock held)
+    # When: first apply (lock held).
+    _remove_run_results(project_dir)
     rc1 = deploy_task.main(["apply"] + common)
-    captured = capsys.readouterr()
-    assert rc1 == 2
-    assert "someone@host" in captured.err
-    rr1 = read_run_results(project_dir)
+    err1 = capsys.readouterr().err
+    assert rc1 == 2, err1
+    assert "someone@host" in err1
+    rr1 = _read_run_results(project_dir)
     assert field(rr1, "command") == "apply"
     assert field(rr1, "status") == "refused"
 
-    # second apply with --break-lock
+    # Second apply with --break-lock.
+    _remove_run_results(project_dir)
     rc2 = deploy_task.main(["apply"] + common + ["--break-lock"])
-    capsys.readouterr()
-    assert rc2 == 0
-    rr2 = read_run_results(project_dir)
+    err2 = capsys.readouterr().err
+    assert rc2 == 0, err2
+    rr2 = _read_run_results(project_dir)
     assert field(rr2, "command") == "apply"
     assert field(rr2, "status") == "success"
 
-    # plan with an unknown selector method
+    # Plans with an unknown selector method and an abbreviated flag.
     rc3 = deploy_task.main(["plan"] + common + ["-s", "colour:red"])
     capsys.readouterr()
     assert rc3 == 3
 
-    # plan with an abbreviated flag (never prefix-matched)
     rc4 = deploy_task.main(["plan"] + common + ["--offl"])
-    captured = capsys.readouterr()
+    capsys.readouterr()
     assert rc4 == 3

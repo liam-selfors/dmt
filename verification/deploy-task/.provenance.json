@@ -1,8 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:d5afcc3918b1f2c06d04579082d452c3a889fd89bf58d4b36f66a308a0d6758d",
+  "spec_bundle_hash": "sha256:957d270761a017e64dfbb2e1ce122dc9afba6703f50cb760b99bbf90398bf31b",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-DTASK-001"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -11,28 +13,24 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 14,
+  "attempts": 16,
   "attempt_history": [
     {
       "number": 1,
       "outcome": "verification_failed",
       "retry_feedback": [],
       "error_category": null,
-      "failed_requirements": [],
+      "failed_requirements": [
+        "R-DTASK-001"
+      ],
       "transcript_sha256": null
     },
     {
       "number": 2,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [],
-      "transcript_sha256": null
-    },
-    {
-      "number": 3,
       "outcome": "passed",
-      "retry_feedback": [],
+      "retry_feedback": [
+        "R-DTASK-001"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -48,8 +46,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-25T15:50:53Z",
-  "verification_run_id": "deploy-task-attempt-14",
+  "generated_at": "2026-11-25T16:08:29Z",
+  "verification_run_id": "deploy-task-attempt-16",
   "verification_report": {
     "component_id": "comp-deploy-task",
     "criteria": [
@@ -142,6 +140,12 @@
         "covers": "R-DTASK-005",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-016",
+        "covers": "R-DTASK-001",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -155,7 +159,7 @@
       "R-DTASK-008": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8651685393258427,
+    "mutation_score": 0.8421052631578947,
     "mutation_error": null,
     "assets": [
       {
