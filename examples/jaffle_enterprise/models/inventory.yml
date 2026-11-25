@@ -1,0 +1,25 @@
+version: 1
+entities:
+  - name: warehouse
+    schema: inventory
+    description: A stocking location.
+    subject_area: Fulfilment
+    owner: logistics
+    columns:
+      - {name: warehouse_id, type: integer, primary_key: true}
+      - {name: warehouse_name, type: string(100), nullable: false, unique: true}
+      - {name: country_code, type: string(2), nullable: false, references: "ref('shared_dims', 'dim_country')"}
+      - {name: manager_id, type: integer, references: "ref('employee')"}
+  - name: stock_level
+    schema: inventory
+    description: Units on hand per product and warehouse.
+    subject_area: Fulfilment
+    owner: logistics
+    columns:
+      - {name: warehouse_id, type: integer, nullable: false, references: "ref('warehouse')"}
+      - {name: product_id, type: bigint, nullable: false, references: "ref('product')"}
+      - {name: on_hand, type: integer, nullable: false, default: "0"}
+      - {name: counted_at, type: timestamp_tz, nullable: false}
+    primary_key: [warehouse_id, product_id]
+    checks:
+      - {expression: "on_hand >= 0"}

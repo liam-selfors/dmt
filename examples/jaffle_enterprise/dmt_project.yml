@@ -1,0 +1,16 @@
+name: jaffle_enterprise
+version: "1.0.0"
+config-version: 1
+profile: jaffle_enterprise
+model-paths: ["models"]
+defaults:
+  schema: core
+  audit_schema: dmt_meta
+models:
+  shared_dims:
+    +schema: dims
+    +tags: [shared]
+lint:
+  rules:
+    require-description: error
+    require-primary-key: error

@@ -1,0 +1,63 @@
+version: 1
+entities:
+  - name: sales_order
+    schema: sales
+    description: A customer order.
+    subject_area: Sales
+    owner: sales-ops
+    templates: [audit]
+    columns:
+      - {name: order_id, type: bigint, primary_key: true}
+      - {name: customer_id, type: bigint, nullable: false, references: "ref('customer')"}
+      - {name: sales_rep_id, type: integer, references: "ref('employee')"}
+      - {name: order_date_key, type: integer, nullable: false, references: "ref('shared_dims', 'dim_date')"}
+      - {name: currency_code, domain: currency, nullable: false, references: "ref('shared_dims', 'dim_currency')"}
+      - {name: order_status, type: string(12), nullable: false, default: "'placed'", accepted_values: [placed, paid, shipped, delivered, cancelled]}
+      - {name: order_total, domain: money, nullable: false}
+    indexes:
+      - {columns: [customer_id]}
+  - name: sales_order_line
+    schema: sales
+    description: One product line of an order.
+    subject_area: Sales
+    owner: sales-ops
+    columns:
+      - {name: order_id, type: bigint, nullable: false, references: "ref('sales_order')"}
+      - {name: line_number, type: smallint, nullable: false}
+      - {name: product_id, type: bigint, nullable: false, references: "ref('product')"}
+      - {name: quantity, type: integer, nullable: false}
+      - {name: unit_price, domain: money, nullable: false}
+    primary_key: [order_id, line_number]
+    checks:
+      - {expression: "quantity > 0"}
+  - name: payment
+    schema: sales
+    description: A payment received against an order.
+    subject_area: Sales
+    owner: finance
+    columns:
+      - {name: payment_id, type: bigint, primary_key: true}
+      - {name: order_id, type: bigint, nullable: false, references: "ref('sales_order')"}
+      - {name: method, type: string(12), nullable: false, accepted_values: [card, transfer, voucher]}
+      - {name: amount, domain: money, nullable: false}
+      - {name: paid_at, type: timestamp_tz, nullable: false}
+  - name: shipment
+    schema: sales
+    description: A dispatch of an order from a warehouse.
+    subject_area: Fulfilment
+    owner: logistics
+    columns:
+      - {name: shipment_id, type: bigint, primary_key: true}
+      - {name: order_id, type: bigint, nullable: false, references: "ref('sales_order')"}
+      - {name: warehouse_id, type: integer, nullable: false, references: "ref('warehouse')"}
+      - {name: shipped_at, type: timestamp_tz}
+      - {name: tracking_number, type: string(64), unique: true}
+  - name: order_return
+    schema: sales
+    description: A return of a whole shipment; at most one per shipment.
+    subject_area: Fulfilment
+    owner: logistics
+    columns:
+      - {name: shipment_id, type: bigint, primary_key: true, references: "ref('shipment')"}
+      - {name: reason, type: string(200), nullable: false}
+      - {name: refunded_amount, domain: money}

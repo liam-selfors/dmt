@@ -1,0 +1,144 @@
+# dmt — the data model as code
+
+dmt does for physical data models what dbt does for transformations. You
+describe entities, columns, keys, constraints and referential integrity
+in YAML, compile them into a manifest, and dmt plans and applies the
+DDL that makes a warehouse match, safely and repeatably, on every major
+platform.
+
+```
+models/*.yml ──compile──▶ target/manifest.json
+                     │
+   live catalog ─────┴──diff──▶ plan (plan.json + plan.sql) ──apply──▶ warehouse
+                                                                │
+                                         dmt test ◀── integrity tests (FK orphans, PK/UK, checks)
+```
+
+## Features
+
+- **Model as code**: entities, logical types, domains (reusable column
+  types), templates (column bundles such as audit columns), primary,
+  unique and foreign keys, checks, accepted values, defaults, identity,
+  indexes, comments, tags, owners, subject areas, data classification
+  and grants. Jinja `env_var()` / `var()` / `target` in config files.
+- **Eight platform families**: PostgreSQL, DuckDB, Snowflake, BigQuery,
+  Redshift, Databricks (Unity Catalog), SQL Server / Azure Synapse /
+  Microsoft Fabric, and Oracle. Each dialect declares a capability
+  matrix, and every constraint resolves to `native`, `informational` or
+  `test` enforcement (see [docs/constraint-matrix.md](docs/constraint-matrix.md)).
+- **Safe migrations**: `dmt plan` diffs the model against the live
+  catalog and classifies each change as additive, safe or destructive.
+  Renames use `renamed_from`. Type changes are widening or narrowing.
+  When a platform cannot alter in place, dmt rebuilds the table by
+  copy-and-swap. Destructive plans need `--allow-destructive`. FK
+  cycles are deployed tables-first, constraints-after.
+- **Audited, locked deploys**: `dmt apply` takes a deploy lock, runs in a
+  transaction where the platform allows, records every apply in a
+  `dmt_audit` table, and writes `target/run_results.json`.
+- **Referential integrity everywhere**: `dmt test` generates SQL for
+  every constraint the platform does not enforce (or all of them with
+  `--all`) and reports violating rows.
+- **dbt-style workflow**: `dmt_project.yml`, `profiles.yml` (dbt
+  profiles work), dbt's selector grammar (`+orders`, `tag:pii`,
+  `path:`, `state:modified`), packages (`dmt deps`, `package-lock.yml`)
+  and `--state` for offline comparison.
+- **Interactive ERD**: `dmt docs generate && dmt docs serve` opens a
+  static site with a pan-and-zoom ERD (crow's-foot notation, minimap,
+  subject-area colouring), search, focus on an entity ± N hops,
+  filters, path highlighting, a plan-diff overlay, a dbt lineage
+  overlay and SVG/PNG export. `dmt erd export` writes Mermaid, DBML,
+  PlantUML, Graphviz DOT or SVG.
+- **dbt synergy**: `dmt dbt export` writes dbt `sources.yml` with
+  `unique`, `not_null`, `relationships` and `accepted_values` tests,
+  plus contract-enforced staging models. `dmt dbt lineage` and
+  `docs generate --dbt-manifest` overlay a dbt project's lineage on
+  the ERD.
+- **Adoption**: `dmt import warehouse` reverse-engineers YAML from a live
+  schema and `dmt import ddl` from DDL files. `dmt lint` applies
+  configurable governance rules.
+
+## Install
+
+```
+python -m venv .venv && . .venv/bin/activate
+pip install -e .                     # from a checkout
+pip install -e '.[snowflake]'        # plus a cloud driver: snowflake, bigquery,
+                                     # redshift, databricks, sqlserver, oracle, all
+```
+
+DuckDB and PostgreSQL drivers are always installed. To build a
+self-contained wheel, run `python tools/build_wheel.py`.
+
+## Quick start
+
+```
+dmt init shop && cd shop
+dmt debug                     # check the profile and connection
+dmt compile                   # validate and write target/manifest.json
+dmt plan                      # show the DDL that would run
+dmt apply                     # deploy it
+dmt test                      # check constraints the platform does not enforce
+dmt docs generate && dmt docs serve
+```
+
+A larger example, with four schemas, an FK cycle, self-references,
+composite keys, domains, a template and a local package of conformed
+dimensions, is in [examples/jaffle_enterprise](examples/jaffle_enterprise).
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `dmt init NAME [--adapter TYPE]` | Scaffold a project |
+| `dmt debug` | Show the resolved profile and test the connection |
+| `dmt deps [--upgrade]` | Install packages from `packages.yml` |
+| `dmt parse` / `dmt compile` | Validate model files and write the manifest |
+| `dmt ls [-s SEL]` | List selected nodes |
+| `dmt lint` | Run governance rules |
+| `dmt plan [--offline] [--state DIR]` | Diff against the target and write `plan.json` / `plan.sql` |
+| `dmt apply [--allow-destructive] [--plan FILE] [--break-lock]` | Deploy |
+| `dmt test [--all] [--sample-size N]` | Run integrity tests |
+| `dmt unlock` | Release a stale deploy lock |
+| `dmt import warehouse` / `dmt import ddl` | Reverse-engineer models |
+| `dmt dbt export` / `dmt dbt lineage` | dbt interop |
+| `dmt docs generate` / `dmt docs serve` / `dmt erd export` | Documentation and ERDs |
+| `dmt conformance` | Round-trip a reference model against a target (CI for a new platform) |
+| `dmt clean` | Remove `target/` and installed packages |
+
+Exit codes: `0` success; `1` a failure was found (compile error, failed
+test, failed step); `2` refused by policy (destructive plan, held lock);
+`3` usage or configuration error; `4` connection error.
+
+## Platform status
+
+Golden DDL tests (parsed with sqlglot) cover all eight dialects, and
+their introspection runs against fake driver result sets. PostgreSQL and
+DuckDB are also verified end to end against live databases. Before you
+rely on a cloud platform in production, run `dmt conformance --target
+<cloud target>` against a scratch account. It deploys a reference model,
+introspects it, checks that a second plan is empty, inserts valid and
+orphan rows, runs the integrity tests and cleans up.
+
+## Known limitations
+
+- **DuckDB foreign keys** resolve to `test`. DuckDB cannot add or drop a
+  foreign key after a table exists, and it blocks `ALTER` on referenced
+  tables, so dmt never declares them natively there.
+- **Package schemas** are set from the root project
+  (`models: {<package>: {+schema: ...}}`). A package's own
+  `dmt_project.yml` defaults do not apply.
+- **DuckDB in-place changes** are limited. Dropping or changing a
+  constraint rebuilds the table, which counts as destructive.
+
+## How this repository is built
+
+dmt is developed spec-first with
+[hotdocs](https://github.com/liam-selfors/hotdocs). `specs/` is the
+source of truth. `gen/` (the components) and `verification/` (their
+tests) are generated from it and never edited by hand. Each component
+must pass its acceptance tests, a mutation score of at least 0.8, and
+license and secret scans. `tools/` and `examples/` are hand-written.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
