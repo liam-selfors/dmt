@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:34309fdd5a6d9dc5c7918f4e945c841247326f725c4dc384c23f23f75d6a476c",
+  "spec_bundle_hash": "sha256:00a1d0d038859f5bbf30d9b8655306d7c66de05ef2107471fb9652ac5a8f9f56",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,7 +11,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 8,
+  "attempts": 9,
   "attempt_history": [
     {
       "number": 1,
@@ -32,8 +32,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-25T14:40:07Z",
-  "verification_run_id": "interop-task-attempt-8",
+  "generated_at": "2026-11-25T16:12:06Z",
+  "verification_run_id": "interop-task-attempt-9",
   "verification_report": {
     "component_id": "comp-interop-task",
     "criteria": [
@@ -41,7 +41,13 @@
         "id": "AC-ITASK-001",
         "covers": "R-ITASK-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ITASK-002",
@@ -90,6 +96,18 @@
         "covers": "R-ITASK-004",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-ITASK-010",
+        "covers": "R-ITASK-001",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -100,7 +118,7 @@
       "R-ITASK-005": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8837209302325582,
+    "mutation_score": 0.8909090909090909,
     "mutation_error": null,
     "assets": [
       {
