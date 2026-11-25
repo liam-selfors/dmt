@@ -6,4 +6,6 @@ jsonschema==4.26.0
 MarkupSafe==3.0.4
 psycopg[binary]==3.3.9
 PyYAML==6.0.3
+# duckdb imports pytz to return TIMESTAMP WITH TIME ZONE values to Python
+pytz==2026.6
 sqlglot==30.32.0
