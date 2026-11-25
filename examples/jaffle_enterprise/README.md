@@ -13,7 +13,7 @@ An example dmt project: 15 entities in four schemas (`core`, `sales`,
 - cross-package references (`ref('shared_dims', 'dim_date')`).
 
 ```
-dmt deps
+dmt deps                       # installs ../shared_dims and writes package-lock.yml
 dmt compile && dmt lint
 dmt plan && dmt apply && dmt test --all
 dmt docs generate && dmt docs serve

@@ -2,12 +2,42 @@
 
 - `dmt_project.yml`: `name: <name>`, `version: "0.1.0"`,
   `config-version: 1`, `profile: <name>`, `model-paths: ["models"]`.
-- `models/example.yml`: version 1 with entity `customer` (`id` bigint
-  primary key, `email` string(320) not null unique, `created_at`
-  timestamp_tz default `current_timestamp`, description) and `orders`
-  (`id` bigint primary key, `customer_id` bigint not null references
-  `ref('customer')`, `amount` decimal(12,2) with check `amount >= 0`,
-  description), schema unset.
+- `models/example.yml`: exactly this text (entity `customer` and
+  entity `orders`, schema unset; the check is entity-level, because
+  columns carry no `checks` key):
+
+  ```yaml
+  version: 1
+  entities:
+    - name: customer
+      description: A customer who places orders.
+      columns:
+        - name: id
+          type: bigint
+          primary_key: true
+        - name: email
+          type: string(320)
+          nullable: false
+          unique: true
+        - name: created_at
+          type: timestamp_tz
+          default: current_timestamp
+    - name: orders
+      description: An order placed by a customer.
+      columns:
+        - name: id
+          type: bigint
+          primary_key: true
+        - name: customer_id
+          type: bigint
+          nullable: false
+          references: "ref('customer')"
+        - name: amount
+          type: decimal(12,2)
+      checks:
+        - expression: "amount >= 0"
+  ```
+
 - `profiles.yml`: for `duckdb`, profile `<name>` with target `dev`
   (`type: duckdb`, `path: <name>.duckdb`, `schema: main`); for another
   adapter, the same shape with `type: <adapter>`, `schema: <name>` and
