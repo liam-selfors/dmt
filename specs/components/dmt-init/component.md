@@ -3,7 +3,7 @@ id: comp-dmt-init
 title: dmt Init
 status: draft
 owners: [dmt-core]
-depends_on: []
+depends_on: [comp-compile-task]
 realizes: [P-MODEL-AS-CODE]
 sealed: false
 ---

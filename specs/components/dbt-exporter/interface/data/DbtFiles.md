@@ -36,5 +36,7 @@ With `contracts`: `models/<schema>/_contracts.yml` (`version: 2`,
 {contract: {enforced: true}, materialized: view}` and columns with
 `name`, `data_type`, and `constraints` (`not_null`; `primary_key` on a
 single-column key; `check` with `expression` for checks of that
-column)) and `models/<schema>/stg_<entity>.sql` containing exactly
+column), each constraint mapping also carrying `warn_unsupported: false`
+because dbt does not apply constraints to views) and
+`models/<schema>/stg_<entity>.sql` containing exactly
 `select\n    <col>,\n    ...\nfrom {{ source('<schema>', '<entity>') }}\n`.

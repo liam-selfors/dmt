@@ -2,6 +2,6 @@
 
 ```
 dmt [--version | -V]
-dmt help
+dmt help | --help | -h
 dmt <verb> [args...]
 ```
