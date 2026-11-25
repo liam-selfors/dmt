@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:2f67270d49be21de9765686e91be2676eed08467a420cd8ccccfbf944d2e1ddf
+# hotdocs-criterion: sha256:e2af9e89c6d6dcf570e7af890b0d1c2f86bd4b2aa7627e4e787c1ad21a2b6e56
 import os
 
 import pytest
@@ -6,37 +6,42 @@ import pytest
 import docs_task
 
 
-def write_project(base):
-    project = base / "shop"
+def _make_project(tmp_path):
+    project = tmp_path / "shop"
     project.mkdir()
     (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    (project / "models").mkdir()
-    db_path = str(project / "dev.duckdb")
+    db_path = str(tmp_path / "dev.duckdb")
     profiles = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
         "      schema: main\n"
-        "      threads: 1\n"
+        "      path: " + repr(db_path) + "\n"
     )
     (project / "profiles.yml").write_text(profiles)
-    return project
+    home = tmp_path / "home"
+    for sub in (".dmt", ".dbt"):
+        d = home / sub
+        d.mkdir(parents=True)
+        (d / "profiles.yml").write_text(profiles)
+    return project, home
 
 
-@pytest.fixture
-def project(tmp_path, monkeypatch):
-    p = write_project(tmp_path)
-    monkeypatch.chdir(p)
-    monkeypatch.setenv("DMT_PROFILES_DIR", str(p))
-    return p
+def test_ac_doct_001_usage_and_config_errors_return_3(tmp_path, monkeypatch, capsys):
+    project, home = _make_project(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(str(project))
+    d = str(project)
 
+    # First case: unknown target; stderr mentions it.
+    rc = docs_task.main(["docs", "generate", "--project-dir", d, "--target", "nope"])
+    captured = capsys.readouterr()
+    assert rc == 3
+    assert "nope" in captured.err
 
-def argv_cases(d):
-    return [
-        ["docs", "generate", "--project-dir", d, "--target", "nope"],
+    cases = [
         [],
         ["erd"],
         ["docs"],
@@ -50,23 +55,7 @@ def argv_cases(d):
         ["erd", "export", "--project-dir", d, "--form", "dot"],
         ["erd", "export", "--project-dir", d, "--format"],
     ]
-
-
-def test_unknown_target_returns_3_and_names_it(project, capsys):
-    d = str(project)
-    rc = docs_task.main(["docs", "generate", "--project-dir", d, "--target", "nope"])
-    captured = capsys.readouterr()
-    assert rc == 3
-    assert "nope" in captured.err
-
-
-@pytest.mark.parametrize("index", list(range(13)))
-def test_each_usage_or_config_error_returns_3(project, capsys, index):
-    d = str(project)
-    argv = argv_cases(d)[index]
-    try:
+    for argv in cases:
         rc = docs_task.main(list(argv))
-    except SystemExit as exc:  # main must return, not exit
-        pytest.fail("main raised SystemExit(" + repr(exc.code) + ") for " + repr(argv))
-    capsys.readouterr()
-    assert rc == 3, "argv " + repr(argv) + " returned " + repr(rc)
+        capsys.readouterr()
+        assert rc == 3, "argv " + repr(argv) + " returned " + repr(rc)

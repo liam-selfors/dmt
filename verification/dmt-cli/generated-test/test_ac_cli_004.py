@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:1e408f6ac202aa9c2ead1518974820c956521105725f389b3bd10d57c514c7a8
+# hotdocs-criterion: sha256:aeef935be4bdf3194ca776458098673fe98c8dc18ad6d0d49acde9541351c916
 import importlib.util
 import shutil
 import sys
@@ -18,119 +18,106 @@ def load_module(path, module_name):
     return module
 
 
-def _copy_component(root):
-    src = Path(dmt_cli.__file__).resolve()
-    dest_dir = root / "gen" / "dmt-cli"
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    if src.name == "__init__.py":
-        pkg_dest = dest_dir / "dmt_cli"
-        shutil.copytree(
-            src.parent, pkg_dest, ignore=shutil.ignore_patterns("__pycache__")
-        )
-        return pkg_dest / "__init__.py"
-    dest = dest_dir / "dmt_cli.py"
-    shutil.copyfile(src, dest)
-    return dest
-
-
-def _write_compile_task(root):
-    task_dir = root / "gen" / "compile-task"
-    task_dir.mkdir(parents=True, exist_ok=True)
-    loads = root / "loads.txt"
-    record = root / "repo_root.txt"
-    source = (
-        "from pathlib import Path\n"
-        "\n"
-        "with open(" + repr(str(loads)) + ", 'a') as _f:\n"
-        "    _f.write('loaded\\n')\n"
+def _fake_compile_task_source(loads_path, record_path):
+    return (
+        "with open(" + repr(str(loads_path)) + ", 'a') as _f:\n"
+        "    _f.write(" + repr("loaded\n") + ")\n"
         "\n"
         "\n"
         "def main(argv, repo_root=None):\n"
-        "    Path(" + repr(str(record)) + ").write_text(str(repo_root))\n"
+        "    with open(" + repr(str(record_path)) + ", 'a') as _f:\n"
+        "        _f.write(str(repo_root) + " + repr("\n") + ")\n"
         "    return 0\n"
     )
-    path = task_dir / "compile_task.py"
-    path.write_text(source)
-    return path
 
 
-def _write_other_compile_task(other_dir):
-    other_dir.mkdir(parents=True, exist_ok=True)
-    source = (
+def _other_compile_task_source():
+    return (
         "def main(argv, repo_root=None):\n"
         "    return 9\n"
     )
-    path = other_dir / "compile_task.py"
-    path.write_text(source)
-    return path
-
-
-def _load_lines(root):
-    loads = root / "loads.txt"
-    if not loads.is_file():
-        return []
-    return [line for line in loads.read_text().splitlines() if line.strip()]
 
 
 @pytest.fixture
 def setup(tmp_path):
     root = tmp_path / "root"
-    root.mkdir()
-    copied_path = _copy_component(root)
-    task_path = _write_compile_task(root)
-    saved_task = sys.modules.pop("compile_task", None)
+    cli_dir = root / "gen" / "dmt-cli"
+    cli_dir.mkdir(parents=True)
+    src = Path(dmt_cli.__file__).resolve()
+    copy_path = cli_dir / "dmt_cli.py"
+    shutil.copyfile(str(src), str(copy_path))
+
+    ct_dir = root / "gen" / "compile-task"
+    ct_dir.mkdir(parents=True)
+    loads = root / "loads.txt"
+    record = root / "repo_root_record.txt"
+    ct_path = ct_dir / "compile_task.py"
+    ct_path.write_text(_fake_compile_task_source(loads, record))
+
+    saved_ct = sys.modules.pop("compile_task", None)
     module_name = "dmt_cli_copy_" + uuid.uuid4().hex
-    copied = load_module(str(copied_path), module_name)
-    try:
-        yield root, copied, task_path, tmp_path
-    finally:
-        sys.modules.pop(module_name, None)
-        sys.modules.pop("compile_task", None)
-        if saved_task is not None:
-            sys.modules["compile_task"] = saved_task
-
-
-def test_default_tool_root_is_parent_of_gen(setup):
-    root, copied, task_path, tmp_path = setup
+    copied = load_module(str(copy_path), module_name)
     sys.modules.pop("compile_task", None)
 
-    result = copied.main(["compile"])
+    yield {
+        "tmp": tmp_path,
+        "root": root,
+        "module": copied,
+        "loads": loads,
+        "record": record,
+        "ct_path": ct_path,
+    }
 
+    sys.modules.pop(module_name, None)
+    sys.modules.pop("compile_task", None)
+    if saved_ct is not None:
+        sys.modules["compile_task"] = saved_ct
+
+
+def _lines(path):
+    if not path.is_file():
+        return []
+    return [line for line in path.read_text().splitlines() if line.strip()]
+
+
+def test_default_tool_root_is_copy_root(setup):
+    sys.modules.pop("compile_task", None)
+    result = setup["module"].main(["compile"])
     assert result == 0
-    record = root / "repo_root.txt"
-    assert record.is_file()
-    assert Path(record.read_text()).resolve() == root.resolve()
+    recorded = _lines(setup["record"])
+    assert recorded, "fake compile_task.main was not called"
+    assert Path(recorded[-1]).resolve() == setup["root"].resolve()
 
 
-def test_second_call_reuses_loaded_module(setup):
-    root, copied, task_path, tmp_path = setup
+def test_two_calls_load_module_once(setup):
     sys.modules.pop("compile_task", None)
-
-    first = copied.main(["compile"], tool_root=str(root))
-    second = copied.main(["compile"], tool_root=str(root))
-
+    root = setup["root"]
+    first = setup["module"].main(["compile"], tool_root=str(root))
+    second = setup["module"].main(["compile"], tool_root=str(root))
     assert first == 0
     assert second == 0
-    assert len(_load_lines(root)) == 1
+    assert len(_lines(setup["loads"])) == 1
     assert "compile_task" in sys.modules
     assert (
-        Path(sys.modules["compile_task"].__file__).resolve() == task_path.resolve()
+        Path(sys.modules["compile_task"].__file__).resolve()
+        == setup["ct_path"].resolve()
     )
 
 
-def test_module_from_different_file_is_replaced(setup):
-    root, copied, task_path, tmp_path = setup
+def test_foreign_module_in_sys_modules_is_replaced(setup):
     sys.modules.pop("compile_task", None)
+    other_dir = setup["tmp"] / "other"
+    other_dir.mkdir()
+    other_path = other_dir / "compile_task.py"
+    other_path.write_text(_other_compile_task_source())
+    load_module(str(other_path), "compile_task")
+    assert sys.modules["compile_task"].main(["compile"]) == 9
 
-    other_path = _write_other_compile_task(tmp_path / "other")
-    other = load_module(str(other_path), "compile_task")
-    assert sys.modules["compile_task"] is other
-
-    result = copied.main(["compile"], tool_root=str(root))
-
+    root = setup["root"]
+    result = setup["module"].main(["compile"], tool_root=str(root))
     assert result == 0
-    assert len(_load_lines(root)) == 1
-    assert "compile_task" in sys.modules
+    assert len(_lines(setup["loads"])) == 1
     assert (
-        Path(sys.modules["compile_task"].__file__).resolve() == task_path.resolve()
+        Path(sys.modules["compile_task"].__file__).resolve()
+        == setup["ct_path"].resolve()
     )

@@ -1,99 +1,93 @@
-# hotdocs-criterion: sha256:71b8ef74577c205366c619f513bd279cd3d2e22748c21007305a351288f4f0c5
+# hotdocs-criterion: sha256:da208d7df6d1f524a942d1641eca245fc6aaa2d208972a4c126e2d808a6857a2
+import importlib
 import os
 
-import pytest
-
 import dmt_init
+
+
+EXPECTED_FILES = [
+    ".gitignore",
+    "README.md",
+    "dmt_project.yml",
+    "models/example.yml",
+    "profiles.yml",
+]
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for k, v in value.items():
-            if isinstance(k, str):
-                yield k
-            yield from _strings(v)
-    elif isinstance(value, (list, tuple)):
-        for v in value:
-            yield from _strings(v)
-
-
-def _named(collection, name):
-    if isinstance(collection, dict):
-        if name in collection:
-            item = collection[name]
-            return item if item is not None else {}
+def _yaml_module():
+    try:
+        return importlib.import_module("yaml")
+    except ImportError:
         return None
-    for item in collection or []:
-        if isinstance(item, dict) and item.get("name") == name:
-            return item
-    return None
 
 
-def _ref_customer(text):
-    compact = text.replace(" ", "").replace('"', "'")
-    return "ref('customer')" in compact
+def _read(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        return fh.read()
 
 
 def test_ac_init_002_scaffold_creates_expected_files(tmp_path):
-    yaml = pytest.importorskip("yaml")
+    directory = tmp_path / "shop"
+    result = dmt_init.scaffold("shop", str(directory))
 
-    target = tmp_path / "shop"
-    result = dmt_init.scaffold("shop", str(target))
+    returned = [str(p).replace("\\", "/") for p in result]
+    assert returned == EXPECTED_FILES
 
-    returned = [str(p).replace(os.sep, "/").replace("\\", "/") for p in result]
-    assert returned == [
-        ".gitignore",
-        "README.md",
-        "dmt_project.yml",
-        "models/example.yml",
-        "profiles.yml",
-    ]
+    for rel in EXPECTED_FILES:
+        assert (directory / rel).is_file(), rel
 
-    for rel in returned:
-        assert (target / rel).is_file(), rel
+    yaml = _yaml_module()
 
-    loaded = {}
-    for rel in returned:
-        if rel.endswith(".yml") or rel.endswith(".yaml"):
-            with open(target / rel, "r", encoding="utf-8") as fh:
-                loaded[rel] = yaml.safe_load(fh.read())
+    project_text = _read(directory / "dmt_project.yml")
+    profiles_text = _read(directory / "profiles.yml")
+    example_text = _read(directory / "models" / "example.yml")
 
-    project = loaded["dmt_project.yml"]
-    assert project["name"] == "shop"
-    assert project["config-version"] == 1
+    if yaml is not None:
+        project = yaml.safe_load(project_text)
+        assert isinstance(project, dict)
+        assert project["name"] == "shop"
+        assert project["config-version"] == 1
 
-    profiles = loaded["profiles.yml"]
-    dev = profiles["shop"]["outputs"]["dev"]
-    assert dev["type"] == "duckdb"
-    assert dev["schema"] == "main"
+        profiles = yaml.safe_load(profiles_text)
+        assert isinstance(profiles, dict)
+        dev = profiles["shop"]["outputs"]["dev"]
+        assert dev["type"] == "duckdb"
+        assert dev["schema"] == "main"
 
-    example = loaded["models/example.yml"]
-    entities = example["entities"]
-    customer = _named(entities, "customer")
-    orders = _named(entities, "orders")
-    assert customer is not None, "customer entity not declared"
-    assert orders is not None, "orders entity not declared"
+        example = yaml.safe_load(example_text)
+        assert isinstance(example, dict)
+        entities = example["entities"]
+        by_name = {e["name"]: e for e in entities}
+        assert "customer" in by_name
+        assert "orders" in by_name
+        orders_cols = {c["name"]: c for c in by_name["orders"]["columns"]}
+        assert "customer_id" in orders_cols
+        assert orders_cols["customer_id"]["references"] == "ref('customer')"
+    else:
+        project_lines = [ln.strip() for ln in project_text.splitlines()]
+        assert any(
+            ln in ("name: shop", "name: 'shop'", 'name: "shop"')
+            for ln in project_lines
+        )
+        assert "config-version: 1" in project_lines
 
-    columns = orders.get("columns") if isinstance(orders, dict) else None
-    assert columns is not None, "orders has no columns"
-    customer_id = _named(columns, "customer_id")
-    assert customer_id is not None, "orders.customer_id not declared"
+        profiles_lines = [ln.strip() for ln in profiles_text.splitlines()]
+        assert any(ln.startswith("shop:") for ln in profiles_lines)
+        assert "outputs:" in profiles_lines
+        assert any(ln.startswith("dev:") for ln in profiles_lines)
+        assert "type: duckdb" in profiles_lines
+        assert "schema: main" in profiles_lines
 
-    column_refs = any(_ref_customer(s) for s in _strings(customer_id))
-    if not column_refs:
-        # Fall back to an entity-level foreign key over customer_id.
-        others = {k: v for k, v in orders.items() if k != "columns"}
-        fk_found = False
-        for s in _strings(others):
-            if _ref_customer(s):
-                fk_found = True
-                break
-        assert fk_found and any(
-            s == "customer_id" for s in _strings(others)
-        ), "orders.customer_id does not reference ref('customer')"
+        assert "- name: customer" in example_text
+        assert "- name: orders" in example_text
+        assert "- name: customer_id" in example_text
+        assert "references: \"ref('customer')\"" in example_text
+        # the reference belongs to the orders entity's customer_id column
+        orders_pos = example_text.index("- name: orders")
+        cid_pos = example_text.index("- name: customer_id")
+        ref_pos = example_text.index("references: \"ref('customer')\"")
+        assert orders_pos < cid_pos < ref_pos

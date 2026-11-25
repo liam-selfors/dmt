@@ -1,0 +1,35 @@
+{
+  "capability_id": "P-ERD-EXPLORATION",
+  "capability_scenario_report": {
+    "P-ERD-EXPLORATION": {
+      "overall": "pass",
+      "scenarios": [
+        {
+          "id": "CS-ERD-001",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-ERD-002",
+          "kind": "generated-test",
+          "result": "pass"
+        }
+      ]
+    }
+  },
+  "content_hash": "sha256:ef7a555111ae892c4a2f3c5f3e1e8e57be43dc17c9de287b78557ccb87cdedaf",
+  "gate_version": "capability_scenario_verifier@2.2.0",
+  "model": "claude-cli:claude-opus-5-5",
+  "realizing_components": [
+    "comp-dbt-importer",
+    "comp-docs-server",
+    "comp-docs-site",
+    "comp-docs-task",
+    "comp-erd-exporters",
+    "comp-erd-graph",
+    "comp-erd-layout",
+    "comp-erd-viewer-interact",
+    "comp-erd-viewer-render"
+  ],
+  "seed": 0
+}

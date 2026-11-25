@@ -1,0 +1,32 @@
+{
+  "capability_id": "P-DBT-INTEROP",
+  "capability_scenario_report": {
+    "P-DBT-INTEROP": {
+      "overall": "pass",
+      "scenarios": [
+        {
+          "id": "CS-DBT-001",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-DBT-002",
+          "kind": "generated-test",
+          "result": "pass"
+        }
+      ]
+    }
+  },
+  "content_hash": "sha256:11db5f81f2950543d30ecdada887c58af3b74de646497900639e5188b185bfba",
+  "gate_version": "capability_scenario_verifier@2.2.0",
+  "model": "claude-cli:claude-opus-5-5",
+  "realizing_components": [
+    "comp-dbt-exporter",
+    "comp-dbt-importer",
+    "comp-deploy-task",
+    "comp-docs-task",
+    "comp-interop-task",
+    "comp-project-config"
+  ],
+  "seed": 0
+}

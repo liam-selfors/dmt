@@ -1,0 +1,40 @@
+{
+  "capability_id": "P-REFERENTIAL-INTEGRITY",
+  "capability_scenario_report": {
+    "P-REFERENTIAL-INTEGRITY": {
+      "overall": "pass",
+      "scenarios": [
+        {
+          "id": "CS-RI-001",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-RI-002",
+          "kind": "generated-test",
+          "result": "pass"
+        }
+      ]
+    }
+  },
+  "content_hash": "sha256:cb376bf6c7a2bfb637a669a56e466ab8f5604d766e7581adeda86b146dd94385",
+  "gate_version": "capability_scenario_verifier@2.2.0",
+  "model": "claude-cli:claude-opus-5-5",
+  "realizing_components": [
+    "comp-conformance-task",
+    "comp-connectors",
+    "comp-deploy-task",
+    "comp-dialect-bigquery",
+    "comp-dialect-core",
+    "comp-dialect-databricks",
+    "comp-dialect-duckdb",
+    "comp-dialect-oracle",
+    "comp-dialect-postgres",
+    "comp-dialect-redshift",
+    "comp-dialect-snowflake",
+    "comp-dialect-tsql",
+    "comp-integrity-tests",
+    "comp-migration-planner"
+  ],
+  "seed": 0
+}

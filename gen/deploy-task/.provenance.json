@@ -1,5 +1,5 @@
 {
-  "spec_bundle_hash": "sha256:d48a7806afa1218c2ff85bf76f36ddfce3eed8969ff2345cd1dc4bd0437d92d4",
+  "spec_bundle_hash": "sha256:d5afcc3918b1f2c06d04579082d452c3a889fd89bf58d4b36f66a308a0d6758d",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -11,10 +11,26 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 7,
+  "attempts": 14,
   "attempt_history": [
     {
       "number": 1,
+      "outcome": "verification_failed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "verification_failed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 3,
       "outcome": "passed",
       "retry_feedback": [],
       "error_category": null,
@@ -22,7 +38,7 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -32,8 +48,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-25T02:10:01Z",
-  "verification_run_id": "deploy-task-attempt-7",
+  "generated_at": "2026-11-25T15:50:53Z",
+  "verification_run_id": "deploy-task-attempt-14",
   "verification_report": {
     "component_id": "comp-deploy-task",
     "criteria": [
@@ -47,13 +63,7 @@
         "id": "AC-DTASK-002",
         "covers": "R-DTASK-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DTASK-003",
@@ -113,49 +123,25 @@
         "id": "AC-DTASK-012",
         "covers": "R-DTASK-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DTASK-013",
         "covers": "R-DTASK-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DTASK-014",
         "covers": "R-DTASK-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DTASK-015",
         "covers": "R-DTASK-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -169,7 +155,7 @@
       "R-DTASK-008": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8041237113402062,
+    "mutation_score": 0.8651685393258427,
     "mutation_error": null,
     "assets": [
       {
@@ -219,14 +205,14 @@
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
         "line": 76
-      }
-    ],
-    "unused_allowlist_entries": [
+      },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "type": "Basic Auth Credentials"
+        "line": 37
       }
     ],
+    "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
     "cache_hit": false

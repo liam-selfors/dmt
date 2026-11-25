@@ -1,7 +1,6 @@
-"""Deploy Task: the dmt verbs that touch a warehouse (debug, plan, apply, test, unlock)."""
+"""dmt deploy task: the verbs that touch a warehouse (debug, plan, apply, test, unlock)."""
 
 import argparse
-import dataclasses
 import importlib.util
 import json
 import os
@@ -9,79 +8,78 @@ import sys
 import time
 
 VERBS = ("debug", "plan", "apply", "test", "unlock")
+SECRET_KEYS = {
+    "password",
+    "private_key_passphrase",
+    "token",
+    "client_secret",
+    "keyfile_json",
+    "dsn",
+}
+EXIT_CODES = {
+    "ConfigError": 3,
+    "SelectorError": 3,
+    "ConnectionFailed": 4,
+    "PolicyRefused": 2,
+    "LockHeld": 2,
+}
+USAGE = "usage: dmt {debug,plan,apply,test,unlock} [options]"
 
-USAGE = (
-    "usage: dmt debug  [common]\n"
-    "       dmt plan   [common] [--select S ...] [--exclude S ...] [--state DIR] [--offline]\n"
-    "       dmt apply  [common] [--select S ...] [--exclude S ...] [--state DIR] "
-    "[--allow-destructive] [--plan FILE] [--break-lock]\n"
-    "       dmt test   [common] [--select S ...] [--exclude S ...] [--all] [--sample-size N]\n"
-    "       dmt unlock [common]\n"
-)
 
-_SECRET_MARKERS = ("password", "secret", "token", "passphrase", "keyfile_json")
+# ---------------------------------------------------------------- helpers
 
 
-# ---------------------------------------------------------------------------
-# Dependency loading
-# ---------------------------------------------------------------------------
+def _get(obj, key, default=None):
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
 
 def _tool_root():
-    path = os.path.dirname(os.path.abspath(__file__))
+    d = os.path.dirname(os.path.abspath(__file__))
     while True:
-        if os.path.basename(path) == "gen":
-            return os.path.dirname(path)
-        parent = os.path.dirname(path)
-        if parent == path:
+        if os.path.basename(d) == "gen":
+            return os.path.dirname(d)
+        parent = os.path.dirname(d)
+        if parent == d:
             return None
-        path = parent
+        d = parent
 
 
-def _dep(slug, module_name, repo_root):
+def _dep(slug, modname, repo_root):
     base = None
-    if repo_root is not None:
-        candidate = os.path.join(repo_root, "gen", slug)
-        if os.path.isdir(candidate):
-            base = candidate
+    if repo_root:
+        cand = os.path.join(repo_root, "gen", slug)
+        if os.path.isdir(cand):
+            base = cand
     if base is None:
-        base = os.path.join(_tool_root() or "", "gen", slug)
-    flat = os.path.join(base, module_name + ".py")
-    pkg_dir = os.path.join(base, module_name)
-    if os.path.isfile(flat):
-        path = flat
-        search = None
-    else:
-        path = os.path.join(pkg_dir, "__init__.py")
-        search = [pkg_dir]
-    real = os.path.realpath(path)
-    existing = sys.modules.get(module_name)
+        base = os.path.join(_tool_root(), "gen", slug)
+    path = os.path.join(base, modname + ".py")
+    package_dir = None
+    if not os.path.isfile(path):
+        package_dir = os.path.join(base, modname)
+        path = os.path.join(package_dir, "__init__.py")
+    existing = sys.modules.get(modname)
     existing_file = getattr(existing, "__file__", None) if existing is not None else None
-    if existing_file and os.path.realpath(existing_file) == real:
+    if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
         return existing
     spec = importlib.util.spec_from_file_location(
-        module_name, path, submodule_search_locations=search
+        modname,
+        path,
+        submodule_search_locations=[package_dir] if package_dir else None,
     )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[modname] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def _get(obj, name, default=None):
-    if isinstance(obj, dict):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
+def _exit_code_for(exc):
+    for cls in type(exc).__mro__:
+        if cls.__name__ in EXIT_CODES:
+            return EXIT_CODES[cls.__name__]
+    return None
 
-
-def _as_dict(obj):
-    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
-        return dataclasses.asdict(obj)
-    return dict(obj)
-
-
-# ---------------------------------------------------------------------------
-# Argument parsing
-# ---------------------------------------------------------------------------
 
 class _UsageError(Exception):
     pass
@@ -89,105 +87,41 @@ class _UsageError(Exception):
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
+        self.print_usage(sys.stderr)
+        sys.stderr.write("%s: error: %s\n" % (self.prog, message))
         raise _UsageError(message)
 
 
-def _positive_int(value):
+def _positive_int(text):
     try:
-        number = int(value)
+        value = int(text)
     except ValueError:
-        raise argparse.ArgumentTypeError("must be a positive integer: %r" % value)
-    if number <= 0:
-        raise argparse.ArgumentTypeError("must be a positive integer: %r" % value)
-    return number
+        raise argparse.ArgumentTypeError("must be a positive integer: %r" % text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer: %r" % text)
+    return value
 
 
-def _build_parser(verb, compile_task):
-    parser = _Parser(prog="dmt " + verb, add_help=False, allow_abbrev=False)
-    compile_task.add_common_arguments(parser)
+def _build_parser(verb, repo_root):
+    ct = _dep("compile-task", "compile_task", repo_root)
+    p = _Parser(prog="dmt " + verb, allow_abbrev=False)
+    ct.add_common_arguments(p)
     if verb in ("plan", "apply", "test"):
-        parser.add_argument("--select", "-s", nargs="+", action="extend", default=None)
-        parser.add_argument("--exclude", nargs="+", action="extend", default=None)
+        p.add_argument("--select", "-s", nargs="+", action="extend", default=None)
+        p.add_argument("--exclude", nargs="+", action="extend", default=None)
     if verb in ("plan", "apply"):
-        parser.add_argument("--state", default=None)
+        p.add_argument("--state", default=None)
     if verb == "plan":
-        parser.add_argument("--offline", action="store_true", default=False)
+        p.add_argument("--offline", action="store_true", default=False)
     if verb == "apply":
-        parser.add_argument("--allow-destructive", action="store_true", default=False)
-        parser.add_argument("--plan", default=None)
-        parser.add_argument("--break-lock", action="store_true", default=False)
+        p.add_argument("--allow-destructive", action="store_true", default=False)
+        p.add_argument("--plan", default=None)
+        p.add_argument("--break-lock", action="store_true", default=False)
     if verb == "test":
-        parser.add_argument("--all", action="store_true", default=False)
-        parser.add_argument("--sample-size", type=_positive_int, default=5)
-    return parser
+        p.add_argument("--all", action="store_true", default=False)
+        p.add_argument("--sample-size", type=_positive_int, default=5)
+    return p
 
-
-# ---------------------------------------------------------------------------
-# Library
-# ---------------------------------------------------------------------------
-
-def run_results(command, status, results, elapsed_seconds):
-    manifest_types = _dep("manifest-types", "manifest_types", None)
-    return {
-        "metadata": manifest_types.new_metadata(),
-        "command": command,
-        "status": status,
-        "elapsed_seconds": elapsed_seconds,
-        "results": results,
-    }
-
-
-def _write_run_results(target_dir, data):
-    os.makedirs(target_dir, exist_ok=True)
-    with open(os.path.join(target_dir, "run_results.json"), "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2, default=str)
-        fh.write("\n")
-
-
-def main(argv, *, repo_root=None):
-    argv = list(argv)
-    if not argv or argv[0] not in VERBS:
-        sys.stderr.write(USAGE)
-        if argv:
-            sys.stderr.write("dmt: error: unknown verb %r\n" % argv[0])
-        else:
-            sys.stderr.write("dmt: error: missing verb\n")
-        return 3
-    verb = argv[0]
-    compile_task = _dep("compile-task", "compile_task", repo_root)
-    parser = _build_parser(verb, compile_task)
-    try:
-        args = parser.parse_args(argv[1:])
-    except _UsageError as exc:
-        sys.stderr.write(USAGE)
-        sys.stderr.write("dmt %s: error: %s\n" % (verb, exc))
-        return 3
-    handler = {
-        "debug": _cmd_debug,
-        "plan": _cmd_plan,
-        "apply": _cmd_apply,
-        "test": _cmd_test,
-        "unlock": _cmd_unlock,
-    }[verb]
-    try:
-        return handler(args, compile_task, repo_root)
-    except Exception as exc:
-        names = {cls.__name__ for cls in type(exc).__mro__}
-        if names & {"ConfigError", "SelectorError"}:
-            code = 3
-        elif "ConnectionFailed" in names:
-            code = 4
-        elif names & {"PolicyRefused", "LockHeld"}:
-            code = 2
-        else:
-            raise
-        sys.stderr.write("%s\n" % exc)
-        return code
-
-
-# ---------------------------------------------------------------------------
-# Shared helpers
-# ---------------------------------------------------------------------------
 
 def _audit_schema(ctx):
     project = _get(ctx, "project")
@@ -195,190 +129,221 @@ def _audit_schema(ctx):
     return _get(defaults, "audit_schema") or _get(_get(ctx, "target"), "schema")
 
 
-def _compile(ctx, compile_task, repo_root):
-    outcome = compile_task.compile_context(ctx, repo_root=repo_root)
+def _prepare(args, repo_root):
+    ct = _dep("compile-task", "compile_task", repo_root)
+    ctx = ct.build_context(args, needs_target=True, repo_root=repo_root)
+    outcome = ct.compile_context(ctx, repo_root=repo_root)
     if not _get(outcome, "ok"):
-        compile_task.print_diagnostics(_get(outcome, "diagnostics") or [], sys.stderr)
-        return None
-    return _get(outcome, "manifest")
+        ct.print_diagnostics(_get(outcome, "diagnostics") or [], sys.stderr)
+        return ctx, None
+    return ctx, _get(outcome, "manifest")
 
 
-def _selection(args, manifest, repo_root):
-    if not (args.select or args.exclude):
-        return None
-    previous = None
+def _load_state(args, repo_root):
     state_dir = getattr(args, "state", None)
     if state_dir:
-        state_compare = _dep("state-compare", "state_compare", repo_root)
-        previous = state_compare.load_state(state_dir, repo_root=repo_root)
-    selector_engine = _dep("selector-engine", "selector_engine", repo_root)
-    return selector_engine.select(
-        manifest, args.select, args.exclude, previous=previous, repo_root=repo_root
-    )
+        sc = _dep("state-compare", "state_compare", repo_root)
+        return sc.load_state(state_dir, repo_root=repo_root)
+    return None
 
 
-def _compute_plan(ctx, args, manifest, conn, select_ids, repo_root):
-    migration_planner = _dep("migration-planner", "migration_planner", repo_root)
-    dialect = _get(ctx, "dialect")
+def _selection(args, manifest, state, repo_root):
+    if args.select or args.exclude:
+        se = _dep("selector-engine", "selector_engine", repo_root)
+        return se.select(manifest, args.select, args.exclude, previous=state, repo_root=repo_root)
+    return None
+
+
+def _compute_plan(ctx, manifest, conn, state, select, repo_root):
+    mp = _dep("migration-planner", "migration_planner", repo_root)
     target = _get(ctx, "target")
-    project = _get(ctx, "project")
+    dialect = _get(ctx, "dialect")
     if conn is None:
-        manifest_types = _dep("manifest-types", "manifest_types", repo_root)
-        catalog = manifest_types.Manifest()
+        mt = _dep("manifest-types", "manifest_types", repo_root)
+        catalog = mt.Manifest(
+            metadata=mt.new_metadata(),
+            project_name=None,
+            target_name=_get(target, "target_name"),
+            adapter_type=_get(target, "type"),
+        )
+        previous = state
     else:
-        introspector = _dep("catalog-introspector", "catalog_introspector", repo_root)
-        catalog = introspector.introspect(
+        ci = _dep("catalog-introspector", "catalog_introspector", repo_root)
+        catalog = ci.introspect(
             conn,
             dialect,
-            introspector.schemas_for(manifest, extra=[]),
+            ci.schemas_for(manifest, extra=[]),
             database=_get(target, "database"),
             repo_root=repo_root,
         )
-    if args.state:
-        state_compare = _dep("state-compare", "state_compare", repo_root)
-        previous = state_compare.load_state(args.state, repo_root=repo_root)
-    elif conn is not None:
-        executor = _dep("deploy-executor", "deploy_executor", repo_root)
-        previous = executor.read_previous(
-            conn,
-            dialect,
-            _audit_schema(ctx),
-            _get(project, "name"),
-            _get(target, "target_name"),
-            repo_root=repo_root,
-        )
-    else:
-        previous = None
-    return migration_planner.plan(
-        manifest, catalog, dialect, previous=previous, select=select_ids, repo_root=repo_root
-    )
+        previous = state
+        if previous is None:
+            de = _dep("deploy-executor", "deploy_executor", repo_root)
+            previous = de.read_previous(
+                conn,
+                dialect,
+                _audit_schema(ctx),
+                _get(_get(ctx, "project"), "name"),
+                _get(target, "target_name"),
+                repo_root=repo_root,
+            )
+    return mp.plan(manifest, catalog, dialect, previous=previous, select=select, repo_root=repo_root)
 
 
 def _connect(ctx, repo_root):
-    connectors = _dep("connectors", "connectors", repo_root)
-    return connectors.connect(_get(ctx, "target"), repo_root=repo_root)
+    cn = _dep("connectors", "connectors", repo_root)
+    return cn.connect(_get(ctx, "target"), repo_root=repo_root)
 
 
-# ---------------------------------------------------------------------------
-# Verbs
-# ---------------------------------------------------------------------------
+def _write_run_results(ctx, data):
+    target_dir = _get(ctx, "target_dir")
+    os.makedirs(target_dir, exist_ok=True)
+    with open(os.path.join(target_dir, "run_results.json"), "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
 
-def _cmd_debug(args, compile_task, repo_root):
-    manifest_types = _dep("manifest-types", "manifest_types", repo_root)
-    ctx = compile_task.build_context(args, repo_root=repo_root)
+
+def _step_dict(step):
+    return {
+        "index": _get(step, "index"),
+        "kind": _get(step, "kind"),
+        "unique_id": _get(step, "unique_id"),
+        "status": _get(step, "status"),
+        "message": _get(step, "message"),
+        "duration_ms": _get(step, "duration_ms"),
+        "sql": _get(step, "sql"),
+    }
+
+
+def _test_dict(result):
+    fields = ("name", "unique_id", "kind", "constraint", "mode", "sql",
+              "status", "failures", "sample", "message")
+    return {f: _get(result, f) for f in fields}
+
+
+# ---------------------------------------------------------------- library
+
+
+def run_results(command, status, results, elapsed_seconds):
+    mt = _dep("manifest-types", "manifest_types", None)
+    return {
+        "metadata": mt.new_metadata(),
+        "command": command,
+        "status": status,
+        "elapsed_seconds": elapsed_seconds,
+        "results": results,
+    }
+
+
+# ---------------------------------------------------------------- verbs
+
+
+def _profiles_dir(args, ctx):
+    if args.profiles_dir:
+        return os.path.abspath(args.profiles_dir)
+    project_dir = _get(ctx, "project_dir")
+    if os.path.isfile(os.path.join(project_dir, "profiles.yml")):
+        return project_dir
+    return os.path.join(os.path.expanduser("~"), ".dmt")
+
+
+def _cmd_debug(args, repo_root):
+    ct = _dep("compile-task", "compile_task", repo_root)
+    mt = _dep("manifest-types", "manifest_types", repo_root)
+    ctx = ct.build_context(args, needs_target=True, repo_root=repo_root)
     project = _get(ctx, "project")
     target = _get(ctx, "target")
-    project_dir = _get(ctx, "project_dir")
-    if getattr(args, "profiles_dir", None):
-        profiles_dir = os.path.abspath(args.profiles_dir)
-    elif os.path.isfile(os.path.join(project_dir, "profiles.yml")):
-        profiles_dir = project_dir
-    else:
-        profiles_dir = os.path.expanduser("~/.dmt")
     out = sys.stdout
-    out.write("dmt version: %s\n" % manifest_types.dmt_version())
-    out.write("project: %s\n" % _get(project, "name"))
-    out.write("project dir: %s\n" % project_dir)
-    out.write("profiles dir: %s\n" % profiles_dir)
-    out.write("profile: %s\n" % _get(target, "profile_name"))
-    out.write("target: %s\n" % _get(target, "target_name"))
-    out.write("type: %s\n" % _get(target, "type"))
-    out.write("schema: %s\n" % _get(target, "schema"))
-    out.write("database: %s\n" % _get(target, "database"))
-    out.write("credentials:\n")
+    print("dmt version: %s" % mt.dmt_version(), file=out)
+    print("project: %s" % _get(project, "name"), file=out)
+    print("project dir: %s" % _get(ctx, "project_dir"), file=out)
+    print("profiles dir: %s" % _profiles_dir(args, ctx), file=out)
+    print("profile: %s" % _get(target, "profile_name"), file=out)
+    print("target: %s" % _get(target, "target_name"), file=out)
+    print("type: %s" % _get(target, "type"), file=out)
+    print("schema: %s" % _get(target, "schema"), file=out)
+    print("database: %s" % _get(target, "database"), file=out)
+    print("credentials:", file=out)
     for key, value in (_get(target, "credentials") or {}).items():
-        lowered = str(key).lower()
-        if any(marker in lowered for marker in _SECRET_MARKERS):
-            value = "***"
-        out.write("  %s: %s\n" % (key, value))
+        shown = "***" if key in SECRET_KEYS else value
+        print("  %s: %s" % (key, shown), file=out)
     sql = "SELECT 1 FROM DUAL" if _get(target, "type") == "oracle" else "SELECT 1"
     conn = None
     try:
         conn = _connect(ctx, repo_root)
         conn.query(sql)
     except Exception as exc:
-        names = {cls.__name__ for cls in type(exc).__mro__}
-        if not names & {"ConnectionFailed", "QueryError"}:
-            raise
-        message = _get(exc, "message") or str(exc)
-        out.write("Connection test: FAILED %s\n" % message)
+        print("Connection test: FAILED %s" % exc, file=out)
         return 4
     finally:
         if conn is not None:
             conn.close()
-    out.write("Connection test: OK\n")
+    print("Connection test: OK", file=out)
     return 0
 
 
-def _cmd_plan(args, compile_task, repo_root):
-    migration_planner = _dep("migration-planner", "migration_planner", repo_root)
-    ctx = compile_task.build_context(args, repo_root=repo_root)
-    manifest = _compile(ctx, compile_task, repo_root)
+def _cmd_plan(args, repo_root):
+    mp = _dep("migration-planner", "migration_planner", repo_root)
+    ctx, manifest = _prepare(args, repo_root)
     if manifest is None:
         return 1
-    select_ids = _selection(args, manifest, repo_root)
+    state = _load_state(args, repo_root)
+    select = _selection(args, manifest, state, repo_root)
+    conn = None if args.offline else _connect(ctx, repo_root)
     try:
-        if args.offline:
-            plan = _compute_plan(ctx, args, manifest, None, select_ids, repo_root)
-        else:
-            conn = _connect(ctx, repo_root)
-            try:
-                plan = _compute_plan(ctx, args, manifest, conn, select_ids, repo_root)
-            finally:
-                conn.close()
-    except migration_planner.PlanError as exc:
-        for message in _get(exc, "messages") or []:
-            sys.stderr.write("%s\n" % message)
-        return 1
-    migration_planner.write_plan(plan, _get(ctx, "target_dir"))
-    out = sys.stdout
-    out.write(migration_planner.render_sql(plan))
-    out.write("\n")
-    if _get(plan, "steps"):
-        summary = _get(plan, "summary") or {}
-        out.write(
-            "Plan: %s to add, %s safe, %s destructive\n"
-            % (
-                _get(summary, "additive", 0),
-                _get(summary, "safe", 0),
-                _get(summary, "destructive", 0),
-            )
-        )
+        try:
+            p = _compute_plan(ctx, manifest, conn, state, select, repo_root)
+        except mp.PlanError as exc:
+            for msg in exc.messages:
+                print(msg, file=sys.stderr)
+            return 1
+    finally:
+        if conn is not None:
+            conn.close()
+    mp.write_plan(p, _get(ctx, "target_dir"))
+    steps = _get(p, "steps") or []
+    if steps:
+        print(mp.render_sql(p).rstrip("\n"))
+        summary = _get(p, "summary") or {}
+        print("Plan: %s to add, %s safe, %s destructive" % (
+            _get(summary, "additive", 0),
+            _get(summary, "safe", 0),
+            _get(summary, "destructive", 0),
+        ))
     else:
-        out.write("No changes.\n")
+        print("No changes.")
     return 0
 
 
-def _cmd_apply(args, compile_task, repo_root):
+def _cmd_apply(args, repo_root):
     started = time.monotonic()
-    migration_planner = _dep("migration-planner", "migration_planner", repo_root)
-    executor = _dep("deploy-executor", "deploy_executor", repo_root)
-    ctx = compile_task.build_context(args, repo_root=repo_root)
-    manifest = _compile(ctx, compile_task, repo_root)
+    mp = _dep("migration-planner", "migration_planner", repo_root)
+    de = _dep("deploy-executor", "deploy_executor", repo_root)
+    ctx, manifest = _prepare(args, repo_root)
     if manifest is None:
         return 1
-    select_ids = _selection(args, manifest, repo_root)
+    state = _load_state(args, repo_root)
+    select = _selection(args, manifest, state, repo_root)
     project = _get(ctx, "project")
-    target_dir = _get(ctx, "target_dir")
     conn = _connect(ctx, repo_root)
     try:
         try:
-            plan = _compute_plan(ctx, args, manifest, conn, select_ids, repo_root)
-        except migration_planner.PlanError as exc:
-            for message in _get(exc, "messages") or []:
-                sys.stderr.write("%s\n" % message)
+            fresh = _compute_plan(ctx, manifest, conn, state, select, repo_root)
+        except mp.PlanError as exc:
+            for msg in exc.messages:
+                print(msg, file=sys.stderr)
             return 1
+        p = fresh
         if args.plan:
-            saved = migration_planner.read_plan(args.plan)
-            saved_sql = [_get(s, "sql") for s in _get(saved, "steps") or []]
-            fresh_sql = [_get(s, "sql") for s in _get(plan, "steps") or []]
+            p = mp.read_plan(args.plan)
+            saved_sql = [_get(s, "sql") for s in (_get(p, "steps") or [])]
+            fresh_sql = [_get(s, "sql") for s in (_get(fresh, "steps") or [])]
             if saved_sql != fresh_sql:
-                sys.stderr.write("plan is stale: re-run dmt plan\n")
+                print("plan is stale: re-run dmt plan", file=sys.stderr)
                 return 2
-            plan = saved
         try:
-            result = executor.apply(
-                plan,
+            result = de.apply(
+                p,
                 conn,
                 _get(ctx, "dialect"),
                 manifest=manifest,
@@ -389,112 +354,80 @@ def _cmd_apply(args, compile_task, repo_root):
                 break_lock=args.break_lock,
                 repo_root=repo_root,
             )
-        except (executor.PolicyRefused, executor.LockHeld) as exc:
-            sys.stderr.write("%s\n" % exc)
-            _write_run_results(
-                target_dir, run_results("apply", "refused", [], time.monotonic() - started)
-            )
+        except (de.PolicyRefused, de.LockHeld) as exc:
+            print(str(exc), file=sys.stderr)
+            _write_run_results(ctx, run_results("apply", "refused", [], time.monotonic() - started))
             return 2
     finally:
         conn.close()
-    descriptions = {
-        _get(s, "index"): _get(s, "description") for s in _get(plan, "steps") or []
-    }
+    descriptions = {_get(s, "index"): _get(s, "description") for s in (_get(p, "steps") or [])}
     steps = _get(result, "steps") or []
-    out = sys.stdout
-    records = []
     for step in steps:
-        index = _get(step, "index")
-        status = _get(step, "status")
-        out.write("%s %s %s\n" % (index, status, descriptions.get(index, "")))
-        records.append(
-            {
-                "index": index,
-                "kind": _get(step, "kind"),
-                "unique_id": _get(step, "unique_id"),
-                "status": status,
-                "message": _get(step, "message"),
-                "duration_ms": _get(step, "duration_ms"),
-                "sql": _get(step, "sql"),
-            }
-        )
+        idx = _get(step, "index")
+        print("%s %s %s" % (idx, _get(step, "status"), descriptions.get(idx)))
     status = _get(result, "status")
     if status == "success":
-        out.write("Apply complete: %d step(s)\n" % len(steps))
+        print("Apply complete: %d step(s)" % len(steps))
     else:
-        failed = next((s for s in steps if _get(s, "status") == "error"), None)
-        index = _get(failed, "index") if failed is not None else 0
-        message = _get(failed, "message") if failed is not None else ""
-        out.write("Apply failed at step %s: %s\n" % (index, message))
-    _write_run_results(
-        target_dir, run_results("apply", status, records, time.monotonic() - started)
-    )
+        failed = next((s for s in steps if _get(s, "status") == "error"), {})
+        print("Apply failed at step %s: %s" % (_get(failed, "index", 0), _get(failed, "message", "")))
+    _write_run_results(ctx, run_results(
+        "apply", status, [_step_dict(s) for s in steps], time.monotonic() - started))
     return 0 if status == "success" else 1
 
 
-def _cmd_test(args, compile_task, repo_root):
+def _cmd_test(args, repo_root):
     started = time.monotonic()
-    dialect_core = _dep("dialect-core", "dialect_core", repo_root)
-    integrity_tests = _dep("integrity-tests", "integrity_tests", repo_root)
-    ctx = compile_task.build_context(args, repo_root=repo_root)
-    manifest = _compile(ctx, compile_task, repo_root)
+    dc = _dep("dialect-core", "dialect_core", repo_root)
+    it = _dep("integrity-tests", "integrity_tests", repo_root)
+    ctx, manifest = _prepare(args, repo_root)
     if manifest is None:
         return 1
-    select_ids = _selection(args, manifest, repo_root)
+    state = _load_state(args, repo_root)
+    select = _selection(args, manifest, state, repo_root)
     dialect = _get(ctx, "dialect")
     capabilities = _get(dialect, "capabilities")
     modes = {}
     for uid, node in (_get(manifest, "nodes") or {}).items():
         if _get(node, "resource_type") != "entity":
             continue
-        if select_ids is not None and uid not in select_ids:
+        if select is not None and uid not in select:
             continue
-        resolved = dialect_core.resolve_enforcement(node, capabilities, strict=False)
+        resolved = dc.resolve_enforcement(node, capabilities, strict=False)
         modes[uid] = _get(resolved, "modes")
-    tests = integrity_tests.build_tests(
-        manifest,
-        modes,
-        dialect,
-        select=select_ids,
-        include_native=args.all,
-        repo_root=repo_root,
-    )
+    tests = it.build_tests(
+        manifest, modes, dialect, select=select, include_native=args.all, repo_root=repo_root)
     conn = _connect(ctx, repo_root)
     try:
-        run = integrity_tests.run_tests(tests, conn, dialect, sample_size=args.sample_size)
+        run = it.run_tests(tests, conn, dialect, sample_size=args.sample_size)
     finally:
         conn.close()
-    out = sys.stdout
-    records = []
-    for result in _get(run, "results") or []:
-        name = _get(result, "name")
-        status = _get(result, "status")
+    results = _get(run, "results") or []
+    for r in results:
+        status = _get(r, "status")
+        name = _get(r, "name")
         if status == "pass":
-            out.write("PASS %s\n" % name)
+            print("PASS %s" % name)
         elif status == "fail":
-            out.write("FAIL %s (%s violating rows)\n" % (name, _get(result, "failures")))
+            print("FAIL %s (%s violating rows)" % (name, _get(r, "failures")))
         else:
-            out.write("ERROR %s: %s\n" % (name, _get(result, "message")))
-        records.append(_as_dict(result))
+            print("ERROR %s: %s" % (name, _get(r, "message")))
     summary = _get(run, "summary") or {}
-    out.write(
-        "Tests: %s passed, %s failed, %s errored\n"
-        % (_get(summary, "pass", 0), _get(summary, "fail", 0), _get(summary, "error", 0))
-    )
-    status = _get(run, "status")
-    _write_run_results(
-        _get(ctx, "target_dir"),
-        run_results("test", status, records, time.monotonic() - started),
-    )
-    return 1 if status == "fail" else 0
+    print("Tests: %s passed, %s failed, %s errored" % (
+        _get(summary, "pass", 0), _get(summary, "fail", 0), _get(summary, "error", 0)))
+    run_status = _get(run, "status")
+    _write_run_results(ctx, run_results(
+        "test", run_status, [_test_dict(r) for r in results], time.monotonic() - started))
+    return 1 if run_status == "fail" else 0
 
 
-def _cmd_unlock(args, compile_task, repo_root):
-    executor = _dep("deploy-executor", "deploy_executor", repo_root)
-    ctx = compile_task.build_context(args, repo_root=repo_root)
+def _cmd_unlock(args, repo_root):
+    ct = _dep("compile-task", "compile_task", repo_root)
+    de = _dep("deploy-executor", "deploy_executor", repo_root)
+    ctx = ct.build_context(args, needs_target=True, repo_root=repo_root)
     conn = _connect(ctx, repo_root)
     try:
-        count = executor.release_lock(
+        n = de.release_lock(
             conn,
             _get(ctx, "dialect"),
             _audit_schema(ctx),
@@ -504,5 +437,35 @@ def _cmd_unlock(args, compile_task, repo_root):
         )
     finally:
         conn.close()
-    sys.stdout.write("Released %s lock(s)\n" % count)
+    print("Released %s lock(s)" % n)
     return 0
+
+
+HANDLERS = {
+    "debug": _cmd_debug,
+    "plan": _cmd_plan,
+    "apply": _cmd_apply,
+    "test": _cmd_test,
+    "unlock": _cmd_unlock,
+}
+
+
+def main(argv, *, repo_root=None):
+    argv = list(argv)
+    if not argv or argv[0] not in VERBS:
+        print(USAGE, file=sys.stderr)
+        return 3
+    verb = argv[0]
+    parser = _build_parser(verb, repo_root)
+    try:
+        args = parser.parse_args(argv[1:])
+    except _UsageError:
+        return 3
+    try:
+        return HANDLERS[verb](args, repo_root)
+    except Exception as exc:
+        code = _exit_code_for(exc)
+        if code is None:
+            raise
+        print(str(exc), file=sys.stderr)
+        return code

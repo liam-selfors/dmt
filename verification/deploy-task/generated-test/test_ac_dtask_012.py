@@ -1,8 +1,8 @@
-# hotdocs-criterion: sha256:46d8ae5a4a05a56081f9f0b42e1b44d56c54baa45d734a0ce3172ece238fbaa4
+# hotdocs-criterion: sha256:669cf59d4b6990da6fe01def29a7db10d624180280431a15f44e2f895ce8e5ee
 import json
 import os
 
-import duckdb
+import pytest
 
 import deploy_task
 
@@ -11,35 +11,36 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write(path, text):
+def write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
 
-def _make_project(root):
-    project_dir = str(root / "proj")
-    os.makedirs(project_dir, exist_ok=True)
+def make_project(root):
+    project_dir = os.path.join(str(root), "proj")
+    os.makedirs(project_dir)
     db_path = os.path.join(project_dir, "dev.duckdb")
-    _write(
+    write(
         os.path.join(project_dir, "dmt_project.yml"),
         "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
     )
-    _write(
+    write(
         os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
+        + "      path: " + json.dumps(db_path) + "\n"
         + "      schema: main\n",
     )
-    _write(
+    write(
         os.path.join(project_dir, "models", "customer.yml"),
         "version: 1\n"
         + "entities:\n"
         + "  - name: customer\n"
+        + "    tags: [core]\n"
         + "    columns:\n"
         + "      - name: customer_id\n"
         + "        type: bigint\n"
@@ -50,19 +51,20 @@ def _make_project(root):
     return project_dir, db_path
 
 
-def _run_results(project_dir):
+def read_run_results(project_dir):
     with open(os.path.join(project_dir, "target", "run_results.json"), encoding="utf-8") as fh:
         return json.load(fh)
 
 
-def test_lock_refusal_break_lock_and_usage_errors(tmp_path, capsys):
-    project_dir, db_path = _make_project(tmp_path)
+def test_ac_dtask_012_lock_refusal_break_lock_and_usage_errors(tmp_path, capsys):
+    duckdb = pytest.importorskip("duckdb")
+    project_dir, db_path = make_project(tmp_path)
     common = ["--project-dir", project_dir, "--profiles-dir", project_dir]
 
     # Given: the project applied once
     rc0 = deploy_task.main(["apply"] + common)
-    assert rc0 == 0
     capsys.readouterr()
+    assert rc0 == 0
 
     # and a foreign lock row inserted
     con = duckdb.connect(database=db_path)
@@ -75,29 +77,29 @@ def test_lock_refusal_break_lock_and_usage_errors(tmp_path, capsys):
     finally:
         con.close()
 
-    # When: apply without --break-lock
+    # When: first apply (lock held)
     rc1 = deploy_task.main(["apply"] + common)
     captured = capsys.readouterr()
     assert rc1 == 2
     assert "someone@host" in captured.err
-    rr1 = _run_results(project_dir)
-    assert rr1["command"] == "apply"
-    assert rr1["status"] == "refused"
+    rr1 = read_run_results(project_dir)
+    assert field(rr1, "command") == "apply"
+    assert field(rr1, "status") == "refused"
 
-    # apply with --break-lock
+    # second apply with --break-lock
     rc2 = deploy_task.main(["apply"] + common + ["--break-lock"])
     capsys.readouterr()
     assert rc2 == 0
-    rr2 = _run_results(project_dir)
-    assert rr2["command"] == "apply"
-    assert rr2["status"] == "success"
+    rr2 = read_run_results(project_dir)
+    assert field(rr2, "command") == "apply"
+    assert field(rr2, "status") == "success"
 
     # plan with an unknown selector method
     rc3 = deploy_task.main(["plan"] + common + ["-s", "colour:red"])
     capsys.readouterr()
     assert rc3 == 3
 
-    # plan with an unknown (abbreviated) flag
+    # plan with an abbreviated flag (never prefix-matched)
     rc4 = deploy_task.main(["plan"] + common + ["--offl"])
-    capsys.readouterr()
+    captured = capsys.readouterr()
     assert rc4 == 3

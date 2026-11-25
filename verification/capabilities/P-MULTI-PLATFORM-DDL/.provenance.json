@@ -1,0 +1,39 @@
+{
+  "capability_id": "P-MULTI-PLATFORM-DDL",
+  "capability_scenario_report": {
+    "P-MULTI-PLATFORM-DDL": {
+      "overall": "pass",
+      "scenarios": [
+        {
+          "id": "CS-MPD-001",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-MPD-002",
+          "kind": "generated-test",
+          "result": "pass"
+        }
+      ]
+    }
+  },
+  "content_hash": "sha256:0eaaff061ed9af3a0e119a202efb868ba797cdb4dc03b68ad27aa1362929329d",
+  "gate_version": "capability_scenario_verifier@2.2.0",
+  "model": "claude-cli:claude-opus-5-5",
+  "realizing_components": [
+    "comp-conformance-task",
+    "comp-deploy-task",
+    "comp-dialect-bigquery",
+    "comp-dialect-core",
+    "comp-dialect-databricks",
+    "comp-dialect-duckdb",
+    "comp-dialect-oracle",
+    "comp-dialect-postgres",
+    "comp-dialect-redshift",
+    "comp-dialect-registry",
+    "comp-dialect-snowflake",
+    "comp-dialect-tsql",
+    "comp-migration-planner"
+  ],
+  "seed": 0
+}

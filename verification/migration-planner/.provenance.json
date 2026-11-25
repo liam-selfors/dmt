@@ -1,11 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:0a583a5ae861d672a2a01e8ce0a06425d0199519493159b4593182a38c0de94f",
+  "spec_bundle_hash": "sha256:9d5c6bf01a725049ae88fb43342c3c579cd1ad935cea7046b16aac7b44741f37",
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-PLAN-003",
-    "R-PLAN-010"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -14,32 +11,34 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 11,
+  "attempts": 18,
   "attempt_history": [
     {
       "number": 1,
       "outcome": "verification_failed",
       "retry_feedback": [],
       "error_category": null,
-      "failed_requirements": [
-        "R-PLAN-003",
-        "R-PLAN-010"
-      ],
+      "failed_requirements": [],
       "transcript_sha256": null
     },
     {
       "number": 2,
+      "outcome": "verification_failed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 3,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-PLAN-003",
-        "R-PLAN-010"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
@@ -49,8 +48,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T23:27:26Z",
-  "verification_run_id": "migration-planner-attempt-11",
+  "generated_at": "2026-11-25T15:35:33Z",
+  "verification_run_id": "migration-planner-attempt-18",
   "verification_report": {
     "component_id": "comp-migration-planner",
     "criteria": [
@@ -131,6 +130,12 @@
         "covers": "R-PLAN-006",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-PLAN-014",
+        "covers": "R-PLAN-005",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -146,7 +151,7 @@
       "R-PLAN-010": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8804347826086957,
+    "mutation_score": 0.8333333333333334,
     "mutation_error": null,
     "assets": [
       {
@@ -196,14 +201,14 @@
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
         "line": 76
-      }
-    ],
-    "unused_allowlist_entries": [
+      },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "type": "Basic Auth Credentials"
+        "line": 37
       }
     ],
+    "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
     "cache_hit": false

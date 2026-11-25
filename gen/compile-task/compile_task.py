@@ -1,68 +1,69 @@
-"""dmt verbs that work on the model alone, plus the shared task setup."""
+"""dmt compile task: parse, compile, ls, lint, deps, clean, schema, and the
+shared setup (common flags, context building, compiling for a target)."""
 
 import argparse
+import dataclasses
 import importlib.util
 import json
 import os
 import shutil
 import sys
-from dataclasses import dataclass
-from typing import Any
+from typing import Any, List
 
 import yaml
 
 
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 # Dependency loading
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 
 def _tool_root():
-    p = os.path.dirname(os.path.abspath(__file__))
-    while True:
-        if os.path.basename(p) == "gen":
-            return os.path.dirname(p)
-        parent = os.path.dirname(p)
-        if parent == p:
-            return None
-        p = parent
+    d = os.path.dirname(os.path.abspath(__file__))
+    while os.path.basename(d) != "gen" and os.path.dirname(d) != d:
+        d = os.path.dirname(d)
+    return os.path.dirname(d)
 
 
-def _load(slug, modname, repo_root):
+def _load(slug, name, repo_root):
     base = None
-    if repo_root is not None:
+    if repo_root:
         candidate = os.path.join(repo_root, "gen", slug)
         if os.path.isdir(candidate):
             base = candidate
     if base is None:
         base = os.path.join(_tool_root(), "gen", slug)
-    path = os.path.join(base, modname + ".py")
-    search = None
-    if not os.path.isfile(path):
-        path = os.path.join(base, modname, "__init__.py")
-        search = [os.path.dirname(path)]
-    existing = sys.modules.get(modname)
-    existing_file = getattr(existing, "__file__", None)
-    if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
-        return existing
+    pkg_init = os.path.join(base, name, "__init__.py")
+    if os.path.isfile(pkg_init):
+        path = pkg_init
+        search = [os.path.dirname(pkg_init)]
+    else:
+        path = os.path.join(base, name + ".py")
+        search = None
+    real = os.path.realpath(path)
+    existing = sys.modules.get(name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == real:
+            return existing
     spec = importlib.util.spec_from_file_location(
-        modname, path, submodule_search_locations=search)
+        name, path, submodule_search_locations=search)
     module = importlib.util.module_from_spec(spec)
-    sys.modules[modname] = module
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
-def _get(obj, name):
+def _get(obj, name, default=None):
     if isinstance(obj, dict):
-        return obj[name]
-    return getattr(obj, name)
+        return obj.get(name, default)
+    return getattr(obj, name, default)
 
 
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 # Data types
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 
-@dataclass
+@dataclasses.dataclass
 class Context:
     project: Any = None
     target: Any = None
@@ -71,22 +72,22 @@ class Context:
     target_dir: str = None
 
 
-@dataclass
+@dataclasses.dataclass
 class CompileOutcome:
     manifest: Any = None
-    diagnostics: list = None
+    diagnostics: List[Any] = dataclasses.field(default_factory=list)
     ok: bool = False
 
 
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 # Argument parsing
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 
 def _parse_vars(text):
     try:
         value = yaml.safe_load(text)
-    except yaml.YAMLError:
-        value = None
+    except yaml.YAMLError as exc:
+        raise argparse.ArgumentTypeError("invalid --vars: %s" % exc)
     if not isinstance(value, dict):
         raise argparse.ArgumentTypeError("--vars must be a YAML mapping")
     return value
@@ -103,8 +104,8 @@ def add_common_arguments(parser):
 
 
 def _add_selection(parser):
-    parser.add_argument("-s", "--select", nargs="+", action="append", default=None)
-    parser.add_argument("--exclude", nargs="+", action="append", default=None)
+    parser.add_argument("--select", "-s", nargs="+", action="extend", default=None)
+    parser.add_argument("--exclude", nargs="+", action="extend", default=None)
 
 
 def _build_parser():
@@ -140,19 +141,13 @@ def _build_parser():
     return parser
 
 
-def _flatten(groups):
-    if groups is None:
-        return None
-    return [value for group in groups for value in group]
-
-
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 # Shared setup
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 
 def build_context(args, *, needs_target=True, repo_root=None):
-    dmt_logging = _load("dmt-logging", "dmt_logging", repo_root)
     project_config = _load("project-config", "project_config", repo_root)
+    dmt_logging = _load("dmt-logging", "dmt_logging", repo_root)
 
     project = project_config.load_project(
         os.path.abspath(args.project_dir), cli_vars=args.vars)
@@ -173,17 +168,15 @@ def build_context(args, *, needs_target=True, repo_root=None):
         target = project_config.load_target(
             project, profiles_dir=args.profiles_dir, target=args.target,
             repo_root=repo_root)
-        registry = _load("dialect-registry", "dialect_registry", repo_root)
-        dialect = registry.get_dialect(
+        dialect_registry = _load("dialect-registry", "dialect_registry", repo_root)
+        dialect = dialect_registry.get_dialect(
             _get(target, "type"),
             quoting=_get(project, "quoting")["identifier"],
             repo_root=repo_root)
         defaults = _get(project, "defaults")
-        target_schema = _get(target, "schema")
-        if defaults.get("schema") is None:
-            defaults["schema"] = target_schema
-        if defaults.get("audit_schema") is None:
-            defaults["audit_schema"] = target_schema
+        for key in ("schema", "audit_schema"):
+            if defaults.get(key) is None:
+                defaults[key] = _get(target, "schema")
 
     return Context(project=project, target=target, dialect=dialect,
                    project_dir=project_dir, target_dir=target_dir)
@@ -193,26 +186,30 @@ def compile_context(ctx, *, repo_root=None):
     model_compiler = _load("model-compiler", "model_compiler", repo_root)
     dialect_core = _load("dialect-core", "dialect_core", repo_root)
 
-    result = model_compiler.compile_project(ctx.project, ctx.target, repo_root=repo_root)
+    project = _get(ctx, "project")
+    target = _get(ctx, "target")
+    dialect = _get(ctx, "dialect")
+
+    result = model_compiler.compile_project(project, target, repo_root=repo_root)
+    diagnostics = list(_get(result, "diagnostics") or [])
     manifest = _get(result, "manifest")
-    diagnostics = list(_get(result, "diagnostics"))
 
     if manifest is not None:
-        strict = _get(ctx.project, "defaults")["strict_constraints"]
-        adapter = _get(ctx.target, "type")
-        capabilities = _get(ctx.dialect, "capabilities")
-        for uid, node in _get(manifest, "nodes").items():
+        adapter = _get(target, "type")
+        strict = bool(_get(project, "defaults")["strict_constraints"])
+        capabilities = _get(dialect, "capabilities")
+        for uid, node in (_get(manifest, "nodes") or {}).items():
             if _get(node, "resource_type") != "entity":
                 continue
             path = _get(node, "original_file_path")
-            options = _get(node, "physical").get(adapter, {})
-            for message in ctx.dialect.validate_physical(options):
+            options = (_get(node, "physical") or {}).get(adapter, {})
+            for message in dialect.validate_physical(options):
                 diagnostics.append(model_compiler.Diagnostic(
                     severity="error", code="E301",
                     message="physical.%s: %s" % (adapter, message),
                     path=path, line=None, node=uid))
             resolved = dialect_core.resolve_enforcement(node, capabilities, strict=strict)
-            for message in _get(resolved, "errors"):
+            for message in _get(resolved, "errors") or []:
                 diagnostics.append(model_compiler.Diagnostic(
                     severity="error", code="E302", message=message,
                     path=path, line=None, node=uid))
@@ -230,9 +227,9 @@ def print_diagnostics(diagnostics, stream):
     stream.write("%d error(s), %d warning(s)\n" % (len(errors), len(warnings)))
 
 
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 # Verbs
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 
 def _cmd_parse(args, repo_root):
     ctx = build_context(args, needs_target=False, repo_root=repo_root)
@@ -263,10 +260,10 @@ def _cmd_compile(args, repo_root):
     manifest_types = _load("manifest-types", "manifest_types", repo_root)
     manifest = outcome.manifest
     manifest_types.write_manifest(manifest, os.path.join(ctx.target_dir, "manifest.json"))
-    nodes = list(_get(manifest, "nodes").values())
+    nodes = list((_get(manifest, "nodes") or {}).values())
     entities = sum(1 for n in nodes if _get(n, "resource_type") == "entity")
     sources = sum(1 for n in nodes if _get(n, "resource_type") == "source")
-    relationships = sum(len(_get(n, "foreign_keys")) for n in nodes)
+    relationships = sum(len(_get(n, "foreign_keys") or []) for n in nodes)
     print("Compiled %d entities, %d sources, %d relationships"
           % (entities, sources, relationships))
     return 0
@@ -291,25 +288,21 @@ def _cmd_ls(args, repo_root):
         previous = state_compare.load_state(args.state, repo_root=repo_root)
     manifest = outcome.manifest
     try:
-        selected = selector_engine.select(
-            manifest, _flatten(args.select), _flatten(args.exclude),
-            previous=previous, repo_root=repo_root)
+        selected = selector_engine.select(manifest, args.select, args.exclude,
+                                          previous=previous, repo_root=repo_root)
     except selector_engine.SelectorError as exc:
-        print(str(exc), file=sys.stderr)
+        sys.stderr.write("%s\n" % exc)
         return 3
-    nodes = _get(manifest, "nodes")
+    nodes = _get(manifest, "nodes") or {}
     if args.output == "json":
-        rows = []
+        items = []
         for uid in selected:
-            node = nodes[uid]
-            rows.append({
-                "unique_id": uid,
-                "name": _get(node, "name"),
-                "schema": _get(node, "schema"),
-                "resource_type": _get(node, "resource_type"),
-                "path": _get(node, "original_file_path"),
-            })
-        print(json.dumps(rows, indent=2))
+            n = nodes[uid]
+            items.append({"unique_id": _get(n, "unique_id"), "name": _get(n, "name"),
+                          "schema": _get(n, "schema"),
+                          "resource_type": _get(n, "resource_type"),
+                          "path": _get(n, "original_file_path")})
+        print(json.dumps(items))
         return 0
     field = {"name": "name", "id": "unique_id", "path": "original_file_path"}[args.output]
     for uid in selected:
@@ -323,26 +316,27 @@ def _cmd_lint(args, repo_root):
         return 1
     selector_engine = _load("selector-engine", "selector_engine", repo_root)
     model_linter = _load("model-linter", "model_linter", repo_root)
+    manifest = outcome.manifest
     try:
-        selected = set(selector_engine.select(
-            outcome.manifest, _flatten(args.select), _flatten(args.exclude),
-            repo_root=repo_root))
-        findings = model_linter.lint(outcome.manifest, _get(ctx.project, "lint"))
+        selected = set(selector_engine.select(manifest, args.select, args.exclude,
+                                              repo_root=repo_root))
+        findings = model_linter.lint(manifest, _get(ctx.project, "lint"))
     except (selector_engine.SelectorError, model_linter.LintConfigError) as exc:
-        print(str(exc), file=sys.stderr)
+        sys.stderr.write("%s\n" % exc)
         return 3
-    findings = [f for f in findings if _get(f, "node") in selected]
     errors = 0
     warnings = 0
     for f in findings:
+        if _get(f, "node") not in selected:
+            continue
         severity = _get(f, "severity")
-        location = _get(f, "node")
         column = _get(f, "column")
-        if column is not None:
-            location = "%s.%s" % (location, column)
-        print("%s %s %s: %s" % (severity, _get(f, "rule"), location, _get(f, "message")))
-        errors += severity == "error"
-        warnings += severity == "warn"
+        target = _get(f, "node") + ("." + column if column else "")
+        print("%s %s %s: %s" % (severity, _get(f, "rule"), target, _get(f, "message")))
+        if severity == "error":
+            errors += 1
+        else:
+            warnings += 1
     print("%d error(s), %d warning(s)" % (errors, warnings))
     return 1 if errors else 0
 
@@ -351,24 +345,24 @@ def _cmd_deps(args, repo_root):
     ctx = build_context(args, needs_target=False, repo_root=repo_root)
     package_manager = _load("package-manager", "package_manager", repo_root)
     try:
-        installed = package_manager.install(
-            ctx.project, upgrade=args.upgrade, repo_root=repo_root)
+        installed = package_manager.install(ctx.project, upgrade=args.upgrade,
+                                            repo_root=repo_root)
     except package_manager.PackageError as exc:
-        print(str(exc), file=sys.stderr)
+        sys.stderr.write("%s\n" % exc)
         return 1
-    for pkg in installed:
-        commit = _get(pkg, "commit")
-        suffix = " %s" % commit if commit else ""
-        print("Installed %s (%s%s)" % (_get(pkg, "name"), _get(pkg, "kind"), suffix))
     if not installed:
         print("No packages to install")
+    for pkg in installed:
+        commit = _get(pkg, "commit")
+        print("Installed %s (%s%s)" % (_get(pkg, "name"), _get(pkg, "kind"),
+                                       " " + commit if commit else ""))
     return 0
 
 
 def _cmd_clean(args, repo_root):
     ctx = build_context(args, needs_target=False, repo_root=repo_root)
-    packages_dir = os.path.join(ctx.project_dir, _get(ctx.project, "packages_install_path"))
-    for path in (ctx.target_dir, packages_dir):
+    install_dir = os.path.join(ctx.project_dir, _get(ctx.project, "packages_install_path"))
+    for path in (ctx.target_dir, install_dir):
         if os.path.isdir(path):
             shutil.rmtree(path)
             print("Removed %s" % path)
@@ -388,7 +382,6 @@ _VERBS = {
     "lint": _cmd_lint,
     "deps": _cmd_deps,
     "clean": _cmd_clean,
-    "schema": _cmd_schema,
 }
 
 
@@ -397,10 +390,12 @@ def main(argv, *, repo_root=None):
     try:
         args = parser.parse_args(list(argv))
     except SystemExit as exc:
-        return 0 if exc.code == 0 else 3
+        return 0 if not exc.code else 3
+    if args.verb == "schema":
+        return _cmd_schema(args, repo_root)
     project_config = _load("project-config", "project_config", repo_root)
     try:
         return _VERBS[args.verb](args, repo_root)
     except project_config.ConfigError as exc:
-        print(str(exc), file=sys.stderr)
+        sys.stderr.write("%s\n" % exc)
         return 3

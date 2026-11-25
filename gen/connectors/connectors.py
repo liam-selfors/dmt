@@ -1,11 +1,10 @@
-"""Connectors: open a warehouse connection per adapter type behind one uniform interface."""
+"""Warehouse connectors: one uniform Connection over ten adapter types."""
 
 import importlib
 import importlib.util
 import os
 import sys
 import time
-
 
 _DRIVERS = {
     "duckdb": ("duckdb", "duckdb"),
@@ -20,20 +19,7 @@ _DRIVERS = {
     "oracle": ("oracledb", "oracledb"),
 }
 
-_STYLES = {
-    "duckdb": "qmark",
-    "sqlserver": "qmark",
-    "synapse": "qmark",
-    "fabric": "qmark",
-    "postgres": "format",
-    "redshift": "format",
-    "snowflake": "format",
-    "oracle": "numeric",
-    "bigquery": "bigquery",
-    "databricks": "databricks",
-}
-
-_ATTR_AUTOCOMMIT = ("postgres", "redshift", "databricks", "sqlserver", "synapse", "fabric", "oracle")
+_PYODBC = ("sqlserver", "synapse", "fabric")
 
 
 class ConnectionFailed(Exception):
@@ -47,51 +33,53 @@ class QueryError(Exception):
         self.message = message
 
 
-def _get(obj, key, default=None):
+def _get(obj, key):
     if isinstance(obj, dict):
-        return obj.get(key, default)
-    return getattr(obj, key, default)
+        return obj.get(key)
+    return getattr(obj, key, None)
 
 
 def _tool_root():
-    d = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.abspath(__file__))
+    cur = here
     while True:
-        if os.path.basename(d) == "gen":
-            return os.path.dirname(d)
-        parent = os.path.dirname(d)
-        if parent == d:
+        if os.path.basename(cur) == "gen":
+            return os.path.dirname(cur)
+        parent = os.path.dirname(cur)
+        if parent == cur:
             return None
-        d = parent
+        cur = parent
 
 
-def _load_dep(repo_root, slug, name):
+def _load_dep(slug, name, repo_root):
     base = None
     if repo_root is not None:
-        candidate = os.path.join(repo_root, "gen", slug)
-        if os.path.isdir(candidate):
-            base = candidate
+        cand = os.path.join(repo_root, "gen", slug)
+        if os.path.isdir(cand):
+            base = cand
     if base is None:
-        base = os.path.join(_tool_root(), "gen", slug)
-    path = os.path.join(base, name + ".py")
-    search = None
-    if not os.path.isfile(path):
-        path = os.path.join(base, name, "__init__.py")
-        search = [os.path.dirname(path)]
-    path = os.path.realpath(path)
+        base = os.path.join(_tool_root() or "", "gen", slug)
+    pkg_init = os.path.join(base, name, "__init__.py")
+    is_pkg = os.path.isfile(pkg_init)
+    path = pkg_init if is_pkg else os.path.join(base, name + ".py")
     existing = sys.modules.get(name)
-    existing_file = getattr(existing, "__file__", None) if existing is not None else None
-    if existing_file and os.path.realpath(existing_file) == path:
-        return existing
-    spec = importlib.util.spec_from_file_location(name, path, submodule_search_locations=search)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
+    if existing is not None:
+        efile = getattr(existing, "__file__", None)
+        if efile and os.path.realpath(efile) == os.path.realpath(path):
+            return existing
+    spec = importlib.util.spec_from_file_location(
+        name, path,
+        submodule_search_locations=[os.path.dirname(path)] if is_pkg else None,
+    )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def driver_for(adapter_type):
     if adapter_type not in _DRIVERS:
-        raise ValueError("unknown adapter type: %s" % adapter_type)
+        raise ValueError(f"unknown adapter type: {adapter_type}")
     return _DRIVERS[adapter_type][1]
 
 
@@ -99,203 +87,226 @@ def _present(**kwargs):
     return {k: v for k, v in kwargs.items() if v is not None}
 
 
-def _require(adapter_type, creds, *keys):
-    for key in keys:
-        if creds.get(key) is None:
-            raise ConnectionFailed(
-                "%s target is missing required connection key '%s'" % (adapter_type, key)
-            )
+def _require(creds, key, adapter_type):
+    if creds.get(key) is None:
+        raise ConnectionFailed(
+            f"missing required connection key '{key}' for the {adapter_type} adapter"
+        )
+    return creds[key]
 
 
-def _yes_no(value):
+def _yn(value):
     return "yes" if value else "no"
 
 
-def _build_opener(adapter_type, driver, creds, db):
-    """Return a zero-argument callable that opens and prepares the raw connection."""
-    t = creds.get("connect_timeout")
-
+def _opener(adapter_type, mod, creds, db, T):
+    """Validate required keys and return a callable that opens the raw connection."""
     if adapter_type == "duckdb":
         def open_duckdb():
-            raw = driver.connect(
+            raw = mod.connect(
                 database=creds.get("path") or ":memory:",
                 read_only=bool(creds.get("read_only")),
             )
             for ext in creds.get("extensions") or []:
-                raw.execute("INSTALL %s" % ext)
-                raw.execute("LOAD %s" % ext)
+                raw.execute(f"INSTALL {ext}")
+                raw.execute(f"LOAD {ext}")
             return raw
         return open_duckdb
 
     if adapter_type == "postgres":
-        if creds.get("dsn") is not None:
-            args = (creds["dsn"],)
-            kwargs = {"application_name": "dmt", "connect_timeout": t, "autocommit": True}
-        else:
-            _require(adapter_type, creds, "host")
-            args = ()
-            kwargs = _present(
-                host=creds.get("host"),
-                port=creds.get("port") or 5432,
-                user=creds.get("user"),
-                password=creds.get("password"),
-                dbname=db,
-                sslmode=creds.get("sslmode"),
-                application_name="dmt",
-                connect_timeout=t,
-                autocommit=True,
-            )
-    elif adapter_type == "redshift":
-        args = ()
-        if creds.get("iam"):
-            _require(adapter_type, creds, "cluster_identifier")
-            kwargs = _present(
-                iam=True,
-                cluster_identifier=creds.get("cluster_identifier"),
-                db_user=creds.get("db_user"),
-                region=creds.get("region"),
-                profile=creds.get("profile"),
-                database=db,
-                timeout=t,
-            )
-        else:
-            _require(adapter_type, creds, "host")
-            kwargs = _present(
-                host=creds.get("host"),
-                port=creds.get("port") or 5439,
-                user=creds.get("user"),
-                password=creds.get("password"),
-                database=db,
-                timeout=t,
-            )
-    elif adapter_type == "snowflake":
-        _require(adapter_type, creds, "account", "user")
-        args = ()
-        kwargs = _present(
-            account=creds.get("account"),
-            user=creds.get("user"),
-            password=creds.get("password"),
-            private_key_file=creds.get("private_key_path"),
-            private_key_file_pwd=creds.get("private_key_passphrase"),
-            authenticator=creds.get("authenticator"),
-            role=creds.get("role"),
-            warehouse=creds.get("warehouse"),
-            database=db,
-            login_timeout=t,
-            autocommit=True,
-            session_parameters={"QUERY_TAG": "dmt"},
-        )
-
-        def open_snowflake():
-            raw = driver.connect(**kwargs)
-            raw.autocommit(True)
-            return raw
-        return open_snowflake
-    elif adapter_type == "bigquery":
-        _require(adapter_type, creds, "project")
-        project = creds.get("project")
-        location = creds.get("location")
-        method = creds.get("method") or "oauth"
-        if method == "service-account":
-            _require(adapter_type, creds, "keyfile")
-            return lambda: driver.Client.from_service_account_json(
-                creds["keyfile"], project=project, location=location
-            )
-        if method == "service-account-json":
-            _require(adapter_type, creds, "keyfile_json")
-            return lambda: driver.Client.from_service_account_info(
-                creds["keyfile_json"], project=project, location=location
-            )
-        return lambda: driver.Client(project=project, location=location)
-    elif adapter_type == "databricks":
-        _require(adapter_type, creds, "host", "http_path")
-        args = ()
-        kwargs = _present(
-            server_hostname=creds.get("host"),
-            http_path=creds.get("http_path"),
-            access_token=creds.get("token"),
-            client_id=creds.get("client_id"),
-            client_secret=creds.get("client_secret"),
-            catalog=db,
-        )
-    elif adapter_type in ("sqlserver", "synapse", "fabric"):
-        _require(adapter_type, creds, "server")
-        driver_name = creds.get("driver") or "ODBC Driver 18 for SQL Server"
-        port = creds.get("port") or 1433
-        encrypt = creds.get("encrypt")
-        if encrypt is None:
-            encrypt = True
-        parts = [
-            "DRIVER={%s}" % driver_name,
-            "SERVER=%s,%s" % (creds.get("server"), port),
-            "DATABASE=%s" % db,
-            "Encrypt=%s" % _yes_no(encrypt),
-            "TrustServerCertificate=%s" % _yes_no(creds.get("trust_cert")),
-        ]
-        authentication = creds.get("authentication")
-        if authentication is None:
-            parts.append("UID=%s" % creds.get("user"))
-            parts.append("PWD=%s" % creds.get("password"))
-        else:
-            parts.append("Authentication=%s" % authentication)
-            if authentication == "ActiveDirectoryServicePrincipal":
-                parts.append("UID=%s" % creds.get("client_id"))
-                parts.append("PWD=%s" % creds.get("client_secret"))
-        args = (";".join(parts),)
-        kwargs = {"timeout": t}
-    else:  # oracle
-        _require(adapter_type, creds, "user", "password")
         dsn = creds.get("dsn")
         if dsn is None:
-            _require(adapter_type, creds, "host", "service_name")
-            dsn = "%s:%s/%s" % (creds.get("host"), creds.get("port") or 1521, creds.get("service_name"))
-        args = ()
-        kwargs = {
-            "user": creds.get("user"),
-            "password": creds.get("password"),
-            "dsn": dsn,
-            "tcp_connect_timeout": t,
-        }
+            _require(creds, "host", adapter_type)
 
-    def open_attr_autocommit():
-        raw = driver.connect(*args, **kwargs)
+        def open_pg():
+            if dsn is not None:
+                raw = mod.connect(dsn, application_name="dmt",
+                                  connect_timeout=T, autocommit=True)
+            else:
+                raw = mod.connect(**_present(
+                    host=creds.get("host"),
+                    port=creds.get("port") or 5432,
+                    user=creds.get("user"),
+                    password=creds.get("password"),
+                    dbname=db,
+                    sslmode=creds.get("sslmode"),
+                    application_name="dmt",
+                    connect_timeout=T,
+                    autocommit=True,
+                ))
+            raw.autocommit = True
+            return raw
+        return open_pg
+
+    if adapter_type == "redshift":
+        iam = bool(creds.get("iam"))
+        if iam:
+            _require(creds, "cluster_identifier", adapter_type)
+        else:
+            _require(creds, "host", adapter_type)
+
+        def open_rs():
+            if iam:
+                kwargs = _present(
+                    iam=True,
+                    cluster_identifier=creds.get("cluster_identifier"),
+                    db_user=creds.get("db_user"),
+                    region=creds.get("region"),
+                    profile=creds.get("profile"),
+                    database=db,
+                    timeout=T,
+                )
+            else:
+                kwargs = _present(
+                    host=creds.get("host"),
+                    port=creds.get("port") or 5439,
+                    user=creds.get("user"),
+                    password=creds.get("password"),
+                    database=db,
+                    timeout=T,
+                )
+            raw = mod.connect(**kwargs)
+            raw.autocommit = True
+            return raw
+        return open_rs
+
+    if adapter_type == "snowflake":
+        _require(creds, "account", adapter_type)
+        _require(creds, "user", adapter_type)
+
+        def open_sf():
+            raw = mod.connect(**_present(
+                account=creds.get("account"),
+                user=creds.get("user"),
+                password=creds.get("password"),
+                private_key_file=creds.get("private_key_path"),
+                private_key_file_pwd=creds.get("private_key_passphrase"),
+                authenticator=creds.get("authenticator"),
+                role=creds.get("role"),
+                warehouse=creds.get("warehouse"),
+                database=db,
+                login_timeout=T,
+                autocommit=True,
+                session_parameters={"QUERY_TAG": "dmt"},
+            ))
+            raw.autocommit(True)
+            return raw
+        return open_sf
+
+    if adapter_type == "bigquery":
+        _require(creds, "project", adapter_type)
+        method = creds.get("method") or "oauth"
+        if method == "service-account":
+            _require(creds, "keyfile", adapter_type)
+        elif method == "service-account-json":
+            _require(creds, "keyfile_json", adapter_type)
+
+        def open_bq():
+            project = creds.get("project")
+            location = creds.get("location")
+            if method == "service-account":
+                return mod.Client.from_service_account_json(
+                    creds.get("keyfile"), project=project, location=location)
+            if method == "service-account-json":
+                return mod.Client.from_service_account_info(
+                    creds.get("keyfile_json"), project=project, location=location)
+            return mod.Client(project=project, location=location)
+        return open_bq
+
+    if adapter_type == "databricks":
+        _require(creds, "host", adapter_type)
+        _require(creds, "http_path", adapter_type)
+
+        def open_dbx():
+            raw = mod.connect(**_present(
+                server_hostname=creds.get("host"),
+                http_path=creds.get("http_path"),
+                access_token=creds.get("token"),
+                client_id=creds.get("client_id"),
+                client_secret=creds.get("client_secret"),
+                catalog=db,
+            ))
+            raw.autocommit = True
+            return raw
+        return open_dbx
+
+    if adapter_type in _PYODBC:
+        _require(creds, "server", adapter_type)
+        encrypt = creds.get("encrypt")
+        trust = creds.get("trust_cert")
+        parts = [
+            "DRIVER={%s}" % (creds.get("driver") or "ODBC Driver 18 for SQL Server"),
+            f"SERVER={creds.get('server')},{creds.get('port') or 1433}",
+            f"DATABASE={db}",
+            f"Encrypt={_yn(True if encrypt is None else encrypt)}",
+            f"TrustServerCertificate={_yn(False if trust is None else trust)}",
+        ]
+        auth = creds.get("authentication")
+        if auth is None:
+            parts.append(f"UID={creds.get('user')}")
+            parts.append(f"PWD={creds.get('password')}")
+        else:
+            parts.append(f"Authentication={auth}")
+            if auth == "ActiveDirectoryServicePrincipal":
+                parts.append(f"UID={creds.get('client_id')}")
+                parts.append(f"PWD={creds.get('client_secret')}")
+        conn_str = ";".join(parts)
+
+        def open_odbc():
+            raw = mod.connect(conn_str, timeout=T)
+            raw.autocommit = True
+            return raw
+        return open_odbc
+
+    # oracle
+    _require(creds, "user", adapter_type)
+    _require(creds, "password", adapter_type)
+    dsn = creds.get("dsn")
+    if dsn is None:
+        _require(creds, "host", adapter_type)
+        _require(creds, "service_name", adapter_type)
+        dsn = f"{creds.get('host')}:{creds.get('port') or 1521}/{creds.get('service_name')}"
+
+    def open_ora():
+        raw = mod.connect(user=creds.get("user"), password=creds.get("password"),
+                          dsn=dsn, tcp_connect_timeout=T)
         raw.autocommit = True
         return raw
-    return open_attr_autocommit
+    return open_ora
 
 
 def connect(target, *, repo_root=None):
-    logging_mod = _load_dep(repo_root, "dmt-logging", "dmt_logging")
+    log_mod = _load_dep("dmt-logging", "dmt_logging", repo_root)
     adapter_type = _get(target, "type")
-    creds = dict(_get(target, "credentials") or {})
-    db = _get(target, "database")
-    module_name, pip_package = _DRIVERS[adapter_type][0], driver_for(adapter_type)
+    module_name = _DRIVERS[adapter_type][0] if adapter_type in _DRIVERS else None
+    package = driver_for(adapter_type)
     try:
-        driver = importlib.import_module(module_name)
+        mod = importlib.import_module(module_name)
     except ImportError:
-        raise ConnectionFailed("install %s to use the %s adapter" % (pip_package, adapter_type))
-    opener = _build_opener(adapter_type, driver, creds, db)
+        raise ConnectionFailed(f"install {package} to use the {adapter_type} adapter")
+    creds = _get(target, "credentials") or {}
+    db = _get(target, "database")
+    T = creds.get("connect_timeout")
+    opener = _opener(adapter_type, mod, creds, db, T)
     retries = creds.get("connect_retries")
-    if retries is None:
-        retries = 1
-    attempt = 0
-    while True:
+    retries = 1 if retries is None else int(retries)
+    last = None
+    for attempt in range(retries + 1):
         try:
             raw = opener()
-            break
-        except Exception as exc:
-            if attempt >= retries:
-                raise ConnectionFailed(logging_mod.redact(str(exc)))
-            time.sleep(2 ** attempt)
-            attempt += 1
-    return Connection(raw, adapter_type, driver, logging_mod)
+            return Connection(raw, adapter_type, log_mod, mod,
+                              creds.get("job_timeout_seconds"))
+        except Exception as exc:  # driver error
+            last = exc
+            if attempt < retries:
+                time.sleep(2 ** attempt)
+    raise ConnectionFailed(log_mod.redact(str(last)))
 
 
-def _translate(sql, adapter_type):
-    style = _STYLES[adapter_type]
+def _translate(sql, style):
     out = []
     quote = None
-    index = 0
+    n = 0
     for ch in sql:
         if quote is not None:
             if ch == quote:
@@ -305,20 +316,25 @@ def _translate(sql, adapter_type):
             quote = ch
             out.append(ch)
         elif ch == "?":
-            if style == "qmark":
-                out.append("?")
-            elif style == "format":
-                out.append("%s")
-            elif style == "numeric":
-                out.append(":%d" % (index + 1))
-            elif style == "bigquery":
-                out.append("@p%d" % index)
-            else:
-                out.append(":p%d" % index)
-            index += 1
+            out.append(style(n))
+            n += 1
         else:
             out.append(ch)
     return "".join(out)
+
+
+_STYLES = {
+    "duckdb": lambda i: "?",
+    "sqlserver": lambda i: "?",
+    "synapse": lambda i: "?",
+    "fabric": lambda i: "?",
+    "postgres": lambda i: "%s",
+    "redshift": lambda i: "%s",
+    "snowflake": lambda i: "%s",
+    "oracle": lambda i: f":{i + 1}",
+    "bigquery": lambda i: f"@p{i}",
+    "databricks": lambda i: f":p{i}",
+}
 
 
 def _bq_type(value):
@@ -332,11 +348,12 @@ def _bq_type(value):
 
 
 class Connection:
-    def __init__(self, raw, adapter_type, driver, logging_mod):
-        self.raw = raw
+    def __init__(self, raw, adapter_type, log_mod, driver, job_timeout=None):
+        self._raw = raw
         self.adapter_type = adapter_type
+        self._log = log_mod
         self._driver = driver
-        self._log = logging_mod
+        self._job_timeout = job_timeout
 
     def __enter__(self):
         return self
@@ -346,53 +363,56 @@ class Connection:
         return False
 
     def _run(self, sql, params, fetch):
-        log = self._log
+        if params is not None:
+            sent = _translate(sql, _STYLES[self.adapter_type])
+        else:
+            sent = sql
         before = time.monotonic()
+        error = None
+        result = None
         try:
-            rows = self._dispatch(sql, params, fetch)
-        except Exception as exc:
-            after = time.monotonic()
-            message = log.redact(str(exc))
-            log.log("debug", "sql.run", "ran sql", adapter=self.adapter_type, sql=sql,
-                    duration_ms=int((after - before) * 1000))
-            log.log("warn", "sql.error", message, adapter=self.adapter_type, sql=sql)
-            raise QueryError(sql, message)
+            result = self._dispatch(sent, params, fetch)
+        except Exception as exc:  # driver error
+            error = exc
         after = time.monotonic()
-        log.log("debug", "sql.run", "ran sql", adapter=self.adapter_type, sql=sql,
-                duration_ms=int((after - before) * 1000))
-        return rows
+        self._log.log("debug", "sql.run", sql, adapter=self.adapter_type,
+                      sql=sql, duration_ms=int((after - before) * 1000))
+        if error is not None:
+            message = self._log.redact(str(error))
+            self._log.log("debug", "sql.error", message,
+                          adapter=self.adapter_type, sql=sql)
+            raise QueryError(sql, message)
+        return result
 
     def _dispatch(self, sql, params, fetch):
-        adapter = self.adapter_type
-        if params is not None:
-            sql = _translate(sql, adapter)
-            params = list(params)
-            if adapter == "databricks":
-                params = {"p%d" % i: v for i, v in enumerate(params)}
-
-        if adapter == "bigquery":
+        if self.adapter_type == "bigquery":
+            bq = self._driver
             if params is None:
-                job = self.raw.query(sql)
+                job = self._raw.query(sql)
             else:
-                bq = self._driver
-                config = bq.QueryJobConfig(query_parameters=[
-                    bq.ScalarQueryParameter("p%d" % i, _bq_type(v), v) for i, v in enumerate(params)
+                cfg = bq.QueryJobConfig(query_parameters=[
+                    bq.ScalarQueryParameter(f"p{i}", _bq_type(v), v)
+                    for i, v in enumerate(params)
                 ])
-                job = self.raw.query(sql, job_config=config)
-            result = job.result()
-            if not fetch:
-                return None
-            return [{k.lower(): v for k, v in dict(row).items()} for row in result]
-
-        handle = self.raw if adapter == "duckdb" else self.raw.cursor()
-        if params is None:
-            handle.execute(sql)
-        else:
-            handle.execute(sql, params)
-        if not fetch:
+                job = self._raw.query(sql, job_config=cfg)
+            rows = job.result(timeout=self._job_timeout)
+            if fetch:
+                return [{k.lower(): v for k, v in row.items()} for row in rows]
             return None
-        columns = [d[0].lower() for d in handle.description]
-        return [dict(zip(columns, row)) for row in handle.fetchall()]
+        if self.adapter_type == "duckdb":
+            cur = self._raw
+        else:
+            cur = self._raw.cursor()
+        if params is None:
+            cur.execute(sql)
+        elif self.adapter_type == "databricks":
+            cur.execute(sql, {f"p{i}": v for i, v in enumerate(params)})
+        else:
+            cur.execute(sql, list(params))
+        if fetch:
+            cols = [d[0].lower() for d in cur.description]
+            return [dict(zip(cols, row)) for row in cur.fetchall()]
+        return None
 
     def execute(self, sql, params=None):
         self._run(sql, params, False)
@@ -405,20 +425,22 @@ class Connection:
         if self.adapter_type == "bigquery":
             return
         if self.adapter_type == "duckdb":
-            self.raw.begin()
+            self._raw.begin()
         elif self.adapter_type == "snowflake":
-            self.raw.autocommit(False)
+            self._raw.autocommit(False)
         else:
-            self.raw.autocommit = False
+            self._raw.autocommit = False
 
-    def _end(self, method):
+    def _end(self, name):
         if self.adapter_type == "bigquery":
             return
-        getattr(self.raw, method)()
+        getattr(self._raw, name)()
+        if self.adapter_type == "duckdb":
+            return
         if self.adapter_type == "snowflake":
-            self.raw.autocommit(True)
-        elif self.adapter_type in _ATTR_AUTOCOMMIT:
-            self.raw.autocommit = True
+            self._raw.autocommit(True)
+        else:
+            self._raw.autocommit = True
 
     def commit(self):
         self._end("commit")
@@ -427,4 +449,4 @@ class Connection:
         self._end("rollback")
 
     def close(self):
-        self.raw.close()
+        self._raw.close()
