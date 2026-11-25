@@ -58,8 +58,9 @@ Covers: P-REFERENTIAL-INTEGRITY
 Kind: generated-test
 
 ```gherkin
-Given an applied duckdb project where orders references customer with
-  enforcement "test", and a row in orders whose customer_id has no
+Given an applied duckdb project where orders references customer (on
+  duckdb a foreign key resolves to enforcement "test" by default, so no
+  enforcement setting is written anywhere), and a row in orders whose customer_id has no
   customer row
 When "dmt test" runs
 Then it exits 1 and the failing test names the foreign key and reports 1

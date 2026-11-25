@@ -64,7 +64,9 @@ Given a project with entities "customer" and "orders" (orders references
   customer) and a profile with one target for each of the ten adapter types
 When "dmt plan --offline --target <t>" runs for each target
 Then every run exits 0, every rendered statement parses with sqlglot in
-  that target's dialect, and "customer" is created before "orders"
+  that target's dialect (except synapse and fabric CREATE TABLE statements
+  containing NOT ENFORCED, which sqlglot cannot parse; see R-TSQL-008),
+  and "customer" is created before "orders"
 ```
 
 ### CS-MPD-002
