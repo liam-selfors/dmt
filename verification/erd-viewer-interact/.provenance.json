@@ -1,5 +1,9 @@
 {
-  "spec_bundle_hash": "sha256:af7421c51818d68755f35c69a0c83b570e05fe2bde2c7f0fe0649d819f27b69d",
+  "spec_bundle_hash": "sha256:d403cb23ad6b3aacbe1bcaf05d3acaec5763303174c6e0d9bdf0b7c948e3654f",
+  "spec_bundle_parts": {
+    "spec": "sha256:7e4d4658f3cc81550d7b5a7190d73bb8e93447618ac9cd6dc3999ae52f30c0bb",
+    "dependency_code": "sha256:66df0ea622b5e08114a5ebb9b4b11b3b95beee2e0e8d16b47bc92a6420341e56"
+  },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -26,13 +30,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@3.5.0",
+    "verifier": "verifier-orchestrator@4.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
     "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T04:12:39Z",
+  "generated_at": "2026-11-29T19:12:23Z",
   "verification_run_id": "erd-viewer-interact-attempt-4",
   "verification_report": {
     "component_id": "comp-erd-viewer-interact",
@@ -41,104 +45,56 @@
         "id": "AC-VINT-001",
         "covers": "R-VINT-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VINT-002",
         "covers": "R-VINT-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VINT-003",
         "covers": "R-VINT-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VINT-004",
         "covers": "R-VINT-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VINT-005",
         "covers": "R-VINT-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VINT-006",
         "covers": "R-VINT-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VINT-007",
         "covers": "R-VINT-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VINT-008",
         "covers": "R-VINT-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VINT-009",
         "covers": "R-VINT-005",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) wires the page as the init paragraph states.\n\nInputs:\n- It reads JSON.parse of #dmt-data's textContent and takes .graph.\n- load is fed once with location.hash.\n- search is fed from #dmt-search 'input' events with the box's value.\n- choose comes from click listeners passing each item's data-id. The results effect handler attaches these to every .dmt-result after setting innerHTML, so they are re-attached after each results effect.\n- select is fed from dmt:select events, built from ev.detail's id and shift.\n- key passes ev.key and ev.target.tagName from document keydown.\n- filters is filtersFrom of the checked inputs in #dmt-filters, mapped to [data-filter, value].\n- columnMode is #dmt-column-mode's value.\n\nEffects are applied through an object table keyed by effect type, via apply[effect.type](effect):\n- viewer dispatches new CustomEvent('dmt:viewer', {detail: effect.event}) on document.\n- detail and results set the innerHTML of #dmt-detail and #dmt-results.\n- searchText sets #dmt-search's value.\n- hash calls history.replaceState(null, '', value).\n- focusSearch calls #dmt-search's focus().\n\nThe body contains no comparison, logical or arithmetic operator, no boolean literal, and no if, ternary or other condition. It has only declarations, assignments, property access, calls, `new`, function expressions and forEach iteration. All decisions are left to reduce."
+        "rationale": "init(document) wires the page as the init paragraph of interface/assets/explorer.js.md states.\n\nInputs:\n- It parses #dmt-data's textContent with JSON.parse and uses its .graph.\n- It feeds load once with location.hash.\n- It feeds search from 'input' events on #dmt-search, with the box's value.\n- It feeds choose from click listeners passing each item's data-id. The results effect handler attaches these to every rendered .dmt-result right after setting #dmt-results' innerHTML, so they are re-attached after each results effect.\n- It feeds select from document dmt:select events, using ev.detail's id and shift.\n- It feeds key from document keydown events, with ev.key and ev.target.tagName.\n- It feeds filters with filtersFrom of the checked inputs in #dmt-filters, mapped to [data-filter, value].\n- It feeds columnMode with #dmt-column-mode's value.\n\nEffects:\nThey are applied through an object table keyed by effect type and invoked as apply[effect.type](effect).\n- viewer dispatches new CustomEvent('dmt:viewer', {detail: effect.event}) on document.\n- detail and results set the innerHTML of #dmt-detail and #dmt-results.\n- searchText sets #dmt-search's value.\n- hash calls history.replaceState(null, '', effect.value).\n- focusSearch calls #dmt-search's focus().\n\nThe init body contains no comparison, logical or arithmetic operator, no boolean literal, and no if, ternary, loop guard or other condition. It consists only of declarations, property access, assignments, calls, `new`, function expressions, forEach and map. Every decision is left to reduce."
       }
     ],
     "requirement_results": {
@@ -156,10 +112,10 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
         },
         "lockfile_sha256": null
       },
@@ -167,13 +123,14 @@
         "kind": "javascript",
         "path": "static/explorer.js",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:0dcef0425f8f30ed8a6c3a848b365a03fc45655de4bc3b2c6dd79cda3801bd37",
+        "adapter_sha256": "sha256:a5517072a0f89f92dff24348b759cafc7d83d63f5ed4aeaf1068592983a35cf0",
         "versions": {
           "node": "26.13.1"
         },
         "lockfile_sha256": null
       }
     ],
+    "drivers": [],
     "overall": "pass"
   },
   "license_scan": {
@@ -192,22 +149,30 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
+    "flagged": false,
+    "matches": [],
+    "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
         "line": 7
       },
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 65
+        "line": 76
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 37
       }
     ],
-    "allowed": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -218,10 +183,10 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
       },
       "lockfile_sha256": null
     },
@@ -229,11 +194,12 @@
       "kind": "javascript",
       "path": "static/explorer.js",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:0dcef0425f8f30ed8a6c3a848b365a03fc45655de4bc3b2c6dd79cda3801bd37",
+      "adapter_sha256": "sha256:a5517072a0f89f92dff24348b759cafc7d83d63f5ed4aeaf1068592983a35cf0",
       "versions": {
         "node": "26.13.1"
       },
       "lockfile_sha256": null
     }
-  ]
+  ],
+  "drivers": []
 }

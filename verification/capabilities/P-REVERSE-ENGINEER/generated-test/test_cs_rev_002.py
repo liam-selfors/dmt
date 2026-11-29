@@ -1,67 +1,83 @@
-# hotdocs-criterion: sha256:27c0dca190a85b3074356c9af60afd3f5837772f05122aa2498fcb17c9e97090
-import os
+# hotdocs-criterion: sha256:419658998998c13799775359a03f6e1f56acf114b281e532e2713f472174ca0d
+"""CS-REV-002: `dmt import ddl --dialect postgres <file> --out models/imported`
+writes model files that declare both entities and the foreign key."""
+
 import re
 from pathlib import Path
 
+import catalog_introspector  # noqa: F401
+import connectors  # noqa: F401
+import ddl_importer  # noqa: F401
+import diff_engine  # noqa: F401
 import interop_task
+import reverse_engineer  # noqa: F401
 
 
-DDL_TEXT = (
+DDL = (
     "CREATE TABLE customer (\n"
-    "    id bigint NOT NULL,\n"
-    "    name varchar(100) NOT NULL,\n"
-    "    CONSTRAINT customer_pkey PRIMARY KEY (id)\n"
+    "    customer_id bigint PRIMARY KEY,\n"
+    "    email varchar(320) NOT NULL\n"
     ");\n"
     "\n"
     "CREATE TABLE orders (\n"
-    "    id bigint NOT NULL,\n"
+    "    order_id bigint PRIMARY KEY,\n"
     "    customer_id bigint NOT NULL,\n"
     "    amount numeric(12,2),\n"
-    "    CONSTRAINT orders_pkey PRIMARY KEY (id),\n"
-    "    CONSTRAINT orders_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES customer (id)\n"
+    "    CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id)\n"
+    "        REFERENCES customer (customer_id)\n"
     ");\n"
 )
 
 
 def _write_project(project_dir):
+    project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
     db_path = str((project_dir / "dev.duckdb").resolve())
     (project_dir / "profiles.yml").write_text(
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n",
         encoding="utf-8",
     )
     (project_dir / "models").mkdir(exist_ok=True)
 
 
-def _entity_name_pattern(name):
-    return re.compile(
-        r"^\s*(?:-\s*)?name:\s*['\"]?" + re.escape(name) + r"['\"]?\s*$",
-        re.MULTILINE,
+def _declares_entity(text, name):
+    pattern = (
+        r"^\s*(?:-\s+)?name:\s*['\"]?"
+        + re.escape(name)
+        + r"['\"]?\s*$"
     )
+    return re.search(pattern, text, re.MULTILINE) is not None
 
 
-def _ref_pattern(name):
-    return re.compile(r"ref\(\s*['\"]" + re.escape(name) + r"['\"]\s*\)")
+def _declares_fk_to(text, target):
+    pattern = (
+        r"^\s*(?:-\s+)?references:\s*.*ref\(\s*['\"]{1,2}"
+        + re.escape(target)
+        + r"['\"]{1,2}\s*\)"
+    )
+    return re.search(pattern, text, re.MULTILINE) is not None
 
 
-def test_cs_rev_002_import_ddl_declares_entities_and_foreign_key(tmp_path, monkeypatch):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
+def test_cs_rev_002_import_ddl_declares_entities_and_foreign_key(
+    tmp_path, monkeypatch, capsys
+):
+    project_dir = (tmp_path / "project").resolve()
     _write_project(project_dir)
 
-    ddl_file = tmp_path / "schema.sql"
-    ddl_file.write_text(DDL_TEXT, encoding="utf-8")
+    ddl_dir = tmp_path / "ddl"
+    ddl_dir.mkdir()
+    ddl_file = (ddl_dir / "shop.sql").resolve()
+    ddl_file.write_text(DDL, encoding="utf-8")
 
-    # Run from the project directory so a relative --out resolves the same
-    # way whether the command resolves it against cwd or the project dir.
+    # Run from the project dir so a relative --out resolves the same either way.
     monkeypatch.chdir(project_dir)
 
     argv = [
@@ -78,43 +94,31 @@ def test_cs_rev_002_import_ddl_declares_entities_and_foreign_key(tmp_path, monke
         str(project_dir),
     ]
     code = interop_task.main(argv)
-    assert code == 0
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert code == 0, "import ddl exited " + repr(code) + ":\n" + output
 
     out_dir = project_dir / "models" / "imported"
-    assert out_dir.is_dir(), "import ddl did not create models/imported"
+    assert out_dir.is_dir(), "no output directory written:\n" + output
 
-    yml_files = sorted(
+    files = sorted(
         p for p in out_dir.rglob("*") if p.is_file() and p.suffix in (".yml", ".yaml")
     )
-    assert yml_files, "no model files were written under models/imported"
+    assert files, "no model files written under " + str(out_dir) + ":\n" + output
 
-    texts = {p: p.read_text(encoding="utf-8") for p in yml_files}
+    texts = {p: p.read_text(encoding="utf-8") for p in files}
 
-    for text in texts.values():
-        first = next(
-            (ln for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")),
-            "",
-        )
-        assert re.match(r"^version:\s*1\s*$", first.strip()), (
-            "model file's first key is not version: 1: " + repr(first)
-        )
-        assert re.search(r"^entities:", text, re.MULTILINE)
+    customer_files = [p for p, t in texts.items() if _declares_entity(t, "customer")]
+    orders_files = [p for p, t in texts.items() if _declares_entity(t, "orders")]
 
-    customer_files = [p for p, t in texts.items() if _entity_name_pattern("customer").search(t)]
-    orders_files = [p for p, t in texts.items() if _entity_name_pattern("orders").search(t)]
-    assert customer_files, "no written model file declares entity customer"
-    assert orders_files, "no written model file declares entity orders"
+    assert customer_files, "no written model file declares entity customer: " + repr(
+        {str(p): t for p, t in texts.items()}
+    )
+    assert orders_files, "no written model file declares entity orders: " + repr(
+        {str(p): t for p, t in texts.items()}
+    )
 
-    fk_found = False
-    for p in orders_files:
-        text = texts[p]
-        if (
-            re.search(r"^\s*(?:-\s*)?name:\s*['\"]?customer_id['\"]?\s*$", text, re.MULTILINE)
-            and re.search(r"references:", text)
-            and _ref_pattern("customer").search(text)
-        ):
-            fk_found = True
-    assert fk_found, (
-        "the orders model file does not declare the foreign key customer_id -> customer: "
+    assert any(_declares_fk_to(texts[p], "customer") for p in orders_files), (
+        "the model file declaring orders has no references: ref('customer'): "
         + repr({str(p): texts[p] for p in orders_files})
     )

@@ -1,5 +1,9 @@
 {
-  "spec_bundle_hash": "sha256:dfe7f108ec8dcfae5da5ca1543067e204a8241fef76ff749718c3f10687a308d",
+  "spec_bundle_hash": "sha256:04a06f0cf187c2dd9829bf6c3703bbce682e509c3df302854b40d14c6423ab46",
+  "spec_bundle_parts": {
+    "spec": "sha256:7bb1380ba4435b91b061160503b0a648fa963458e45f9d6624f0df6c19479902",
+    "dependency_code": "sha256:6cf0e12fc4ca78d88215d0c72146e18f14066a35b36214c27d91ce57da848c0d"
+  },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -22,17 +26,17 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@3.5.0",
+    "verifier": "verifier-orchestrator@4.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
     "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T13:30:21Z",
+  "generated_at": "2026-11-29T18:44:39Z",
   "verification_run_id": "state-compare-attempt-5",
   "verification_report": {
     "component_id": "comp-state-compare",
@@ -41,25 +45,13 @@
         "id": "AC-STATE-001",
         "covers": "R-STATE-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-STATE-002",
         "covers": "R-STATE-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -74,14 +66,15 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
         },
         "lockfile_sha256": null
       }
     ],
+    "drivers": [],
     "overall": "pass"
   },
   "license_scan": {
@@ -100,22 +93,30 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
+    "flagged": false,
+    "matches": [],
+    "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
         "line": 7
       },
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
         "line": 76
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 37
       }
     ],
-    "allowed": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -126,12 +127,13 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
       },
       "lockfile_sha256": null
     }
-  ]
+  ],
+  "drivers": []
 }

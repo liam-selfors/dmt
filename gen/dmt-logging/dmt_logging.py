@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -27,16 +28,16 @@ _level = "info"
 _stream = None
 _log_path = None
 _secrets = set()
-_ordered_secrets = ()
+_secret_re = None
 _invocation_id = str(uuid.uuid4())
 
 
 def configure(*, fmt=None, level="info", stream=None, log_path=None):
     global _fmt, _level, _stream, _log_path
     if fmt is not None and fmt not in _FORMATS:
-        raise ValueError("unknown log format: %r" % (fmt,))
+        raise ValueError(f"unknown log format: {fmt!r}")
     if level not in _LEVELS:
-        raise ValueError("unknown log level: %r" % (level,))
+        raise ValueError(f"unknown log level: {level!r}")
     if fmt is None:
         env = os.environ.get("DMT_LOG_FORMAT")
         fmt = env if env in _FORMATS else "text"
@@ -47,17 +48,19 @@ def configure(*, fmt=None, level="info", stream=None, log_path=None):
 
 
 def register_secret(value):
-    global _ordered_secrets
+    global _secret_re
     if len(value) < 4:
         return
     _secrets.add(value)
-    _ordered_secrets = tuple(sorted(_secrets, key=len, reverse=True))
+    _secrets.add(json.dumps(value, ensure_ascii=False)[1:-1])
+    ordered = sorted(_secrets, key=len, reverse=True)
+    _secret_re = re.compile("|".join(re.escape(s) for s in ordered))
 
 
 def redact(text):
-    for secret in _ordered_secrets:
-        text = text.replace(secret, _MASK)
-    return text
+    if _secret_re is None:
+        return text
+    return _secret_re.sub(_MASK, text)
 
 
 def invocation_id():
@@ -65,85 +68,68 @@ def invocation_id():
 
 
 def reset():
-    global _fmt, _level, _stream, _log_path, _secrets, _ordered_secrets, _invocation_id
+    global _fmt, _level, _stream, _log_path, _secret_re, _invocation_id
     _fmt = "text"
     _level = "info"
     _stream = None
     _log_path = None
-    _secrets = set()
-    _ordered_secrets = ()
+    _secrets.clear()
+    _secret_re = None
     _invocation_id = str(uuid.uuid4())
 
 
-def _mask_sensitive(value):
+def _mask_fields(value):
     if isinstance(value, dict):
         return {
-            k: (_MASK if str(k).lower() in _SENSITIVE_KEYS else _mask_sensitive(v))
+            k: (_MASK if str(k).lower() in _SENSITIVE_KEYS else _mask_fields(v))
             for k, v in value.items()
         }
     return value
 
 
-def _clean(value):
-    if isinstance(value, str):
-        return redact(value)
-    if isinstance(value, dict):
-        return {k: _clean(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_clean(v) for v in value]
-    return value
-
-
 def _json_line(now, level, event, msg, fields):
+    ts = now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
     record = {
-        "ts": now.strftime("%Y-%m-%dT%H:%M:%S.")
-        + "%03dZ" % (now.microsecond // 1000),
+        "ts": ts,
         "level": level,
         "event": event,
         "msg": msg,
         "invocation_id": _invocation_id,
     }
-    for name, value in fields.items():
-        if name.lower() in _SENSITIVE_KEYS:
-            record[name] = _MASK
-        else:
-            record[name] = _mask_sensitive(value)
-    line = json.dumps(
-        _clean(record), ensure_ascii=False, default=lambda o: redact(str(o))
-    )
-    return redact(line)
+    record.update(_mask_fields(fields))
+    return redact(json.dumps(record, ensure_ascii=False, default=str))
 
 
 def _text_line(now, level, msg):
-    prefix = level.upper() + ": " if level in ("warn", "error") else ""
-    return redact(now.strftime("%H:%M:%S") + "  " + prefix + str(msg))
+    prefix = f"{level.upper()}: " if level in ("warn", "error") else ""
+    return redact(f"{now.strftime('%H:%M:%S')}  {prefix}{msg}")
 
 
-def _write_stream(now, level, event, msg, fields):
+def _write_stream(line):
     stream = _stream if _stream is not None else sys.stderr
-    if _fmt == "json":
-        line = _json_line(now, level, event, msg, fields)
-    else:
-        line = _text_line(now, level, msg)
     stream.write(line + "\n")
-    stream.flush()
+
+
+def _line_for_stream(now, level, event, msg, fields):
+    if _fmt == "json":
+        return _json_line(now, level, event, msg, fields)
+    return _text_line(now, level, msg)
 
 
 def log(level, event, msg, **fields):
     now = datetime.now(timezone.utc)
     if _LEVELS[level] >= _LEVELS[_level]:
-        _write_stream(now, level, event, msg, fields)
+        _write_stream(_line_for_stream(now, level, event, msg, fields))
     if _log_path is not None:
         try:
             path = Path(_log_path)
             path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, "a", encoding="utf-8") as fh:
                 fh.write(_json_line(now, level, event, msg, fields) + "\n")
-        except OSError as exc:
+        except Exception as exc:
+            warn_msg = f"cannot write log file {_log_path}: {exc}"
             _write_stream(
-                datetime.now(timezone.utc),
-                "warn",
-                "log.file_sink.failed",
-                "could not write log file %s: %s" % (_log_path, exc),
-                {},
+                _line_for_stream(
+                    datetime.now(timezone.utc), "warn", "log.file_error", warn_msg, {}
+                )
             )

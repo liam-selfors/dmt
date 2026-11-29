@@ -1,6 +1,11 @@
-# hotdocs-criterion: sha256:306ed0b5a237ef8fdb9f274106c8ca5b72143e2dc94cd735bd5b39afea65a094
+# hotdocs-criterion: sha256:bf4db6812d9ded3eaab32122a57cd6e33b0976fe6640f59d4045459110e43eb1
+"""CS-MAC-001: compiling a project with customer and orders entities, where
+orders.customer_id references ref('customer'), exits 0 and writes a manifest
+holding both entities and the foreign key orders.customer_id ->
+customer.customer_id."""
+
 import json
-from pathlib import Path
+import os
 
 import compile_task
 
@@ -9,10 +14,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-PROJECT_YML = (
-    "name: shop\n"
-    "config-version: 1\n"
-)
+PROJECT_YML = "name: shop\n" + "config-version: 1\n"
 
 PROFILES_YML = (
     "shop:\n"
@@ -43,41 +45,47 @@ MODEL_YML = (
     "        type: bigint\n"
     "        nullable: false\n"
     "        references: \"ref('customer')\"\n"
+    "      - name: amount\n"
+    "        type: decimal(12,2)\n"
 )
 
 
-def _build_project(root):
-    (root / "dmt_project.yml").write_text(PROJECT_YML)
-    (root / "profiles.yml").write_text(PROFILES_YML)
-    models = root / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(MODEL_YML)
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def test_cs_mac_001_compile_resolves_entities_and_foreign_key(tmp_path, monkeypatch):
+def test_cs_mac_001_compile_writes_manifest_with_entities_and_fk(tmp_path, monkeypatch):
     project = tmp_path / "shop"
     project.mkdir()
-    _build_project(project)
-    monkeypatch.chdir(project)
+    _write(str(project / "dmt_project.yml"), PROJECT_YML)
+    _write(str(project / "profiles.yml"), PROFILES_YML)
+    _write(str(project / "models" / "shop.yml"), MODEL_YML)
 
-    rc = compile_task.main(
-        ["compile", "--project-dir", str(project), "--profiles-dir", str(project)]
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(str(project))
+
+    code = compile_task.main(
+        ["compile", "--profiles-dir", str(project), "--target", "dev"]
     )
-    assert rc == 0
+    assert code == 0
 
     manifest_path = project / "target" / "manifest.json"
     assert manifest_path.is_file()
-    manifest = json.loads(manifest_path.read_text())
+    with open(str(manifest_path), "r", encoding="utf-8") as fh:
+        manifest = json.load(fh)
 
     nodes = field(manifest, "nodes")
-    customer_id = "entity.shop.customer"
-    orders_id = "entity.shop.orders"
-    assert customer_id in nodes
-    assert orders_id in nodes
+    assert "entity.shop.customer" in nodes
+    assert "entity.shop.orders" in nodes
 
-    customer = nodes[customer_id]
-    orders = nodes[orders_id]
+    customer = nodes["entity.shop.customer"]
+    orders = nodes["entity.shop.orders"]
+    assert field(customer, "resource_type") == "entity"
     assert field(customer, "name") == "customer"
+    assert field(orders, "resource_type") == "entity"
     assert field(orders, "name") == "orders"
 
     pk = field(customer, "primary_key")
@@ -89,7 +97,7 @@ def test_cs_mac_001_compile_resolves_entities_and_foreign_key(tmp_path, monkeypa
         fk
         for fk in fks
         if list(field(fk, "columns")) == ["customer_id"]
-        and field(fk, "ref_unique_id") == customer_id
+        and field(fk, "ref_unique_id") == "entity.shop.customer"
         and list(field(fk, "referenced_columns")) == ["customer_id"]
     ]
     assert len(matching) == 1, fks
