@@ -1,5 +1,9 @@
 {
-  "spec_bundle_hash": "sha256:07722f49cb783afdc85a3f0d310bf755efb369ee02ec7fe17dc9940558d791cd",
+  "spec_bundle_hash": "sha256:2efe636b5e13a47156c34fc294c87fe4bdaccdf447372433c1d8489573b00a04",
+  "spec_bundle_parts": {
+    "spec": "sha256:e3cd8cdc13158a83a06f15fce093ca13eb7458491b80cf2eba0e1a1e7a1243d1",
+    "dependency_code": "sha256:10d6c559152f8ec8fad22f2b9ca8076bbd5575a0f714d761fbcb51b348da104c"
+  },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -22,17 +26,17 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@3.5.0",
+    "verifier": "verifier-orchestrator@4.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
     "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-25T03:01:31Z",
+  "generated_at": "2026-11-29T18:46:10Z",
   "verification_run_id": "package-manager-attempt-8",
   "verification_report": {
     "component_id": "comp-package-manager",
@@ -83,13 +87,7 @@
         "id": "AC-PKG-008",
         "covers": "R-PKG-007",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -109,14 +107,15 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
         },
         "lockfile_sha256": null
       }
     ],
+    "drivers": [],
     "overall": "pass"
   },
   "license_scan": {
@@ -169,12 +168,13 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
       },
       "lockfile_sha256": null
     }
-  ]
+  ],
+  "drivers": []
 }

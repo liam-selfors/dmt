@@ -1,100 +1,111 @@
-# hotdocs-criterion: sha256:af732bcc0c054a4374ae42e859714322864680060d9aedd6a8f14517a6ab0f26
+# hotdocs-criterion: sha256:e829a49905f4ffad4d4ff3a6c1f6a3174cfa73331f3ab4a0b7ce3f3bef462e38
 import re
 
-import dbt_importer
-import docs_server
-import docs_site
 import docs_task
-import erd_exporters
-import erd_graph
-import erd_layout
-import erd_viewer_interact
-import erd_viewer_render
 
 
-def _write_project(project_dir):
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
-    )
-    db_path = str((project_dir / "dev.duckdb").resolve())
-    (project_dir / "profiles.yml").write_text(
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _make_project(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    _write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
+    db_path = str(project / "dev.duckdb")
+    _write(
+        project / "profiles.yml",
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n",
-        encoding="utf-8",
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(db_path) + "\n"
+        "      schema: main\n",
     )
-    models = project_dir / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(
+    _write(
+        project / "models" / "shop.yml",
         "version: 1\n"
-        + "entities:\n"
-        + "  - name: customers\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: name\n"
-        + "        type: string\n"
-        + "  - name: orders\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        references: \"ref('customers')\"\n"
-        + "  - name: order_items\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: order_id\n"
-        + "        type: bigint\n"
-        + "        references: \"ref('orders')\"\n"
-        + "      - name: amount\n"
-        + "        type: \"decimal(12,2)\"\n",
-        encoding="utf-8",
+        "entities:\n"
+        "  - name: customer\n"
+        "    description: \"A customer\"\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: email\n"
+        "        type: string(320)\n"
+        "        nullable: false\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "        references: \"ref('customer')\"\n"
+        "      - name: total\n"
+        "        type: \"decimal(12,2)\"\n"
+        "  - name: order_item\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: order_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "        references: \"ref('orders')\"\n"
+        "      - name: quantity\n"
+        "        type: integer\n",
     )
+    return project
 
 
-def test_cs_erd_002_mermaid_export(tmp_path, capsys):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    _write_project(project_dir)
+BLOCK_RE = re.compile(r"^\s+([A-Za-z0-9_.]+) \{\s*$")
+REL_RE = re.compile(
+    r"^\s+([A-Za-z0-9_.]+) \|\|--(o\{|\|\{|o\||\|\|) ([A-Za-z0-9_.]+) : \"[^\"]*\"\s*$"
+)
 
+
+def test_cs_erd_002_mermaid_export_has_block_per_entity_and_line_per_fk(tmp_path, capfd):
+    project = _make_project(tmp_path)
     argv = [
         "erd",
         "export",
         "--format",
         "mermaid",
         "--project-dir",
-        str(project_dir),
+        str(project),
         "--profiles-dir",
-        str(project_dir),
+        str(project),
     ]
     code = docs_task.main(argv)
-    captured = capsys.readouterr()
+    captured = capfd.readouterr()
     output = captured.out + "\n" + captured.err
-
     assert code == 0, output
 
     lines = output.splitlines()
-    assert any(line.strip() == "erDiagram" for line in lines), output
+    stripped = [line.strip() for line in lines]
+    assert "erDiagram" in stripped, output
+    start = stripped.index("erDiagram")
+    diagram = lines[start + 1:]
 
-    block_re = re.compile(r"^\s*([A-Za-z0-9_.]+) \{\s*$")
-    blocks = [m.group(1) for m in (block_re.match(l) for l in lines) if m]
-    assert sorted(blocks) == ["customers", "order_items", "orders"], output
+    blocks = [m.group(1) for m in (BLOCK_RE.match(line) for line in diagram) if m]
+    assert sorted(blocks) == ["customer", "order_item", "orders"], output
 
-    rel_re = re.compile(
-        r"^\s*([A-Za-z0-9_.]+) \|\|--(o\{|\|\{|o\||\|\|) ([A-Za-z0-9_.]+) : \"([^\"]*)\"\s*$"
-    )
-    rels = [m for m in (rel_re.match(l) for l in lines) if m]
+    closing = [line for line in diagram if line.strip() == "}"]
+    assert len(closing) == 3, output
+
+    rels = [
+        (m.group(1), m.group(3))
+        for m in (REL_RE.match(line) for line in diagram)
+        if m
+    ]
     assert len(rels) == 2, output
-    pairs = sorted((m.group(1), m.group(3)) for m in rels)
-    assert pairs == [("customers", "orders"), ("orders", "order_items")], output
-    for m in rels:
-        assert m.group(4) != ""
+    assert sorted(rels) == [("customer", "orders"), ("orders", "order_item")], output

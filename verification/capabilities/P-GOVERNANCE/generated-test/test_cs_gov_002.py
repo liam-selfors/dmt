@@ -1,89 +1,72 @@
-# hotdocs-criterion: sha256:3692cc91687112bb02af2f7ef4ee38d01801f12ba1fefa9a3f31ae664b4f3768
-import os
+# hotdocs-criterion: sha256:b41b9e6a1297ef3d18aa4946e690a4acf78db9fb3e09655beb7104a9376fa96f
+import socket
 
-import pytest
-
-import compile_task
 import deploy_task
-import dmt_cli
 import dmt_logging
-import model_linter
 
 
 PASSWORD = "s3cr3t-Value-91"
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _free_closed_port():
+    # A local port with nothing listening, so a connection attempt is refused fast.
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
 
 
-def write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-
-
-def make_project(tmp_path):
-    project = tmp_path / "proj"
-    project.mkdir()
-    write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    # A postgres target whose password is PASSWORD. It points at an
-    # unreachable local port so the scenario does not need a live server:
-    # the password must be kept out of the output whether or not the
-    # connection succeeds.
-    dsn = (
-        "postgresql://dmt_user:" + PASSWORD
-        + "@127.0.0.1:1/dmt_db?connect_timeout=2"
+def _write_project(project_dir, port):
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" "config-version: 1\n", encoding="utf-8"
     )
+    (project_dir / "models").mkdir()
     profiles = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: postgres\n"
-        "      dsn: " + repr(dsn) + "\n"
-        "      schema: " + repr("dmt_gov_002") + "\n"
+        "      host: " + repr("127.0.0.1") + "\n"
+        "      port: " + repr(port) + "\n"
+        "      user: " + repr("dmt_user") + "\n"
+        "      password: " + repr(PASSWORD) + "\n"
+        "      dbname: " + repr("shop") + "\n"
+        "      schema: main\n"
     )
-    write(project / "profiles.yml", profiles)
-    model = (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customers\n"
-        "    description: " + repr("Customers") + "\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-    )
-    write(project / "models" / "customers.yml", model)
-    return project
+    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
 
 
-@pytest.fixture(autouse=True)
-def _reset_logging():
+def test_cs_gov_002_debug_json_output_never_contains_password(
+    tmp_path, capsys, monkeypatch
+):
+    monkeypatch.setenv("PGCONNECT_TIMEOUT", "2")
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    _write_project(project_dir, _free_closed_port())
+
     dmt_logging.reset()
-    yield
-    dmt_logging.reset()
+    capsys.readouterr()
+    try:
+        exit_code = deploy_task.main(
+            [
+                "debug",
+                "--log-format",
+                "json",
+                "--project-dir",
+                str(project_dir),
+                "--profiles-dir",
+                str(project_dir),
+            ]
+        )
+    finally:
+        captured = capsys.readouterr()
+        dmt_logging.reset()
 
+    assert isinstance(exit_code, int)
 
-def test_cs_gov_002_debug_json_logs_never_contain_password(tmp_path, capfd):
-    project = make_project(tmp_path)
-
-    code = deploy_task.main(
-        [
-            "debug",
-            "--log-format",
-            "json",
-            "--project-dir",
-            str(project),
-            "--profiles-dir",
-            str(project),
-        ]
-    )
-
-    out, err = capfd.readouterr()
-    assert isinstance(code, int)
-
-    output = out + err
-    for line in output.splitlines():
-        assert PASSWORD not in line, "password leaked in output line: " + repr(line)
+    output = captured.out + "\n" + captured.err
+    offending = [line for line in output.splitlines() if PASSWORD in line]
+    assert offending == [], "password leaked in output lines: " + repr(offending)
     assert PASSWORD not in output

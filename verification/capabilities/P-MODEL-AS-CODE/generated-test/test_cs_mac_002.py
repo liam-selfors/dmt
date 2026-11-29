@@ -1,80 +1,97 @@
-# hotdocs-criterion: sha256:6fd1bca5068e6e93f44fd5f21d956b53742f5cd1cc5636c50bb9b2dbb40cf0db
+# hotdocs-criterion: sha256:5fa9be5d1cb298e3cdf917b8422dd8e697107c671e73205f3913baca99bbb292
+import os
 import re
-from pathlib import Path
 
 import compile_task
 
 
 MODEL_TEXT = (
-    "version: 1\n"                                  # line 1
-    "entities:\n"                                   # line 2
-    "  - name: orders\n"                            # line 3
-    "    columns:\n"                                # line 4
-    "      - name: id\n"                            # line 5
-    "        type: bigint\n"                        # line 6
-    "        primary_key: true\n"                   # line 7
-    "      - name: customer_id\n"                   # line 8
-    "        type: bigint\n"                        # line 9
-    "        references: \"ref('missing_entity')\"\n"  # line 10
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        references: \"ref('missing_entity')\"\n"
 )
 
-COLUMN_LINE = 8
-REFERENCES_LINE = 10
+# Line 13 is where the offending column item starts, line 15 is the
+# `references` value itself.
+REFERENCES_LINE = 15
+COLUMN_LINE = 13
 
 
-def _make_project(root):
-    (root / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
-    )
-    (root / "profiles.yml").write_text(
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + "shop.duckdb" + "\n"
-        "      schema: main\n",
-        encoding="utf-8",
-    )
-    models = root / "models"
-    models.mkdir()
-    (models / "orders.yml").write_text(MODEL_TEXT, encoding="utf-8")
+def _write_project(project_dir):
+    os.makedirs(os.path.join(project_dir, "models"))
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: shop\nconfig-version: 1\n")
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write(
+            "shop:\n"
+            "  target: dev\n"
+            "  outputs:\n"
+            "    dev:\n"
+            "      type: duckdb\n"
+            "      path: " + repr(os.path.join(project_dir, "shop.duckdb")) + "\n"
+            "      schema: main\n"
+        )
+    with open(os.path.join(project_dir, "models", "orders.yml"), "w") as f:
+        f.write(MODEL_TEXT)
+
+
+def _run(argv):
+    try:
+        return compile_task.main(argv)
+    except SystemExit as exc:
+        code = exc.code
+        if code is None:
+            return 0
+        return code if isinstance(code, int) else 1
 
 
 def test_cs_mac_002_unresolved_ref_fails_compile(tmp_path, monkeypatch, capfd, caplog):
-    project = tmp_path / "proj"
-    project.mkdir()
-    _make_project(project)
-    monkeypatch.chdir(project)
+    project_dir = str(tmp_path / "shop")
+    os.makedirs(project_dir)
+    _write_project(project_dir)
+    monkeypatch.chdir(project_dir)
 
-    rc = compile_task.main(
-        ["compile", "--project-dir", str(project), "--profiles-dir", str(project)]
-    )
+    manifest_path = os.path.join(project_dir, "target", "manifest.json")
+    assert not os.path.exists(manifest_path)
+
+    code = _run([
+        "compile",
+        "--project-dir", project_dir,
+        "--profiles-dir", project_dir,
+        "--target", "dev",
+    ])
+
+    assert code == 1
+
+    assert not os.path.exists(manifest_path)
 
     captured = capfd.readouterr()
     output = captured.out + "\n" + captured.err + "\n" + caplog.text
 
-    assert rc == 1, output
+    assert "missing_entity" in output
 
-    manifest_path = project / "target" / "manifest.json"
-    assert not manifest_path.exists(), "a manifest was written despite the compile error"
-
-    assert "missing_entity" in output, output
-    assert "orders.yml" in output, output
-
-    lines_reported = set()
-    for match in re.finditer(r"orders\.yml:(\d+)", output):
-        lines_reported.add(int(match.group(1)))
-    assert lines_reported & {REFERENCES_LINE, COLUMN_LINE}, (
-        "error does not name the line of the offending reference; got lines "
-        + repr(sorted(lines_reported))
-        + " in output:\n"
-        + output
+    matches = re.findall(r"orders\.yml:(\d+)", output)
+    assert matches, "error output does not name the model file with a line: " + repr(output)
+    lines = {int(m) for m in matches}
+    assert lines & {REFERENCES_LINE, COLUMN_LINE}, (
+        "error names the file but not the line of the reference: " + repr(output)
     )
 
-    # The diagnostic mentioning missing_entity should be on the same line as the file reference.
-    matching = [
-        line for line in output.splitlines()
-        if "missing_entity" in line and "orders.yml" in line
+    # The line naming the file and line also names the missing entity.
+    error_lines = [
+        ln for ln in output.splitlines()
+        if re.search(r"orders\.yml:(\d+)", ln) and "missing_entity" in ln
     ]
-    assert matching, output
+    assert error_lines, repr(output)

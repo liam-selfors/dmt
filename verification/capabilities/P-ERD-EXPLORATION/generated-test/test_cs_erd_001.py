@@ -1,34 +1,61 @@
-# hotdocs-criterion: sha256:dfc3cb606bc66dbf8426118bd26385a0679e5a4fd2db4daba2527524e4c85dd9
+# hotdocs-criterion: sha256:7695fe81f29bb2a618ef985e62dee2ef2f042d33f9281db407f3309fe16d2b44
+import html
 import json
-import os
 import re
+from pathlib import Path
 
-import dbt_importer
-import docs_server
-import docs_site
 import docs_task
-import erd_exporters
-import erd_graph
-import erd_layout
-import erd_viewer_interact
-import erd_viewer_render
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+MODEL_YML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    description: A customer\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: email\n"
+    "        type: string(320)\n"
+    "  - name: orders\n"
+    "    description: An order\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "        references: \"ref('customer')\"\n"
+    "      - name: total\n"
+    "        type: \"decimal(12,2)\"\n"
+    "  - name: order_item\n"
+    "    description: A line of an order\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: order_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "        references: \"ref('orders')\"\n"
+    "      - name: quantity\n"
+    "        type: integer\n"
+)
 
 
-def make_project(d):
-    write(os.path.join(d, "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
-    db_path = os.path.join(d, "dev.duckdb")
-    write(
-        os.path.join(d, "profiles.yml"),
+def write_project(project_dir):
+    project_dir = Path(project_dir)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    db_path = str(project_dir.resolve() / "dev.duckdb")
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -36,67 +63,46 @@ def make_project(d):
         "      type: duckdb\n"
         "      path: " + json.dumps(db_path) + "\n"
         "      schema: main\n",
+        encoding="utf-8",
     )
-    write(
-        os.path.join(d, "models", "shop.yml"),
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customers\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: email\n"
-        "        type: string\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "        references: \"ref('customers')\"\n"
-        "  - name: order_items\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "        references: \"ref('orders')\"\n"
-        "      - name: amount\n"
-        "        type: \"decimal(12,2)\"\n",
+    models = project_dir / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(MODEL_YML, encoding="utf-8")
+
+
+def extract_data(index_text):
+    match = re.search(
+        r'<script[^>]*id="dmt-data"[^>]*>(.*?)</script>', index_text, re.DOTALL
     )
+    assert match is not None, "index.html does not embed #dmt-data"
+    raw = match.group(1).strip()
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return json.loads(html.unescape(raw))
 
 
-def run(argv, d, capsys):
-    code = docs_task.main(list(argv) + ["--project-dir", d, "--profiles-dir", d])
-    out = capsys.readouterr()
-    return code, out.out + out.err
+def test_cs_erd_001_docs_generate_embeds_graph_with_positions(tmp_path):
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    write_project(project_dir)
 
-
-def test_cs_erd_001_docs_generate_embeds_graph(tmp_path, capsys):
-    d = str(tmp_path / "proj")
-    os.makedirs(d)
-    make_project(d)
-
-    code, output = run(["docs", "generate"], d, capsys)
-    assert code == 0, output
-
-    index = os.path.join(d, "target", "docs", "index.html")
-    assert os.path.isfile(index), output
-
-    with open(index, encoding="utf-8") as fh:
-        html_text = fh.read()
-
-    m = re.search(
-        r'<script[^>]*id="dmt-data"[^>]*>(.*?)</script>', html_text, re.S
+    code = docs_task.main(
+        [
+            "docs",
+            "generate",
+            "--project-dir",
+            str(project_dir),
+            "--profiles-dir",
+            str(project_dir),
+        ]
     )
-    assert m is not None, "no embedded dmt-data script"
-    data = json.loads(m.group(1))
+    assert code == 0
 
+    index = project_dir / "target" / "docs" / "index.html"
+    assert index.is_file()
+
+    data = extract_data(index.read_text(encoding="utf-8"))
     graph = field(data, "graph")
     nodes = field(graph, "nodes")
     edges = field(graph, "edges")
@@ -109,10 +115,10 @@ def test_cs_erd_001_docs_generate_embeds_graph(tmp_path, capsys):
     layouts = field(data, "layouts")
     assert layouts, "no layouts embedded"
     for mode in ("keys", "all", "none"):
-        lay = field(layouts, mode)
-        positions = field(lay, "positions")
-        for nid in node_ids:
-            assert nid in positions, (mode, nid)
-            pos = positions[nid]
-            for k in ("x", "y", "w", "h"):
-                assert isinstance(field(pos, k), (int, float)), (mode, nid, k)
+        layout = field(layouts, mode)
+        positions = field(layout, "positions")
+        for node_id in node_ids:
+            assert node_id in positions, (mode, node_id)
+            pos = positions[node_id]
+            assert "x" in pos and "y" in pos
+            assert isinstance(pos["x"], int) and isinstance(pos["y"], int)

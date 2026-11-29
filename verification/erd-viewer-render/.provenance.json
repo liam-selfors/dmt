@@ -1,5 +1,9 @@
 {
-  "spec_bundle_hash": "sha256:2a0f11b5d237d41efe64f337d22f9c35f2afcfa558e0b5749de331e813137129",
+  "spec_bundle_hash": "sha256:369b40c236d5c1620a7862ec02a3d79b7bdcdaea9fd4d3ad0fe4bf9b52ed8446",
+  "spec_bundle_parts": {
+    "spec": "sha256:03898ef6280ab1a078c672f3a60be59ff7ed0539e069b14b5a63e7729bde0520",
+    "dependency_code": "sha256:dc3a2bd2d21f285e1db7dfe575637ae1fad19f9b2b3fcdf6d8ea37d32a2c74a8"
+  },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -26,13 +30,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@3.5.0",
+    "verifier": "verifier-orchestrator@4.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
     "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T04:05:18Z",
+  "generated_at": "2026-11-29T19:08:43Z",
   "verification_run_id": "erd-viewer-render-attempt-6",
   "verification_report": {
     "component_id": "comp-erd-viewer-render",
@@ -41,80 +45,44 @@
         "id": "AC-VREN-001",
         "covers": "R-VREN-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-002",
         "covers": "R-VREN-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-003",
         "covers": "R-VREN-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-004",
         "covers": "R-VREN-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-005",
         "covers": "R-VREN-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-006",
         "covers": "R-VREN-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-007",
         "covers": "R-VREN-006",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) matches every clause of the init paragraph. Data: it reads data as JSON.parse of #dmt-data's textContent. Hosts: it appends a scene div and a minimap div to #dmt-erd. Initial state: it builds state with initialState from the host's client size. Rendering: every change goes through apply, which calls reduce and schedules exactly one requestAnimationFrame(render). render sets scene.innerHTML to sceneSvg(data, state) and mini.innerHTML to minimapSvg(data, state), and the initial render uses the same frame path. Inputs to reduce: wheel events pass deltaY and offsetX/offsetY as x/y. Mouse drags pass movementX/movementY as dx/dy, with mousemove attached on mousedown and detached on mouseup. A ResizeObserver on the host reports clientWidth/clientHeight as resize. Minimap clicks on the minimap host pass offsetX/offsetY as minimap. document dmt:viewer CustomEvents pass ev.detail straight to reduce. Node clicks: after every render, render attaches a click listener to each .dmt-node found by querySelectorAll on the scene host. Each listener dispatches CustomEvent('dmt:select', {detail: {id: el.getAttribute('data-id'), shift: ev.shiftKey}}) on document, so no handler inspects the click target. Export: a dmt:export listener builds a data URL from exportSvg(data, state) and downloads it through an anchor with download='erd.svg'. Decisions: init's body has no comparison, logical or arithmetic operator, no boolean literal, and no if, ternary, short-circuit or filter-based condition. The template literal for the data URL and ev.preventDefault() are not decisions. Every decision is delegated to the pure exports initialState, reduce, sceneSvg, minimapSvg and exportSvg."
+        "rationale": "init(document) wires the page as the init paragraph states and makes no decisions of its own. Data: it sets data to JSON.parse of #dmt-data's textContent. Hosts: it appends a scene div and a minimap div to #dmt-erd and seeds state with initialState from the host's clientWidth/clientHeight. Rendering: every change goes through apply, which calls reduce once and schedules exactly one win.requestAnimationFrame(render). render sets scene.innerHTML to sceneSvg(data, state) and mini.innerHTML to minimapSvg(data, state); the first render uses the same requestAnimationFrame path. Inputs to reduce: the wheel listener passes deltaY and offsetX/offsetY as a wheel event. Mouse drags pass movementX/movementY as drag dx/dy, with one shared move handler attached on mousedown and removed on mouseup; re-adding the same function reference is idempotent, so this needs no guard. A ResizeObserver on the host passes clientWidth/clientHeight as resize. Clicks on the minimap host pass offsetX/offsetY as minimap. document dmt:viewer CustomEvents pass ev.detail directly to reduce. Node clicks: after every render, it attaches a click listener to each .dmt-node from scene.querySelectorAll. Each listener dispatches new CustomEvent('dmt:select', {detail: {id: el.getAttribute('data-id'), shift: ev.shiftKey}}) on document, so no handler tests what was clicked. Export: a dmt:export listener builds a data URL from exportSvg(data, state) and clicks an anchor with download='erd.svg'. Decisions: the body contains no comparison, logical or arithmetic operator, no boolean literal, and no if, ternary, short-circuit, nullish or filter-based condition. The data-URL template literal, ev.preventDefault() and constructor calls are not decisions. Every decision is delegated to initialState, reduce, sceneSvg, minimapSvg and exportSvg."
       }
     ],
     "requirement_results": {
@@ -133,10 +101,10 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
         },
         "lockfile_sha256": null
       },
@@ -144,13 +112,14 @@
         "kind": "javascript",
         "path": "static/viewer.js",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:0dcef0425f8f30ed8a6c3a848b365a03fc45655de4bc3b2c6dd79cda3801bd37",
+        "adapter_sha256": "sha256:a5517072a0f89f92dff24348b759cafc7d83d63f5ed4aeaf1068592983a35cf0",
         "versions": {
           "node": "26.13.1"
         },
         "lockfile_sha256": null
       }
     ],
+    "drivers": [],
     "overall": "pass"
   },
   "license_scan": {
@@ -169,22 +138,30 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
+    "flagged": false,
+    "matches": [],
+    "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
         "line": 7
       },
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 65
+        "line": 76
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 37
       }
     ],
-    "allowed": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -195,10 +172,10 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
       },
       "lockfile_sha256": null
     },
@@ -206,11 +183,12 @@
       "kind": "javascript",
       "path": "static/viewer.js",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:0dcef0425f8f30ed8a6c3a848b365a03fc45655de4bc3b2c6dd79cda3801bd37",
+      "adapter_sha256": "sha256:a5517072a0f89f92dff24348b759cafc7d83d63f5ed4aeaf1068592983a35cf0",
       "versions": {
         "node": "26.13.1"
       },
       "lockfile_sha256": null
     }
-  ]
+  ],
+  "drivers": []
 }

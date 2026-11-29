@@ -1,5 +1,9 @@
 {
-  "spec_bundle_hash": "sha256:f5b45baf863e181507fe2320b5ba647e4bcb1321c7cef70434229ca1baa9f48f",
+  "spec_bundle_hash": "sha256:ba650ee91e97c758b17ebeb58668a393524a89537ed12e336cceb5fb9793a8bb",
+  "spec_bundle_parts": {
+    "spec": "sha256:30af34a5afd800ed21353bf0e10bbb09b05ad802c4f9ce1bc924be3882b906f5",
+    "dependency_code": "sha256:3c0d0d88c6ee9bd25e8a4947edbd70d2693c2cb9690b99b15de9ee510467d30a"
+  },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
@@ -22,17 +26,17 @@
       "transcript_sha256": null
     }
   ],
-  "pipeline_version": "v3",
+  "pipeline_version": "v1",
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@3.5.0",
+    "verifier": "verifier-orchestrator@4.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
     "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-24T12:42:07Z",
+  "generated_at": "2026-11-29T19:12:58Z",
   "verification_run_id": "docs-site-attempt-8",
   "verification_report": {
     "component_id": "comp-docs-site",
@@ -59,13 +63,7 @@
         "id": "AC-DOCS-004",
         "covers": "R-DOCS-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-005",
@@ -84,7 +82,7 @@
         "covers": "R-DOCS-003",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) wires the page as interface/assets/page.js.md states. (1) Tabs: it collects every .dmt-tab-header and maps each to its data-tab id via tabOf. On a header click it calls tabState(tabIds, tabOf(header)). It then toggles each header's 'active' class with classList.toggle('active', state.active[tabOf(h)]) and sets each #<id> section's hidden to state.hidden[id]. (2) Dictionary filter: on 'input' to #dmt-dictionary-filter it collects the #dmt-dictionary-body rows and maps each to its td textContent list (cellTexts). It calls rowsHidden(texts, filter.value) and assigns row.hidden = hidden[i]. (3) Export: a click on #dmt-export runs document.dispatchEvent(new CustomEvent('dmt:export')). The body of init, and the helpers it uses (tabOf, cellTexts), contain no comparison operator (===, !==, <, >, etc.), logical operator (!, &&, ||, ??), arithmetic operator or boolean literal. They also contain no if, ternary, loop condition or other conditional. They use only declarations, property access, indexing, assignment, function expressions, method calls and `new`. Every decision is delegated to tabState, rowsHidden and classList.toggle's force argument. The comparisons and conditions in the file sit inside rowsHidden and tabState, where the interface puts them."
+        "rationale": "init(document) wires the page as interface/assets/page.js.md states. (1) Tabs: it collects every .dmt-tab-header and maps each to its data-tab id via tabOf. Each header's click listener calls tabState(tabIds, tabOf(header)). It then sets classList.toggle('active', state.active[tabOf(h)]) on every header and document.getElementById(id).hidden = state.hidden[id] on every #<id> section. (2) Dictionary filter: on 'input' to #dmt-dictionary-filter it gathers the '#dmt-dictionary-body tr' rows and maps each to its td textContent list (cellTexts). It calls rowsHidden(texts, filter.value) and assigns row.hidden = hidden[i]. (3) Export: a click on #dmt-export runs document.dispatchEvent(new CustomEvent('dmt:export')). The body of init and its helpers tabOf and cellTexts contain no comparison operator, logical operator (!, &&, ||, ??), arithmetic operator or boolean literal. They also contain no if, ternary, conditional loop or other condition. They use only const declarations, property and index access, assignment, function expressions, method calls and `new`. The only operators and conditions in the file are inside rowsHidden and tabState, where the interface places those decisions."
       }
     ],
     "requirement_results": {
@@ -102,10 +100,10 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
         },
         "lockfile_sha256": null
       },
@@ -113,13 +111,14 @@
         "kind": "javascript",
         "path": "static/page.js",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:0dcef0425f8f30ed8a6c3a848b365a03fc45655de4bc3b2c6dd79cda3801bd37",
+        "adapter_sha256": "sha256:a5517072a0f89f92dff24348b759cafc7d83d63f5ed4aeaf1068592983a35cf0",
         "versions": {
           "node": "26.13.1"
         },
         "lockfile_sha256": null
       }
     ],
+    "drivers": [],
     "overall": "pass"
   },
   "license_scan": {
@@ -138,22 +137,30 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
+    "flagged": false,
+    "matches": [],
+    "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
         "line": 7
       },
       {
         "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 65
+        "line": 76
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 37
       }
     ],
-    "allowed": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -164,10 +171,10 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:801043604808d3099fb5da7f57427ec21eecae06ae5a6adee2854de955e1db13",
+      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:b66386061fedbf99c66c0cbed1474e87f4e523823f40a8ce393a10f28c386f7a"
+        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
       },
       "lockfile_sha256": null
     },
@@ -175,11 +182,12 @@
       "kind": "javascript",
       "path": "static/page.js",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:0dcef0425f8f30ed8a6c3a848b365a03fc45655de4bc3b2c6dd79cda3801bd37",
+      "adapter_sha256": "sha256:a5517072a0f89f92dff24348b759cafc7d83d63f5ed4aeaf1068592983a35cf0",
       "versions": {
         "node": "26.13.1"
       },
       "lockfile_sha256": null
     }
-  ]
+  ],
+  "drivers": []
 }
