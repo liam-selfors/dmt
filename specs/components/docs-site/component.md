@@ -7,6 +7,7 @@ depends_on: [comp-erd-graph, comp-erd-layout, comp-erd-viewer-render, comp-erd-v
 realizes: [P-ERD-EXPLORATION]
 sealed: false
 assets: [javascript:static/page.js]
+drivers: [browser]
 ---
 
 # Docs Site
