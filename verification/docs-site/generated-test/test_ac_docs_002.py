@@ -1,15 +1,21 @@
-# hotdocs-criterion: sha256:5a52b7a1838e8f60cff2f0640789842d8ffb358ed73f2986e591df653f094aa0
+# hotdocs-criterion: sha256:88d815f953dc4eb09056273b8ba67e2e65511f36ca3b9bd78ae16ccdb2501f5f
+"""AC-DOCS-002: embedded data never closes a script early; titles are HTML-escaped."""
+
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
 import docs_site
 
 
-DESCRIPTION = "</script><script>alert(1)</script>"
+EVIL = "</script><script>alert(1)</script>"
 TITLE = "A & B"
-DATA_OPEN = '<script type="application/json" id="dmt-data">'
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -18,10 +24,6 @@ def load_module(path, module_name):
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _manifest_types():
@@ -52,7 +54,8 @@ def _column(name, type_, nullable, description=""):
     }
 
 
-def _manifest_dict():
+def _manifest():
+    mt = _manifest_types()
     node = {
         "unique_id": "entity.shop.orders",
         "resource_type": "entity",
@@ -61,8 +64,8 @@ def _manifest_dict():
         "database": None,
         "schema": "core",
         "source_name": None,
-        "description": DESCRIPTION,
-        "subject_area": "sales",
+        "description": EVIL,
+        "subject_area": None,
         "tags": [],
         "owner": None,
         "meta": {},
@@ -77,7 +80,7 @@ def _manifest_dict():
         "renamed_from": None,
         "original_file_path": "models/orders.yml",
     }
-    return {
+    d = {
         "metadata": {
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
@@ -90,49 +93,51 @@ def _manifest_dict():
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {"entity.shop.orders": node},
     }
+    return mt.manifest_from_dict(d)
 
 
 def _generate(tmp_path):
-    mt = _manifest_types()
-    manifest = mt.manifest_from_dict(_manifest_dict())
-    out_dir = tmp_path / "site"
-    out_dir.mkdir()
-    docs_site.generate(manifest, str(out_dir), title=TITLE)
-    return (out_dir / "index.html").read_text(encoding="utf-8")
+    out = tmp_path / "site"
+    out.mkdir()
+    docs_site.generate(_manifest(), str(out), title=TITLE)
+    index = out / "index.html"
+    assert index.is_file()
+    return index, index.read_text(encoding="utf-8")
 
 
-def _data_section(html):
-    start = html.index(DATA_OPEN) + len(DATA_OPEN)
-    end = html.index("</script", start)
-    return start, end
+def _data_text(html):
+    m = re.search(r'<script[^>]*id="dmt-data"[^>]*>(.*?)</script>', html, re.DOTALL)
+    assert m is not None, "no #dmt-data script element"
+    return m.group(1)
 
 
-def test_ac_docs_002_script_close_count_matches_script_elements(tmp_path):
-    html = _generate(tmp_path)
-    opens = html.count("<script")
-    closes = html.count("</script")
-    # one data script plus three module scripts
-    assert opens == 4
-    assert closes == opens
+def test_script_close_count_matches_script_elements(tmp_path):
+    _, html = _generate(tmp_path)
+    # One JSON data script plus three module scripts.
+    opening = len(re.findall(r"<script\b", html))
+    assert opening == 4
+    assert html.count("</script") == opening
 
 
-def test_ac_docs_002_embedded_data_escapes_less_than(tmp_path):
-    html = _generate(tmp_path)
-    start, end = _data_section(html)
-    data_text = html[start:end]
+def test_embedded_data_escapes_less_than(tmp_path):
+    _, html = _generate(tmp_path)
+    data_text = _data_text(html)
     assert "<" not in data_text
-    assert "\\u003c/script>" in data_text
     assert "\\u003c/script>\\u003cscript>alert(1)\\u003c/script>" in data_text
+    assert "\\u003c/script>" in data_text
     data = json.loads(data_text)
-    nodes = field(field(data, "graph"), "nodes")
-    descriptions = [field(n, "description") for n in nodes]
-    assert DESCRIPTION in descriptions
+    nodes = {n["id"]: n for n in data["graph"]["nodes"]}
+    assert nodes["entity.shop.orders"]["description"] == EVIL
 
 
-def test_ac_docs_002_title_is_html_escaped(tmp_path):
-    html = _generate(tmp_path)
+def test_title_is_html_escaped(tmp_path):
+    _, html = _generate(tmp_path)
     assert "<title>A &amp; B</title>" in html
-    start, end = _data_section(html)
-    outside = html[:start] + html[end:]
-    assert "A & B" not in outside
-    assert DESCRIPTION not in outside
+    assert "<title>A & B</title>" not in html
+
+
+def test_page_runs_no_injected_script(tmp_path, browser):
+    index, _ = _generate(tmp_path)
+    page = browser.open(index)
+    assert page.title() == TITLE
+    assert page.dialogs() == []

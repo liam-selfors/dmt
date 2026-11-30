@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:369b40c236d5c1620a7862ec02a3d79b7bdcdaea9fd4d3ad0fe4bf9b52ed8446",
+  "spec_bundle_hash": "sha256:63343480eed293cb301767c2e2e4cec6f735dc2523054c32852cac86c8854eee",
   "spec_bundle_parts": {
-    "spec": "sha256:03898ef6280ab1a078c672f3a60be59ff7ed0539e069b14b5a63e7729bde0520",
+    "spec": "sha256:413dc3045601a8cd2279e0d58da6ce24b99beb799ae5600cd2b5ba8b98cd0805",
     "dependency_code": "sha256:dc3a2bd2d21f285e1db7dfe575637ae1fad19f9b2b3fcdf6d8ea37d32a2c74a8"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 6,
+  "attempts": 16,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T19:08:43Z",
-  "verification_run_id": "erd-viewer-render-attempt-6",
+  "generated_at": "2026-11-30T15:45:24Z",
+  "verification_run_id": "erd-viewer-render-attempt-16",
   "verification_report": {
     "component_id": "comp-erd-viewer-render",
     "criteria": [
@@ -45,44 +45,104 @@
         "id": "AC-VREN-001",
         "covers": "R-VREN-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-VREN-002",
         "covers": "R-VREN-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-VREN-003",
         "covers": "R-VREN-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-VREN-004",
         "covers": "R-VREN-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-VREN-005",
         "covers": "R-VREN-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-VREN-006",
         "covers": "R-VREN-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-VREN-007",
         "covers": "R-VREN-006",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) wires the page as the init paragraph states and makes no decisions of its own. Data: it sets data to JSON.parse of #dmt-data's textContent. Hosts: it appends a scene div and a minimap div to #dmt-erd and seeds state with initialState from the host's clientWidth/clientHeight. Rendering: every change goes through apply, which calls reduce once and schedules exactly one win.requestAnimationFrame(render). render sets scene.innerHTML to sceneSvg(data, state) and mini.innerHTML to minimapSvg(data, state); the first render uses the same requestAnimationFrame path. Inputs to reduce: the wheel listener passes deltaY and offsetX/offsetY as a wheel event. Mouse drags pass movementX/movementY as drag dx/dy, with one shared move handler attached on mousedown and removed on mouseup; re-adding the same function reference is idempotent, so this needs no guard. A ResizeObserver on the host passes clientWidth/clientHeight as resize. Clicks on the minimap host pass offsetX/offsetY as minimap. document dmt:viewer CustomEvents pass ev.detail directly to reduce. Node clicks: after every render, it attaches a click listener to each .dmt-node from scene.querySelectorAll. Each listener dispatches new CustomEvent('dmt:select', {detail: {id: el.getAttribute('data-id'), shift: ev.shiftKey}}) on document, so no handler tests what was clicked. Export: a dmt:export listener builds a data URL from exportSvg(data, state) and clicks an anchor with download='erd.svg'. Decisions: the body contains no comparison, logical or arithmetic operator, no boolean literal, and no if, ternary, short-circuit, nullish or filter-based condition. The data-URL template literal, ev.preventDefault() and constructor calls are not decisions. Every decision is delegated to initialState, reduce, sceneSvg, minimapSvg and exportSvg."
+        "rationale": "`init` in the current `static/viewer.js` meets every point of the criterion and of the `init` paragraph.\n\n**Data and hosts**\n- It parses `JSON.parse(document.getElementById(\"dmt-data\").textContent)`.\n- It adds `dmt-viewer-host` to `#dmt-erd` and appends `div.dmt-scene` and `div.dmt-minimap-host`.\n- `draw` writes `sceneSvg` and `minimapSvg` into those two hosts.\n\n**One frame per change**\n- Every change goes through `update`, which calls `reduce` and then schedules exactly one `win.requestAnimationFrame(draw)`.\n- The direct `draw()` call at the end is the initial render, not a response to a change.\n\n**Inputs fed to reduce**\n- **Wheel:** `deltaY` and `x`, `y` from `pointerOffset(ev.clientX, ev.clientY, scene.getBoundingClientRect())`, where `scene` is the scene host.\n- **Mouse drags:** `mousedown` adds a document `mousemove` listener that emits `drag` with `ev.movementX` and `ev.movementY`, which are event fields; document `mouseup` removes it.\n- **Host size:** a `ResizeObserver` on the host emits `resize` with `host.clientWidth` and `host.clientHeight`. This is the host's size, which the paragraph says to feed, not a pointer coordinate.\n- **Minimap clicks:** `pointerOffset` against the minimap host's rect.\n- **`dmt:viewer` events:** `ev.detail` is passed through unchanged.\n\n**Node clicks**\n- `draw` attaches a click listener to every `.dmt-node` after each render.\n- The listener dispatches `CustomEvent(\"dmt:select\", {detail: {id: node.getAttribute(\"data-id\"), shift: ev.shiftKey}})` on `document` and tests nothing.\n\n**Export**\n- `dmt:export` downloads `exportSvg(data, state)` as `erd.svg` through a Blob object URL and an anchor click.\n\n**Wheel listener**\n- It is registered with the inline options object `{passive: false}` and calls `ev.preventDefault()`.\n\n**No decisions of its own**\n- The body of `init` and its inner closures (`select`, `draw`, `update`, `onMove` and the listeners) contains no `if`, ternary, `switch`, `&&`, `||`, `??`, `!`, comparison, arithmetic or unary-minus operator.\n- Its only boolean literal is the permitted `{passive: false}`.\n- The `preventDefault()` in `mousedown` is an unconditional call, not a decision.\n- Every coordinate it passes on comes from an event field or from `pointerOffset`."
+      },
+      {
+        "id": "AC-VREN-008",
+        "covers": "R-VREN-007",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-VREN-009",
+        "covers": "R-VREN-001",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -91,10 +151,11 @@
       "R-VREN-003": "pass",
       "R-VREN-004": "pass",
       "R-VREN-005": "pass",
-      "R-VREN-006": "pass"
+      "R-VREN-006": "pass",
+      "R-VREN-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9024390243902439,
+    "mutation_score": 0.9058823529411765,
     "mutation_error": null,
     "assets": [
       {
@@ -119,7 +180,18 @@
         "lockfile_sha256": null
       }
     ],
-    "drivers": [],
+    "drivers": [
+      {
+        "name": "browser",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:1fe7ac1bf71a3e5dbe1bd9ba479dffa5711806501a4d906899b3dc0b1afd9c75",
+        "versions": {
+          "playwright": "1.64.1",
+          "chromium": "156.0.8078.4"
+        },
+        "lockfile_sha256": null
+      }
+    ],
     "overall": "pass"
   },
   "license_scan": {
@@ -190,5 +262,16 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [
+    {
+      "name": "browser",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:1fe7ac1bf71a3e5dbe1bd9ba479dffa5711806501a4d906899b3dc0b1afd9c75",
+      "versions": {
+        "playwright": "1.64.1",
+        "chromium": "156.0.8078.4"
+      },
+      "lockfile_sha256": null
+    }
+  ]
 }

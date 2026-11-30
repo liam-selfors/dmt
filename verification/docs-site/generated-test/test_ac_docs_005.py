@@ -1,5 +1,9 @@
-# hotdocs-criterion: sha256:ecd377ce48d34e3182f6191143330a46b292b66506111cf911936fbb988471c6
-import os
+# hotdocs-criterion: sha256:c053e62d18d30f7c8da9ec9f05000b4426dace81f80d595c7f38d08d499c5415
+"""AC-DOCS-005: server-rendered markup of index.html (counts, filters, tabs,
+dictionary, constraints and, with a plan, changes)."""
+
+import copy
+from pathlib import Path
 
 import docs_site
 
@@ -20,9 +24,9 @@ def _column(name, type_, nullable, description="", classification=None):
     }
 
 
-def _node(unique_id, resource_type, name, schema, columns, source_name=None,
+def _node(unique_id, resource_type, name, schema, columns, *, source_name=None,
           subject_area=None, tags=None, primary_key=None, unique_keys=None,
-          foreign_keys=None, checks=None, path="models/shop.yml"):
+          foreign_keys=None, checks=None, path="models/model.yml"):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -63,7 +67,9 @@ def _manifest():
         subject_area="crm",
         tags=["pii"],
         primary_key={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
-        unique_keys=[{"name": "uk_customer_email", "columns": ["email"], "enforcement": "auto"}],
+        unique_keys=[{"name": "uk_customer_email", "columns": ["email"],
+                      "enforcement": "auto"}],
+        path="models/customer.yml",
     )
     orders = _node(
         "entity.shop.orders",
@@ -87,7 +93,9 @@ def _manifest():
             "optional": False,
             "enforcement": "auto",
         }],
-        checks=[{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
+        checks=[{"name": "ck_orders_1", "expression": "amount >= 0",
+                 "enforcement": "auto"}],
+        path="models/orders.yml",
     )
     regions = _node(
         "source.shop.erp.regions",
@@ -117,63 +125,81 @@ def _manifest():
     }
 
 
-def _read_index(out_dir):
-    with open(os.path.join(out_dir, "index.html"), encoding="utf-8") as fh:
-        return fh.read()
-
-
-def test_ac_docs_005_without_plan(tmp_path):
-    out_dir = str(tmp_path / "docs")
-    docs_site.generate(_manifest(), out_dir)
-    page = _read_index(out_dir)
-
-    expected = [
-        '<span class="dmt-counts">2 entities, 1 sources, 1 relationships</span>',
-        '<div class="dmt-filter-group" data-filter-group="tags"><h3>Tag</h3><label><input type="checkbox" data-filter="tags" value="pii"> pii</label></div>',
-        '<label><input type="checkbox" data-filter="schemas" value="erp"> erp</label>',
-        '<label><input type="checkbox" data-filter="subjectAreas" value="crm"> crm</label>',
-        '<label><input type="checkbox" data-filter="packages" value="shop"> shop</label>',
-        '<button class="dmt-tab-header active" data-tab="tab-diagram">Diagram</button><button class="dmt-tab-header" data-tab="tab-dictionary">Dictionary</button>',
-        '<tr><td>entity.shop.customer</td><td>id</td><td>bigint</td><td>no</td><td>PK</td><td></td><td></td></tr>',
-        '<tr><td>entity.shop.customer</td><td>email</td><td>varchar(320)</td><td>yes</td><td>UK</td><td>pii</td><td>a &quot;quoted&quot; note</td></tr>',
-        '<tr><td>entity.shop.orders</td><td>customer_id</td><td>bigint</td><td>no</td><td>FK</td><td></td><td></td></tr>',
-        '<tr><td>entity.shop.customer</td><td>pk_customer</td><td>primary_key</td><td>id</td><td></td><td>-</td></tr>',
-        '<tr><td>entity.shop.customer</td><td>uk_customer_email</td><td>unique</td><td>email</td><td></td><td>-</td></tr>',
-        '<tr><td>entity.shop.orders</td><td>fk_orders_customer</td><td>foreign_key</td><td>customer_id</td><td>entity.shop.customer</td><td>-</td></tr>',
-        '<tr><td>entity.shop.orders</td><td>ck_orders_1</td><td>check</td><td>amount &gt;= 0</td><td></td><td>-</td></tr>',
-    ]
-    for fragment in expected:
-        assert fragment in page, fragment
-
-    idx = page.find("<script")
-    markup = page if idx < 0 else page[:idx]
-    for forbidden in ('data-filter="changedOnly"', 'id="tab-changes"', 'data-tab="tab-changes"'):
-        assert forbidden not in markup, forbidden
-
-
-def test_ac_docs_005_with_plan(tmp_path):
-    out_dir = str(tmp_path / "docs")
-    plan = {
+def _plan():
+    return {
         "steps": [{
             "classification": "additive",
             "description": "create orders",
-            "sql": 'CREATE TABLE "orders" (id bigint)',
+            "sql": "CREATE TABLE \"orders\" (id bigint)",
         }],
         "enforcement": {"entity.shop.orders": {"fk_orders_customer": "test"}},
     }
-    docs_site.generate(_manifest(), out_dir, plan=plan)
-    page = _read_index(out_dir)
+
+
+EXPECTED_WITHOUT_PLAN = [
+    '<span class="dmt-counts">2 entities, 1 sources, 1 relationships</span>',
+    '<div class="dmt-filter-group" data-filter-group="tags"><h3>Tag</h3>'
+    '<label><input type="checkbox" data-filter="tags" value="pii"> pii</label></div>',
+    '<label><input type="checkbox" data-filter="schemas" value="erp"> erp</label>',
+    '<label><input type="checkbox" data-filter="subjectAreas" value="crm"> crm</label>',
+    '<label><input type="checkbox" data-filter="packages" value="shop"> shop</label>',
+    '<button class="dmt-tab-header active" data-tab="tab-diagram">Diagram</button>'
+    '<button class="dmt-tab-header" data-tab="tab-dictionary">Dictionary</button>',
+    '<tr><td>entity.shop.customer</td><td>id</td><td>bigint</td><td>no</td>'
+    '<td>PK</td><td></td><td></td></tr>',
+    '<tr><td>entity.shop.customer</td><td>email</td><td>varchar(320)</td><td>yes</td>'
+    '<td>UK</td><td>pii</td><td>a &quot;quoted&quot; note</td></tr>',
+    '<tr><td>entity.shop.orders</td><td>customer_id</td><td>bigint</td><td>no</td>'
+    '<td>FK</td><td></td><td></td></tr>',
+    '<tr><td>entity.shop.customer</td><td>pk_customer</td><td>primary_key</td>'
+    '<td>id</td><td></td><td>-</td></tr>',
+    '<tr><td>entity.shop.customer</td><td>uk_customer_email</td><td>unique</td>'
+    '<td>email</td><td></td><td>-</td></tr>',
+    '<tr><td>entity.shop.orders</td><td>fk_orders_customer</td><td>foreign_key</td>'
+    '<td>customer_id</td><td>entity.shop.customer</td><td>-</td></tr>',
+    '<tr><td>entity.shop.orders</td><td>ck_orders_1</td><td>check</td>'
+    '<td>amount &gt;= 0</td><td></td><td>-</td></tr>',
+]
+
+
+def _generate(tmp_path, **kwargs):
+    out_dir = tmp_path / "docs"
+    docs_site.generate(_manifest(), str(out_dir), **kwargs)
+    index = out_dir / "index.html"
+    assert index.is_file()
+    return index.read_text(encoding="utf-8")
+
+
+def test_index_markup_without_plan(tmp_path):
+    html = _generate(tmp_path)
+
+    for expected in EXPECTED_WITHOUT_PLAN:
+        assert expected in html, "missing from index.html: " + expected
+
+    first_script = html.find("<script")
+    markup = html if first_script < 0 else html[:first_script]
+    assert 'data-filter="changedOnly"' not in markup
+    assert 'id="tab-changes"' not in markup
+    assert 'data-tab="tab-changes"' not in markup
+
+
+def test_index_markup_with_plan(tmp_path):
+    plan = _plan()
+    plan_before = copy.deepcopy(plan)
+    html = _generate(tmp_path, plan=plan)
 
     assert (
-        '<tbody id="dmt-changes-body"><tr><td>1</td><td>additive</td><td>create orders</td>'
-        '<td><pre>CREATE TABLE &quot;orders&quot; (id bigint)</pre></td></tr></tbody>'
-    ) in page
-    assert 'data-filter="changedOnly"' in page
+        '<tbody id="dmt-changes-body"><tr><td>1</td><td>additive</td>'
+        '<td>create orders</td><td><pre>CREATE TABLE &quot;orders&quot; (id bigint)'
+        '</pre></td></tr></tbody>'
+    ) in html
+    assert 'data-filter="changedOnly"' in html
     assert (
         '<tr><td>entity.shop.orders</td><td>fk_orders_customer</td><td>foreign_key</td>'
         '<td>customer_id</td><td>entity.shop.customer</td><td>test</td></tr>'
-    ) in page
+    ) in html
     assert (
         '<tr><td>entity.shop.orders</td><td>pk_orders</td><td>primary_key</td>'
         '<td>id</td><td></td><td>-</td></tr>'
-    ) in page
+    ) in html
+    assert plan == plan_before

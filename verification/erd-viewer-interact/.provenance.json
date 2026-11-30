@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:d403cb23ad6b3aacbe1bcaf05d3acaec5763303174c6e0d9bdf0b7c948e3654f",
+  "spec_bundle_hash": "sha256:8a34abd3a0ea0b8dc9332382003521321397d0ae1d1a1cd8943ea1ae78a8bb31",
   "spec_bundle_parts": {
-    "spec": "sha256:7e4d4658f3cc81550d7b5a7190d73bb8e93447618ac9cd6dc3999ae52f30c0bb",
-    "dependency_code": "sha256:66df0ea622b5e08114a5ebb9b4b11b3b95beee2e0e8d16b47bc92a6420341e56"
+    "spec": "sha256:cc9d1ec9ae9d662322872793d3509887b92e461608e719690da40799c71f7d16",
+    "dependency_code": "sha256:3c1cc0afed400919296bb02395766e37e3db97a4c31968967e1651b6d9925990"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 5,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T19:12:23Z",
-  "verification_run_id": "erd-viewer-interact-attempt-4",
+  "generated_at": "2026-11-30T15:51:16Z",
+  "verification_run_id": "erd-viewer-interact-attempt-5",
   "verification_report": {
     "component_id": "comp-erd-viewer-interact",
     "criteria": [
@@ -94,7 +94,7 @@
         "covers": "R-VINT-005",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) wires the page as the init paragraph of interface/assets/explorer.js.md states.\n\nInputs:\n- It parses #dmt-data's textContent with JSON.parse and uses its .graph.\n- It feeds load once with location.hash.\n- It feeds search from 'input' events on #dmt-search, with the box's value.\n- It feeds choose from click listeners passing each item's data-id. The results effect handler attaches these to every rendered .dmt-result right after setting #dmt-results' innerHTML, so they are re-attached after each results effect.\n- It feeds select from document dmt:select events, using ev.detail's id and shift.\n- It feeds key from document keydown events, with ev.key and ev.target.tagName.\n- It feeds filters with filtersFrom of the checked inputs in #dmt-filters, mapped to [data-filter, value].\n- It feeds columnMode with #dmt-column-mode's value.\n\nEffects:\nThey are applied through an object table keyed by effect type and invoked as apply[effect.type](effect).\n- viewer dispatches new CustomEvent('dmt:viewer', {detail: effect.event}) on document.\n- detail and results set the innerHTML of #dmt-detail and #dmt-results.\n- searchText sets #dmt-search's value.\n- hash calls history.replaceState(null, '', effect.value).\n- focusSearch calls #dmt-search's focus().\n\nThe init body contains no comparison, logical or arithmetic operator, no boolean literal, and no if, ternary, loop guard or other condition. It consists only of declarations, property access, assignments, calls, `new`, function expressions, forEach and map. Every decision is left to reduce."
+        "rationale": "`init(document)` wires the page as the `init` paragraph of `interface/assets/explorer.js.md` states.\n\nInputs:\n- It takes the graph from `JSON.parse(document.querySelector('#dmt-data').textContent).graph`.\n- It feeds `load` once with `location.hash`.\n- It feeds `search` from `input` events on `#dmt-search`, passing the box's value.\n- It feeds `choose` from `click` listeners that pass each element's `data-id`. These listeners are attached to every rendered `.dmt-result` by `wireResults()`, which the `results` effect handler calls right after setting `#dmt-results`' `innerHTML`, so they are re-attached after each results effect.\n- It feeds `select` from `dmt:select` events on `document`, using `ev.detail.id` and `ev.detail.shift`.\n- It feeds `key` from `keydown` on `document`, with `ev.key` and `ev.target.tagName`.\n- It feeds `filters` with `filtersFrom` of the checked inputs in `#dmt-filters`, mapped to `[data-filter, value]`.\n- It feeds `columnMode` with `#dmt-column-mode`'s value.\n\nEffects are applied through an object table `apply` keyed by effect type and invoked as `apply[effect.type](effect)`:\n- `viewer` dispatches `new CustomEvent('dmt:viewer', {detail: effect.event})` on `document`.\n- `detail` and `results` set the `innerHTML` of `#dmt-detail` and `#dmt-results`.\n- `searchText` sets `#dmt-search`'s value.\n- `hash` calls `history.replaceState(null, '', effect.value)`.\n- `focusSearch` calls `focus()` on `#dmt-search`.\n\nThe `init` body contains no comparison, logical or arithmetic operator and no boolean literal. It also contains no `if`, ternary, loop condition or other condition. It consists only of declarations, assignments, property access, calls, `new`, function expressions, `forEach`, `map` and `Array.from`. Every decision is left to `reduce`."
       }
     ],
     "requirement_results": {
@@ -105,7 +105,7 @@
       "R-VINT-005": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.95,
+    "mutation_score": 0.9716981132075472,
     "mutation_error": null,
     "assets": [
       {

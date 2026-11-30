@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:ba650ee91e97c758b17ebeb58668a393524a89537ed12e336cceb5fb9793a8bb",
+  "spec_bundle_hash": "sha256:be3904d19d68874e58d19b5bcc0c2cdd86b255fab7289988ce4349f8807ef183",
   "spec_bundle_parts": {
-    "spec": "sha256:30af34a5afd800ed21353bf0e10bbb09b05ad802c4f9ce1bc924be3882b906f5",
-    "dependency_code": "sha256:3c0d0d88c6ee9bd25e8a4947edbd70d2693c2cb9690b99b15de9ee510467d30a"
+    "spec": "sha256:10d9b23ef27b6d89dbc63a7be65019a39cc5e3910426f006b9e1773dc8c5cd53",
+    "dependency_code": "sha256:425f9312a8e34f208ac755e0954e85d43d6a6c9270b7624160e0a567f64a77ed"
   },
-  "model_pin": "claude-opus-5-5",
+  "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 8,
+  "attempts": 9,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T19:12:58Z",
-  "verification_run_id": "docs-site-attempt-8",
+  "generated_at": "2026-11-30T16:01:24Z",
+  "verification_run_id": "docs-site-attempt-9",
   "verification_report": {
     "component_id": "comp-docs-site",
     "criteria": [
@@ -45,44 +45,159 @@
         "id": "AC-DOCS-001",
         "covers": "R-DOCS-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-002",
         "covers": "R-DOCS-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-003",
         "covers": "R-DOCS-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-004",
         "covers": "R-DOCS-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-005",
         "covers": "R-DOCS-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-006",
         "covers": "R-DOCS-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-007",
         "covers": "R-DOCS-003",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) wires the page as interface/assets/page.js.md states. (1) Tabs: it collects every .dmt-tab-header and maps each to its data-tab id via tabOf. Each header's click listener calls tabState(tabIds, tabOf(header)). It then sets classList.toggle('active', state.active[tabOf(h)]) on every header and document.getElementById(id).hidden = state.hidden[id] on every #<id> section. (2) Dictionary filter: on 'input' to #dmt-dictionary-filter it gathers the '#dmt-dictionary-body tr' rows and maps each to its td textContent list (cellTexts). It calls rowsHidden(texts, filter.value) and assigns row.hidden = hidden[i]. (3) Export: a click on #dmt-export runs document.dispatchEvent(new CustomEvent('dmt:export')). The body of init and its helpers tabOf and cellTexts contain no comparison operator, logical operator (!, &&, ||, ??), arithmetic operator or boolean literal. They also contain no if, ternary, conditional loop or other condition. They use only const declarations, property and index access, assignment, function expressions, method calls and `new`. The only operators and conditions in the file are inside rowsHidden and tabState, where the interface places those decisions."
+        "rationale": "init(document) in static/page.js wires the page as interface/assets/page.js.md states. (1) Tabs: it collects every .dmt-tab-header and maps each to its data-tab id. Each header's click listener calls applyTabs with that header's data-tab. applyTabs computes tabState(ids, clicked), then calls h.classList.toggle('active', state.active[<header's data-tab>]) on every header and sets document.getElementById(id).hidden = state.hidden[id] for every #<id> section. (2) Dictionary filter: on 'input' to #dmt-dictionary-filter it takes the rows of #dmt-dictionary-body (body.rows) and maps each row to its cells' textContent. It calls rowsHidden(texts, filter.value) and assigns r.hidden = flags[i]. (3) Export: a click on #dmt-export runs document.dispatchEvent(new CustomEvent('dmt:export')). init and its inner applyTabs contain no comparison operator, no logical operator (!, &&, ||, ??), no arithmetic operator and no boolean literal. They also contain no if, ternary, conditional loop or other condition. They use only const declarations, function expressions, property and index access, assignment, method calls and `new`. Every operator and condition in the file sits inside rowsHidden and tabState, where the interface places those decisions. Note: the rationale recorded in .provenance.json names helpers tabOf and cellTexts, which do not exist in the current file. The current code meets the criterion on its own reading."
+      },
+      {
+        "id": "AC-DOCS-008",
+        "covers": "R-DOCS-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DOCS-009",
+        "covers": "R-DOCS-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DOCS-010",
+        "covers": "R-DOCS-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DOCS-011",
+        "covers": "R-DOCS-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DOCS-012",
+        "covers": "R-DOCS-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DOCS-013",
+        "covers": "R-DOCS-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DOCS-014",
+        "covers": "R-DOCS-006",
+        "kind": "llm-judge",
+        "result": "pass",
+        "rationale": "Screenshot 1 (AC-DOCS-008): all four boxes (customer, orders, payment, country) are whole and inside the diagram pane, which runs from about x=260 to x=680. None is clipped or under the side panels. The minimap sits in the pane's bottom-right corner. The detail panel shows its placeholder, so there is no column table to check. Screenshot 2 (AC-DOCS-010): all boxes are whole and inside the pane; payment ends near x=920, inside the pane edge near x=960. Country is dimmed but whole. The minimap is in the bottom-right corner of the pane. The detail column table (column/type/nullable/keys/classification) fits the panel with no horizontal overflow. 'classification' wraps to 'classific'/'ation', which the requirement's overflow-wrap:anywhere permits, and it stays readable. Screenshot 3 (AC-DOCS-013, plan page): all boxes are whole and inside the pane, and the minimap is in the bottom-right corner. The detail table fits, with the same readable wrapped header. The changed table, orders, has an orange border and orange column text, while the unchanged boxes keep grey borders, so it stands out."
       }
     ],
     "requirement_results": {
@@ -90,10 +205,11 @@
       "R-DOCS-002": "pass",
       "R-DOCS-003": "pass",
       "R-DOCS-004": "pass",
-      "R-DOCS-005": "pass"
+      "R-DOCS-005": "pass",
+      "R-DOCS-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9210526315789473,
+    "mutation_score": 0.9814814814814815,
     "mutation_error": null,
     "assets": [
       {
@@ -118,7 +234,18 @@
         "lockfile_sha256": null
       }
     ],
-    "drivers": [],
+    "drivers": [
+      {
+        "name": "browser",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:1fe7ac1bf71a3e5dbe1bd9ba479dffa5711806501a4d906899b3dc0b1afd9c75",
+        "versions": {
+          "playwright": "1.64.1",
+          "chromium": "156.0.8078.4"
+        },
+        "lockfile_sha256": null
+      }
+    ],
     "overall": "pass"
   },
   "license_scan": {
@@ -189,5 +316,16 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [
+    {
+      "name": "browser",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:1fe7ac1bf71a3e5dbe1bd9ba479dffa5711806501a4d906899b3dc0b1afd9c75",
+      "versions": {
+        "playwright": "1.64.1",
+        "chromium": "156.0.8078.4"
+      },
+      "lockfile_sha256": null
+    }
+  ]
 }

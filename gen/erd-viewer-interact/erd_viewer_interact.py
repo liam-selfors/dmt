@@ -1,10 +1,11 @@
-"""Browser-side ERD exploration asset (``static/explorer.js``)."""
+"""ERD viewer interaction: the browser-side explorer asset."""
 
-from pathlib import Path
-
-_ASSET = Path(__file__).resolve().parent / "static" / "explorer.js"
+import os
 
 
-def asset_text() -> str:
-    """Return the UTF-8 text of ``static/explorer.js`` unchanged."""
-    return _ASSET.read_bytes().decode("utf-8")
+def asset_text():
+    path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "static", "explorer.js"
+    )
+    with open(path, encoding="utf-8", newline="") as fh:
+        return fh.read()

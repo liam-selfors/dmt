@@ -1,55 +1,62 @@
-# hotdocs-criterion: sha256:ff11504eae50ff44b230fa869e73ece567ba27b3b00e21a4d6e4bf02cf352856
+# hotdocs-criterion: sha256:b648f88de5291201c996049328fde7794816f95e9237e902233949edf4db24ce
+"""AC-VREN-006: asset_text() returns viewer.js unchanged; stylesheet() defines every listed class."""
+
 import re
 from pathlib import Path
 
 import erd_viewer_render
 
 
+SELECTORS = [
+    ".dmt-viewer",
+    ".dmt-node",
+    ".dmt-edge",
+    ".dmt-marker",
+    ".dmt-title",
+    ".dmt-col",
+    ".dmt-minimap",
+    ".dmt-minimap-view",
+    ".chg-added",
+    ".chg-changed",
+    ".chg-dropped",
+    ".dmt-dim",
+    ".dmt-highlight",
+    ".dmt-viewer-host",
+    ".dmt-scene",
+    ".dmt-minimap-host",
+]
+
+
 def _asset_path():
-    module_file = Path(erd_viewer_render.__file__).resolve()
-    gen = next(p for p in module_file.parents if p.name == "gen")
-    return gen / "erd-viewer-render" / "static" / "viewer.js"
+    return Path(erd_viewer_render.__file__).resolve().parent / "static" / "viewer.js"
 
 
-def test_asset_text_equals_viewer_js_file_text():
+def _strip_comments(css):
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+
+
+def test_asset_text_equals_viewer_js_read_as_utf8():
     path = _asset_path()
-    assert path.is_file(), "asset file missing: " + str(path)
-    raw = path.read_bytes().decode("utf-8")
-    universal = path.read_text(encoding="utf-8")
-
+    assert path.is_file(), "missing asset: " + str(path)
+    expected = path.read_bytes().decode("utf-8")
     text = erd_viewer_render.asset_text()
-
     assert isinstance(text, str)
-    assert text == raw or text == universal
+    assert text == expected
 
 
 def test_asset_text_is_stable_across_calls():
     assert erd_viewer_render.asset_text() == erd_viewer_render.asset_text()
 
 
-SELECTORS = [
-    "dmt-viewer",
-    "dmt-node",
-    "dmt-edge",
-    "dmt-marker",
-    "dmt-title",
-    "dmt-col",
-    "dmt-minimap",
-    "dmt-minimap-view",
-    "chg-added",
-    "chg-changed",
-    "chg-dropped",
-    "dmt-dim",
-    "dmt-highlight",
-]
-
-
 def test_stylesheet_contains_every_selector():
     css = erd_viewer_render.stylesheet()
     assert isinstance(css, str)
+    body = _strip_comments(css)
     missing = []
-    for name in SELECTORS:
-        pattern = r"\." + re.escape(name) + r"(?![\w-])"
-        if not re.search(pattern, css):
-            missing.append(name)
+    for selector in SELECTORS:
+        # The class name must appear whole: ".dmt-minimap" must not be
+        # satisfied only by ".dmt-minimap-view" or ".dmt-minimap-host".
+        pattern = re.escape(selector) + r"(?![\w-])"
+        if not re.search(pattern, body):
+            missing.append(selector)
     assert missing == [], "stylesheet lacks selectors: " + repr(missing)
