@@ -1,96 +1,119 @@
-# hotdocs-criterion: sha256:7cefcb35e3b3d60adf85db4def598927b2933757b8d364329d74b3b230bd2503
+# hotdocs-criterion: sha256:45e8312d9f25377d5d5361dcebf984bf9a4b2b1942ab9ae6fe8027c329c1a68e
 import re
-from pathlib import Path
 
+import dbt_importer
+import docs_server
+import docs_site
 import docs_task
+import erd_exporters
+import erd_graph
+import erd_layout
+import erd_viewer_interact
+import erd_viewer_render
 
 
-def _write_project(project_dir):
-    project_dir = Path(project_dir)
-    (project_dir / "models").mkdir(parents=True, exist_ok=True)
+def write_project(project_dir):
+    project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n"
-        "config-version: 1\n",
-        encoding="utf-8",
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    db_path = str((project_dir / "dev.duckdb").resolve())
+    db_path = str(project_dir / "dev.duckdb")
     (project_dir / "profiles.yml").write_text(
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n",
         encoding="utf-8",
     )
-    (project_dir / "models" / "shop.yml").write_text(
+    models = project_dir / "models"
+    models.mkdir(exist_ok=True)
+    (models / "shop.yml").write_text(
         "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: email\n"
-        "        type: string\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        references: \"ref('customer')\"\n"
-        "  - name: order_line\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        references: \"ref('orders')\"\n",
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    description: \"A customer\"\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: email\n"
+        + "        type: string(320)\n"
+        + "        nullable: false\n"
+        + "        unique: true\n"
+        + "  - name: orders\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        nullable: false\n"
+        + "        references: \"ref('customer')\"\n"
+        + "      - name: ordered_on\n"
+        + "        type: date\n"
+        + "  - name: order_items\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: order_id\n"
+        + "        type: bigint\n"
+        + "        references: \"ref('orders')\"\n"
+        + "      - name: amount\n"
+        + "        type: \"decimal(12,2)\"\n",
         encoding="utf-8",
     )
     return project_dir
 
 
-def test_cs_erd_002_mermaid_export_blocks_and_relationships(tmp_path, capfd):
-    project_dir = _write_project(tmp_path / "project")
-    capfd.readouterr()
+BLOCK_OPEN = re.compile(r"^  (\S+) \{$")
+REL_LINE = re.compile(r'^  (\S+) \|\|--(o\{|\|\{|o\||\|\|) (\S+) : "([^"]*)"$')
 
-    code = docs_task.main(
-        [
-            "erd",
-            "export",
-            "--format",
-            "mermaid",
-            "--project-dir",
-            str(project_dir),
-            "--profiles-dir",
-            str(project_dir),
-        ]
+
+def test_cs_erd_002_mermaid_export(tmp_path, capfd):
+    project = write_project(tmp_path / "shop")
+    d = str(project)
+
+    rc = docs_task.main(
+        ["erd", "export", "--format", "mermaid", "--project-dir", d, "--profiles-dir", d]
     )
-    captured = capfd.readouterr()
-    assert code == 0, captured.out + captured.err
+    out, err = capfd.readouterr()
+    assert rc == 0, out + err
 
-    lines = captured.out.splitlines()
-    non_empty = [line for line in lines if line.strip()]
-    assert "erDiagram" in [line.strip() for line in non_empty], captured.out
+    lines = out.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.strip() == "erDiagram"]
+    assert starts, "no erDiagram header in output:\n" + out
+    body = lines[starts[0] + 1:]
 
-    block_re = re.compile(r"^  (\S+) \{$")
-    blocks = [m.group(1) for m in (block_re.match(line) for line in lines) if m]
-    assert sorted(blocks) == ["customer", "order_line", "orders"], captured.out
+    blocks = []
+    rels = []
+    i = 0
+    while i < len(body):
+        line = body[i]
+        m = BLOCK_OPEN.match(line)
+        if m:
+            name = m.group(1)
+            j = i + 1
+            while j < len(body) and body[j] != "  }":
+                assert body[j].startswith("    "), (
+                    "unexpected line inside block " + repr(name) + ": " + repr(body[j])
+                )
+                j += 1
+            assert j < len(body), "block " + repr(name) + " is not closed"
+            blocks.append(name)
+            i = j + 1
+            continue
+        r = REL_LINE.match(line)
+        if r:
+            rels.append((r.group(1), r.group(3), r.group(4)))
+        i += 1
 
-    closes = [line for line in lines if line == "  }"]
-    assert len(closes) == 3, captured.out
-
-    rel_re = re.compile(r'^  (\S+) (\S+)--(\S+) (\S+) : "([^"]*)"$')
-    rels = [m for m in (rel_re.match(line) for line in lines) if m]
-    assert len(rels) == 2, captured.out
-    pairs = sorted((m.group(1), m.group(4)) for m in rels)
-    assert pairs == [("customer", "orders"), ("orders", "order_line")], captured.out
-    for m in rels:
-        assert m.group(2) == "||", captured.out
-        assert m.group(3) in ("o{", "|{", "o|", "||"), captured.out
-        assert m.group(5) != "", captured.out
+    assert sorted(blocks) == ["customer", "order_items", "orders"], out
+    assert len(rels) == 2, out
+    pairs = sorted((target, source) for target, source, _ in rels)
+    assert pairs == [("customer", "orders"), ("orders", "order_items")], out
+    for _, _, fk_name in rels:
+        assert fk_name != ""

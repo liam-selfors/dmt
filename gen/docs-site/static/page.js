@@ -1,7 +1,7 @@
 // Docs page script: tabs, the dictionary filter and the export button.
 
 export function rowsHidden(rows, text) {
-  const t = String(text).trim().toLowerCase();
+  const t = text.trim().toLowerCase();
   return rows.map(function (row) {
     if (t === "") {
       return false;
@@ -13,12 +13,12 @@ export function rowsHidden(rows, text) {
 }
 
 export function tabState(tabIds, clicked) {
-  const current = tabIds.includes(clicked) ? clicked : tabIds[0];
+  const activeId = tabIds.includes(clicked) ? clicked : tabIds[0];
   const active = {};
   const hidden = {};
   for (const id of tabIds) {
-    active[id] = id === current;
-    hidden[id] = id !== current;
+    active[id] = id === activeId;
+    hidden[id] = id !== activeId;
   }
   return { active: active, hidden: hidden };
 }
@@ -28,18 +28,15 @@ export function init(document) {
   const ids = headers.map(function (h) {
     return h.getAttribute("data-tab");
   });
-  function applyTabs(clicked) {
-    const state = tabState(ids, clicked);
-    headers.forEach(function (h) {
-      h.classList.toggle("active", state.active[h.getAttribute("data-tab")]);
-    });
-    ids.forEach(function (id) {
-      document.getElementById(id).hidden = state.hidden[id];
-    });
-  }
-  headers.forEach(function (h) {
-    h.addEventListener("click", function () {
-      applyTabs(h.getAttribute("data-tab"));
+  headers.forEach(function (header) {
+    header.addEventListener("click", function () {
+      const st = tabState(ids, header.getAttribute("data-tab"));
+      headers.forEach(function (h) {
+        h.classList.toggle("active", st.active[h.getAttribute("data-tab")]);
+      });
+      ids.forEach(function (id) {
+        document.getElementById(id).hidden = st.hidden[id];
+      });
     });
   });
 
