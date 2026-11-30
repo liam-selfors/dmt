@@ -1,39 +1,41 @@
-// ERD viewer rendering: pure functions over JSON, plus init(document) wiring.
+// ERD viewer rendering: pure functions over JSON plus init(document) wiring.
 
-const SIDES = new Map([
-  ["right", [1, 0]],
-  ["left", [-1, 0]],
-  ["bottom", [0, 1]],
-  ["top", [0, -1]],
-]);
-
-const CHANGES = new Map([
-  ["added", "chg-added"],
-  ["changed", "chg-changed"],
-  ["dropped", "chg-dropped"],
-]);
-
-const SHOWN = new Map([
-  ["all", () => true],
-  ["keys", (c) => Boolean(c.pk || c.fk || c.unique)],
-  ["none", () => false],
-]);
-
+const UNIT = {right: [1, 0], left: [-1, 0], bottom: [0, 1], top: [0, -1]};
 const MODES = ["keys", "all", "none"];
+const SHOW = {
+  all: () => true,
+  keys: (c) => Boolean(c.pk || c.fk || c.unique),
+  none: () => false,
+};
 
-const EXPORT_STYLE =
-  ".dmt-node rect{stroke:#334e68}.dmt-edge path{fill:none;stroke:#627d98}text{font:12px sans-serif}";
+function hasOwn(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function distinctSorted(ids) {
+  return [...new Set(ids)].sort();
+}
+
+function classList(parts) {
+  return parts.filter(Boolean).join(" ");
+}
+
+function wholeFit(layout, viewport) {
+  return fitTransform({w: layout.width, h: layout.height}, viewport, 40);
+}
+
+function sideToward(p, q) {
+  if (q[0] > p[0]) return "right";
+  if (q[0] < p[0]) return "left";
+  if (q[1] > p[1]) return "bottom";
+  return "top";
+}
 
 export function fitTransform(bounds, viewport, padding = 40) {
-  const bx = bounds.x ?? 0;
-  const by = bounds.y ?? 0;
-  const bw = bounds.w === 0 ? 1 : bounds.w;
-  const bh = bounds.h === 0 ? 1 : bounds.h;
-  const scale = Math.min(
-    (viewport.w - 2 * padding) / bw,
-    (viewport.h - 2 * padding) / bh,
-    2
-  );
+  const {x: bx = 0, y: by = 0} = bounds;
+  const bw = bounds.w || 1;
+  const bh = bounds.h || 1;
+  const scale = Math.min((viewport.w - 2 * padding) / bw, (viewport.h - 2 * padding) / bh, 2);
   return {
     scale,
     tx: (viewport.w - bw * scale) / 2 - bx * scale,
@@ -43,35 +45,22 @@ export function fitTransform(bounds, viewport, padding = 40) {
 
 export function visibleIds(layout, transform, viewport, margin = 100) {
   const s = transform.scale;
-  const r = {
-    x: -margin,
-    y: -margin,
-    w: viewport.w + 2 * margin,
-    h: viewport.h + 2 * margin,
-  };
-  return Object.keys(layout.positions)
-    .filter((id) => {
-      const p = layout.positions[id];
-      const a = {
-        x: p.x * s + transform.tx,
-        y: p.y * s + transform.ty,
-        w: p.w * s,
-        h: p.h * s,
-      };
-      return (
-        a.x < r.x + r.w &&
-        a.x + a.w > r.x &&
-        a.y < r.y + r.h &&
-        a.y + a.h > r.y
-      );
-    })
-    .sort();
+  const bx = -margin;
+  const by = -margin;
+  const bw = viewport.w + 2 * margin;
+  const bh = viewport.h + 2 * margin;
+  return Object.keys(layout.positions).filter((id) => {
+    const p = layout.positions[id];
+    const ax = p.x * s + transform.tx;
+    const ay = p.y * s + transform.ty;
+    const aw = p.w * s;
+    const ah = p.h * s;
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+  }).sort();
 }
 
 export function minimapRect(layout, transform, viewport) {
-  const W = layout.width === 0 ? 1 : layout.width;
-  const H = layout.height === 0 ? 1 : layout.height;
-  const k = Math.min(160 / W, 120 / H);
+  const k = Math.min(160 / (layout.width || 1), 120 / (layout.height || 1));
   const s = transform.scale;
   return {
     k,
@@ -83,15 +72,12 @@ export function minimapRect(layout, transform, viewport) {
 }
 
 export function crowFoot(x, y, side, cardinality, optional) {
-  const [ux, uy] = SIDES.get(side);
+  const [ux, uy] = UNIT[side];
   let d;
   if (cardinality === "many") {
     const tx = x + 12 * ux;
     const ty = y + 12 * uy;
-    d =
-      `M ${tx} ${ty} L ${x - 6 * uy} ${y - 6 * ux} ` +
-      `M ${tx} ${ty} L ${x} ${y} ` +
-      `M ${tx} ${ty} L ${x + 6 * uy} ${y + 6 * ux}`;
+    d = `M ${tx} ${ty} L ${x - 6 * uy} ${y - 6 * ux} M ${tx} ${ty} L ${x} ${y} M ${tx} ${ty} L ${x + 6 * uy} ${y + 6 * ux}`;
   } else {
     const mx = x + 8 * ux;
     const my = y + 8 * uy;
@@ -106,18 +92,14 @@ export function crowFoot(x, y, side, cardinality, optional) {
 }
 
 export function areaColor(name) {
-  if (name == null) {
-    return "#ffffff";
-  }
+  if (name === null) return "#ffffff";
   let sum = 0;
-  for (let i = 0; i < name.length; i++) {
-    sum += name.charCodeAt(i);
-  }
+  for (let i = 0; i < name.length; i += 1) sum += name.charCodeAt(i);
   return `hsl(${(sum * 37) % 360}, 55%, 92%)`;
 }
 
 export function changeClass(change) {
-  return CHANGES.get(change) ?? "";
+  return ["added", "changed", "dropped"].includes(change) ? `chg-${change}` : "";
 }
 
 export function escapeXml(text) {
@@ -125,305 +107,238 @@ export function escapeXml(text) {
     .split("&").join("&amp;")
     .split("<").join("&lt;")
     .split(">").join("&gt;")
-    .split('"').join("&quot;")
+    .split("\"").join("&quot;")
     .split("'").join("&#39;");
 }
 
 export function nodeSvg(node, pos, columnMode, cls) {
-  const classes = ["dmt-node", changeClass(node.change), cls]
-    .filter((c) => Boolean(c))
-    .join(" ");
-  const cols = node.columns.filter(SHOWN.get(columnMode));
-  const colText = cols
-    .map((c, i) => {
-      const glyph = c.pk ? "\u{1F511} " : c.fk ? "\u{1F517} " : "";
-      return (
-        `<text class="dmt-col" x="8" y="${escapeXml(42 + 18 * i)}">` +
-        `${escapeXml(`${glyph}${c.name} ${c.type}`)}</text>`
-      );
-    })
-    .join("");
-  return (
-    `<g class="${escapeXml(classes)}" data-id="${escapeXml(node.id)}" ` +
-    `transform="translate(${escapeXml(pos.x)} ${escapeXml(pos.y)})">` +
-    `<rect width="${escapeXml(pos.w)}" height="${escapeXml(pos.h)}" ` +
-    `fill="${escapeXml(areaColor(node.subject_area))}"/>` +
-    `<text class="dmt-title" x="8" y="20">${escapeXml(node.name)}</text>` +
-    colText +
-    `</g>`
-  );
+  const e = escapeXml;
+  const klass = classList(["dmt-node", changeClass(node.change), cls]);
+  let out = `<g class="${e(klass)}" data-id="${e(node.id)}" transform="${e(`translate(${pos.x} ${pos.y})`)}">`;
+  out += `<rect width="${e(pos.w)}" height="${e(pos.h)}" fill="${e(areaColor(node.subject_area))}"/>`;
+  out += `<text class="dmt-title" x="8" y="20">${e(node.name)}</text>`;
+  node.columns.filter(SHOW[columnMode]).forEach((c, i) => {
+    const glyph = c.pk ? "🔑 " : (c.fk ? "🔗 " : "");
+    out += `<text class="dmt-col" x="8" y="${e(42 + 18 * i)}">${glyph}${e(c.name)} ${e(c.type)}</text>`;
+  });
+  return `${out}</g>`;
 }
 
 export function edgeSvg(edge, route) {
-  const toward = (p, q) =>
-    q[0] > p[0] ? "right" : q[0] < p[0] ? "left" : q[1] > p[1] ? "bottom" : "top";
-  const classes = ["dmt-edge", changeClass(edge.change)]
-    .filter((c) => Boolean(c))
-    .join(" ");
-  const d = route
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${p[0]} ${p[1]}`)
-    .join(" ");
-  const first = route[0];
-  const last = route[route.length - 1];
-  const source = crowFoot(
-    first[0],
-    first[1],
-    toward(first, route[1]),
-    edge.cardinality === "one_to_one" ? "one" : "many",
-    false
-  );
-  const target = crowFoot(
-    last[0],
-    last[1],
-    toward(last, route[route.length - 2]),
-    "one",
-    edge.optional
-  );
-  return (
-    `<g class="${escapeXml(classes)}" data-id="${escapeXml(edge.id)}">` +
-    `<path d="${escapeXml(d)}"/>` +
-    `<path class="dmt-marker" d="${escapeXml(source)}"/>` +
-    `<path class="dmt-marker" d="${escapeXml(target)}"/>` +
-    `</g>`
-  );
+  const e = escapeXml;
+  const klass = classList(["dmt-edge", changeClass(edge.change)]);
+  const d = route.map((p, i) => `${i === 0 ? "M" : "L"} ${p[0]} ${p[1]}`).join(" ");
+  const p0 = route[0];
+  const pn = route[route.length - 1];
+  const source = crowFoot(p0[0], p0[1], sideToward(p0, route[1]),
+    edge.cardinality === "one_to_one" ? "one" : "many", false);
+  const target = crowFoot(pn[0], pn[1], sideToward(pn, route[route.length - 2]), "one", edge.optional);
+  return `<g class="${e(klass)}" data-id="${e(edge.id)}"><path d="${e(d)}"/>`
+    + `<path class="dmt-marker" d="${e(source)}"/><path class="dmt-marker" d="${e(target)}"/></g>`;
 }
 
 export function sceneSvg(data, state) {
+  const e = escapeXml;
   const L = data.layouts[state.mode];
   const t = state.transform;
-  const vp = state.viewport;
-  const allowed = new Set(state.visible ?? []);
-  const drawn = new Set(
-    visibleIds(L, t, vp).filter((id) => state.visible === null || allowed.has(id))
-  );
-  const lit = new Set(state.highlight);
-  const edges = data.graph.edges
-    .filter((e) => drawn.has(e.source) && drawn.has(e.target))
-    .map((e) => edgeSvg(e, L.routes[e.id]))
-    .join("");
-  const nodes = data.graph.nodes
-    .filter((n) => drawn.has(n.id))
-    .map((n) => {
-      const cls =
-        state.highlight.length > 0 ? (lit.has(n.id) ? "dmt-highlight" : "dmt-dim") : "";
-      return nodeSvg(n, L.positions[n.id], state.mode, cls);
-    })
-    .join("");
-  return (
-    `<svg class="dmt-viewer" width="${escapeXml(vp.w)}" height="${escapeXml(vp.h)}">` +
-    `<g transform="translate(${escapeXml(t.tx)} ${escapeXml(t.ty)}) scale(${escapeXml(t.scale)})">` +
-    edges +
-    nodes +
-    `</g></svg>`
-  );
+  const inView = new Set(visibleIds(L, t, state.viewport));
+  const drawn = new Set(data.graph.nodes
+    .map((n) => n.id)
+    .filter((id) => inView.has(id) && (state.visible === null || state.visible.includes(id))));
+  const highlighted = new Set(state.highlight);
+  const dimming = state.highlight.length > 0;
+  let out = `<svg class="dmt-viewer" width="${e(state.viewport.w)}" height="${e(state.viewport.h)}">`
+    + `<g transform="${e(`translate(${t.tx} ${t.ty}) scale(${t.scale})`)}">`;
+  data.graph.edges
+    .filter((edge) => drawn.has(edge.source) && drawn.has(edge.target))
+    .forEach((edge) => { out += edgeSvg(edge, L.routes[edge.id]); });
+  data.graph.nodes
+    .filter((node) => drawn.has(node.id))
+    .forEach((node) => {
+      const cls = dimming ? (highlighted.has(node.id) ? "dmt-highlight" : "dmt-dim") : "";
+      out += nodeSvg(node, L.positions[node.id], state.mode, cls);
+    });
+  return `${out}</g></svg>`;
 }
 
 export function minimapSvg(data, state) {
+  const e = escapeXml;
   const L = data.layouts[state.mode];
   const r = minimapRect(L, state.transform, state.viewport);
   const k = r.k;
-  const rects = data.graph.nodes
-    .filter((n) => Object.hasOwn(L.positions, n.id))
-    .map((n) => {
-      const p = L.positions[n.id];
-      return (
-        `<rect x="${escapeXml(p.x * k)}" y="${escapeXml(p.y * k)}" ` +
-        `width="${escapeXml(p.w * k)}" height="${escapeXml(p.h * k)}"/>`
-      );
-    })
-    .join("");
-  return (
-    `<svg class="dmt-minimap" width="160" height="120">` +
-    rects +
-    `<rect class="dmt-minimap-view" x="${escapeXml(r.x)}" y="${escapeXml(r.y)}" ` +
-    `width="${escapeXml(r.w)}" height="${escapeXml(r.h)}"/>` +
-    `</svg>`
-  );
+  let out = "<svg class=\"dmt-minimap\" width=\"160\" height=\"120\">";
+  data.graph.nodes
+    .filter((node) => hasOwn(L.positions, node.id))
+    .forEach((node) => {
+      const p = L.positions[node.id];
+      out += `<rect x="${e(p.x * k)}" y="${e(p.y * k)}" width="${e(p.w * k)}" height="${e(p.h * k)}"/>`;
+    });
+  out += `<rect class="dmt-minimap-view" x="${e(r.x)}" y="${e(r.y)}" width="${e(r.w)}" height="${e(r.h)}"/>`;
+  return `${out}</svg>`;
 }
 
 export function exportSvg(data, state) {
+  const e = escapeXml;
   const L = data.layouts[state.mode];
-  const W = L.width + 40;
-  const H = L.height + 40;
-  const allowed = new Set(state.visible ?? []);
-  const isDrawn = (id) => state.visible === null || allowed.has(id);
-  const edges = data.graph.edges
-    .filter((e) => isDrawn(e.source) && isDrawn(e.target))
-    .map((e) => edgeSvg(e, L.routes[e.id]))
-    .join("");
-  const nodes = data.graph.nodes
-    .filter((n) => isDrawn(n.id))
-    .map((n) => nodeSvg(n, L.positions[n.id], state.mode))
-    .join("");
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${escapeXml(W)}" height="${escapeXml(H)}" ` +
-    `viewBox="0 0 ${escapeXml(W)} ${escapeXml(H)}">` +
-    `<style>${EXPORT_STYLE}</style>` +
-    `<g transform="translate(20 20)">` +
-    edges +
-    nodes +
-    `</g></svg>`
-  );
+  const w = L.width + 40;
+  const h = L.height + 40;
+  const drawn = new Set(data.graph.nodes
+    .map((n) => n.id)
+    .filter((id) => state.visible === null || state.visible.includes(id)));
+  let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${e(w)}" height="${e(h)}" viewBox="${e(`0 0 ${w} ${h}`)}">`
+    + "<style>.dmt-node rect{stroke:#334e68}.dmt-edge path{fill:none;stroke:#627d98}text{font:12px sans-serif}</style>"
+    + "<g transform=\"translate(20 20)\">";
+  data.graph.edges
+    .filter((edge) => drawn.has(edge.source) && drawn.has(edge.target))
+    .forEach((edge) => { out += edgeSvg(edge, L.routes[edge.id]); });
+  data.graph.nodes
+    .filter((node) => drawn.has(node.id))
+    .forEach((node) => { out += nodeSvg(node, L.positions[node.id], state.mode); });
+  return `${out}</g></svg>`;
+}
+
+export function pointerOffset(clientX, clientY, rect) {
+  return {x: clientX - rect.left, y: clientY - rect.top};
 }
 
 export function initialState(data, viewport) {
   const L = data.layouts.keys;
   return {
     mode: "keys",
-    transform: fitTransform({ w: L.width, h: L.height }, viewport, 40),
-    viewport: { w: viewport.w, h: viewport.h },
+    transform: fitTransform({w: L.width, h: L.height}, viewport, 40),
+    viewport: {w: viewport.w, h: viewport.h},
     highlight: [],
     visible: null,
+    fitted: true,
   };
 }
 
-const HANDLERS = new Map([
-  [
-    "resize",
-    (st, ev) => {
-      st.viewport = { w: ev.w, h: ev.h };
-    },
-  ],
-  [
-    "fit",
-    (st, ev, L) => {
-      const ps = (ev.ids ?? [])
-        .filter((id) => Object.hasOwn(L.positions, id))
-        .map((id) => L.positions[id]);
-      if (ps.length === 0) {
-        st.transform = fitTransform({ w: L.width, h: L.height }, st.viewport, 40);
-        return;
-      }
-      const x0 = Math.min(...ps.map((p) => p.x));
-      const y0 = Math.min(...ps.map((p) => p.y));
-      const x1 = Math.max(...ps.map((p) => p.x + p.w));
-      const y1 = Math.max(...ps.map((p) => p.y + p.h));
-      st.transform = fitTransform(
-        { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
-        st.viewport,
-        40
-      );
-    },
-  ],
-  [
-    "wheel",
-    (st, ev) => {
-      const { scale: s, tx, ty } = st.transform;
-      const f = ev.deltaY < 0 ? 1.1 : 1 / 1.1;
-      const s2 = Math.min(4, Math.max(0.05, s * f));
-      st.transform = {
-        scale: s2,
-        tx: ev.x - (ev.x - tx) * s2 / s,
-        ty: ev.y - (ev.y - ty) * s2 / s,
-      };
-    },
-  ],
-  [
-    "drag",
-    (st, ev) => {
-      st.transform.tx = st.transform.tx + ev.dx;
-      st.transform.ty = st.transform.ty + ev.dy;
-    },
-  ],
-  [
-    "center",
-    (st, ev, L) => {
-      if (!Object.hasOwn(L.positions, ev.id)) {
-        return;
-      }
-      const p = L.positions[ev.id];
-      const s = st.transform.scale;
-      st.transform.tx = st.viewport.w / 2 - (p.x + p.w / 2) * s;
-      st.transform.ty = st.viewport.h / 2 - (p.y + p.h / 2) * s;
-    },
-  ],
-  [
-    "minimap",
-    (st, ev, L) => {
-      const k = minimapRect(L, st.transform, st.viewport).k;
-      const s = st.transform.scale;
-      st.transform.tx = st.viewport.w / 2 - (ev.x / k) * s;
-      st.transform.ty = st.viewport.h / 2 - (ev.y / k) * s;
-    },
-  ],
-  [
-    "highlight",
-    (st, ev) => {
-      st.highlight = [...new Set(ev.ids)].sort();
-    },
-  ],
-  [
-    "visible",
-    (st, ev) => {
-      st.visible = ev.ids === null ? null : [...new Set(ev.ids)].sort();
-    },
-  ],
-  [
-    "columnMode",
-    (st, ev) => {
-      if (MODES.includes(ev.mode)) {
-        st.mode = ev.mode;
-      }
-    },
-  ],
-]);
-
 export function reduce(state, event, data) {
   const next = JSON.parse(JSON.stringify(state));
-  const handler = HANDLERS.get(event.type);
-  if (handler === undefined) {
-    return next;
+  const L = data.layouts[state.mode];
+  const s = state.transform.scale;
+  const tx = state.transform.tx;
+  const ty = state.transform.ty;
+  const vw = state.viewport.w;
+  const vh = state.viewport.h;
+  switch (event.type) {
+    case "resize":
+      next.viewport = {w: event.w, h: event.h};
+      if (state.fitted) next.transform = wholeFit(L, next.viewport);
+      return next;
+    case "fit": {
+      const ids = (event.ids || []).filter((id) => hasOwn(L.positions, id));
+      if (ids.length === 0) {
+        next.transform = wholeFit(L, state.viewport);
+        next.fitted = true;
+        return next;
+      }
+      const ps = ids.map((id) => L.positions[id]);
+      const x = Math.min(...ps.map((p) => p.x));
+      const y = Math.min(...ps.map((p) => p.y));
+      const w = Math.max(...ps.map((p) => p.x + p.w)) - x;
+      const h = Math.max(...ps.map((p) => p.y + p.h)) - y;
+      next.transform = fitTransform({x, y, w, h}, state.viewport, 40);
+      next.fitted = false;
+      return next;
+    }
+    case "wheel": {
+      const f = event.deltaY < 0 ? 1.1 : 1 / 1.1;
+      const s2 = Math.min(Math.max(s * f, 0.05), 4);
+      next.transform = {
+        scale: s2,
+        tx: event.x - (event.x - tx) * s2 / s,
+        ty: event.y - (event.y - ty) * s2 / s,
+      };
+      next.fitted = false;
+      return next;
+    }
+    case "drag":
+      next.transform = {scale: s, tx: tx + event.dx, ty: ty + event.dy};
+      next.fitted = false;
+      return next;
+    case "center": {
+      if (!hasOwn(L.positions, event.id)) return next;
+      const p = L.positions[event.id];
+      next.transform = {
+        scale: s,
+        tx: vw / 2 - (p.x + p.w / 2) * s,
+        ty: vh / 2 - (p.y + p.h / 2) * s,
+      };
+      next.fitted = false;
+      return next;
+    }
+    case "minimap": {
+      const k = minimapRect(L, state.transform, state.viewport).k;
+      next.transform = {
+        scale: s,
+        tx: vw / 2 - (event.x / k) * s,
+        ty: vh / 2 - (event.y / k) * s,
+      };
+      next.fitted = false;
+      return next;
+    }
+    case "highlight":
+      next.highlight = distinctSorted(event.ids);
+      return next;
+    case "visible":
+      next.visible = event.ids === null ? null : distinctSorted(event.ids);
+      return next;
+    case "columnMode":
+      if (!MODES.includes(event.mode)) return next;
+      next.mode = event.mode;
+      if (state.fitted) next.transform = wholeFit(data.layouts[event.mode], state.viewport);
+      return next;
+    default:
+      return next;
   }
-  handler(next, event, data.layouts[state.mode]);
-  return next;
 }
 
 export function init(document) {
   const win = document.defaultView;
-  const data = JSON.parse(document.querySelector("#dmt-data").textContent);
-  const host = document.querySelector("#dmt-erd");
+  const data = JSON.parse(document.getElementById("dmt-data").textContent);
+  const host = document.getElementById("dmt-erd");
+  host.classList.add("dmt-viewer-host");
   const scene = document.createElement("div");
-  const mini = document.createElement("div");
   scene.className = "dmt-scene";
+  const mini = document.createElement("div");
   mini.className = "dmt-minimap-host";
   host.append(scene, mini);
-  let state = initialState(data, { w: host.clientWidth, h: host.clientHeight });
-  const select = (el) => (ev) =>
-    document.dispatchEvent(
-      new win.CustomEvent("dmt:select", {
-        detail: { id: el.getAttribute("data-id"), shift: ev.shiftKey },
-      })
-    );
-  const render = () => {
+  let state = initialState(data, {w: host.clientWidth, h: host.clientHeight});
+  const select = (node, ev) => document.dispatchEvent(new win.CustomEvent("dmt:select",
+    {detail: {id: node.getAttribute("data-id"), shift: ev.shiftKey}}));
+  const draw = () => {
     scene.innerHTML = sceneSvg(data, state);
     mini.innerHTML = minimapSvg(data, state);
-    scene
-      .querySelectorAll(".dmt-node")
-      .forEach((el) => el.addEventListener("click", select(el)));
+    scene.querySelectorAll(".dmt-node").forEach((node) => node.addEventListener("click", (ev) => select(node, ev)));
   };
-  const apply = (event) => {
+  const update = (event) => {
     state = reduce(state, event, data);
-    win.requestAnimationFrame(render);
+    win.requestAnimationFrame(draw);
   };
+  const onMove = (ev) => update({type: "drag", dx: ev.movementX, dy: ev.movementY});
   scene.addEventListener("wheel", (ev) => {
     ev.preventDefault();
-    apply({ type: "wheel", deltaY: ev.deltaY, x: ev.offsetX, y: ev.offsetY });
+    const o = pointerOffset(ev.clientX, ev.clientY, scene.getBoundingClientRect());
+    update({type: "wheel", deltaY: ev.deltaY, x: o.x, y: o.y});
+  }, {passive: false});
+  scene.addEventListener("mousedown", (ev) => {
+    ev.preventDefault();
+    document.addEventListener("mousemove", onMove);
   });
-  const move = (ev) => apply({ type: "drag", dx: ev.movementX, dy: ev.movementY });
-  scene.addEventListener("mousedown", () => document.addEventListener("mousemove", move));
-  document.addEventListener("mouseup", () => document.removeEventListener("mousemove", move));
-  mini.addEventListener("click", (ev) =>
-    apply({ type: "minimap", x: ev.offsetX, y: ev.offsetY })
-  );
-  new win.ResizeObserver(() =>
-    apply({ type: "resize", w: host.clientWidth, h: host.clientHeight })
-  ).observe(host);
-  document.addEventListener("dmt:viewer", (ev) => apply(ev.detail));
+  document.addEventListener("mouseup", () => document.removeEventListener("mousemove", onMove));
+  mini.addEventListener("click", (ev) => {
+    const o = pointerOffset(ev.clientX, ev.clientY, mini.getBoundingClientRect());
+    update({type: "minimap", x: o.x, y: o.y});
+  });
+  new win.ResizeObserver(() => update({type: "resize", w: host.clientWidth, h: host.clientHeight})).observe(host);
+  document.addEventListener("dmt:viewer", (ev) => update(ev.detail));
   document.addEventListener("dmt:export", () => {
+    const blob = new win.Blob([exportSvg(data, state)], {type: "image/svg+xml"});
     const link = document.createElement("a");
-    link.href = `data:image/svg+xml;charset=utf-8,${win.encodeURIComponent(exportSvg(data, state))}`;
+    link.href = win.URL.createObjectURL(blob);
     link.download = "erd.svg";
     link.click();
   });
-  win.requestAnimationFrame(render);
+  draw();
 }

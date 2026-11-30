@@ -1,25 +1,20 @@
-# hotdocs-criterion: sha256:e829a49905f4ffad4d4ff3a6c1f6a3174cfa73331f3ab4a0b7ce3f3bef462e38
+# hotdocs-criterion: sha256:7cefcb35e3b3d60adf85db4def598927b2933757b8d364329d74b3b230bd2503
 import re
+from pathlib import Path
 
 import docs_task
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-
-
-def _make_project(tmp_path):
-    project = tmp_path / "project"
-    project.mkdir()
-    _write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    db_path = str(project / "dev.duckdb")
-    _write(
-        project / "profiles.yml",
+def _write_project(project_dir):
+    project_dir = Path(project_dir)
+    (project_dir / "models").mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n"
+        "config-version: 1\n",
+        encoding="utf-8",
+    )
+    db_path = str((project_dir / "dev.duckdb").resolve())
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -27,20 +22,18 @@ def _make_project(tmp_path):
         "      type: duckdb\n"
         "      path: " + repr(db_path) + "\n"
         "      schema: main\n",
+        encoding="utf-8",
     )
-    _write(
-        project / "models" / "shop.yml",
+    (project_dir / "models" / "shop.yml").write_text(
         "version: 1\n"
         "entities:\n"
         "  - name: customer\n"
-        "    description: \"A customer\"\n"
         "    columns:\n"
         "      - name: id\n"
         "        type: bigint\n"
         "        primary_key: true\n"
         "      - name: email\n"
-        "        type: string(320)\n"
-        "        nullable: false\n"
+        "        type: string\n"
         "  - name: orders\n"
         "    columns:\n"
         "      - name: id\n"
@@ -48,64 +41,56 @@ def _make_project(tmp_path):
         "        primary_key: true\n"
         "      - name: customer_id\n"
         "        type: bigint\n"
-        "        nullable: false\n"
         "        references: \"ref('customer')\"\n"
-        "      - name: total\n"
-        "        type: \"decimal(12,2)\"\n"
-        "  - name: order_item\n"
+        "  - name: order_line\n"
         "    columns:\n"
         "      - name: id\n"
         "        type: bigint\n"
         "        primary_key: true\n"
         "      - name: order_id\n"
         "        type: bigint\n"
-        "        nullable: false\n"
-        "        references: \"ref('orders')\"\n"
-        "      - name: quantity\n"
-        "        type: integer\n",
+        "        references: \"ref('orders')\"\n",
+        encoding="utf-8",
     )
-    return project
+    return project_dir
 
 
-BLOCK_RE = re.compile(r"^\s+([A-Za-z0-9_.]+) \{\s*$")
-REL_RE = re.compile(
-    r"^\s+([A-Za-z0-9_.]+) \|\|--(o\{|\|\{|o\||\|\|) ([A-Za-z0-9_.]+) : \"[^\"]*\"\s*$"
-)
+def test_cs_erd_002_mermaid_export_blocks_and_relationships(tmp_path, capfd):
+    project_dir = _write_project(tmp_path / "project")
+    capfd.readouterr()
 
-
-def test_cs_erd_002_mermaid_export_has_block_per_entity_and_line_per_fk(tmp_path, capfd):
-    project = _make_project(tmp_path)
-    argv = [
-        "erd",
-        "export",
-        "--format",
-        "mermaid",
-        "--project-dir",
-        str(project),
-        "--profiles-dir",
-        str(project),
-    ]
-    code = docs_task.main(argv)
+    code = docs_task.main(
+        [
+            "erd",
+            "export",
+            "--format",
+            "mermaid",
+            "--project-dir",
+            str(project_dir),
+            "--profiles-dir",
+            str(project_dir),
+        ]
+    )
     captured = capfd.readouterr()
-    output = captured.out + "\n" + captured.err
-    assert code == 0, output
+    assert code == 0, captured.out + captured.err
 
-    lines = output.splitlines()
-    stripped = [line.strip() for line in lines]
-    assert "erDiagram" in stripped, output
-    start = stripped.index("erDiagram")
-    diagram = lines[start + 1:]
+    lines = captured.out.splitlines()
+    non_empty = [line for line in lines if line.strip()]
+    assert "erDiagram" in [line.strip() for line in non_empty], captured.out
 
-    blocks = [m.group(1) for m in (BLOCK_RE.match(line) for line in diagram) if m]
-    assert sorted(blocks) == ["customer", "order_item", "orders"], output
+    block_re = re.compile(r"^  (\S+) \{$")
+    blocks = [m.group(1) for m in (block_re.match(line) for line in lines) if m]
+    assert sorted(blocks) == ["customer", "order_line", "orders"], captured.out
 
-    closing = [line for line in diagram if line.strip() == "}"]
-    assert len(closing) == 3, output
+    closes = [line for line in lines if line == "  }"]
+    assert len(closes) == 3, captured.out
 
-    rels = [
-        (m.group(1), m.group(3))
-        for m in (REL_RE.match(line) for line in diagram)
-        if m
-    ]
-    assert len(rels) == 2, output
-    assert sorted(rels) == [("customer", "orders"), ("orders", "order_item")], output
+    rel_re = re.compile(r'^  (\S+) (\S+)--(\S+) (\S+) : "([^"]*)"$')
+    rels = [m for m in (rel_re.match(line) for line in lines) if m]
+    assert len(rels) == 2, captured.out
+    pairs = sorted((m.group(1), m.group(4)) for m in rels)
+    assert pairs == [("customer", "orders"), ("orders", "order_line")], captured.out
+    for m in rels:
+        assert m.group(2) == "||", captured.out
+        assert m.group(3) in ("o{", "|{", "o|", "||"), captured.out
+        assert m.group(5) != "", captured.out

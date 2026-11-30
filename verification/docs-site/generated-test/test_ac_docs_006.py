@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:7a436ca156f3499ae294f38d13f8fa29470999c53397b0bdcbca621fc4b870e4
+# hotdocs-criterion: sha256:992741d222b333e99fd1565db525a1460d8db2d63e427017a06b533e7fe99365
+"""AC-DOCS-006: index.html inlines the three module scripts in order, has the
+export button, and never mentions DMT.createViewer."""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -25,11 +28,8 @@ def _load_dep(slug):
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
 
 
@@ -75,7 +75,11 @@ def _manifest():
                         "renamed_from": None,
                     }
                 ],
-                "primary_key": {"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
+                "primary_key": {
+                    "name": "pk_orders",
+                    "columns": ["id"],
+                    "enforcement": "auto",
+                },
                 "unique_keys": [],
                 "foreign_keys": [],
                 "checks": [],
@@ -90,11 +94,11 @@ def _manifest():
     return manifest_types.manifest_from_dict(d)
 
 
-def _block(text):
+def _module_script(text):
     return '<script type="module">\n' + text + "\ninit(document);\n</script>"
 
 
-def test_ac_docs_006_inlines_three_module_scripts_in_order(tmp_path):
+def test_ac_docs_006_module_scripts_in_order(tmp_path):
     manifest = _manifest()
     out_dir = tmp_path / "docs"
     docs_site.generate(manifest, str(out_dir))
@@ -105,16 +109,16 @@ def test_ac_docs_006_inlines_three_module_scripts_in_order(tmp_path):
     interact = _load_dep("erd-viewer-interact")
     page_js = (_gen_dir() / "docs-site" / "static" / "page.js").read_text(encoding="utf-8")
 
-    render_block = _block(render.asset_text())
-    interact_block = _block(interact.asset_text())
-    page_block = _block(page_js)
+    s_render = _module_script(render.asset_text())
+    s_interact = _module_script(interact.asset_text())
+    s_page = _module_script(page_js)
 
-    i_render = html.find(render_block)
-    assert i_render >= 0, "erd-viewer-render module script not inlined verbatim"
-    i_interact = html.find(interact_block, i_render + len(render_block))
-    assert i_interact >= 0, "erd-viewer-interact module script not inlined after viewer"
-    i_page = html.find(page_block, i_interact + len(interact_block))
-    assert i_page >= 0, "page.js module script not inlined after explorer"
+    assert s_render in html
+    i_render = html.index(s_render)
+    i_interact = html.find(s_interact, i_render + len(s_render))
+    assert i_interact != -1, "erd-viewer-interact script missing after erd-viewer-render script"
+    i_page = html.find(s_page, i_interact + len(s_interact))
+    assert i_page != -1, "page.js script missing after erd-viewer-interact script"
 
     assert '<button id="dmt-export">Export SVG</button>' in html
     assert "DMT.createViewer" not in html
