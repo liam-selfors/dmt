@@ -3,6 +3,7 @@ id: P-ERD-EXPLORATION
 title: The Model Can Be Explored as an Interactive ERD
 status: draft
 owners: [dmt-core]
+drivers: [browser]
 ---
 
 # The Model Can Be Explored as an Interactive ERD
@@ -75,4 +76,22 @@ Given the same project
 When "dmt erd export --format mermaid" runs
 Then the output is an erDiagram with one block per entity and one
   relationship line per foreign key
+```
+
+### CS-ERD-003
+Covers: P-ERD-EXPLORATION
+Kind: generated-test
+
+```gherkin
+Given a project whose model declares entities customer (primary key id)
+  and orders (primary key id, customer_id references ref('customer'))
+When "dmt docs generate" runs, and the browser fixture opens
+  target/docs/index.html at 1280 by 800 with no network
+Then the page shows 2 elements matching css=#dmt-erd .dmt-node and 1
+  matching css=#dmt-erd .dmt-edge, with no console error and no blocked
+  request
+And filling "orders" into css=#dmt-search makes the first css=.dmt-result
+  read "orders"; clicking that first result puts "orders" in
+  css=#dmt-detail h2
+And clicking role=button name="Export SVG" downloads erd.svg
 ```

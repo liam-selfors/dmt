@@ -26,10 +26,13 @@ export function init(document)
 Geometry: `interface/data/Geometry.md`; markup: `interface/data/Markup.md`.
 
 **State** is `{"mode", "transform": {"scale", "tx", "ty"}, "viewport":
-{"w", "h"}, "highlight": [ids], "visible": [ids] or null}`; `L` below is
-`data.layouts[state.mode]`. `initialState(data, viewport)` is `{"mode":
-"keys", "transform": fitTransform({"w": L.width, "h": L.height},
-viewport, 40), "viewport", "highlight": [], "visible": null}`.
+{"w", "h"}, "highlight": [ids], "visible": [ids] or null, "fitted": bool}`;
+`L` below is `data.layouts[state.mode]`. `fitted` is true while the
+whole drawing is fitted to the viewport and the user has not panned,
+zoomed or focused since, so a change of size or column mode refits it.
+`initialState(data, viewport)` is `{"mode": "keys", "transform":
+fitTransform({"w": L.width, "h": L.height}, viewport, 40), "viewport",
+"highlight": [], "visible": null, "fitted": true}`.
 
 **`reduce(state, event, data)`** returns a new state; an unknown `type`
 returns an equal copy. With `s`, `tx`, `ty` the current transform and
@@ -37,19 +40,21 @@ returns an equal copy. With `s`, `tx`, `ty` the current transform and
 
 | `event` | New state |
 | --- | --- |
-| `{"type": "resize", "w", "h"}` | `viewport` `{w, h}` |
-| `{"type": "fit"}` | `transform` = `fitTransform({w: L.width, h: L.height}, viewport, 40)` |
-| `{"type": "fit", "ids"}` | `transform` = `fitTransform` of the bounding box `{x, y, w, h}` of those ids' positions in `L` (ids not in `L` ignored; none left: as `fit` without ids) |
-| `{"type": "wheel", "deltaY", "x", "y"}` | `f` = 1.1 when `deltaY < 0`, else 1/1.1; `s2` = `s·f` clamped to [0.05, 4]; `tx2 = x − (x − tx)·s2/s`, `ty2 = y − (y − ty)·s2/s` |
-| `{"type": "drag", "dx", "dy"}` | `tx + dx`, `ty + dy` |
-| `{"type": "center", "id"}` | with `p` its position in `L`: `tx = vw/2 − (p.x + p.w/2)·s`, `ty = vh/2 − (p.y + p.h/2)·s`; unknown id: unchanged |
-| `{"type": "minimap", "x", "y"}` | with `k` from `minimapRect`: `tx = vw/2 − (x/k)·s`, `ty = vh/2 − (y/k)·s` |
+| `{"type": "resize", "w", "h"}` | `viewport` `{w, h}`; when `fitted`, also `transform` = `fitTransform({w: L.width, h: L.height}, {w, h}, 40)` |
+| `{"type": "fit"}` | `transform` = `fitTransform({w: L.width, h: L.height}, viewport, 40)`, `fitted` true |
+| `{"type": "fit", "ids"}` | `transform` = `fitTransform` of the bounding box `{x, y, w, h}` of those ids' positions in `L` (ids not in `L` ignored; none left: as `fit` without ids), `fitted` false |
+| `{"type": "wheel", "deltaY", "x", "y"}` | `f` = 1.1 when `deltaY < 0`, else 1/1.1; `s2` = `s·f` clamped to [0.05, 4]; `tx2 = x − (x − tx)·s2/s`, `ty2 = y − (y − ty)·s2/s`; `fitted` false |
+| `{"type": "drag", "dx", "dy"}` | `tx + dx`, `ty + dy`; `fitted` false |
+| `{"type": "center", "id"}` | with `p` its position in `L`: `tx = vw/2 − (p.x + p.w/2)·s`, `ty = vh/2 − (p.y + p.h/2)·s`, `fitted` false; unknown id: unchanged |
+| `{"type": "minimap", "x", "y"}` | with `k` from `minimapRect`: `tx = vw/2 − (x/k)·s`, `ty = vh/2 − (y/k)·s`; `fitted` false |
 | `{"type": "highlight", "ids"}` | `highlight` = the sorted distinct ids |
 | `{"type": "visible", "ids"}` | `visible` = the sorted distinct ids, or `null` for `null` |
-| `{"type": "columnMode", "mode"}` | `mode` when it is `keys`, `all` or `none`; else unchanged |
+| `{"type": "columnMode", "mode"}` | `mode` when it is `keys`, `all` or `none`, and when `fitted` also `transform` = `fitTransform` of that mode's layout `{w: width, h: height}` with `viewport` and padding 40; else unchanged |
 
 **`init(document)`** reads `JSON.parse` of `#dmt-data`'s text as `data`,
-renders into `#dmt-erd` (a scene host and a minimap host), and feeds
+adds the class `dmt-viewer-host` to `#dmt-erd` and appends to it a
+`<div class="dmt-scene">` and a `<div class="dmt-minimap-host">`, renders
+the scene and minimap into them, and feeds
 `reduce` from: `wheel` (`deltaY` and pointer offset), mouse drags, the
 host's size, minimap clicks, and `document` `CustomEvent`s named
 `dmt:viewer` whose `detail` is an event of the table. After each
