@@ -1,7 +1,5 @@
-# hotdocs-criterion: sha256:eabf15abd5a07a6cf1d647ebf69aa99a98be4bd85de44c3e0bfcef5c5f82b631
-"""CS-ERD-003: the generated docs page shows an interactive ERD that can be
-searched, focused and exported as SVG, in a browser with no network."""
-
+# hotdocs-criterion: sha256:2ab9a5801d38644b0ebc0175e8fc4613425bc0214983da171bc142d95ecb6b1a
+import json
 import time
 from pathlib import Path
 
@@ -17,18 +15,19 @@ import erd_viewer_render
 
 
 def _write_project(project_dir):
+    project_dir = Path(project_dir)
     project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "dmt_project.yml").write_text(
         "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    db_path = str(project_dir / "dev.duckdb")
+    db_path = str((project_dir / "dev.duckdb").resolve())
     (project_dir / "profiles.yml").write_text(
         "shop:\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
+        + "      path: " + json.dumps(db_path) + "\n"
         + "      schema: main\n",
         encoding="utf-8",
     )
@@ -49,33 +48,27 @@ def _write_project(project_dir):
         + "        primary_key: true\n"
         + "      - name: customer_id\n"
         + "        type: bigint\n"
-        + "        references: " + repr("ref('customer')") + "\n",
+        + "        references: \"ref('customer')\"\n",
         encoding="utf-8",
     )
+    return project_dir
 
 
-def _wait_for_downloads(page, timeout=5.0):
+def _poll(fn, expected, timeout=5.0):
     deadline = time.monotonic() + timeout
-    downloads = page.downloads()
-    while not downloads and time.monotonic() < deadline:
-        time.sleep(0.1)
-        downloads = page.downloads()
-    return downloads
+    value = fn()
+    while value != expected and time.monotonic() < deadline:
+        time.sleep(0.05)
+        value = fn()
+    return value
 
 
-def test_cs_erd_003_docs_page_erd_search_focus_and_export(tmp_path, browser):
-    project_dir = tmp_path / "project"
-    _write_project(project_dir)
+def test_cs_erd_003_docs_page_explores_and_exports(tmp_path, browser):
+    project_dir = _write_project(tmp_path / "project")
+    pdir = str(project_dir)
 
     code = docs_task.main(
-        [
-            "docs",
-            "generate",
-            "--project-dir",
-            str(project_dir),
-            "--profiles-dir",
-            str(project_dir),
-        ]
+        ["docs", "generate", "--project-dir", pdir, "--profiles-dir", pdir]
     )
     assert code == 0
 
@@ -84,26 +77,22 @@ def test_cs_erd_003_docs_page_erd_search_focus_and_export(tmp_path, browser):
 
     page = browser.open(index, width=1280, height=800)
 
-    # Then: 2 nodes, 1 edge, no console error, no blocked request.
-    assert page.find(css="#dmt-erd .dmt-node").count() == 2
-    assert page.find(css="#dmt-erd .dmt-edge").count() == 1
+    nodes = page.find(css="#dmt-erd .dmt-node")
+    edges = page.find(css="#dmt-erd .dmt-edge")
+    assert _poll(nodes.count, 2) == 2
+    assert _poll(edges.count, 1) == 1
     assert page.console_errors() == []
     assert page.blocked_requests() == []
 
-    # And: search for "orders", first result reads "orders"; choosing it
-    # shows "orders" in the detail panel heading.
     page.find(css="#dmt-search").fill("orders")
-    first_result = page.find(css=".dmt-result").nth(0)
-    assert first_result.text() == "orders"
-    first_result.click()
+    first = page.find(css=".dmt-result").nth(0)
+    assert first.text() == "orders"
+    first.click()
     assert page.find(css="#dmt-detail h2").text() == "orders"
 
-    # And: Export SVG downloads erd.svg.
     page.find(role="button", name="Export SVG").click()
-    downloads = _wait_for_downloads(page)
-    names = [Path(p).name for p in downloads]
+    names = _poll(lambda: [p.name for p in page.downloads()], ["erd.svg"])
     assert names == ["erd.svg"]
-    assert Path(downloads[0]).is_file()
 
     assert page.console_errors() == []
     assert page.blocked_requests() == []

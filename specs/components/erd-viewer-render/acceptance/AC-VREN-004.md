@@ -16,7 +16,7 @@ Then the transform becomes:
   {type: "wheel", deltaY: -1, x: 360, y: 200} → scale 1.1, tx 8, ty 24
   {type: "center", id: "b"} → tx -120, ty 64; {type: "center", id: "zz"} → unchanged
   {type: "fit", ids: ["b", "zz"]} → scale 2, tx -600, ty -72; {type: "fit", ids: ["zz"]} → S0's
-  {type: "minimap", x: 40, y: 20} → tx 200, ty 120
+  {type: "minimap", x: 40, y: 20} → tx 220, ty 220
 And reduce of S0 with transform scale 4 and {type: "wheel", deltaY: -1, x: 5, y: 5} keeps scale 4, tx 40, ty 40
 And {type: "highlight", ids: ["b", "a", "b"]} gives highlight ["a", "b"]; {type: "visible", ids: ["b"]} visible ["b"]; {type: "visible", ids: null} visible null
 And {type: "columnMode", mode: "all"} gives mode "all"; mode "bogus" and {type: "nope"} give a state equal to S0; {type: "resize", w: 360, h: 200} gives viewport {w: 360, h: 200} and transform scale 0.375, tx 60, ty 40 (refitted, since S0 is fitted)

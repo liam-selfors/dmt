@@ -38,8 +38,9 @@ Every text and attribute value passes through `escapeXml` (`&`, `<`,
   non-empty `highlight` its `cls` is `dmt-highlight` when highlighted,
   else `dmt-dim`.
 - `minimapSvg(data, state)`: `<svg class="dmt-minimap" width="160"
-  height="120">`, per node of `L` in graph order `<rect x="p.x·k"
-  y="p.y·k" width="p.w·k" height="p.h·k"/>`, then `<rect
+  height="120">`, per node of `L` in graph order `<rect x="p.x·k + ox"
+  y="p.y·k + oy" width="p.w·k" height="p.h·k"/>` (`k`, `ox`, `oy` from
+  `minimapRect`), then `<rect
   class="dmt-minimap-view" x y width height/>` from `minimapRect`,
   `</svg>`.
 - `exportSvg(data, state)`: `<svg xmlns="http://www.w3.org/2000/svg"

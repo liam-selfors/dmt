@@ -51,7 +51,7 @@ returns an equal copy. With `s`, `tx`, `ty` the current transform and
 | `{"type": "wheel", "deltaY", "x", "y"}` | `f` = 1.1 when `deltaY < 0`, else 1/1.1; `s2` = `s·f` clamped to [0.05, 4]; `tx2 = x − (x − tx)·s2/s`, `ty2 = y − (y − ty)·s2/s`; `fitted` false |
 | `{"type": "drag", "dx", "dy"}` | `tx + dx`, `ty + dy`; `fitted` false |
 | `{"type": "center", "id"}` | with `p` its position in `L`: `tx = vw/2 − (p.x + p.w/2)·s`, `ty = vh/2 − (p.y + p.h/2)·s`, `fitted` false; unknown id: unchanged |
-| `{"type": "minimap", "x", "y"}` | with `k` from `minimapRect`: `tx = vw/2 − (x/k)·s`, `ty = vh/2 − (y/k)·s`; `fitted` false |
+| `{"type": "minimap", "x", "y"}` | with `k`, `ox`, `oy` from `minimapRect`: `tx = vw/2 − ((x − ox)/k)·s`, `ty = vh/2 − ((y − oy)/k)·s`; `fitted` false |
 | `{"type": "highlight", "ids"}` | `highlight` = the sorted distinct ids |
 | `{"type": "visible", "ids"}` | `visible` = the sorted distinct ids, or `null` for `null` |
 | `{"type": "columnMode", "mode"}` | `mode` when it is `keys`, `all` or `none`, and when `fitted` also `transform` = `fitTransform` of that mode's layout `{w: width, h: height}` with `viewport` and padding 40; else unchanged |
