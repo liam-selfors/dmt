@@ -18,12 +18,17 @@ export function edgeSvg(edge, route)
 export function sceneSvg(data, state)
 export function minimapSvg(data, state)
 export function exportSvg(data, state)
+export function pointerOffset(clientX, clientY, rect)
 export function initialState(data, viewport)
 export function reduce(state, event, data)
 export function init(document)
 ```
 
 Geometry: `interface/data/Geometry.md`; markup: `interface/data/Markup.md`.
+
+`pointerOffset(clientX, clientY, rect)` is `{"x": clientX − rect.left,
+"y": clientY − rect.top}`: a pointer's position relative to a host whose
+`getBoundingClientRect()` is `rect`.
 
 **State** is `{"mode", "transform": {"scale", "tx", "ty"}, "viewport":
 {"w", "h"}, "highlight": [ids], "visible": [ids] or null, "fitted": bool}`;
@@ -55,7 +60,10 @@ returns an equal copy. With `s`, `tx`, `ty` the current transform and
 adds the class `dmt-viewer-host` to `#dmt-erd` and appends to it a
 `<div class="dmt-scene">` and a `<div class="dmt-minimap-host">`, renders
 the scene and minimap into them, and feeds
-`reduce` from: `wheel` (`deltaY` and pointer offset), mouse drags, the
+`reduce` from: `wheel` (`deltaY`, and the pointer offset
+`pointerOffset(ev.clientX, ev.clientY, <scene host>.getBoundingClientRect())`),
+registered with the options `{passive: false}` and calling
+`preventDefault()` so the page does not scroll, mouse drags, the
 host's size, minimap clicks, and `document` `CustomEvent`s named
 `dmt:viewer` whose `detail` is an event of the table. After each
 render it attaches a `click` listener to every rendered `.dmt-node`,
