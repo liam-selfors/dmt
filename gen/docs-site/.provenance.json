@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:203cf6d07eaa31b675be034bf0c6b49a8ec4d96f9fa7653ad2d4f2e41df7b714",
+  "spec_bundle_hash": "sha256:d6a9c1af17ae82d89aa48cf32aa29897176d585ac2a966bee8587e9fd5f725f1",
   "spec_bundle_parts": {
-    "spec": "sha256:1455f7a0bac1c1be11c5ccf424cc5b0da88eb1ce05cf334deb97c49361b17669",
+    "spec": "sha256:2cace44e0106a7082bf1842034044563cbf06801ee471daf6b0ee79c3f32dba6",
     "dependency_code": "sha256:e3a87e91fada8c8d32d29a784227f5600dd375a3712dbfb0f217c133b1aa931e"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -15,14 +15,16 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 10,
+  "attempts": 11,
   "attempt_history": [
     {
       "number": 1,
       "outcome": "passed",
       "retry_feedback": [],
       "error_category": null,
-      "failed_requirements": [],
+      "failed_requirements": [
+        "R-DOCS-006"
+      ],
       "transcript_sha256": null
     }
   ],
@@ -36,8 +38,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-30T20:29:43Z",
-  "verification_run_id": "docs-site-attempt-10",
+  "generated_at": "2026-12-01T00:31:32Z",
+  "verification_run_id": "docs-site-attempt-11",
   "verification_report": {
     "component_id": "comp-docs-site",
     "criteria": [
@@ -82,50 +84,86 @@
         "covers": "R-DOCS-003",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) in static/page.js wires the page as interface/assets/page.js.md states. (1) Tabs: it collects every .dmt-tab-header and maps each to its data-tab id (`ids`). Each header gets a click listener that computes tabState(ids, header.getAttribute('data-tab')). The listener then calls h.classList.toggle('active', st.active[<h's data-tab>]) on every header and sets document.getElementById(id).hidden = st.hidden[id] for every id, so each #<id> section is shown or hidden. (2) Dictionary filter: on 'input' to #dmt-dictionary-filter it takes #dmt-dictionary-body's rows and maps each to its cells' textContent. It calls rowsHidden(texts, filter.value) and assigns r.hidden = flags[i]. (3) Export: a click on #dmt-export runs document.dispatchEvent(new CustomEvent('dmt:export')). The body of init and its nested callbacks has no comparison operator, logical operator (!, &&, ||, ??), arithmetic operator, boolean literal, if, ternary, conditional loop or other condition. It uses only const declarations, function expressions, property and index access, assignment, method calls (map, forEach, toggle, addEventListener, dispatchEvent) and `new`. Every comparison, negation, ternary and condition in the file sits inside rowsHidden and tabState, where the interface places those decisions. Note: the AC-DOCS-007 rationale in .provenance.json refers to an applyTabs helper that does not exist in the current file, where the tab logic is inlined in the click listener. The current code meets the criterion on its own reading."
+        "rationale": "init(document) in static/page.js wires the page as interface/assets/page.js.md states. (1) Tabs: it collects every .dmt-tab-header and maps each to its data-tab id (`ids`). Each header gets a click listener that calls applyTabs(tabState(ids, h.getAttribute('data-tab'))), so tabState receives the headers' data-tab ids and the clicked one. applyTabs, a helper nested inside init, calls h.classList.toggle('active', state.active[<h's data-tab>]) on every header and sets document.getElementById(id).hidden = state.hidden[id] for every id, which toggles the header class `active` and each #<id> section's `hidden`. (2) Dictionary filter: on 'input' to #dmt-dictionary-filter it takes #dmt-dictionary-body's rows and maps each to an array of its cells' textContent. It calls rowsHidden(texts, filter.value) and assigns r.hidden = flags[i] per row. (3) Export: a click on #dmt-export runs document.dispatchEvent(new CustomEvent('dmt:export')). The body of init, including applyTabs and every callback, has no comparison operator, logical operator (!, &&, ||, ??), arithmetic operator, boolean literal, if, ternary, conditional loop or other condition. It uses only const declarations, function declarations and expressions, property and index access, assignment, method calls (Array.from, map, forEach, toggle, getAttribute, getElementById, addEventListener, dispatchEvent) and `new`. Every comparison, negation, ternary and condition in the file sits inside rowsHidden and tabState, where the interface places those decisions. Note: the stored AC-DOCS-007 rationale in .provenance.json says applyTabs does not exist and that the tab logic is inlined. The current file does define applyTabs as a nested helper inside init, so that rationale is stale. The current code meets the criterion on its own reading."
       },
       {
         "id": "AC-DOCS-008",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-009",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-010",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-011",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-012",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-013",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DOCS-014",
         "covers": "R-DOCS-006",
         "kind": "llm-judge",
-        "result": "pass",
-        "rationale": "All three screenshots show every table box (customer, orders, payment, country) whole and inside the diagram area. None is clipped at an edge or covered by the filter sidebar or the detail panel. In screenshot 2, country is dimmed by the selection but still drawn whole. In each screenshot the minimap sits in the bottom-right corner of the diagram area, inside its right and bottom edges: about 530\u2013692 \u00d7 570\u2013692 in the 1000\u00d7700 view and about 810\u2013972 \u00d7 670\u2013792 in the 1280\u00d7800 views. The detail panel's column table (column, type, nullable, keys, classification) fits within the panel with no horizontal overflow. The longer headers wrap mid-word ('colum/n', 'nullabl/e', 'classifi/cation'), which is what the required overflow-wrap: anywhere produces, and every header is still fully visible and legible. On the plan page (screenshot 3, with the Changes tab and 'changed only' filter), the orders table has an orange border and orange bold column text, so it clearly stands out from the unchanged grey-bordered tables."
+        "result": "fail",
+        "rationale": "Screenshot 1 (AC-DOCS-008, the narrower viewport) fails the minimap check. The minimap runs flush into the diagram area's right edge at x\u2248640 with no visible right border, while it keeps an ~8px inset from the bottom. Inside it, the white margin around the viewport rectangle is ~41px on the left but only ~29px on the right; screenshots 2 and 3 show ~25px on both sides. So roughly 12px of the minimap is cut off by the diagram area's right edge, or hidden behind the detail panel, and it does not sit fully inside the bottom-right corner. Everything else passes. All table boxes are whole and inside the diagram area in all three screenshots; customer, orders, payment and country are fully visible, with country dimmed by a filter in screenshot 2. In screenshots 2 and 3 the minimap is properly inset in the bottom-right corner. The detail panel's column table (column, type, nullable, keys, classification) fits the panel with every header on one line and readable. On the plan page (screenshot 3) the changed table 'orders' has an orange border and orange column text, so it stands out from the unchanged tables."
       }
     ],
     "requirement_results": {
@@ -134,10 +172,10 @@
       "R-DOCS-003": "pass",
       "R-DOCS-004": "pass",
       "R-DOCS-005": "pass",
-      "R-DOCS-006": "pass"
+      "R-DOCS-006": "fail"
     },
     "interface_drift": false,
-    "mutation_score": 0.9736842105263158,
+    "mutation_score": 0.9491525423728814,
     "mutation_error": null,
     "assets": [
       {

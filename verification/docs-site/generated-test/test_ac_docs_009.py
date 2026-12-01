@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:22685e35a814a828d5af334c4a857ed883092893682d9ca554038ebb27b99d05
-"""AC-DOCS-009: search, choose a result, then Escape on the assembled docs page."""
-
+# hotdocs-criterion: sha256:0525dc6e7b54389bf71ba8d7153d98ae571a6af54ca1fcd6a70dfd650a422f4e
 import importlib.util
 import sys
 from pathlib import Path
@@ -25,10 +23,10 @@ def _manifest_types():
     if existing is not None and getattr(existing, "__file__", None):
         if Path(existing.__file__).resolve() == path.resolve():
             return existing
-    return load_module(str(path), "manifest_types")
+    return load_module(path, "manifest_types")
 
 
-def _column(name, type_, nullable=True):
+def _col(name, type_, nullable=True):
     return {
         "name": name,
         "type": type_,
@@ -96,9 +94,9 @@ def _manifest():
             "customer",
             "core",
             [
-                _column("id", "bigint", False),
-                _column("email", "string", False),
-                _column("name", "string", True),
+                _col("id", "bigint", False),
+                _col("email", "string", False),
+                _col("name", "string"),
             ],
             subject_area="sales",
             tags=["pii"],
@@ -108,9 +106,9 @@ def _manifest():
             "orders",
             "core",
             [
-                _column("id", "bigint", False),
-                _column("customer_id", "bigint", False),
-                _column("amount", "decimal(12,2)", True),
+                _col("id", "bigint", False),
+                _col("customer_id", "bigint", False),
+                _col("amount", "decimal(12,2)"),
             ],
             subject_area="sales",
             pk=_pk("pk_orders", ["id"]),
@@ -120,8 +118,8 @@ def _manifest():
             "payment",
             "sales",
             [
-                _column("id", "bigint", False),
-                _column("order_id", "bigint", False),
+                _col("id", "bigint", False),
+                _col("order_id", "bigint", False),
             ],
             pk=_pk("pk_payment", ["id"]),
             fks=[_fk("fk_payment_orders", ["order_id"], "entity.shop.orders", ["id"])],
@@ -130,8 +128,8 @@ def _manifest():
             "country",
             "ref",
             [
-                _column("code", "string(2)", False),
-                _column("label", "string", True),
+                _col("code", "string(2)", False),
+                _col("label", "string"),
             ],
             pk=_pk("pk_country", ["code"]),
         ),
@@ -141,7 +139,7 @@ def _manifest():
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
+            "invocation_id": "test-invocation",
         },
         "project_name": "shop",
         "target_name": "dev",
@@ -152,28 +150,24 @@ def _manifest():
     return mt.manifest_from_dict(d)
 
 
-def test_ac_docs_009_search_choose_escape(tmp_path, browser):
-    out_dir = tmp_path / "docs"
-    docs_site.generate(_manifest(), str(out_dir))
-
-    page = browser.open(out_dir / "index.html", width=1280, height=800)
+def test_ac_docs_009_search_choose_escape(browser, tmp_path):
+    out = tmp_path / "docs"
+    docs_site.generate(_manifest(), str(out))
+    page = browser.open(out / "index.html", width=1280, height=800)
 
     page.find(css="#dmt-search").fill("cust")
     results = page.find(css="#dmt-results .dmt-result")
     assert results.texts() == ["customer", "orders customer_id"]
 
     results.nth(0).click()
-
     assert page.find(css="#dmt-detail h2").text() == "customer"
     assert page.url().endswith("#focus=entity.shop.customer&hops=1&q=cust")
     highlighted = page.find(css=".dmt-node.dmt-highlight")
-    n = highlighted.count()
-    ids = sorted(highlighted.nth(i).attribute("data-id") for i in range(n))
+    ids = sorted(highlighted.nth(i).attribute("data-id") for i in range(highlighted.count()))
     assert ids == ["entity.shop.customer", "entity.shop.orders"]
 
     page.find(css=".dmt-counts").click()
     page.press("Escape")
-
     assert page.find(css=".dmt-node.dmt-highlight").count() == 0
     assert page.find(css="#dmt-search").value() == ""
     assert page.find(css="#dmt-results .dmt-result").count() == 0
