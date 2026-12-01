@@ -1,20 +1,19 @@
-# hotdocs-criterion: sha256:c66ab5ac35a22d14b22b70a7b09276e383c09876edf7b55075f26a617e8c9d74
+# hotdocs-criterion: sha256:0f7f1a6cd0335b6b0dc874035379c58ebe5ef7f021aebbfec64a7d785722cd38
 import xml.etree.ElementTree as ET
 
 import erd_exporters
 
-
 NS = "{http://www.w3.org/2000/svg}"
 
 
-def _col(name, type_, nullable=True, pk=False, fk=False, unique=False):
+def _col(name, typ, pk=False, fk=False, nullable=False):
     return {
         "name": name,
-        "type": type_,
+        "type": typ,
         "nullable": nullable,
         "pk": pk,
         "fk": fk,
-        "unique": unique,
+        "unique": False,
         "description": "",
         "classification": None,
     }
@@ -42,17 +41,14 @@ def _node(name, columns):
 def make_graph():
     customer = _node(
         "customer",
-        [
-            _col("id", "bigint", nullable=False, pk=True),
-            _col("email", "string(320)", nullable=True),
-        ],
+        [_col("id", "bigint", pk=True), _col("email", "string(320)")],
     )
     orders = _node(
         "orders",
         [
-            _col("id", "bigint", nullable=False, pk=True),
-            _col("customer_id", "bigint", nullable=False, fk=True),
-            _col("amount", "decimal(10,2)", nullable=True),
+            _col("id", "bigint", pk=True),
+            _col("customer_id", "bigint", fk=True),
+            _col("amount", "decimal(10,2)"),
         ],
     )
     edge = {
@@ -88,32 +84,18 @@ LAYOUT = {
     "height": 100,
 }
 
-STYLE_LINE = (
-    "<style>rect{fill:#fff;stroke:#333}text{font:12px sans-serif}"
-    ".edge,.crowsfoot,.bar{fill:none;stroke:#555}</style>"
-)
-
-
-def _children(elem, tag):
-    return [c for c in elem if c.tag in (NS + tag, tag)]
-
-
-def _iter(elem, tag):
-    return [e for e in elem.iter() if e.tag in (NS + tag, tag)]
-
 
 def _node_group(root, node_id):
-    groups = [g for g in _iter(root, "g") if g.get("data-id") == node_id]
-    assert len(groups) == 1, node_id
-    return groups[0]
+    for g in root.iter(NS + "g"):
+        if g.get("data-id") == node_id:
+            return g
+    raise AssertionError("no node group for " + node_id)
 
 
-def _texts(group):
-    return [(t.text, t.get("x"), t.get("y")) for t in _children(group, "text")]
-
-
-def _paths_by_class(root, cls):
-    return [p for p in _iter(root, "path") if p.get("class") == cls]
+def _path(root, cls):
+    found = [p for p in root.iter(NS + "path") if p.get("class") == cls]
+    assert len(found) == 1, (cls, len(found))
+    return found[0]
 
 
 def test_ac_erdx_003_svg_layout():
@@ -122,41 +104,41 @@ def test_ac_erdx_003_svg_layout():
     assert out.endswith("</svg>\n")
     root = ET.fromstring(out)
     lines = out.split("\n")
-    assert lines[1] == STYLE_LINE
+    assert lines[1] == (
+        "<style>rect{fill:#fff;stroke:#333}text{font:12px sans-serif}"
+        ".edge,.crowsfoot,.bar{fill:none;stroke:#555}</style>"
+    )
 
     assert root.get("width") == "640"
     assert root.get("height") == "140"
     assert root.get("viewBox") == "0 0 640 140"
 
     cust = _node_group(root, "entity.shop.customer")
-    rects = _children(cust, "rect")
-    assert len(rects) == 1
-    r = rects[0]
-    assert (r.get("x"), r.get("y"), r.get("width"), r.get("height")) == ("20", "20", "240", "72")
-    assert _texts(cust) == [
+    rect = cust.find(NS + "rect")
+    assert rect is not None
+    assert (rect.get("x"), rect.get("y"), rect.get("width"), rect.get("height")) == (
+        "20", "20", "240", "72",
+    )
+    texts = [(t.text, t.get("x"), t.get("y")) for t in cust.findall(NS + "text")]
+    assert texts == [
         ("customer", "28", "40"),
         ("id bigint", "28", "62"),
         ("email string(320)", "28", "80"),
     ]
 
     orders = _node_group(root, "entity.shop.orders")
-    rects = _children(orders, "rect")
-    assert len(rects) == 1
-    r = rects[0]
-    assert (r.get("x"), r.get("y"), r.get("width"), r.get("height")) == ("380", "30", "240", "90")
-    otexts = _texts(orders)
-    assert otexts, "orders node has no text"
-    assert otexts[-1] == ("amount decimal(10,2)", "388", "108")
+    rect = orders.find(NS + "rect")
+    assert rect is not None
+    assert (rect.get("x"), rect.get("y"), rect.get("width"), rect.get("height")) == (
+        "380", "30", "240", "90",
+    )
+    otexts = orders.findall(NS + "text")
+    assert otexts
+    last = otexts[-1]
+    assert (last.text, last.get("x"), last.get("y")) == ("amount decimal(10,2)", "388", "108")
 
-    edges = _paths_by_class(root, "edge")
-    assert len(edges) == 1
-    assert edges[0].get("data-id") == "entity.shop.orders|fk_orders_customer"
-    assert edges[0].get("d") == "M 380 75 L 320 75 L 320 56 L 260 56"
-
-    crows = _paths_by_class(root, "crowsfoot")
-    assert len(crows) == 1
-    assert crows[0].get("d") == "M 368 75 L 380 81 M 368 75 L 380 75 M 368 75 L 380 69"
-
-    bars = _paths_by_class(root, "bar")
-    assert len(bars) == 1
-    assert bars[0].get("d") == "M 268 50 L 268 62"
+    assert _path(root, "edge").get("d") == "M 380 75 L 320 75 L 320 56 L 260 56"
+    assert _path(root, "crowsfoot").get("d") == (
+        "M 368 75 L 380 81 M 368 75 L 380 75 M 368 75 L 380 69"
+    )
+    assert _path(root, "bar").get("d") == "M 268 50 L 268 62"

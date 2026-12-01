@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:5280dd9c828f1acf38fb0d791ff41c1250cd9845ae83daad28f370b750eb23f4
+# hotdocs-criterion: sha256:79f240420adc23508f4dfe7fe3887f42d3df07a913d720f481081027728744df
+import copy
 import importlib.util
 import shutil
 import sys
@@ -10,13 +11,6 @@ import pytest
 import erd_exporters
 
 
-NODE_ID = "entity.shop.orders"
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
@@ -25,149 +19,165 @@ def load_module(path, module_name):
     return module
 
 
-def make_graph():
-    return {
-        "nodes": [
-            {
-                "id": NODE_ID,
-                "name": "orders",
-                "schema": "core",
-                "database": None,
-                "package": "shop",
-                "resource_type": "entity",
-                "relation_key": "core.orders",
-                "subject_area": "sales",
-                "tags": [],
-                "owner": None,
-                "description": "",
-                "columns": [
-                    {
-                        "name": "id",
-                        "type": "bigint",
-                        "nullable": False,
-                        "pk": True,
-                        "fk": False,
-                        "unique": False,
-                        "description": "",
-                        "classification": None,
-                    }
-                ],
-                "change": None,
-                "dbt": {"sources": [], "models": []},
-            }
-        ],
-        "edges": [],
-        "subject_areas": ["sales"],
-        "schemas": ["core"],
-        "packages": ["shop"],
-    }
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def make_layout():
-    return {
-        "direction": "LR",
-        "column_mode": "keys",
-        "positions": {NODE_ID: {"x": 0, "y": 0, "w": 240, "h": 54, "layer": 0}},
-        "routes": {},
-        "width": 240,
-        "height": 54,
-    }
+GRAPH = {
+    "nodes": [
+        {
+            "id": "entity.shop.orders",
+            "name": "orders",
+            "schema": "core",
+            "database": None,
+            "package": "shop",
+            "resource_type": "entity",
+            "relation_key": "core.orders",
+            "subject_area": "sales",
+            "tags": [],
+            "owner": None,
+            "description": "",
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "bigint",
+                    "nullable": False,
+                    "pk": True,
+                    "fk": False,
+                    "unique": False,
+                    "description": "",
+                    "classification": None,
+                },
+                {
+                    "name": "note",
+                    "type": "text",
+                    "nullable": True,
+                    "pk": False,
+                    "fk": False,
+                    "unique": False,
+                    "description": "",
+                    "classification": None,
+                },
+            ],
+            "change": None,
+            "dbt": {"sources": [], "models": []},
+        }
+    ],
+    "edges": [],
+    "subject_areas": ["sales"],
+    "schemas": ["core"],
+    "packages": ["shop"],
+}
+
+# Layout width 240 -> svg width 240 + 40 = 280.
+LAYOUT = {
+    "direction": "LR",
+    "column_mode": "keys",
+    "positions": {
+        "entity.shop.orders": {"x": 0, "y": 0, "w": 240, "h": 54, "layer": 0},
+    },
+    "routes": {},
+    "width": 240,
+    "height": 54,
+}
 
 
-@pytest.fixture
-def saved_modules():
-    names = ["erd_layout", "erd_exporters_isolated"]
-    saved = {n: sys.modules.get(n) for n in names}
+@pytest.fixture(autouse=True)
+def restore_sys_modules():
+    saved = dict(sys.modules)
     yield
-    for n, m in saved.items():
-        if m is None:
-            sys.modules.pop(n, None)
-        else:
-            sys.modules[n] = m
+    for name in list(sys.modules):
+        if name not in saved:
+            del sys.modules[name]
+    for name, mod in saved.items():
+        if sys.modules.get(name) is not mod:
+            sys.modules[name] = mod
 
 
-@pytest.fixture
-def repo(tmp_path):
-    root = tmp_path / "repo"
-    dep = root / "gen" / "erd-layout"
-    dep.mkdir(parents=True)
-    log = root / "calls.txt"
-    src = (
-        "LAYOUT = " + repr(make_layout()) + "\n"
-        "LOG = " + repr(str(log)) + "\n"
+def make_repo(tmp_path):
+    repo = tmp_path / "repo"
+    pkg = repo / "gen" / "erd-layout"
+    pkg.mkdir(parents=True)
+    log = repo / "calls.txt"
+    source = (
         "import copy\n"
-        "\n"
-        "def layout(graph, *, column_mode='keys', direction='LR'):\n"
-        "    with open(LOG, 'a') as fh:\n"
-        "        fh.write(column_mode + '\\n')\n"
-        "    return copy.deepcopy(LAYOUT)\n"
-        "\n"
-        "def node_size(node, column_mode):\n"
-        "    return (240, 54)\n"
+        + "LOG = " + repr(str(log)) + "\n"
+        + "LAYOUT = " + repr(LAYOUT) + "\n"
+        + "\n"
+        + "def layout(graph, *, direction='LR', column_mode='keys'):\n"
+        + "    with open(LOG, 'a') as fh:\n"
+        + "        fh.write(str(column_mode) + '\\n')\n"
+        + "    return copy.deepcopy(LAYOUT)\n"
+        + "\n"
+        + "def node_size(node, column_mode):\n"
+        + "    return (240, 54)\n"
     )
-    (dep / "erd_layout.py").write_text(src)
-    return root
+    (pkg / "erd_layout.py").write_text(source)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    return repo, empty, log
 
 
-@pytest.fixture
-def empty(tmp_path):
-    d = tmp_path / "empty"
-    d.mkdir()
-    return d
+def read_log(log):
+    if not log.exists():
+        return []
+    return [line for line in log.read_text().splitlines() if line != ""]
 
 
-def read_calls(repo):
-    p = repo / "calls.txt"
-    return p.read_text() if p.exists() else ""
+def svg_width(svg):
+    first = svg.split("\n", 1)[0]
+    marker = 'width="'
+    start = first.index(marker) + len(marker)
+    return first[start:first.index('"', start)]
 
 
-def test_ac_erdx_005(repo, empty, tmp_path, saved_modules):
-    graph = make_graph()
+def test_svg_without_layout_loads_fake_erd_layout(tmp_path):
+    repo, empty, log = make_repo(tmp_path)
+    svg = erd_exporters.export(copy.deepcopy(GRAPH), "svg", column_mode="keys", repo_root=str(repo))
+    assert read_log(log) == ["keys"]
+    assert svg_width(svg) == "280"
 
-    # Part 1: svg without a layout loads the fake erd-layout once with column_mode.
-    out = erd_exporters.export(graph, "svg", column_mode="keys", repo_root=str(repo))
-    assert isinstance(out, str)
-    calls = read_calls(repo)
-    assert [line for line in calls.splitlines() if line != ""] == ["keys"]
-    first_line = out.split("\n")[0]
-    assert 'width="280"' in first_line
 
-    # Part 2: a given layout, and a non-svg format, never load erd-layout.
-    before = read_calls(repo)
-    out_svg = erd_exporters.export(graph, "svg", layout=make_layout(), repo_root=str(repo))
-    out_mmd = erd_exporters.export(graph, "mermaid", repo_root=str(empty))
-    assert read_calls(repo) == before
-    assert isinstance(out_svg, str)
-    assert isinstance(out_mmd, str)
+def test_given_layout_and_non_svg_never_load_erd_layout(tmp_path):
+    repo, empty, log = make_repo(tmp_path)
+    erd_exporters.export(copy.deepcopy(GRAPH), "svg", column_mode="keys", repo_root=str(repo))
+    before = log.read_text()
 
-    # Part 3: an isolated copy with no gen ancestor raises ImportError naming erd-layout.
-    iso = tmp_path / "isolated"
-    iso.mkdir()
-    if any(p.name == "gen" for p in iso.resolve().parents):
+    svg = erd_exporters.export(
+        copy.deepcopy(GRAPH), "svg", layout=copy.deepcopy(LAYOUT), repo_root=str(repo)
+    )
+    mermaid = erd_exporters.export(copy.deepcopy(GRAPH), "mermaid", repo_root=str(empty))
+
+    assert log.read_text() == before
+    assert isinstance(svg, str)
+    assert isinstance(mermaid, str)
+
+
+def test_missing_erd_layout_raises_import_error_without_looping(tmp_path):
+    repo, empty, log = make_repo(tmp_path)
+    isolated = tmp_path / "isolated"
+    isolated.mkdir()
+    resolved = isolated.resolve()
+    if any(p.name == "gen" for p in [resolved] + list(resolved.parents)):
         pytest.skip("temporary directory has a 'gen' ancestor")
-    src_file = Path(erd_exporters.__file__).resolve()
-    if src_file.name == "__init__.py":
-        dest_dir = iso / "erd_exporters"
-        shutil.copytree(src_file.parent, dest_dir)
-        dest = dest_dir / "__init__.py"
-    else:
-        dest = iso / "erd_exporters.py"
-        shutil.copyfile(src_file, dest)
-    isolated = load_module(str(dest), "erd_exporters_isolated")
 
-    result = {}
+    src = Path(erd_exporters.__file__).resolve()
+    dest = isolated / "erd_exporters.py"
+    shutil.copyfile(str(src), str(dest))
+    module = load_module(str(dest), "erd_exporters_isolated_copy")
+
+    outcome = {}
 
     def run():
         try:
-            isolated.export(make_graph(), "svg", repo_root=str(empty))
-            result["outcome"] = "returned"
+            outcome["result"] = module.export(copy.deepcopy(GRAPH), "svg", repo_root=str(empty))
         except BaseException as exc:  # noqa: BLE001
-            result["outcome"] = exc
+            outcome["error"] = exc
 
-    t = threading.Thread(target=run, daemon=True)
-    t.start()
-    t.join(10)
-    assert not t.is_alive(), "export did not finish within 10 seconds"
-    exc = result.get("outcome")
-    assert isinstance(exc, ImportError), "expected ImportError, got " + repr(exc)
-    assert "erd-layout" in str(exc)
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(10)
+    assert not thread.is_alive(), "export did not finish within 10 seconds"
+    assert "error" in outcome, "export returned instead of raising ImportError"
+    assert isinstance(outcome["error"], ImportError)
+    assert "erd-layout" in str(outcome["error"])

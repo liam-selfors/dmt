@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:798559294e53bc79d85d4b8d8a1d62b0916e99694bad68a84e5af4dee6ac58d1
+# hotdocs-criterion: sha256:5d44c405add32ea1f840f6e7ce0d46bf764ce4538c8adbb4f8f850ec457ab39a
 import xml.etree.ElementTree as ET
 
 import erd_exporters
@@ -7,22 +7,9 @@ import erd_exporters
 SVG_NS = "{http://www.w3.org/2000/svg}"
 
 
-def col(name, type_, *, nullable=True, pk=False, fk=False, unique=False):
+def _node(node_id, name, columns):
     return {
-        "name": name,
-        "type": type_,
-        "nullable": nullable,
-        "pk": pk,
-        "fk": fk,
-        "unique": unique,
-        "description": "",
-        "classification": None,
-    }
-
-
-def node(id_, name, columns):
-    return {
-        "id": id_,
+        "id": node_id,
         "name": name,
         "schema": "core",
         "database": None,
@@ -39,22 +26,35 @@ def node(id_, name, columns):
     }
 
 
-def make_graph():
-    customer = node(
+def _col(name, type_, nullable=False, pk=False, fk=False, unique=False):
+    return {
+        "name": name,
+        "type": type_,
+        "nullable": nullable,
+        "pk": pk,
+        "fk": fk,
+        "unique": unique,
+        "description": "",
+        "classification": None,
+    }
+
+
+def _graph():
+    customer = _node(
         "entity.shop.customer",
         "customer",
         [
-            col("id", "bigint", nullable=False, pk=True),
-            col("name", "varchar"),
+            _col("id", "bigint", pk=True),
+            _col("name", "varchar", nullable=True),
         ],
     )
-    orders = node(
+    orders = _node(
         "entity.shop.orders",
         "orders",
         [
-            col("id", "bigint", nullable=False, pk=True),
-            col("customer_id", "bigint", nullable=False, fk=True),
-            col("amount", "decimal(10,2)"),
+            _col("id", "bigint", pk=True),
+            _col("customer_id", "bigint", fk=True),
+            _col("amount", "decimal(10,2)", nullable=True),
         ],
     )
     edge = {
@@ -78,7 +78,7 @@ def make_graph():
     }
 
 
-def make_layout():
+def _layout():
     return {
         "positions": {
             "entity.shop.customer": {"x": 0, "y": 0, "w": 240, "h": 72},
@@ -92,38 +92,32 @@ def make_layout():
     }
 
 
-def paths_by_class(svg_text):
+def _paths_by_class(svg_text, cls):
     root = ET.fromstring(svg_text)
-    found = {}
+    found = []
     for el in root.iter():
         tag = el.tag
-        if tag.startswith(SVG_NS):
-            tag = tag[len(SVG_NS):]
-        if tag != "path":
-            continue
-        cls = el.get("class")
-        found.setdefault(cls, []).append(el)
+        if tag == SVG_NS + "path" or tag == "path":
+            if el.get("class") == cls:
+                found.append(el)
     return found
 
 
-def test_ac_erdx_006_vertical_route_markers(tmp_path):
-    graph = make_graph()
-    layout = make_layout()
-
-    out = erd_exporters.export(graph, "svg", layout=layout, repo_root=str(tmp_path))
-
+def test_ac_erdx_006_vertical_route_markers():
+    out = erd_exporters.export(_graph(), "svg", layout=_layout())
     assert isinstance(out, str)
-    found = paths_by_class(out)
 
-    edges = found.get("edge", [])
+    edges = _paths_by_class(out, "edge")
     assert len(edges) == 1
     assert edges[0].get("data-id") == "entity.shop.orders|fk_orders_customer"
     assert edges[0].get("d") == "M 140 220 L 140 180 L 140 110"
 
-    feet = found.get("crowsfoot", [])
+    feet = _paths_by_class(out, "crowsfoot")
     assert len(feet) == 1
-    assert feet[0].get("d") == "M 140 208 L 146 220 M 140 208 L 140 220 M 140 208 L 134 220"
+    assert feet[0].get("d") == (
+        "M 140 208 L 146 220 M 140 208 L 140 220 M 140 208 L 134 220"
+    )
 
-    bars = found.get("bar", [])
+    bars = _paths_by_class(out, "bar")
     assert len(bars) == 1
     assert bars[0].get("d") == "M 134 118 L 146 118"

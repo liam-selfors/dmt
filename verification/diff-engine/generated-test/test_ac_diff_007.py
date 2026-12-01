@@ -1,11 +1,9 @@
-# hotdocs-criterion: sha256:b3cf4105f19b0e40705909c2801255d886ec073ab9a78120ec904c0a5249a488
+# hotdocs-criterion: sha256:d503866f144f981fc4ea6a8aef3c627d99fd1f080138d1d007c2d8f6e2487d53
 import dataclasses
 import importlib.util
 import os
 import sys
 from pathlib import Path
-
-import pytest
 
 import diff_engine
 
@@ -18,49 +16,61 @@ def load_module(path, module_name):
     return module
 
 
+def _load_package(path, module_name):
+    spec = importlib.util.spec_from_file_location(
+        module_name, path, submodule_search_locations=[os.path.dirname(path)]
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _candidate_paths(slug):
-    module_name = slug.replace("-", "_")
-    seen = []
-    roots = []
-    here = Path(diff_engine.__file__).resolve()
-    for p in here.parents:
+def _gen_dirs():
+    out = []
+    for p in Path(diff_engine.__file__).resolve().parents:
         if p.name == "gen":
-            roots.append(p)
-        roots.append(p / "gen")
-    roots.append(Path(os.getcwd()).resolve() / "gen")
-    roots.append(Path(__file__).resolve().parent)
-    for p in Path(__file__).resolve().parents:
-        roots.append(p / "gen")
-    for root in roots:
-        base = root / slug
-        for path in (base / (module_name + ".py"), base / module_name / "__init__.py"):
-            if path not in seen:
-                seen.append(path)
-    return seen
+            out.append(p)
+    for p in [Path.cwd()] + list(Path.cwd().resolve().parents):
+        g = p / "gen"
+        if g.is_dir() and g not in out:
+            out.append(g)
+    return out
 
 
-def _dep(slug, required_attr):
+def _dep(slug):
     module_name = slug.replace("-", "_")
+    candidates = []
+    for gen in _gen_dirs():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        pkg = base / module_name / "__init__.py"
+        if flat.is_file():
+            candidates.append((flat, False))
+        elif pkg.is_file():
+            candidates.append((pkg, True))
     existing = sys.modules.get(module_name)
-    if existing is not None and hasattr(existing, required_attr):
-        return existing
-    for path in _candidate_paths(slug):
-        if path.is_file():
-            if existing is not None and getattr(existing, "__file__", None):
-                try:
-                    if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
-                        return existing
-                except OSError:
-                    pass
-            return load_module(str(path), module_name)
-    pytest.fail("could not locate dependency " + slug)
+    if existing is not None:
+        f = getattr(existing, "__file__", None)
+        if f:
+            real = os.path.realpath(f)
+            for path, _ in candidates:
+                if real == os.path.realpath(str(path)):
+                    return existing
+        if not candidates:
+            return existing
+    assert candidates, "dependency not found: " + slug
+    path, is_pkg = candidates[0]
+    if is_pkg:
+        return _load_package(str(path), module_name)
+    return load_module(str(path), module_name)
 
 
-def _metadata():
+def _meta():
     return {
         "dmt_schema_version": 1,
         "dmt_version": "0.1.0",
@@ -69,11 +79,20 @@ def _metadata():
     }
 
 
-def _columns(mt):
-    return [
-        mt.Column(name="amount", type="decimal(10,2)", nullable=True,
-                  meta={"physical_type": "DECIMAL(10,2)"}),
-    ]
+def _column(mt, meta=None):
+    return mt.Column(
+        name="amount",
+        type="decimal(10,2)",
+        nullable=True,
+        default=None,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta=dict(meta or {}),
+        renamed_from=None,
+    )
 
 
 def _entity(mt, checks):
@@ -84,36 +103,65 @@ def _entity(mt, checks):
         name="t",
         database=None,
         schema="core",
-        columns=_columns(mt),
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=[_column(mt)],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
         checks=checks,
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
         original_file_path="models/t.yml",
     )
 
 
-def _manifest(mt, nodes, project_name="shop"):
-    return mt.Manifest(
-        metadata=_metadata(),
-        project_name=project_name,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={n.unique_id: n for n in nodes},
-    )
-
-
-def _catalog(mt, checks):
-    node = mt.Node(
+def _table(mt, checks):
+    return mt.Node(
         unique_id="table.core.t",
         resource_type="table",
         package=None,
         name="t",
         database=None,
         schema="core",
-        columns=_columns(mt),
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=[_column(mt, {"physical_type": "DECIMAL(10,2)"})],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
         checks=checks,
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
         original_file_path=None,
     )
-    return _manifest(mt, [node], project_name=None)
+
+
+def _manifest(mt, nodes, project_name="shop"):
+    return mt.Manifest(
+        metadata=_meta(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={field(n, "unique_id"): n for n in nodes},
+    )
+
+
+def _check(mt, name, expr):
+    return mt.Check(name=name, expression=expr, enforcement="auto")
 
 
 def _dialect(dc, constraint_names):
@@ -122,40 +170,51 @@ def _dialect(dc, constraint_names):
     return d
 
 
-def _check_changes(changeset, names):
+CHECK_NAMES = {"ck_t_1", "t_amount_check"}
+
+
+def _detail_name(c):
+    detail = field(c, "detail") or {}
+    if isinstance(detail, dict):
+        return detail.get("name")
+    return getattr(detail, "name", None)
+
+
+def _check_changes(cs):
     out = []
-    for ch in field(changeset, "changes"):
-        kind = field(ch, "kind")
+    for c in field(cs, "changes"):
+        kind = field(c, "kind")
         if kind not in ("add_constraint", "drop_constraint"):
             continue
-        ckind = field(ch, "constraint_kind")
-        cname = field(ch, "constraint")
-        detail = field(ch, "detail") or {}
-        if cname is None and isinstance(detail, dict):
-            cname = detail.get("name")
-        if ckind == "check" or cname in names:
-            out.append((kind, cname))
+        ckind = field(c, "constraint_kind")
+        cname = field(c, "constraint")
+        if ckind == "check" or cname in CHECK_NAMES or _detail_name(c) in CHECK_NAMES:
+            out.append(c)
     return out
 
 
-def test_ac_diff_007_checks_matched_by_name_or_expression():
-    mt = _dep("manifest-types", "Manifest")
-    dc = _dep("dialect-core", "BaseDialect")
+def test_ac_diff_007_named_check_changed_vs_unnamed_equivalent():
+    mt = _dep("manifest-types")
+    dc = _dep("dialect-core")
     modes = {"entity.shop.t": {"ck_t_1": "native"}}
 
-    # Case 1: constraint_names true, previous holds same name with a different expression.
-    desired = _manifest(mt, [_entity(mt, [mt.Check(name="ck_t_1", expression="amount >= 0")])])
-    previous = _manifest(mt, [_entity(mt, [mt.Check(name="ck_t_1", expression="amount > 0")])])
-    catalog = _catalog(mt, [mt.Check(name="ck_t_1", expression="(amount > 0)")])
+    # First: constraint_names true; previous holds a non-equivalent expression.
+    desired = _manifest(mt, [_entity(mt, [_check(mt, "ck_t_1", "amount >= 0")])])
+    previous = _manifest(mt, [_entity(mt, [_check(mt, "ck_t_1", "amount > 0")])])
+    catalog = _manifest(
+        mt, [_table(mt, [_check(mt, "ck_t_1", "(amount > 0)")])], project_name=None
+    )
     cs1 = diff_engine.diff(desired, catalog, _dialect(dc, True), modes, previous=previous)
-    got1 = _check_changes(cs1, {"ck_t_1"})
-    assert [k for k, _ in got1] == ["drop_constraint", "add_constraint"], got1
-    for _, name in got1:
-        assert name == "ck_t_1", got1
+    changes1 = _check_changes(cs1)
+    assert [field(c, "kind") for c in changes1] == ["drop_constraint", "add_constraint"], changes1
+    drop, add = changes1
+    assert field(drop, "constraint") == "ck_t_1" or _detail_name(drop) == "ck_t_1"
+    assert field(add, "constraint") == "ck_t_1"
 
-    # Case 2: constraint_names false, catalog holds a platform-named check with the same expression.
-    desired2 = _manifest(mt, [_entity(mt, [mt.Check(name="ck_t_1", expression="amount >= 0")])])
-    catalog2 = _catalog(mt, [mt.Check(name="t_amount_check", expression="(amount >= 0)")])
+    # Second: constraint_names false; catalog has an equivalent check under a platform name.
+    desired2 = _manifest(mt, [_entity(mt, [_check(mt, "ck_t_1", "amount >= 0")])])
+    catalog2 = _manifest(
+        mt, [_table(mt, [_check(mt, "t_amount_check", "(amount >= 0)")])], project_name=None
+    )
     cs2 = diff_engine.diff(desired2, catalog2, _dialect(dc, False), modes)
-    got2 = _check_changes(cs2, {"ck_t_1", "t_amount_check"})
-    assert got2 == [], got2
+    assert _check_changes(cs2) == []

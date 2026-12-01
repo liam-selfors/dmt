@@ -1,80 +1,92 @@
-# hotdocs-criterion: sha256:b2bf21c8bd41580f0258a78b78ae3aa4c717e46b0b8224e6dd1d89b1568c2208
+# hotdocs-criterion: sha256:ac0f83fd866929eab08180916ab890f8efc9169a2b4c76546a4b7001a3b9e2c1
 import importlib.util
-import os
 
 import pytest
 
 import conformance_task
 
 
-def _write_minimal_project(project_dir, profiles_text):
-    os.makedirs(project_dir, exist_ok=True)
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w", encoding="utf-8") as fh:
-        fh.write("name: shop\n" + "config-version: 1\n")
-    with open(os.path.join(project_dir, "profiles.yml"), "w", encoding="utf-8") as fh:
-        fh.write(profiles_text)
+def write_project(project_dir, profiles_text):
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+    )
+    (project_dir / "profiles.yml").write_text(profiles_text, encoding="utf-8")
+    return project_dir
 
 
-def _has_conformance_line(text):
-    return any(line.startswith("Conformance:") for line in text.splitlines())
+def no_conformance_line(out, err):
+    for line in (out + "\n" + err).splitlines():
+        if line.strip().startswith("Conformance:"):
+            return False
+    return "Conformance:" not in out and "Conformance:" not in err
 
 
 @pytest.fixture(autouse=True)
-def _clean_env(monkeypatch):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+def clean_env(monkeypatch, tmp_path):
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
 
 
-def test_ac_conf_008_unknown_target_returns_3(tmp_path, capsys):
-    project_dir = str(tmp_path / "shop")
-    profiles = (
+def test_unknown_target_returns_3_and_names_it(tmp_path, capsys):
+    project = write_project(
+        tmp_path / "shop",
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
         "      path: " + repr(str(tmp_path / "dev.duckdb")) + "\n"
-        "      schema: main\n"
+        "      schema: main\n",
     )
-    _write_minimal_project(project_dir, profiles)
     capsys.readouterr()
-
     rc = conformance_task.main(
-        ["conformance", "--project-dir", project_dir, "--target", "nope"]
+        [
+            "conformance",
+            "--project-dir",
+            str(project),
+            "--profiles-dir",
+            str(project),
+            "--target",
+            "nope",
+        ]
     )
-    captured = capsys.readouterr()
-
+    out, err = capsys.readouterr()
     assert rc == 3
-    assert "nope" in captured.err
-    assert not _has_conformance_line(captured.out)
-    assert not _has_conformance_line(captured.err)
+    assert "nope" in err
+    assert no_conformance_line(out, err)
 
 
-def test_ac_conf_008_unreachable_postgres_returns_4(tmp_path, capsys):
+def test_unreachable_postgres_returns_4(tmp_path, capsys):
     if importlib.util.find_spec("psycopg") is None:
         pytest.skip("psycopg driver not installed")
-    project_dir = str(tmp_path / "shop")
-    profiles = (
+    project = write_project(
+        tmp_path / "shop_pg",
         "shop:\n"
-        "  target: dev\n"
+        "  target: pg\n"
         "  outputs:\n"
-        "    dev:\n"
+        "    pg:\n"
         "      type: postgres\n"
-        "      host: 127.0.0.1\n"
+        "      host: '127.0.0.1'\n"
         "      port: 1\n"
         "      user: dmt\n"
         "      password: dmt\n"
         "      dbname: dmt\n"
         "      schema: public\n"
-        "      connect_timeout: 5\n"
+        "      connect_timeout: 5\n",
     )
-    _write_minimal_project(project_dir, profiles)
     capsys.readouterr()
-
-    rc = conformance_task.main(["conformance", "--project-dir", project_dir])
-    captured = capsys.readouterr()
-
+    rc = conformance_task.main(
+        [
+            "conformance",
+            "--project-dir",
+            str(project),
+            "--profiles-dir",
+            str(project),
+        ]
+    )
+    out, err = capsys.readouterr()
     assert rc == 4
-    assert captured.err.strip() != ""
-    assert not _has_conformance_line(captured.out)
-    assert not _has_conformance_line(captured.err)
+    assert err.strip() != ""
+    assert no_conformance_line(out, err)

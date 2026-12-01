@@ -1,8 +1,10 @@
-# hotdocs-criterion: sha256:057ad499aac914d8016c1f5bc113d4a9a8a276e014e08cbca08d77f2f0e86969
+# hotdocs-criterion: sha256:f2c87629362f3396147e5d9682fdfe3a124ab17330c37d3dd143da036248d578
+import copy
+
 import erd_exporters
 
 
-def _column(name, type_, *, nullable=True, pk=False, fk=False, unique=False):
+def _column(name, type_, *, nullable, pk=False, fk=False, unique=False):
     return {
         "name": name,
         "type": type_,
@@ -34,7 +36,7 @@ def _node(name, columns):
     }
 
 
-def _graph():
+def _graph(cardinality="many_to_one", optional=False):
     customer = _node(
         "customer",
         [
@@ -57,8 +59,8 @@ def _graph():
         "name": "fk_orders_customer",
         "columns": ["customer_id"],
         "referenced_columns": ["id"],
-        "cardinality": "many_to_one",
-        "optional": False,
+        "cardinality": cardinality,
+        "optional": optional,
         "mode": None,
         "change": None,
     }
@@ -71,8 +73,9 @@ def _graph():
     }
 
 
-def test_ac_erdx_001_mermaid_export():
-    output = erd_exporters.export(_graph(), "mermaid")
+def test_mermaid_mandatory_many_to_one_exact_output():
+    graph = _graph("many_to_one", False)
+    out = erd_exporters.export(graph, "mermaid")
     expected = (
         "erDiagram\n"
         "  customer {\n"
@@ -84,6 +87,25 @@ def test_ac_erdx_001_mermaid_export():
         "    bigint customer_id FK\n"
         "    decimal_10_2 amount\n"
         "  }\n"
-        "  customer ||--|{ orders : \"fk_orders_customer\"\n"
+        "  customer ||--o{ orders : \"fk_orders_customer\"\n"
     )
-    assert output == expected
+    assert out == expected
+
+
+def test_mermaid_cardinality_and_optionality_variants():
+    cases = [
+        ("many_to_one", True, "  customer |o--o{ orders : \"fk_orders_customer\""),
+        ("one_to_one", True, "  customer |o--o| orders : \"fk_orders_customer\""),
+        ("one_to_one", False, "  customer ||--o| orders : \"fk_orders_customer\""),
+    ]
+    for cardinality, optional, expected_last in cases:
+        graph = _graph(cardinality, optional)
+        out = erd_exporters.export(copy.deepcopy(graph), "mermaid")
+        lines = [line for line in out.split("\n") if line != ""]
+        assert lines[-1] == expected_last, (cardinality, optional, out)
+
+
+def test_plantuml_optional_many_to_one_edge():
+    graph = _graph("many_to_one", True)
+    out = erd_exporters.export(graph, "plantuml")
+    assert "customer |o..o{ orders" in out
