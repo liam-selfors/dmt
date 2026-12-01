@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:c88b05cd2fc06c165fc9edd7d2b7324af7bd7ca81b3eb5329ccb4762382353ef
+# hotdocs-criterion: sha256:ccf91496046276d8fe414a44fc843eb34125fea8e6e9b913490a69d75cec1a5d
 import argparse
 import os
 
@@ -9,40 +9,42 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _clean_env(monkeypatch, home):
-    for key in list(os.environ):
-        if key.startswith("DMT_"):
-            monkeypatch.delenv(key, raising=False)
+def _isolate_env(monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("USERPROFILE", raising=False)
+    monkeypatch.setenv("USERPROFILE", str(home))
+    for name in ("DMT_PROFILES_DIR", "DMT_TARGET", "DMT_LOG_FORMAT"):
+        monkeypatch.delenv(name, raising=False)
+    workdir = tmp_path / "cwd"
+    workdir.mkdir()
+    monkeypatch.chdir(str(workdir))
 
 
-def _minimal_project(path, name):
-    path.mkdir(parents=True, exist_ok=True)
-    (path / "dmt_project.yml").write_text(
-        "name: " + name + "\n" + "config-version: 1\n", encoding="utf-8"
+def _write_minimal_project(project_dir):
+    project_dir.mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    return path
+    (project_dir / "models").mkdir()
 
 
 def test_missing_profiles_returns_3_and_duckdb_context(tmp_path, monkeypatch, capsys):
-    home = tmp_path / "home"
-    home.mkdir()
-    work = tmp_path / "work"
-    work.mkdir()
-    _clean_env(monkeypatch, home)
-    monkeypatch.chdir(work)
+    _isolate_env(monkeypatch, tmp_path)
 
-    # First: no profiles.yml anywhere
-    proj1 = _minimal_project(tmp_path / "proj1", "shop")
-    rc = compile_task.main(["compile", "--project-dir", str(proj1)])
+    # First: minimal project with no profiles.yml anywhere.
+    first = tmp_path / "first" / "shop"
+    _write_minimal_project(first)
+
+    code = compile_task.main(["compile", "--project-dir", str(first)])
     captured = capsys.readouterr()
-    assert rc == 3
+    assert code == 3
     assert "profiles" in captured.err.lower()
 
-    # Second: same project with a duckdb profile whose target schema is "main"
-    proj2 = _minimal_project(tmp_path / "proj2", "shop")
-    (proj2 / "profiles.yml").write_text(
+    # Second: same project with a duckdb profile whose target schema is "main".
+    second = tmp_path / "second" / "shop"
+    _write_minimal_project(second)
+    (second / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -53,9 +55,10 @@ def test_missing_profiles_returns_3_and_duckdb_context(tmp_path, monkeypatch, ca
         encoding="utf-8",
     )
 
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(prog="dmt")
     compile_task.add_common_arguments(parser)
-    args = parser.parse_args(["--project-dir", str(proj2)])
+    args = parser.parse_args(["--project-dir", str(second)])
+
     ctx = compile_task.build_context(args)
 
     project = field(ctx, "project")
@@ -66,3 +69,5 @@ def test_missing_profiles_returns_3_and_duckdb_context(tmp_path, monkeypatch, ca
     dialect = field(ctx, "dialect")
     assert dialect is not None
     assert field(dialect, "name") == "duckdb"
+
+    assert os.path.isabs(field(ctx, "project_dir"))

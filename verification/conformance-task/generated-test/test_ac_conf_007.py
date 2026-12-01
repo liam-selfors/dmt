@@ -1,25 +1,11 @@
-# hotdocs-criterion: sha256:f5d67db2ae4ff7654e76bd3c7afd516ce3afe57fdb96c9b48def5bcc71987b80
-import copy
+# hotdocs-criterion: sha256:3ac20ca613d61d26468d77ce277752625c2644eb7de9e0cc5d7bba33494c8675
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
+import pytest
+
 import conformance_task
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def set_field(value, name, new):
-    if isinstance(value, dict):
-        value = dict(value)
-        value[name] = new
-        return value
-    value = copy.copy(value)
-    setattr(value, name, new)
-    return value
 
 
 def load_module(path, module_name):
@@ -30,94 +16,101 @@ def load_module(path, module_name):
     return module
 
 
-def _dependency_path(slug):
-    gen = next(p for p in Path(conformance_task.__file__).resolve().parents if p.name == "gen")
-    module_name = slug.replace("-", "_")
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    if flat.is_file():
-        return flat
-    return base / module_name / "__init__.py"
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def loaded_dependency(slug):
-    module_name = slug.replace("-", "_")
-    path = _dependency_path(slug)
-    existing = sys.modules.get(module_name)
+def set_field(value, name, new):
+    if isinstance(value, dict):
+        value[name] = new
+    else:
+        setattr(value, name, new)
+
+
+def gen_dir():
+    return next(p for p in Path(conformance_task.__file__).resolve().parents if p.name == "gen")
+
+
+def dep_module(slug):
+    name = slug.replace("-", "_")
+    base = gen_dir() / slug
+    flat = base / (name + ".py")
+    path = flat if flat.is_file() else base / name / "__init__.py"
+    existing = sys.modules.get(name)
     if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        f = getattr(existing, "__file__", None)
+        if f and Path(f).resolve() == path.resolve():
             return existing
-    return load_module(str(path), module_name)
+    return load_module(str(path), name)
 
 
 def make_project(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
     (proj / "dmt_project.yml").write_text(
-        "name: conf\n" + "config-version: 1\n" + "profile: conf\n"
+        "name: cf\nconfig-version: 1\nprofile: cf\n"
     )
-    db_path = str(tmp_path / "dev.duckdb")
+    db_path = str(tmp_path / "cf.duckdb")
     (proj / "profiles.yml").write_text(
-        "conf:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n"
+        "cf:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(db_path) + "\n"
+        "      schema: main\n"
     )
     return proj
 
 
-def test_ac_conf_007_failure_reporting(tmp_path, monkeypatch, capsys):
+def test_ac_conf_007(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     proj = make_project(tmp_path)
-    argv = [
-        "conformance",
-        "--project-dir", str(proj),
-        "--profiles-dir", str(proj),
-        "--target", "dev",
-    ]
+    repo_root = str(gen_dir().parent)
+    argv = ["conformance", "--project-dir", str(proj), "--profiles-dir", str(proj)]
 
-    # Given: one main run of the project.
-    conformance_task.main(list(argv))
+    # Given: the project after one main run
+    rc0 = conformance_task.main(list(argv), repo_root=repo_root)
     capsys.readouterr()
+    assert rc0 == 0
 
-    mp = loaded_dependency("migration-planner")
-    it = loaded_dependency("integrity-tests")
+    migration_planner = dep_module("migration-planner")
+    integrity_tests = dep_module("integrity-tests")
 
-    # First run: second plan (previous not None) has the first plan's first step.
-    real_plan = mp.plan
-    state = {}
+    # First run: second plan returns the first plan's first step
+    real_plan = migration_planner.plan
+    first_plans = []
 
     def fake_plan(manifest, catalog, dialect, *, previous=None, select=None, strict=False, repo_root=None):
         p = real_plan(manifest, catalog, dialect, previous=previous, select=select,
                       strict=strict, repo_root=repo_root)
         if previous is None:
-            state["first"] = p
+            first_plans.append(p)
             return p
-        first_step = list(field(state["first"], "steps"))[0]
-        state["step"] = first_step
-        return set_field(p, "steps", [first_step])
+        step = field(first_plans[0], "steps")[0]
+        set_field(p, "steps", [step])
+        return p
 
-    monkeypatch.setattr(mp, "plan", fake_plan)
-    rc1 = conformance_task.main(list(argv))
-    out1 = capsys.readouterr().out
-    monkeypatch.undo()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(migration_planner, "plan", fake_plan)
+        rc1 = conformance_task.main(list(argv), repo_root=repo_root)
+        out1 = capsys.readouterr().out
 
-    assert rc1 == 1, out1
-    assert "step" in state, out1
-    description = field(state["step"], "description")
-    assert ("FAIL idempotent: second plan has 1 steps: " + description) in out1, out1
-    assert "SKIP valid_rows" in out1, out1
+    assert first_plans, "the first plan was not produced"
+    first_step = field(first_plans[0], "steps")[0]
+    lines1 = [line.rstrip() for line in out1.splitlines()]
+    assert rc1 == 1
+    expected = "FAIL idempotent: second plan has 1 steps: " + field(first_step, "description")
+    assert expected in lines1, out1
+    assert "SKIP valid_rows" in lines1, out1
 
-    # Second run: plan restored, run_tests gets one extra failing result.
-    assert mp.plan is real_plan
-    real_run_tests = it.run_tests
+    # Second run: plan restored, run_tests adds a failing result
+    real_run_tests = integrity_tests.run_tests
 
     def fake_run_tests(tests, connection, dialect, *, sample_size=5):
-        res = real_run_tests(tests, connection, dialect, sample_size=sample_size)
-        extra_fields = dict(
+        run = real_run_tests(tests, connection, dialect, sample_size=sample_size)
+        extra = integrity_tests.TestResult(
             name="t1",
             unique_id="entity.dmt_conformance.cf_note",
             kind="primary_key",
@@ -129,19 +122,16 @@ def test_ac_conf_007_failure_reporting(tmp_path, monkeypatch, capsys):
             sample=[],
             message="bad rows",
         )
-        if hasattr(it, "TestResult"):
-            extra = it.TestResult(**extra_fields)
-        else:
-            extra = extra_fields
-        results = list(field(res, "results")) + [extra]
-        return set_field(res, "results", results)
+        field(run, "results").append(extra)
+        return run
 
-    monkeypatch.setattr(it, "run_tests", fake_run_tests)
-    rc2 = conformance_task.main(list(argv))
-    out2 = capsys.readouterr().out
-    monkeypatch.undo()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(integrity_tests, "run_tests", fake_run_tests)
+        rc2 = conformance_task.main(list(argv), repo_root=repo_root)
+        out2 = capsys.readouterr().out
 
-    assert rc2 == 1, out2
-    assert "FAIL integrity_tests: t1: fail bad rows" in out2, out2
-    assert "PASS orphan" in out2, out2
-    assert "Conformance: 6/7 checks passed on duckdb (dev)" in out2, out2
+    lines2 = [line.rstrip() for line in out2.splitlines()]
+    assert rc2 == 1
+    assert "FAIL integrity_tests: t1: fail bad rows" in lines2, out2
+    assert "PASS orphan" in lines2, out2
+    assert "Conformance: 6/7 checks passed on duckdb (dev)" in lines2, out2

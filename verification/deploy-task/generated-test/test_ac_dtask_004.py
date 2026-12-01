@@ -1,14 +1,22 @@
-# hotdocs-criterion: sha256:d43a5b374393e3fc6c00c594d2495cf4e7f131661f33db82420186af8cd008f0
+# hotdocs-criterion: sha256:2cd11a8ce0bb1968a5f856443e3a6845fbed801cb262ad6643ab4c2e7efd1c0f
+"""AC-DTASK-004: apply then plan on a two-table project.
+
+Covers: R-DTASK-005
+
+Given a project with two entities on a DuckDB target,
+when main(["apply", "--project-dir", dir]) runs and then
+main(["plan", "--project-dir", dir]),
+then apply returns 0, prints "Apply complete", writes run_results.json with
+command apply and status success, both tables exist in the database, and the
+second plan prints "No changes."
+"""
+
 import json
-import os
+from pathlib import Path
 
 import pytest
 
 import deploy_task
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 MODEL_YAML = (
@@ -20,71 +28,96 @@ MODEL_YAML = (
     "        type: bigint\n"
     "        primary_key: true\n"
     "      - name: customer_name\n"
-    "        type: string(100)\n"
+    "        type: string\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: order_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
-    "      - name: amount\n"
-    "        type: decimal(12,2)\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        references: ref('customer')\n"
 )
 
 
-def build_project(tmp_path):
-    project = tmp_path / "proj"
-    project.mkdir()
-    (project / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+def _write_project(project_dir: Path, db_path: Path) -> None:
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" "config-version: 1\n" "profile: shop\n",
+        encoding="utf-8",
     )
-    models = project / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(MODEL_YAML, encoding="utf-8")
-    db_path = str(project / "dev.duckdb")
-    profiles = (
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + json.dumps(db_path) + "\n"
+        "      path: " + json.dumps(str(db_path)) + "\n"
         "      schema: main\n"
+        "      threads: 1\n",
+        encoding="utf-8",
     )
-    (project / "profiles.yml").write_text(profiles, encoding="utf-8")
-    return project, db_path
+    models = project_dir / "models"
+    models.mkdir(parents=True, exist_ok=True)
+    (models / "shop.yml").write_text(MODEL_YAML, encoding="utf-8")
 
 
-def test_apply_then_plan_reports_no_changes(tmp_path, capsys, monkeypatch):
+def _table_names(db_path: Path) -> set:
     duckdb = pytest.importorskip("duckdb")
-    project, db_path = build_project(tmp_path)
-    monkeypatch.chdir(str(project))
-    d = str(project)
-
-    capsys.readouterr()
-    rc = deploy_task.main(["apply", "--project-dir", d])
-    out_apply = capsys.readouterr()
-    assert rc == 0, out_apply.out + out_apply.err
-    assert "Apply complete" in out_apply.out
-
-    rr_path = os.path.join(d, "target", "run_results.json")
-    assert os.path.isfile(rr_path)
-    with open(rr_path, encoding="utf-8") as fh:
-        rr = json.load(fh)
-    assert field(rr, "command") == "apply"
-    assert field(rr, "status") == "success"
-
-    con = duckdb.connect(database=db_path, read_only=True)
+    con = duckdb.connect(database=str(db_path), read_only=True)
     try:
         rows = con.execute(
-            "SELECT lower(table_name) FROM information_schema.tables"
+            "SELECT table_name FROM information_schema.tables"
         ).fetchall()
     finally:
         con.close()
-    names = {r[0] for r in rows}
-    assert "customer" in names
-    assert "orders" in names
+    return {str(r[0]).lower() for r in rows}
 
-    rc2 = deploy_task.main(["plan", "--project-dir", d])
-    out_plan = capsys.readouterr()
-    assert rc2 == 0, out_plan.out + out_plan.err
-    assert "No changes." in out_plan.out
+
+def test_apply_then_plan_reports_no_changes(tmp_path, capsys, monkeypatch):
+    pytest.importorskip("duckdb")
+
+    project_dir = tmp_path / "project"
+    db_path = tmp_path / "dev.duckdb"
+    _write_project(project_dir, db_path)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+
+    d = str(project_dir)
+
+    # --- apply ---
+    capsys.readouterr()
+    rc_apply = deploy_task.main(
+        ["apply", "--project-dir", d, "--profiles-dir", d]
+    )
+    apply_out = capsys.readouterr()
+    assert rc_apply == 0, (
+        "apply returned " + repr(rc_apply)
+        + "\nstdout:\n" + apply_out.out
+        + "\nstderr:\n" + apply_out.err
+    )
+    assert "Apply complete" in apply_out.out, apply_out.out
+
+    run_results_path = project_dir / "target" / "run_results.json"
+    assert run_results_path.is_file(), "run_results.json was not written"
+    run_results = json.loads(run_results_path.read_text(encoding="utf-8"))
+    assert run_results["command"] == "apply"
+    assert run_results["status"] == "success"
+
+    tables = _table_names(db_path)
+    assert "customer" in tables, tables
+    assert "orders" in tables, tables
+
+    # --- plan after apply ---
+    rc_plan = deploy_task.main(
+        ["plan", "--project-dir", d, "--profiles-dir", d]
+    )
+    plan_out = capsys.readouterr()
+    assert rc_plan == 0, (
+        "plan returned " + repr(rc_plan)
+        + "\nstdout:\n" + plan_out.out
+        + "\nstderr:\n" + plan_out.err
+    )
+    assert "No changes." in plan_out.out, plan_out.out

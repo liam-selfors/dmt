@@ -1,9 +1,21 @@
-# hotdocs-criterion: sha256:879669599d83330540efada30068d78e67f74653a348fda657bb42a4f77e9563
+# hotdocs-criterion: sha256:74fdd49fc62d744f74b417a0cbad3e5b204a7adae067f7e22c7f031d10ba81f4
 import json
-import os
 
 import interop_task
 
+
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
+
+PROFILES_YML = (
+    "shop:\n"
+    "  target: dev\n"
+    "  outputs:\n"
+    "    dev:\n"
+    "      type: duckdb\n"
+    "      schema: main\n"
+    "      database: dev\n"
+    "      path: dev.duckdb\n"
+)
 
 MODEL_YML = (
     "version: 1\n"
@@ -24,31 +36,8 @@ MODEL_YML = (
 )
 
 
-def _write_project(tmp_path):
-    project = tmp_path / "shop"
-    project.mkdir()
-    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    models = project / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(MODEL_YML)
-
-    profiles = tmp_path / "profiles"
-    profiles.mkdir()
-    db_path = str(tmp_path / "dev.duckdb")
-    (profiles / "profiles.yml").write_text(
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      schema: main\n"
-        "      path: " + repr(db_path) + "\n"
-    )
-    return project, profiles
-
-
-def _write_dbt_manifest(tmp_path):
-    manifest = {
+def _dbt_manifest():
+    return {
         "metadata": {
             "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
             "dbt_version": "1.8.0",
@@ -66,10 +55,10 @@ def _write_dbt_manifest(tmp_path):
                 "identifier": "orders",
                 "source_name": "raw",
                 "fqn": ["j", "raw", "orders"],
+                "columns": {},
             }
         },
         "macros": {},
-        "docs": {},
         "exposures": {},
         "metrics": {},
         "groups": {},
@@ -77,39 +66,44 @@ def _write_dbt_manifest(tmp_path):
         "disabled": {},
         "parent_map": {"source.j.raw.orders": []},
         "child_map": {"source.j.raw.orders": []},
-        "group_map": {},
-        "saved_queries": {},
-        "semantic_models": {},
-        "unit_tests": {},
     }
-    path = tmp_path / "dbt_manifest.json"
-    path.write_text(json.dumps(manifest))
-    return path
 
 
-def test_dbt_lineage_prints_entity_counts_and_fails_on_missing_manifest(tmp_path, capsys, monkeypatch):
-    project, profiles = _write_project(tmp_path)
-    dbt_manifest = _write_dbt_manifest(tmp_path)
-    monkeypatch.chdir(tmp_path)
+def _make_project(tmp_path):
+    project = tmp_path / "shop"
+    (project / "models").mkdir(parents=True)
+    (project / "dmt_project.yml").write_text(PROJECT_YML)
+    (project / "profiles.yml").write_text(PROFILES_YML)
+    (project / "models" / "shop.yml").write_text(MODEL_YML)
+    return project
 
-    rc = interop_task.main([
-        "dbt", "lineage",
-        "--project-dir", str(project),
-        "--profiles-dir", str(profiles),
-        "--dbt-manifest", str(dbt_manifest),
-    ])
-    out = capsys.readouterr().out
-    assert rc == 0
-    lines = [line for line in out.splitlines() if line.strip() != ""]
-    assert lines == ["orders: 1 source(s), 0 model(s)"]
 
-    assert not os.path.exists(str(tmp_path / "nope.json"))
-    rc2 = interop_task.main([
-        "dbt", "lineage",
-        "--project-dir", str(project),
-        "--profiles-dir", str(profiles),
-        "--dbt-manifest", "nope.json",
-    ])
-    captured = capsys.readouterr()
+def test_ac_itask_008_dbt_lineage(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+
+    project = _make_project(tmp_path)
+    manifest_path = tmp_path / "dbt_manifest.json"
+    manifest_path.write_text(json.dumps(_dbt_manifest()))
+
+    rc = interop_task.main(
+        ["dbt", "lineage", "--project-dir", str(project),
+         "--dbt-manifest", str(manifest_path)]
+    )
+    out = capsys.readouterr()
+    assert rc == 0, out.err
+    lines = out.out.splitlines()
+    assert "orders: 1 source(s), 0 model(s)" in lines, out.out
+    assert not any(line.startswith("customer:") for line in lines), out.out
+    assert not any(line.startswith("entity.") for line in lines), out.out
+
+    rc2 = interop_task.main(
+        ["dbt", "lineage", "--project-dir", str(project),
+         "--dbt-manifest", "nope.json"]
+    )
+    out2 = capsys.readouterr()
     assert rc2 == 1
-    assert captured.err.strip() != ""
+    assert out2.err.strip() != ""

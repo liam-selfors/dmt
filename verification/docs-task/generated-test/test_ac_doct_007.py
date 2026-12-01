@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:062ca009904e437a414a827d0fa4955cfff503f3b6b3cad29cf26298ed83bdac
+# hotdocs-criterion: sha256:42fa796e720573032e484ded129380371ba21bf0fc42f9b2382b60131096bcc0
 import sys
 from pathlib import Path
 
@@ -11,8 +11,8 @@ def _write(path, text):
     path.write_text(text, encoding="utf-8")
 
 
-def _make_project(base):
-    project_dir = base / "shop"
+def _make_project(project_dir):
+    project_dir = Path(project_dir)
     project_dir.mkdir(parents=True, exist_ok=True)
     _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
     db_path = str(project_dir / "dev.duckdb")
@@ -50,57 +50,62 @@ def _make_project(base):
         "    foreign_keys:\n"
         "      - name: fk_orders_customer\n"
         "        columns: [customer_id]\n"
-        "        references: " + repr("ref('customer')").replace("\\'", "'") + "\n",
+        "        references: " + repr("ref('customer')") + "\n",
     )
     return project_dir
 
 
-def test_erd_export_reuses_loaded_module_and_loads_package_from_repo_root(
-    tmp_path, capsys, monkeypatch
-):
-    project_dir = _make_project(tmp_path / "proj")
+def _write_fake_package(repo_root):
+    pkg = Path(repo_root) / "gen" / "erd-exporters" / "erd_exporters"
+    _write(pkg / "__init__.py", "from .impl import export\n")
+    impl_src = "\n".join([
+        "def export(graph, fmt, **kw):",
+        "    return " + repr("PKG ") + " + str(len(graph[" + repr("nodes") + "])) + " + repr("\n"),
+        "",
+    ])
+    _write(pkg / "impl.py", impl_src)
+
+
+def test_ac_doct_007_erd_exporters_shared_and_package_loaded(tmp_path, capsys, monkeypatch):
+    project_dir = _make_project(tmp_path / "shop")
     argv = [
-        "erd",
-        "export",
-        "--project-dir",
-        str(project_dir),
-        "--profiles-dir",
-        str(project_dir),
-        "--format",
-        "mermaid",
+        "erd", "export",
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
+        "--format", "mermaid",
     ]
 
-    rc = docs_task.main(list(argv))
-    first = capsys.readouterr()
-    assert rc == 0, first.out + first.err
+    # Already run once.
+    rc0 = docs_task.main(list(argv))
+    capsys.readouterr()
+    assert rc0 == 0
 
-    loaded = sys.modules.get("erd_exporters")
-    assert loaded is not None
+    assert "erd_exporters" in sys.modules
+    loaded = sys.modules["erd_exporters"]
 
     def patched_export(graph, fmt, **kw):
         return "PATCHED\n"
 
     monkeypatch.setattr(loaded, "export", patched_export)
 
-    rc = docs_task.main(list(argv))
-    second = capsys.readouterr()
-    assert rc == 0, second.out + second.err
-    assert "PATCHED" in second.out.splitlines()
+    rc1 = docs_task.main(list(argv))
+    out1 = capsys.readouterr().out
+    assert rc1 == 0
+    assert "PATCHED" in [line.strip() for line in out1.splitlines()], out1
 
-    fake_root = tmp_path / "fake_repo"
-    pkg_dir = fake_root / "gen" / "erd-exporters" / "erd_exporters"
-    _write(pkg_dir / "__init__.py", "from .impl import export\n")
-    _write(
-        pkg_dir / "impl.py",
-        "def export(graph, fmt, **kw):\n"
-        "    return " + repr("PKG %d\n") + " % len(graph[" + repr("nodes") + "])\n",
-    )
+    # Second scenario: erd_exporters removed from sys.modules, package-shaped fake under repo_root.
+    repo_root = tmp_path / "repo"
+    _write_fake_package(repo_root)
 
+    before_sub = {k for k in sys.modules if k.startswith("erd_exporters.")}
     monkeypatch.delitem(sys.modules, "erd_exporters")
     try:
-        rc = docs_task.main(list(argv), repo_root=str(fake_root))
-        third = capsys.readouterr()
+        rc2 = docs_task.main(list(argv), repo_root=str(repo_root))
+        out2 = capsys.readouterr().out
     finally:
-        sys.modules.pop("erd_exporters.impl", None)
-    assert rc == 0, third.out + third.err
-    assert "PKG 2" in third.out.splitlines()
+        for k in [k for k in sys.modules if k.startswith("erd_exporters.")]:
+            if k not in before_sub:
+                del sys.modules[k]
+
+    assert rc2 == 0
+    assert "PKG 2" in [line.strip() for line in out2.splitlines()], out2

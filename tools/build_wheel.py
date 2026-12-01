@@ -40,8 +40,10 @@ def build(out: Path) -> Path:
         pyproject = pyproject.replace('dmt = "dmt_entry:main"', 'dmt = "dmt.dmt_entry:main"')
         head, _, _ = pyproject.partition("[tool.setuptools]")
         head += (
-            "[tool.setuptools]\npackages = [\"dmt\"]\ninclude-package-data = true\n\n"
-            "[tool.setuptools.package-data]\ndmt = [\"gen/**/*\"]\n"
+            # gen/ directories whose names are identifiers are namespace packages;
+            # the rest (hyphenated component dirs) ship as dmt's package data.
+            "[tool.setuptools.packages.find]\nwhere = [\".\"]\ninclude = [\"dmt\", \"dmt.*\"]\nnamespaces = true\n\n"
+            "[tool.setuptools.package-data]\n\"*\" = [\"*\"]\ndmt = [\"gen/**/*\"]\n"
         )
         (root / "pyproject.toml").write_text(head)
         out.mkdir(parents=True, exist_ok=True)

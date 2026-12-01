@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:f274366e71eaec1917fdb36fba2bf1f7c0bdfad3f72cfdacba63bd36ccdefb54
+# hotdocs-criterion: sha256:405f3da239a9db5180d06a5805891dedb64dafb226760b08d223a8ff0276da79
 import json
 import os
 
@@ -9,23 +9,14 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\nprofile: shop\n"
-
-
-def _profiles(db_path):
-    return (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n"
-        "      threads: 1\n"
-    )
-
-
-def _models(score_type, amount_type, seq_type):
+def _models_yaml(with_note):
+    note = ""
+    if with_note:
+        note = (
+            "      - name: note\n"
+            "        type: string\n"
+            "        nullable: true\n"
+        )
     return (
         "version: 1\n"
         "entities:\n"
@@ -34,66 +25,90 @@ def _models(score_type, amount_type, seq_type):
         "      - name: customer_id\n"
         "        type: bigint\n"
         "        primary_key: true\n"
-        "      - name: score\n"
-        "        type: " + score_type + "\n"
-        "  - name: orders\n"
+        + note
+        + "  - name: orders\n"
         "    columns:\n"
         "      - name: order_id\n"
         "        type: bigint\n"
         "        primary_key: true\n"
         "      - name: customer_id\n"
         "        type: bigint\n"
-        "        references: ref('customer')\n"
-        "      - name: amount\n"
-        "        type: " + amount_type + "\n"
-        "  - name: audit_log\n"
+        "        references: " + "ref('customer')" + "\n"
+        + note
+        + "  - name: audit_log\n"
         "    columns:\n"
         "      - name: audit_id\n"
         "        type: bigint\n"
         "        primary_key: true\n"
-        "      - name: seq\n"
-        "        type: " + seq_type + "\n"
+        + note
     )
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def _write_project(project_dir):
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: shop\nconfig-version: 1\n")
+    db_path = os.path.join(project_dir, "dev.duckdb")
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write(
+            "shop:\n"
+            "  target: dev\n"
+            "  outputs:\n"
+            "    dev:\n"
+            "      type: duckdb\n"
+            "      path: " + repr(db_path) + "\n"
+            "      schema: main\n"
+        )
+    with open(os.path.join(project_dir, "models", "shop.yml"), "w") as f:
+        f.write(_models_yaml(False))
 
 
-def test_plan_select_concerns_only_selected_entity(tmp_path):
-    project_dir = str(tmp_path / "proj")
+def test_ac_dtask_009_plan_select_limits_steps_to_selected_entity(tmp_path, monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    project_dir = str(tmp_path / "shop")
     os.makedirs(project_dir)
-    db_path = str(tmp_path / "dev.duckdb")
-    _write(os.path.join(project_dir, "dmt_project.yml"), PROJECT_YML)
-    _write(os.path.join(project_dir, "profiles.yml"), _profiles(db_path))
-    model_path = os.path.join(project_dir, "models", "shop.yml")
-    _write(model_path, _models("integer", "integer", "integer"))
+    _write_project(project_dir)
+    monkeypatch.chdir(project_dir)
 
-    common = ["--project-dir", project_dir, "--profiles-dir", project_dir]
-
-    rc = deploy_task.main(["apply"] + common)
+    rc = deploy_task.main(
+        ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir]
+    )
     assert rc == 0
 
-    # change a column of each entity (widen integer -> bigint)
-    _write(model_path, _models("bigint", "bigint", "bigint"))
+    with open(os.path.join(project_dir, "models", "shop.yml"), "w") as f:
+        f.write(_models_yaml(True))
 
-    rc = deploy_task.main(["plan"] + common + ["-s", "audit_log"])
+    rc = deploy_task.main(
+        [
+            "plan",
+            "--project-dir",
+            project_dir,
+            "--profiles-dir",
+            project_dir,
+            "-s",
+            "audit_log",
+        ]
+    )
     assert rc == 0
 
     plan_path = os.path.join(project_dir, "target", "plan.json")
     assert os.path.isfile(plan_path)
-    with open(plan_path, encoding="utf-8") as fh:
-        plan = json.load(fh)
+    with open(plan_path) as f:
+        plan = json.load(f)
 
     steps = field(plan, "steps")
-    relevant = [s for s in steps if field(s, "phase") != "create_schema"]
-    assert relevant, "expected at least one step for audit_log"
-    for step in relevant:
-        assert field(step, "unique_id") == "entity.shop.audit_log", step
-        rk = field(step, "relation_key")
-        assert rk is None or str(rk).lower().endswith("audit_log"), step
-    for step in steps:
-        uid = field(step, "unique_id")
-        assert uid not in ("entity.shop.customer", "entity.shop.orders"), step
+    assert len(steps) >= 1
+
+    non_schema = [s for s in steps if field(s, "phase") != "create_schema"]
+    assert non_schema, "expected steps beyond create_schema"
+    for s in non_schema:
+        assert field(s, "unique_id") == "entity.shop.audit_log", s
+
+    adds_note = [
+        s
+        for s in non_schema
+        if "ADD COLUMN" in (field(s, "sql") or "").upper()
+        and "NOTE" in (field(s, "sql") or "").upper()
+    ]
+    assert adds_note, non_schema

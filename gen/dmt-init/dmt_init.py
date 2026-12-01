@@ -1,10 +1,22 @@
-"""dmt init: scaffold a new dmt project directory."""
+"""dmt init: scaffold a new dmt project (standard library only)."""
 
+import argparse
 import os
 import re
 import sys
 
-USAGE = "usage: dmt init NAME [--adapter TYPE] [--dir DIR]"
+ADAPTER_TYPES = (
+    "snowflake",
+    "bigquery",
+    "redshift",
+    "databricks",
+    "sqlserver",
+    "synapse",
+    "fabric",
+    "postgres",
+    "oracle",
+    "duckdb",
+)
 
 ADAPTER_KEYS = {
     "postgres": ["host", "port", "user", "password", "dbname", "sslmode"],
@@ -16,14 +28,13 @@ ADAPTER_KEYS = {
     "synapse": ["server", "port", "database", "user", "password", "driver"],
     "fabric": ["server", "port", "database", "user", "password", "driver"],
     "oracle": ["user", "password", "dsn"],
-    "duckdb": [],
 }
 
 SECRET_KEYS = ("password", "token", "client_secret", "private_key_passphrase")
 
-NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
-EXAMPLE_YML = """version: 1
+EXAMPLE_MODEL = """version: 1
 entities:
   - name: customer
     description: A customer who places orders.
@@ -91,96 +102,99 @@ def _profiles_yml(name, adapter):
 
 
 def _readme(name):
-    commands = [
-        "dmt debug",
-        "dmt compile",
-        "dmt plan",
-        "dmt apply",
-        "dmt test",
-        "dmt docs generate",
-    ]
-    body = ["# %s" % name, "", "A dmt project.", "", "## Commands", "", "```"]
-    body.extend(commands)
-    body.append("```")
-    return "\n".join(body) + "\n"
+    return (
+        "# %s\n"
+        "\n"
+        "A dmt project.\n"
+        "\n"
+        "```\n"
+        "dmt debug\n"
+        "dmt compile\n"
+        "dmt plan\n"
+        "dmt apply\n"
+        "dmt test\n"
+        "dmt docs generate\n"
+        "```\n"
+    ) % name
 
 
 def _files(name, adapter):
     return {
+        "dmt_project.yml": _project_yml(name),
+        "models/example.yml": EXAMPLE_MODEL,
+        "profiles.yml": _profiles_yml(name, adapter),
         ".gitignore": GITIGNORE,
         "README.md": _readme(name),
-        "dmt_project.yml": _project_yml(name),
-        "models/example.yml": EXAMPLE_YML,
-        "profiles.yml": _profiles_yml(name, adapter),
     }
 
 
 def scaffold(name, directory, adapter="duckdb"):
     os.makedirs(directory, exist_ok=True)
     created = []
-    for rel, content in sorted(_files(name, adapter).items()):
-        path = os.path.join(directory, *rel.split("/"))
-        if os.path.exists(path):
+    for rel, content in _files(name, adapter).items():
+        full = os.path.join(directory, *rel.split("/"))
+        if os.path.exists(full):
             continue
-        parent = os.path.dirname(path)
-        os.makedirs(parent, exist_ok=True)
-        with open(path, "x", encoding="utf-8", newline="\n") as fh:
+        parent = os.path.dirname(full)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(full, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(content)
         created.append(rel)
     return sorted(created)
 
 
-def _usage_error():
-    print(USAGE, file=sys.stderr)
-    return 3
+class _UsageError(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise _UsageError(message)
+
+
+def _build_parser():
+    parser = _Parser(prog="dmt init", allow_abbrev=False)
+    parser.add_argument("name", metavar="NAME", help="Name of the new project")
+    parser.add_argument(
+        "--adapter",
+        metavar="TYPE",
+        default="duckdb",
+        help="Warehouse adapter of the dev target (default: duckdb)",
+    )
+    parser.add_argument(
+        "--dir",
+        metavar="DIR",
+        default=None,
+        help="Directory to create (default: ./NAME)",
+    )
+    return parser
 
 
 def main(argv, *, repo_root=None):
-    args = list(argv[1:])
-    name = None
-    values = {"--adapter": "duckdb", "--dir": None}
-    i = 0
-    while i < len(args):
-        token = args[i]
-        if token.startswith("-"):
-            if "=" in token:
-                flag, value = token.split("=", 1)
-            else:
-                flag, value = token, None
-            if flag not in values:
-                return _usage_error()
-            if value is None:
-                if i + 1 >= len(args) or args[i + 1].startswith("-"):
-                    return _usage_error()
-                value = args[i + 1]
-                i += 1
-            if value == "":
-                return _usage_error()
-            values[flag] = value
-        else:
-            if name is not None:
-                return _usage_error()
-            name = token
-        i += 1
-
-    if name is None or not NAME_RE.match(name):
-        return _usage_error()
-    adapter = values["--adapter"]
-    if adapter not in ADAPTER_KEYS:
-        return _usage_error()
-    directory = values["--dir"]
-    if directory is None:
-        directory = os.path.join(".", name)
-
-    created = scaffold(name, directory, adapter)
-    for rel in sorted(_files(name, adapter)):
+    parser = _build_parser()
+    try:
+        args = parser.parse_args(list(argv[1:]))
+    except _UsageError:
+        parser.print_usage(sys.stderr)
+        return 3
+    except SystemExit:
+        return 0
+    if not _NAME_RE.match(args.name) or args.adapter not in ADAPTER_TYPES:
+        parser.print_usage(sys.stderr)
+        return 3
+    name = args.name
+    directory = args.dir if args.dir is not None else os.path.join(".", name)
+    all_files = sorted(_files(name, args.adapter))
+    created = scaffold(name, directory, args.adapter)
+    for rel in all_files:
         if rel in created:
             print("Created %s" % rel)
         else:
             print("Skipped %s (exists)" % rel)
     print("")
     print("Next steps:")
-    print("  cd %s" % directory)
-    print("  dmt debug")
-    print("  dmt plan")
+    print("cd %s" % directory)
+    print("dmt debug")
+    print("dmt plan")
     return 0

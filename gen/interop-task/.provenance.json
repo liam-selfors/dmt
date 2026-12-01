@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:eeaf686d291a68b3a5e7727e7e173b4c7b0f9a394b70b825b4360e737e9ac004",
+  "spec_bundle_hash": "sha256:f19a9bf0ff00d720aa925a19757df4346f2864db30d9745528e4750d69d733d3",
   "spec_bundle_parts": {
-    "spec": "sha256:d4daa83fbd69acee5f44a0c765af72cb7480f106e21814e5a8ac62dedc58a687",
-    "dependency_code": "sha256:9f4cb128c8c44a957ac1114cf6b01a5fe0dab94b1a577b52ca61d31c4c906295"
+    "spec": "sha256:23224a2ce60a35966e9e2077ba1c0a624ab8b454f6daf294b88cfaeb9d102dd8",
+    "dependency_code": "sha256:30cea4b5ead6afa21ec3415a5fd7b5409dbb290162345553e2f24dca8f50648c"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 9,
+  "attempts": 10,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T19:15:15Z",
-  "verification_run_id": "interop-task-attempt-9",
+  "generated_at": "2026-12-01T02:28:21Z",
+  "verification_run_id": "interop-task-attempt-10",
   "verification_report": {
     "component_id": "comp-interop-task",
     "criteria": [
@@ -45,61 +45,133 @@
         "id": "AC-ITASK-001",
         "covers": "R-ITASK-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ITASK-002",
         "covers": "R-ITASK-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ITASK-003",
         "covers": "R-ITASK-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ITASK-004",
         "covers": "R-ITASK-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ITASK-005",
         "covers": "R-ITASK-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ITASK-006",
         "covers": "R-ITASK-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ITASK-007",
         "covers": "R-ITASK-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ITASK-008",
         "covers": "R-ITASK-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ITASK-009",
         "covers": "R-ITASK-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ITASK-010",
         "covers": "R-ITASK-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-ITASK-011",
+        "covers": "R-ITASK-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -107,10 +179,11 @@
       "R-ITASK-002": "pass",
       "R-ITASK-003": "pass",
       "R-ITASK-004": "pass",
-      "R-ITASK-005": "pass"
+      "R-ITASK-005": "pass",
+      "R-ITASK-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8909090909090909,
+    "mutation_score": 0.9318181818181818,
     "mutation_error": null,
     "assets": [
       {

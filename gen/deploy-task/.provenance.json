@@ -1,14 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:dcdf996ddbb2643c6491b08d8fa6fff506921d3f148ed02d9618d9468b30f01f",
+  "spec_bundle_hash": "sha256:204699f03c3e0c13832e004699af3fdcdfb13e0fe511d88326a480efc672db64",
   "spec_bundle_parts": {
-    "spec": "sha256:6e20f064a0f65949e1a59d8dc7eecb25e13204eafc5f200ed652137f80f5fa05",
-    "dependency_code": "sha256:ee741c83fcb6f938cf7b1b02c3314557296415811b1fb98dea245617397d5dbf"
+    "spec": "sha256:14e1459789fd04d7f30b43333ad0ba2b25cb6742e44344655215afe04b02a864",
+    "dependency_code": "sha256:bdbbdf7348c3430f32e62964632b71563454a3e743b2f2570806c1243cdc180a"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-DTASK-001"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -17,24 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 16,
+  "attempts": 20,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-DTASK-001"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-DTASK-001"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -50,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T19:01:18Z",
-  "verification_run_id": "deploy-task-attempt-16",
+  "generated_at": "2026-12-01T02:11:44Z",
+  "verification_run_id": "deploy-task-attempt-20",
   "verification_report": {
     "component_id": "comp-deploy-task",
     "criteria": [
@@ -107,7 +93,13 @@
         "id": "AC-DTASK-009",
         "covers": "R-DTASK-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DTASK-010",
@@ -150,6 +142,12 @@
         "covers": "R-DTASK-001",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-017",
+        "covers": "R-DTASK-009",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -160,10 +158,11 @@
       "R-DTASK-005": "pass",
       "R-DTASK-006": "pass",
       "R-DTASK-007": "pass",
-      "R-DTASK-008": "pass"
+      "R-DTASK-008": "pass",
+      "R-DTASK-009": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8421052631578947,
+    "mutation_score": 0.8888888888888888,
     "mutation_error": null,
     "assets": [
       {

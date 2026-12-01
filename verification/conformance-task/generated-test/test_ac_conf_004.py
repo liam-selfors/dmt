@@ -1,5 +1,5 @@
-# hotdocs-criterion: sha256:caab3fbc1b27f715b9b668eeb86fc551fc37d0718178bcbc0903b1df35ce6271
-import os
+# hotdocs-criterion: sha256:1a747e1627bbf1d59f58dfd0012f3b388493411f8b58b290a085201a68f9a1fc
+import json
 import re
 
 import pytest
@@ -7,57 +7,55 @@ import pytest
 import conformance_task
 
 
-def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+PROJECT_NAME = "conf_proj"
 
 
-def _make_project(tmp_path):
-    project_dir = tmp_path / "proj"
+def make_project(tmp_path):
+    project_dir = tmp_path / "project"
     project_dir.mkdir()
-    (project_dir / "models").mkdir()
-    db_path = str(project_dir / "dev.duckdb")
-    _write(
-        str(project_dir / "dmt_project.yml"),
-        "name: conf\n" + "config-version: 1\n" + "profile: conf\n",
+    db_path = tmp_path / "conformance.duckdb"
+    (project_dir / "dmt_project.yml").write_text(
+        "name: " + PROJECT_NAME + "\n"
+        + "config-version: 1\n"
+        + "profile: " + PROJECT_NAME + "\n"
     )
-    _write(
-        str(project_dir / "profiles.yml"),
-        "conf:\n"
+    (project_dir / "profiles.yml").write_text(
+        PROJECT_NAME + ":\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n",
+        + "      path: " + json.dumps(str(db_path)) + "\n"
+        + "      schema: main\n"
     )
-    return str(project_dir), db_path
+    return project_dir, db_path
 
 
-def test_keep_prints_kept_schema_and_schema_still_holds_cf_customer(tmp_path, capsys):
+def test_ac_conf_004_keep_prints_and_keeps_schema(tmp_path, capsys, monkeypatch):
     duckdb = pytest.importorskip("duckdb")
-    project_dir, db_path = _make_project(tmp_path)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+
+    project_dir, db_path = make_project(tmp_path)
 
     conformance_task.main(
         [
             "conformance",
             "--project-dir",
-            project_dir,
+            str(project_dir),
             "--profiles-dir",
-            project_dir,
+            str(project_dir),
             "--keep",
         ]
     )
-    captured = capsys.readouterr()
-    output = captured.out + captured.err
+    out = capsys.readouterr().out
 
-    assert "kept schema dmt_conformance_" in captured.out
-    match = re.search(r"kept schema (dmt_conformance_[A-Za-z0-9_]*)", captured.out)
-    assert match is not None, output
+    assert "kept schema dmt_conformance_" in out
+    match = re.search(r"kept schema (dmt_conformance_[A-Za-z0-9_]*)", out)
+    assert match is not None
     schema = match.group(1)
 
-    assert os.path.exists(db_path)
-    con = duckdb.connect(database=db_path, read_only=True)
+    con = duckdb.connect(database=str(db_path), read_only=True)
     try:
         rows = con.execute(
             "SELECT table_name FROM information_schema.tables "
@@ -66,4 +64,5 @@ def test_keep_prints_kept_schema_and_schema_still_holds_cf_customer(tmp_path, ca
         ).fetchall()
     finally:
         con.close()
-    assert len(rows) == 1, output
+
+    assert len(rows) == 1, "schema " + schema + " no longer holds cf_customer"

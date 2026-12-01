@@ -1,12 +1,8 @@
-# hotdocs-criterion: sha256:a24721886724ff67bcbabb4aa47897a9377eed95e0077b4198407befef8125eb
+# hotdocs-criterion: sha256:39d97435f0f8e3782f3df7dc1d3f706bf808908b9cad775970ef32c9652c5256
 import re
 from pathlib import Path
 
 import docs_task
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 PROJECT_YML = "name: shop\nconfig-version: 1\n"
@@ -17,8 +13,8 @@ PROFILES_YML = (
     "  outputs:\n"
     "    dev:\n"
     "      type: duckdb\n"
-    "      path: ':memory:'\n"
     "      schema: main\n"
+    "      path: ':memory:'\n"
 )
 
 MODEL_YML = (
@@ -36,7 +32,6 @@ MODEL_YML = (
     "        primary_key: true\n"
     "      - name: customer_id\n"
     "        type: integer\n"
-    "        nullable: false\n"
     "        references: \"ref('customer')\"\n"
     "  - name: line\n"
     "    columns:\n"
@@ -45,71 +40,66 @@ MODEL_YML = (
     "        primary_key: true\n"
     "      - name: order_id\n"
     "        type: integer\n"
-    "        nullable: false\n"
     "        references: \"ref('orders')\"\n"
 )
 
-BLOCK_RE = re.compile(r"^\s+([A-Za-z_][A-Za-z0-9_$]*) \{\s*$")
-REL_RE = re.compile(r"^\s+\S+ \S*--\S* \S+ : \".*\"\s*$")
+ENTITY_RE = re.compile(r"^  \S+ \{\s*$")
+REL_RE = re.compile(r"^  \S+ \S*--\S* \S+ : \".*\"\s*$")
 
 
-def _make_project(tmp_path):
-    project = tmp_path / "project"
+def make_project(root):
+    project = root / "proj"
     (project / "models").mkdir(parents=True)
     (project / "dmt_project.yml").write_text(PROJECT_YML)
+    (project / "profiles.yml").write_text(PROFILES_YML)
     (project / "models" / "shop.yml").write_text(MODEL_YML)
-    profiles = tmp_path / "profiles"
-    profiles.mkdir()
-    (profiles / "profiles.yml").write_text(PROFILES_YML)
-    return project, profiles
+    return project
 
 
-def _blocks(text):
-    names = []
-    for line in text.splitlines():
-        m = BLOCK_RE.match(line)
-        if m:
-            names.append(m.group(1))
-    return names
+def entity_blocks(text):
+    return [ln for ln in text.splitlines() if ENTITY_RE.match(ln)]
 
 
-def _rels(text):
-    return [line for line in text.splitlines() if REL_RE.match(line)]
+def relationship_lines(text):
+    return [ln for ln in text.splitlines() if REL_RE.match(ln)]
 
 
-def test_ac_doct_004_erd_export_mermaid_full_and_selected(tmp_path, capsys, monkeypatch):
-    project, profiles = _make_project(tmp_path)
+def test_ac_doct_004_erd_export_mermaid_all_and_selected(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    project = make_project(tmp_path)
     monkeypatch.chdir(project)
+    d = str(project)
 
-    rc = docs_task.main([
-        "erd", "export",
-        "--project-dir", str(project),
-        "--profiles-dir", str(profiles),
-        "--format", "mermaid",
-    ])
-    out = capsys.readouterr().out
-    assert rc == 0, out
+    rc = docs_task.main(["erd", "export", "--project-dir", d, "--format", "mermaid"])
+    captured = capsys.readouterr()
+    assert rc == 0, captured.err
+    out = captured.out
     assert "erDiagram" in out
-    names = _blocks(out)
-    assert sorted(names) == ["customer", "line", "orders"], out
-    rels = _rels(out)
+    lines = out.splitlines()
+    first = next(ln for ln in lines if ln.strip())
+    assert first.strip() == "erDiagram"
+    blocks = entity_blocks(out)
+    assert len(blocks) == 3, out
+    names = sorted(b.strip()[:-1].strip() for b in blocks)
+    assert names == ["customer", "line", "orders"]
+    rels = relationship_lines(out)
     assert len(rels) == 2, out
 
-    rc2 = docs_task.main([
-        "erd", "export",
-        "--project-dir", str(project),
-        "--profiles-dir", str(profiles),
-        "--format", "mermaid",
-        "-s", "orders",
-        "--out", "o.mmd",
-    ])
-    out2 = capsys.readouterr().out
-    assert rc2 == 0, out2
-    assert "Wrote" in out2
+    rc2 = docs_task.main(
+        ["erd", "export", "--project-dir", d, "--format", "mermaid",
+         "-s", "orders", "--out", "o.mmd"]
+    )
+    captured2 = capsys.readouterr()
+    assert rc2 == 0, captured2.err
+    assert "Wrote" in captured2.out
 
-    written = project / "o.mmd"
-    assert written.is_file()
-    text = written.read_text()
+    out_path = Path("o.mmd")
+    assert out_path.is_file()
+    text = out_path.read_text()
     assert "erDiagram" in text
-    assert _blocks(text) == ["orders"], text
-    assert _rels(text) == [], text
+    blocks2 = entity_blocks(text)
+    assert len(blocks2) == 1, text
+    assert blocks2[0].strip()[:-1].strip() == "orders"
+    assert relationship_lines(text) == [], text
+    assert "erDiagram" not in captured2.out

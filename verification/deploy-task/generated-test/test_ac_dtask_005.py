@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:6cc3ff2b216907bac875e919da06cf64300f482e9a038a19de3fbe04e8f92764
+# hotdocs-criterion: sha256:744066c262fc5d7fabe8811a63f5de8ecd77701ba6c56bb464779cdbab9a4785
 import os
 
 import pytest
@@ -10,7 +10,10 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
+def _write(path, text):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
 
 MODEL_WITH_EMAIL = (
     "version: 1\n"
@@ -21,7 +24,7 @@ MODEL_WITH_EMAIL = (
     "        type: bigint\n"
     "        primary_key: true\n"
     "      - name: email\n"
-    "        type: string(256)\n"
+    "        type: string(200)\n"
 )
 
 MODEL_WITHOUT_EMAIL = (
@@ -35,27 +38,8 @@ MODEL_WITHOUT_EMAIL = (
 )
 
 
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def profiles_yml(db_path):
-    return (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n"
-    )
-
-
-def email_column_exists(db_path):
-    duckdb = pytest.importorskip("duckdb")
-    con = duckdb.connect(database=db_path)
+def _email_column_exists(duckdb, db_path):
+    con = duckdb.connect(db_path)
     try:
         rows = con.execute(
             "SELECT column_name FROM information_schema.columns "
@@ -66,36 +50,76 @@ def email_column_exists(db_path):
     return len(rows) > 0
 
 
-def test_destructive_column_drop_refused_then_allowed(tmp_path, capsys):
-    pytest.importorskip("duckdb")
-    project = tmp_path / "project"
+def _customer_exists(duckdb, db_path):
+    con = duckdb.connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE lower(table_name) = 'customer'"
+        ).fetchall()
+    finally:
+        con.close()
+    return len(rows) > 0
+
+
+def test_ac_dtask_005_destructive_apply_refused_then_allowed(tmp_path, monkeypatch, capsys):
+    duckdb = pytest.importorskip("duckdb")
+
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    project = tmp_path / "proj"
     project.mkdir()
-    db_path = str(tmp_path / "dev.duckdb")
-    write(str(project / "dmt_project.yml"), PROJECT_YML)
-    write(str(project / "profiles.yml"), profiles_yml(db_path))
-    model_path = str(project / "models" / "customer.yml")
-    write(model_path, MODEL_WITH_EMAIL)
+    models = project / "models"
+    models.mkdir()
+    db_path = str(project / "dev.duckdb")
 
-    common = ["--project-dir", str(project), "--profiles-dir", str(project)]
+    _write(
+        str(project / "dmt_project.yml"),
+        "name: shop\n" "config-version: 1\n" "profile: shop\n",
+    )
+    _write(
+        str(project / "profiles.yml"),
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      schema: main\n"
+        "      path: " + repr(db_path) + "\n",
+    )
+    model_file = str(models / "customer.yml")
+    _write(model_file, MODEL_WITH_EMAIL)
 
-    # Given: the project has been applied
-    rc0 = deploy_task.main(["apply"] + common)
+    project_dir = str(project)
+    base_argv = ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir]
+
+    # Given: the project has been applied.
+    rc0 = deploy_task.main(list(base_argv))
     out0 = capsys.readouterr()
-    assert rc0 == 0, out0.out + out0.err
-    assert email_column_exists(db_path)
+    assert rc0 == 0, "initial apply failed: stdout=" + out0.out + " stderr=" + out0.err
+    assert _customer_exists(duckdb, db_path)
+    assert _email_column_exists(duckdb, db_path)
 
-    # The column customer.email is deleted from its model file
-    write(model_path, MODEL_WITHOUT_EMAIL)
+    # ... after the column customer.email is deleted from its model file.
+    _write(model_file, MODEL_WITHOUT_EMAIL)
 
-    # When: apply without --allow-destructive
-    rc1 = deploy_task.main(["apply"] + common)
+    # When: apply without --allow-destructive.
+    rc1 = deploy_task.main(list(base_argv))
     out1 = capsys.readouterr()
-    assert rc1 == 2, out1.out + out1.err
-    assert "email" in out1.err.lower(), out1.err
-    assert email_column_exists(db_path)
 
-    # Then: apply with --allow-destructive
-    rc2 = deploy_task.main(["apply"] + common + ["--allow-destructive"])
+    # Then: returns 2, stderr names the destructive step, column still exists.
+    assert rc1 == 2, "stdout=" + out1.out + " stderr=" + out1.err
+    assert "email" in out1.err.lower(), "stderr does not name the destructive step: " + out1.err
+    assert _email_column_exists(duckdb, db_path)
+
+    # When: apply with --allow-destructive.
+    rc2 = deploy_task.main(list(base_argv) + ["--allow-destructive"])
     out2 = capsys.readouterr()
-    assert rc2 == 0, out2.out + out2.err
-    assert not email_column_exists(db_path)
+
+    # Then: returns 0 and the column is gone.
+    assert rc2 == 0, "stdout=" + out2.out + " stderr=" + out2.err
+    assert not _email_column_exists(duckdb, db_path)
+    assert _customer_exists(duckdb, db_path)
+    assert os.path.isfile(os.path.join(project_dir, "target", "run_results.json"))

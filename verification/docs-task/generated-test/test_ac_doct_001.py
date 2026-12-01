@@ -1,47 +1,31 @@
-# hotdocs-criterion: sha256:e2af9e89c6d6dcf570e7af890b0d1c2f86bd4b2aa7627e4e787c1ad21a2b6e56
-import os
-
+# hotdocs-criterion: sha256:2d85eb38cf261659f2a0fb76dfc5566b5eb588a6dd2e96a0a4320914965af135
 import pytest
 
 import docs_task
 
 
-def _make_project(tmp_path):
-    project = tmp_path / "shop"
+def _make_project(root):
+    project = root / "shop"
     project.mkdir()
-    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    db_path = str(tmp_path / "dev.duckdb")
-    profiles = (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      schema: main\n"
-        "      path: " + repr(db_path) + "\n"
+    (project / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    (project / "profiles.yml").write_text(profiles)
-    home = tmp_path / "home"
-    for sub in (".dmt", ".dbt"):
-        d = home / sub
-        d.mkdir(parents=True)
-        (d / "profiles.yml").write_text(profiles)
-    return project, home
+    (project / "profiles.yml").write_text(
+        "shop:\n"
+        + "  target: " + repr("dev") + "\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: " + repr("duckdb") + "\n"
+        + "      path: " + repr("dev.duckdb") + "\n"
+        + "      schema: " + repr("main") + "\n",
+        encoding="utf-8",
+    )
+    return str(project)
 
 
-def test_ac_doct_001_usage_and_config_errors_return_3(tmp_path, monkeypatch, capsys):
-    project, home = _make_project(tmp_path)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.chdir(str(project))
-    d = str(project)
-
-    # First case: unknown target; stderr mentions it.
-    rc = docs_task.main(["docs", "generate", "--project-dir", d, "--target", "nope"])
-    captured = capsys.readouterr()
-    assert rc == 3
-    assert "nope" in captured.err
-
-    cases = [
+def _cases(d):
+    return [
+        ["docs", "generate", "--project-dir", d, "--target", "nope"],
         [],
         ["erd"],
         ["docs"],
@@ -55,7 +39,26 @@ def test_ac_doct_001_usage_and_config_errors_return_3(tmp_path, monkeypatch, cap
         ["erd", "export", "--project-dir", d, "--form", "dot"],
         ["erd", "export", "--project-dir", d, "--format"],
     ]
-    for argv in cases:
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    work = tmp_path / "cwd"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    return _make_project(tmp_path)
+
+
+@pytest.mark.parametrize("index", list(range(13)))
+def test_ac_doct_001_usage_and_config_errors_return_3(env, capsys, index):
+    argv = _cases(env)[index]
+    try:
         rc = docs_task.main(list(argv))
-        capsys.readouterr()
-        assert rc == 3, "argv " + repr(argv) + " returned " + repr(rc)
+    except SystemExit as exc:  # no exception may escape main
+        pytest.fail("SystemExit escaped main for " + repr(argv) + ": " + repr(exc.code))
+    captured = capsys.readouterr()
+    assert rc == 3, "argv " + repr(argv) + " returned " + repr(rc) + "; stderr: " + captured.err
+    if index == 0:
+        assert "nope" in captured.err

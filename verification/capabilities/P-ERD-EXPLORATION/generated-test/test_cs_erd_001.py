@@ -1,97 +1,127 @@
-# hotdocs-criterion: sha256:08fd4b04cc152a0527edf8f2a8f405f830b14ec9b76919916b3516f5c3b2eddf
-"""CS-ERD-001: dmt docs generate writes target/docs/index.html whose embedded
-graph data has 3 nodes, 2 edges and a position for every node."""
-
-import html
+# hotdocs-criterion: sha256:3748d8805fe298c463a7ba4d9dd7a4bec3a9d1ebe3e719345174e5ab21f36918
+import importlib.util
 import json
 import re
+import sys
+from pathlib import Path
 
+import dbt_importer
+import docs_server
+import docs_site
 import docs_task
+import erd_exporters
+import erd_graph
+import erd_layout
+import erd_viewer_interact
+import erd_viewer_render
+
+
+def load_module(path, module_name):
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write_project(project_dir):
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+def _gen_dir():
+    return next(
+        p for p in Path(docs_task.__file__).resolve().parents if p.name == "gen"
     )
-    db_path = str((project_dir / "dev.duckdb").resolve())
-    profiles = (
+
+
+def _load_compile_task():
+    if "compile_task" in sys.modules and getattr(
+        sys.modules["compile_task"], "main", None
+    ):
+        return sys.modules["compile_task"]
+    base = _gen_dir() / "compile-task"
+    path = base / "compile_task.py"
+    if not path.is_file():
+        path = base / "compile_task" / "__init__.py"
+    return load_module(str(path), "compile_task")
+
+
+def _write_project(project):
+    project.mkdir(parents=True, exist_ok=True)
+    (project / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    db_path = str(project / "dev.duckdb")
+    (project / "profiles.yml").write_text(
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + json.dumps(db_path) + "\n"
-        + "      schema: main\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + json.dumps(db_path) + "\n"
+        "      schema: main\n",
+        encoding="utf-8",
     )
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
-    models_dir = project_dir / "models"
-    models_dir.mkdir(parents=True, exist_ok=True)
-    model = (
+    models = project / "models"
+    models.mkdir(exist_ok=True)
+    (models / "shop.yml").write_text(
         "version: 1\n"
-        + "entities:\n"
-        + "  - name: customer\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: email\n"
-        + "        type: string(320)\n"
-        + "  - name: product\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: title\n"
-        + "        type: string\n"
-        + "  - name: orders\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        references: \"ref('customer')\"\n"
-        + "      - name: product_id\n"
-        + "        type: bigint\n"
-        + "        references: \"ref('product')\"\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: email\n"
+        "        type: string(320)\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "        references: \"ref('customer')\"\n"
+        "  - name: order_item\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: order_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "        references: \"ref('orders')\"\n"
+        "      - name: amount\n"
+        "        type: \"decimal(12,2)\"\n",
+        encoding="utf-8",
     )
-    (models_dir / "shop.yml").write_text(model, encoding="utf-8")
 
 
-def _embedded_data(index_html):
-    match = re.search(
-        r'<script[^>]*id="dmt-data"[^>]*>(.*?)</script>', index_html, re.DOTALL
+def _common(project):
+    return ["--project-dir", str(project), "--profiles-dir", str(project)]
+
+
+def _embedded_data(html):
+    m = re.search(
+        r'<script[^>]*id="dmt-data"[^>]*>(.*?)</script>', html, re.DOTALL
     )
-    assert match is not None, "index.html has no #dmt-data script"
-    text = match.group(1).strip()
-    try:
-        return json.loads(text)
-    except ValueError:
-        return json.loads(html.unescape(text))
+    assert m is not None, "index.html has no #dmt-data script"
+    return json.loads(m.group(1))
 
 
-def test_cs_erd_001_docs_generate_embeds_graph(tmp_path):
-    project_dir = tmp_path / "proj"
-    _write_project(project_dir)
+def test_cs_erd_001_docs_generate_embeds_graph_with_positions(tmp_path):
+    project = tmp_path / "project"
+    _write_project(project)
 
-    code = docs_task.main(
-        [
-            "docs",
-            "generate",
-            "--project-dir",
-            str(project_dir),
-            "--profiles-dir",
-            str(project_dir),
-        ]
-    )
-    assert code == 0
+    compile_task = _load_compile_task()
+    rc = compile_task.main(["compile"] + _common(project))
+    assert rc == 0, "dmt compile failed"
 
-    index = project_dir / "target" / "docs" / "index.html"
+    rc = docs_task.main(["docs", "generate"] + _common(project))
+    assert rc == 0
+
+    index = project / "target" / "docs" / "index.html"
     assert index.is_file()
 
     data = _embedded_data(index.read_text(encoding="utf-8"))
@@ -103,16 +133,14 @@ def test_cs_erd_001_docs_generate_embeds_graph(tmp_path):
 
     node_ids = {field(n, "id") for n in nodes}
     assert len(node_ids) == 3
-    names = {field(n, "name") for n in nodes}
-    assert names == {"customer", "product", "orders"}
 
     layouts = field(data, "layouts")
-    assert isinstance(layouts, dict) and layouts
+    assert layouts, "no layouts embedded"
     for mode in ("keys", "all", "none"):
-        assert mode in layouts
-        positions = field(layouts[mode], "positions")
-        for node_id in node_ids:
-            assert node_id in positions, (mode, node_id)
-            pos = positions[node_id]
+        layout = field(layouts, mode)
+        positions = field(layout, "positions")
+        for nid in node_ids:
+            assert nid in positions, "no position for " + nid + " in " + mode
+            pos = positions[nid]
             for key in ("x", "y", "w", "h"):
-                assert isinstance(field(pos, key), (int, float))
+                assert isinstance(field(pos, key), int)

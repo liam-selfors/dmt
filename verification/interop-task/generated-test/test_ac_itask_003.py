@@ -1,16 +1,10 @@
-# hotdocs-criterion: sha256:221eda5da42036fec0bdec485686447d50d5b32ab9a29f57f0b1542142133210
-import re
-from pathlib import Path
+# hotdocs-criterion: sha256:9f0bf722e40e120353b81ba0bb83e65c0ad5f28e86698ec5806ac6c626bc08c5
+import os
 
 import interop_task
 
 
-def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-
-
-SCHEMA_SQL = (
+SQL = (
     "CREATE TABLE customer (\n"
     "    customer_id integer NOT NULL,\n"
     "    name varchar(100),\n"
@@ -22,59 +16,69 @@ SCHEMA_SQL = (
     "    customer_id integer NOT NULL,\n"
     "    amount numeric(10, 2),\n"
     "    PRIMARY KEY (order_id),\n"
-    "    CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id)"
-    " REFERENCES customer (customer_id)\n"
+    "    FOREIGN KEY (customer_id) REFERENCES customer (customer_id)\n"
     ");\n"
     "\n"
-    "CREATE VIEW customer_orders AS\n"
-    "    SELECT c.customer_id, o.order_id\n"
-    "    FROM customer c JOIN orders o ON o.customer_id = c.customer_id;\n"
+    "CREATE VIEW v_orders AS SELECT order_id, amount FROM orders;\n"
 )
 
 
-def test_import_ddl_writes_model_files_with_foreign_key(tmp_path, monkeypatch, capsys):
-    project = tmp_path / "shop"
-    project.mkdir()
-    _write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    _write(project / "schema.sql", SCHEMA_SQL)
+def _write_project(project_dir):
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w", encoding="utf-8") as fh:
+        fh.write("name: shop\nconfig-version: 1\n")
+    with open(os.path.join(project_dir, "schema.sql"), "w", encoding="utf-8") as fh:
+        fh.write(SQL)
 
-    monkeypatch.chdir(project)
 
-    rc = interop_task.main(
-        [
-            "import",
-            "ddl",
-            "--project-dir",
-            str(project),
-            "--dialect",
-            "postgres",
-            "--out",
-            "models/ddl",
-            "schema.sql",
-        ]
-    )
+def test_ac_itask_003_import_ddl_writes_model_files_and_warns_for_view(tmp_path, monkeypatch, capsys):
+    project_dir = str(tmp_path / "proj")
+    os.makedirs(project_dir)
+    _write_project(project_dir)
+    monkeypatch.chdir(project_dir)
+
+    rc = interop_task.main([
+        "import", "ddl",
+        "--project-dir", project_dir,
+        "--dialect", "postgres",
+        "--out", "models/ddl",
+        "schema.sql",
+    ])
+
     captured = capsys.readouterr()
     output = captured.out + "\n" + captured.err
 
     assert rc == 0, output
 
     warning_lines = [
-        line for line in output.splitlines() if line.startswith("warning:")
+        line for line in output.splitlines() if line.strip().startswith("warning:")
     ]
-    assert warning_lines, "expected a 'warning:' line for the view, got: " + repr(output)
+    assert warning_lines, "expected a 'warning:' line, got: " + repr(output)
+    view_warnings = [
+        line for line in warning_lines
+        if "v_orders" in line.lower() or "view" in line.lower()
+    ]
+    assert view_warnings, "expected a warning about the view, got: " + repr(warning_lines)
 
-    out_dir = project / "models" / "ddl" / "public"
-    customer_yml = out_dir / "customer.yml"
-    orders_yml = out_dir / "orders.yml"
-    assert customer_yml.is_file(), "missing " + str(customer_yml)
-    assert orders_yml.is_file(), "missing " + str(orders_yml)
+    customer_path = os.path.join(project_dir, "models", "ddl", "public", "customer.yml")
+    orders_path = os.path.join(project_dir, "models", "ddl", "public", "orders.yml")
+    assert os.path.isfile(customer_path), customer_path
+    assert os.path.isfile(orders_path), orders_path
 
-    customer_text = customer_yml.read_text(encoding="utf-8")
+    with open(customer_path, encoding="utf-8") as fh:
+        customer_text = fh.read()
+    with open(orders_path, encoding="utf-8") as fh:
+        orders_text = fh.read()
+
     assert "customer" in customer_text
-
-    orders_text = orders_yml.read_text(encoding="utf-8")
     assert "orders" in orders_text
-    pattern = re.compile(r"ref\(\s*['\"]+customer['\"]+\s*\)")
-    assert pattern.search(orders_text), (
+
+    ref_forms = (
+        "ref('customer')",
+        "ref(''customer'')",
+        'ref("customer")',
+        'ref(\\"customer\\")',
+    )
+    assert any(form in orders_text for form in ref_forms), (
         "orders.yml has no foreign key referencing ref('customer'):\n" + orders_text
     )
+    assert "foreign_keys" in orders_text or "references" in orders_text, orders_text

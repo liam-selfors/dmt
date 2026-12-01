@@ -1,12 +1,9 @@
-# hotdocs-criterion: sha256:26586095bafe9f58acb0b1bf13cb4e5c91bc8756466579e0a9333d24d22bc31d
+# hotdocs-criterion: sha256:4aaa554ae4e6c0de9f86c2755e3e34381f32583083b66178d01cdcfc15e9f620
 import json
-from pathlib import Path
+
+import pytest
 
 import compile_task
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 PROJECT_YML = "name: shop\nconfig-version: 1\n"
@@ -29,7 +26,7 @@ MODEL_YML = (
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
-    "      - name: email\n"
+    "      - name: full_label\n"
     "        type: string\n"
     "  - name: orders\n"
     "    columns:\n"
@@ -42,58 +39,63 @@ MODEL_YML = (
 )
 
 
-def make_project(tmp_path):
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     (proj / "models").mkdir(parents=True)
     (proj / "dmt_project.yml").write_text(PROJECT_YML)
     (proj / "profiles.yml").write_text(PROFILES_YML)
     (proj / "models" / "shop.yml").write_text(MODEL_YML)
-    return proj
-
-
-def common(proj):
-    return [
-        "--project-dir", str(proj),
-        "--profiles-dir", str(proj),
-        "--target", "dev",
-    ]
-
-
-def test_ac_ctask_007_ls_outputs_and_selector_error(tmp_path, capsys, monkeypatch):
-    proj = make_project(tmp_path)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.chdir(tmp_path)
+    return str(proj)
 
-    # 1. default name output
-    capsys.readouterr()
-    rc = compile_task.main(["ls"] + common(proj) + ["-s", "+orders"])
+
+def _common(d):
+    return ["--project-dir", d, "--profiles-dir", d]
+
+
+def test_ls_name_output_selects_orders_and_parent(project, capsys):
+    rc = compile_task.main(["ls"] + _common(project) + ["-s", "+orders"])
     out = capsys.readouterr().out
-    assert rc == 0
-    lines = [l.strip() for l in out.splitlines() if l.strip()]
-    assert lines == ["customer", "orders"]
+    assert rc == 0, out
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    assert sorted(lines) == ["customer", "orders"]
 
-    # 2. JSON output
+
+def test_ls_json_output(project, capsys):
     rc = compile_task.main(
-        ["ls"] + common(proj) + ["-s", "+orders", "--output", "json"]
+        ["ls"] + _common(project) + ["-s", "+orders", "--output", "json"]
     )
     out = capsys.readouterr().out
-    assert rc == 0
+    assert rc == 0, out
     data = json.loads(out)
     assert isinstance(data, list)
     assert len(data) == 2
+    by_name = {}
     for obj in data:
         assert isinstance(obj, dict)
-        for key in ("unique_id", "name", "schema", "resource_type", "path"):
-            assert key in obj
-    by_id = {o["unique_id"]: o for o in data}
-    assert set(by_id) == {"entity.shop.customer", "entity.shop.orders"}
-    assert by_id["entity.shop.customer"]["name"] == "customer"
-    assert by_id["entity.shop.orders"]["name"] == "orders"
-    for o in data:
-        assert o["resource_type"] == "entity"
-        assert o["schema"] == "main"
-        assert o["path"] == "models/shop.yml"
+        assert set(obj.keys()) == {
+            "unique_id", "name", "schema", "resource_type", "path"
+        }
+        by_name[obj["name"]] = obj
+    assert set(by_name) == {"customer", "orders"}
+    assert by_name["customer"]["unique_id"] == "entity.shop.customer"
+    assert by_name["orders"]["unique_id"] == "entity.shop.orders"
+    for obj in data:
+        assert obj["resource_type"] == "entity"
+        assert obj["schema"] == "main"
+        assert obj["path"] == "models/shop.yml"
 
-    # 3. invalid selector method -> SelectorError -> 3
-    rc = compile_task.main(["ls"] + common(proj) + ["--select", "colour:red"])
+
+def test_ls_bad_selector_returns_3(project, capsys):
+    rc = compile_task.main(
+        ["ls"] + _common(project) + ["--select", "colour:red"]
+    )
     capsys.readouterr()
     assert rc == 3
