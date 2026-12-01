@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:5d828888a06e46151a7170a26883d90fc1e4874647bb755d0f1232453da7890e
+# hotdocs-criterion: sha256:60f73bda15dc8580c2a27943d194ba53f715c59e62535416f4a8be7d188be302
 import importlib.util
 import sys
 from pathlib import Path
@@ -26,7 +26,7 @@ def _manifest_types():
     return load_module(path, "manifest_types")
 
 
-def _column(name, type_, nullable=True):
+def _col(name, type_, nullable=True):
     return {
         "name": name,
         "type": type_,
@@ -40,6 +40,10 @@ def _column(name, type_, nullable=True):
         "meta": {},
         "renamed_from": None,
     }
+
+
+def _pk(name, columns):
+    return {"name": name, "columns": columns, "enforcement": "auto"}
 
 
 def _fk(name, columns, ref, ref_cols):
@@ -56,7 +60,7 @@ def _fk(name, columns, ref, ref_cols):
     }
 
 
-def _node(name, schema, columns, pk_cols, subject_area=None, tags=None, fks=None):
+def _node(name, schema, columns, *, subject_area=None, tags=None, pk=None, fks=None):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
@@ -71,7 +75,7 @@ def _node(name, schema, columns, pk_cols, subject_area=None, tags=None, fks=None
         "owner": None,
         "meta": {},
         "columns": columns,
-        "primary_key": {"name": "pk_" + name, "columns": pk_cols, "enforcement": "auto"},
+        "primary_key": pk,
         "unique_keys": [],
         "foreign_keys": list(fks or []),
         "checks": [],
@@ -90,44 +94,44 @@ def _manifest():
             "customer",
             "core",
             [
-                _column("id", "bigint", False),
-                _column("email", "string", False),
-                _column("name", "string", True),
+                _col("id", "bigint", False),
+                _col("email", "string", False),
+                _col("name", "string"),
             ],
-            ["id"],
             subject_area="sales",
             tags=["pii"],
+            pk=_pk("pk_customer", ["id"]),
         ),
         "entity.shop.orders": _node(
             "orders",
             "core",
             [
-                _column("id", "bigint", False),
-                _column("customer_id", "bigint", False),
-                _column("amount", "decimal(12,2)", True),
+                _col("id", "bigint", False),
+                _col("customer_id", "bigint", False),
+                _col("amount", "decimal(12,2)"),
             ],
-            ["id"],
             subject_area="sales",
+            pk=_pk("pk_orders", ["id"]),
             fks=[_fk("fk_orders_customer", ["customer_id"], "entity.shop.customer", ["id"])],
         ),
         "entity.shop.payment": _node(
             "payment",
             "sales",
             [
-                _column("id", "bigint", False),
-                _column("order_id", "bigint", False),
+                _col("id", "bigint", False),
+                _col("order_id", "bigint", False),
             ],
-            ["id"],
+            pk=_pk("pk_payment", ["id"]),
             fks=[_fk("fk_payment_orders", ["order_id"], "entity.shop.orders", ["id"])],
         ),
         "entity.shop.country": _node(
             "country",
             "ref",
             [
-                _column("code", "string(2)", False),
-                _column("label", "string", True),
+                _col("code", "string(2)", False),
+                _col("label", "string"),
             ],
-            ["code"],
+            pk=_pk("pk_country", ["code"]),
         ),
     }
     d = {
@@ -159,7 +163,7 @@ PLAN = {
 }
 
 
-def test_ac_docs_013_changes_tab_changed_only_filter_and_referenced_by_mode(browser, tmp_path):
+def test_ac_docs_013_changes_tab_changed_only_filter_and_referenced_by(browser, tmp_path):
     out_dir = tmp_path / "docs"
     docs_site.generate(_manifest(), str(out_dir), plan=PLAN)
 
@@ -171,15 +175,14 @@ def test_ac_docs_013_changes_tab_changed_only_filter_and_referenced_by_mode(brow
     assert "add column core.orders.note" in rows.text()
 
     page.find(role="button", name="Diagram").click()
-    changed_only = page.find(css='#dmt-filters input[data-filter="changedOnly"]')
-    changed_only.check()
+    page.find(css='#dmt-filters input[data-filter="changedOnly"]').check()
 
     nodes = page.find(css="#dmt-erd .dmt-node")
     assert nodes.count() == 1
     assert nodes.attribute("data-id") == "entity.shop.orders"
     assert "chg-changed" in (nodes.attribute("class") or "")
 
-    changed_only.uncheck()
+    page.find(css='#dmt-filters input[data-filter="changedOnly"]').uncheck()
     page.find(css='.dmt-node[data-id="entity.shop.customer"]').click()
 
     detail = page.find(css="#dmt-detail").text()

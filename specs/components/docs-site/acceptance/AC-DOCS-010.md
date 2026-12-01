@@ -8,7 +8,7 @@ The manifest (manifest-types, project_name "shop") has entities `customer` (sche
 ```gherkin
 Given that page opened
 When the customer node is clicked
-Then `css=#dmt-detail h2` text is "customer" and `css=#dmt-detail` contains the text "fk_orders_customer ← orders (-)", and the box of `css=#dmt-detail table.dmt-cols` has x + width at most the x + width of `css=#dmt-detail`'s box
+Then `css=#dmt-detail h2` text is "customer" and `css=#dmt-detail` contains the text "fk_orders_customer ← orders (-)", the box of `css=#dmt-detail` has width 360, the box of `css=#dmt-detail table.dmt-cols` has x + width at most the x + width of `css=#dmt-detail`'s box, `css=#dmt-detail table.dmt-cols th` has count 5 and texts ["column", "type", "nullable", "keys", "classification"], each of its 5 matches (`nth(0)` to `nth(4)`) has `style("white-space")` "nowrap", and `css=#dmt-detail table.dmt-cols td` `nth(0)` has `style("overflow-wrap")` "anywhere" and `style("font-size")` "12px"
 When the payment node is clicked with modifiers ("Shift",)
 Then the data-id attributes of `css=.dmt-node.dmt-highlight`, in document order, are entity.shop.customer, entity.shop.orders, entity.shop.payment, and url() ends with "#path=entity.shop.customer,entity.shop.orders,entity.shop.payment"
 And console_errors() is []

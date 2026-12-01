@@ -1,7 +1,6 @@
-# hotdocs-criterion: sha256:e38fbcc425b6b6006d877dd3cac8bcf166378e73de93f22a42f78726522581e3
-"""AC-DOCS-012: dictionary tab and filter, then SVG export, on the assembled docs page."""
-
+# hotdocs-criterion: sha256:4036c61f7ec1b2f95d16ee1608b802268f95ff948fc3f4269a01556b556c1e74
 import importlib.util
+import os
 import sys
 import time
 from pathlib import Path
@@ -24,7 +23,7 @@ def _manifest_types():
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
+        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "manifest_types")
 
@@ -99,7 +98,7 @@ def _build_manifest():
             [
                 _column("id", "bigint", False),
                 _column("email", "string", False),
-                _column("name", "string"),
+                _column("name", "string", True),
             ],
             _pk("pk_customer", ["id"]),
             subject_area="sales",
@@ -111,7 +110,7 @@ def _build_manifest():
             [
                 _column("id", "bigint", False),
                 _column("customer_id", "bigint", False),
-                _column("amount", "decimal(12,2)"),
+                _column("amount", "decimal(12,2)", True),
             ],
             _pk("pk_orders", ["id"]),
             subject_area="sales",
@@ -132,7 +131,7 @@ def _build_manifest():
             "ref",
             [
                 _column("code", "string(2)", False),
-                _column("label", "string"),
+                _column("label", "string", True),
             ],
             _pk("pk_country", ["code"]),
         ),
@@ -148,16 +147,7 @@ def _build_manifest():
     return mt.manifest_from_dict(d)
 
 
-def _wait_downloads(page, timeout=5.0):
-    deadline = time.monotonic() + timeout
-    files = page.downloads()
-    while not files and time.monotonic() < deadline:
-        time.sleep(0.1)
-        files = page.downloads()
-    return files
-
-
-def test_ac_docs_012_dictionary_filter_and_export(browser, tmp_path):
+def test_ac_docs_012_dictionary_filter_and_svg_export(browser, tmp_path):
     manifest = _build_manifest()
     out_dir = tmp_path / "docs"
     docs_site.generate(manifest, str(out_dir))
@@ -170,8 +160,10 @@ def test_ac_docs_012_dictionary_filter_and_export(browser, tmp_path):
 
     page.find(css="#dmt-dictionary-filter").fill("email")
     rows = page.find(css="#dmt-dictionary-body tr")
+    n = rows.count()
+    assert n == 10
     visible_texts = []
-    for i in range(rows.count()):
+    for i in range(n):
         row = rows.nth(i)
         if row.visible():
             visible_texts.append(row.text())
@@ -182,11 +174,15 @@ def test_ac_docs_012_dictionary_filter_and_export(browser, tmp_path):
     page.find(role="button", name="Diagram").click()
     page.find(role="button", name="Export SVG").click()
 
-    files = _wait_downloads(page)
-    assert len(files) == 1, files
-    svg_file = Path(files[0])
-    assert svg_file.name == "erd.svg"
-    text = svg_file.read_text(encoding="utf-8")
+    downloads = page.downloads()
+    deadline = time.time() + 5
+    while not downloads and time.time() < deadline:
+        time.sleep(0.1)
+        downloads = page.downloads()
+    assert len(downloads) == 1, downloads
+    svg_path = Path(downloads[0])
+    assert svg_path.name == "erd.svg"
+    text = svg_path.read_text(encoding="utf-8")
     assert text.startswith('<svg xmlns="http://www.w3.org/2000/svg"')
     assert text.count('class="dmt-node') == 4
     assert text.count('class="dmt-edge') == 2
