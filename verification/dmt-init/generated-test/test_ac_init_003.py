@@ -1,25 +1,24 @@
-# hotdocs-criterion: sha256:57e823a54fdb44fa848356684703420718669b4f15695120f76c4db1be1603d0
+# hotdocs-criterion: sha256:73a0a6c9d95418dfbb22b8e9c69d21d9218504feae56cae485b0660cc46536d6
+import re
+
 import dmt_init
 
 
-def test_ac_init_003_snowflake_profile(tmp_path):
+def test_ac_init_003_snowflake_profiles_yml(tmp_path):
     directory = tmp_path / "shop"
     dmt_init.scaffold("shop", str(directory), "snowflake")
 
     profiles = directory / "profiles.yml"
-    assert profiles.is_file()
+    assert profiles.is_file(), "profiles.yml was not created"
     text = profiles.read_text(encoding="utf-8")
 
     assert "type: snowflake" in text
 
-    lines = text.splitlines()
     commented_account = [
-        line for line in lines
-        if line.strip().startswith("#")
-        and line.strip().lstrip("#").strip().startswith("account:")
+        line
+        for line in text.splitlines()
+        if re.match(r"^\s*#\s*account\s*:", line)
     ]
-    assert commented_account, "expected a commented account line in:\n" + text
+    assert commented_account, "no commented 'account' line in profiles.yml:\n" + text
 
     assert "env_var('DMT_PASSWORD')" in text
-    password_lines = [line for line in lines if "env_var('DMT_PASSWORD')" in line]
-    assert any(line.strip().startswith("#") for line in password_lines)

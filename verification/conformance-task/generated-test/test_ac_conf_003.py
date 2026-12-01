@@ -1,5 +1,8 @@
-# hotdocs-criterion: sha256:3582acaf1e638f298ed960973e075ff75c7a94b72ed102a5045078cd5caf4799
+# hotdocs-criterion: sha256:b18a2ca4a6657f71f35740d93fc141b8535abe628c19466cc0ede52b23f1d5f1
+import json
 import os
+
+import pytest
 
 import conformance_task
 
@@ -15,50 +18,45 @@ CHECKS = [
 ]
 
 
-def write_project(project_dir, db_path):
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as fh:
-        fh.write("name: shop\n" + "config-version: 1\n")
+def _write_project(tmp_path):
+    project_dir = tmp_path / "shop"
+    project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    db_path = str(tmp_path / "conformance.duckdb")
     profiles = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + repr(str(db_path)) + "\n"
+        "      path: " + json.dumps(db_path) + "\n"
         "      schema: main\n"
-        "      threads: 1\n"
     )
-    with open(os.path.join(project_dir, "profiles.yml"), "w") as fh:
-        fh.write(profiles)
+    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
+    return project_dir, db_path
 
 
-def test_conformance_all_checks_pass_on_duckdb(tmp_path, capsys, monkeypatch):
-    project_dir = tmp_path / "shop"
-    project_dir.mkdir()
-    db_path = tmp_path / "conformance.duckdb"
-    write_project(str(project_dir), db_path)
+def test_ac_conf_003_all_checks_pass_on_duckdb(tmp_path, monkeypatch, capsys):
+    duckdb = pytest.importorskip("duckdb")
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    # Make the profiles.yml in the project directory discoverable however the
-    # default profiles directory is resolved.
-    monkeypatch.chdir(str(project_dir))
-    monkeypatch.setenv("DMT_PROFILES_DIR", str(project_dir))
-    monkeypatch.setenv("DBT_PROFILES_DIR", str(project_dir))
+    project_dir, db_path = _write_project(tmp_path)
 
     rc = conformance_task.main(["conformance", "--project-dir", str(project_dir)])
+    out = capsys.readouterr().out
 
-    captured = capsys.readouterr()
-    output = captured.out + "\n" + captured.err
-    lines = [line.strip() for line in output.splitlines()]
-
-    assert rc == 0, output
+    assert rc == 0, out
+    lines = [line.strip() for line in out.splitlines()]
     for check in CHECKS:
-        assert ("PASS " + check) in lines, "missing PASS " + check + " in:\n" + output
-    assert not any(line.startswith("FAIL ") for line in lines), output
-    assert "Conformance: 7/7 checks passed on duckdb" in output, output
+        assert ("PASS " + check) in lines, (check, out)
+    assert not any(line.startswith("FAIL ") for line in lines), out
+    assert "Conformance: 7/7 checks passed on duckdb" in out, out
 
-    import duckdb
-
-    con = duckdb.connect(database=str(db_path))
+    assert os.path.exists(db_path)
+    con = duckdb.connect(database=db_path, read_only=True)
     try:
         rows = con.execute(
             "SELECT schema_name FROM information_schema.schemata"

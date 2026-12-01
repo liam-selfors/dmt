@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:bc2e26119ac54e64f6c169a91ce74b83fc63df0cf9b3c5c05e3b59c8418b3111
+# hotdocs-criterion: sha256:b6f0329c7283d8158f8af4749bc9e7e27d76758fda843cc3814435737da52657
 import json
-import os
 from pathlib import Path
 
 import docs_task
@@ -20,19 +19,18 @@ def _build_project(tmp_path):
     project.mkdir()
     _write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
     db_path = str(project / "dev.duckdb")
-    profiles = (
+    _write(
+        project / "profiles.yml",
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
         "      path: " + json.dumps(db_path) + "\n"
-        "      database: dev\n"
-        "      schema: main\n"
-        "      threads: 1\n"
+        "      schema: main\n",
     )
-    _write(project / "profiles.yml", profiles)
-    model = (
+    _write(
+        project / "models" / "shop.yml",
         "version: 1\n"
         "entities:\n"
         "  - name: customer\n"
@@ -55,9 +53,8 @@ def _build_project(tmp_path):
         "    foreign_keys:\n"
         "      - name: fk_orders_customer\n"
         "        columns: [customer_id]\n"
-        "        references: \"ref('customer')\"\n"
+        "        references: \"ref('customer')\"\n",
     )
-    _write(project / "models" / "shop.yml", model)
     return project
 
 
@@ -103,36 +100,27 @@ def _build_dbt_manifest(tmp_path):
     return path
 
 
-def test_docs_generate_dbt_manifest_links(tmp_path, monkeypatch):
+def test_ac_doct_008_dbt_links_in_graph(tmp_path, monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
     project = _build_project(tmp_path)
     dbt_manifest = _build_dbt_manifest(tmp_path)
-    monkeypatch.chdir(project)
 
     rc = docs_task.main(
-        [
-            "docs",
-            "generate",
-            "--project-dir",
-            str(project),
-            "--profiles-dir",
-            str(project),
-            "--dbt-manifest",
-            str(dbt_manifest),
-        ]
+        ["docs", "generate", "--project-dir", str(project), "--dbt-manifest", str(dbt_manifest)]
     )
     assert rc == 0
 
     graph_path = project / "target" / "docs" / "graph.json"
-    assert graph_path.is_file(), "graph.json was not written"
+    assert graph_path.is_file()
     data = json.loads(graph_path.read_text(encoding="utf-8"))
-    graph = data["graph"]
-    nodes = {n["id"]: n for n in graph["nodes"]}
+    graph = field(data, "graph")
+    nodes = {field(n, "id"): n for n in field(graph, "nodes")}
 
     assert "entity.shop.customer" in nodes
     assert "entity.shop.orders" in nodes
-
-    assert nodes["entity.shop.customer"]["dbt"] == {
+    assert field(nodes["entity.shop.customer"], "dbt") == {
         "sources": ["source.jaffle.raw.customer"],
         "models": ["model.jaffle.stg_customer"],
     }
-    assert nodes["entity.shop.orders"]["dbt"] == {"sources": [], "models": []}
+    assert field(nodes["entity.shop.orders"], "dbt") == {"sources": [], "models": []}

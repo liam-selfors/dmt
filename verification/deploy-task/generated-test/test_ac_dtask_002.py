@@ -1,5 +1,7 @@
-# hotdocs-criterion: sha256:82d79d06460e3089d33ca28142eadfa2ca7722f22ee694f754a80b5d60bbef23
+# hotdocs-criterion: sha256:d9a699268860644d403c8f4a391728422666a0c086970a54727492ee67c7a90f
 import os
+
+import pytest
 
 import deploy_task
 
@@ -7,19 +9,23 @@ import deploy_task
 SECRET = "s3cr3t-Value-91"
 
 
-def write_minimal_project(project_dir, name):
+def _write_project(project_dir, profile_body):
     os.makedirs(project_dir, exist_ok=True)
     with open(os.path.join(project_dir, "dmt_project.yml"), "w", encoding="utf-8") as fh:
-        fh.write("name: " + name + "\n" + "config-version: 1\n")
-
-
-def write_profiles(project_dir, text):
+        fh.write("name: shop\n")
+        fh.write("config-version: 1\n")
     with open(os.path.join(project_dir, "profiles.yml"), "w", encoding="utf-8") as fh:
-        fh.write(text)
+        fh.write(profile_body)
 
 
-def postgres_profiles():
-    return (
+def _isolate_env(monkeypatch, project_dir):
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.setenv("DMT_PROFILES_DIR", str(project_dir))
+
+
+def test_debug_postgres_connection_failure_masks_secret(tmp_path, monkeypatch, capfd):
+    project_dir = tmp_path / "shop"
+    profile = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -33,10 +39,27 @@ def postgres_profiles():
         "      schema: public\n"
         "      connect_retries: 0\n"
     )
+    _write_project(str(project_dir), profile)
+    _isolate_env(monkeypatch, project_dir)
+
+    rc = deploy_task.main(
+        ["debug", "--project-dir", str(project_dir), "--log-format", "json"]
+    )
+    out, err = capfd.readouterr()
+
+    assert rc == 4, "stdout:\n" + out + "\nstderr:\n" + err
+    assert "Connection test: FAILED" in out
+    assert "password: ***" in out
+    assert "user: u" in out
+    assert SECRET not in out
+    assert SECRET not in err
 
 
-def duckdb_profiles(db_path):
-    return (
+def test_debug_duckdb_connection_ok(tmp_path, monkeypatch, capfd):
+    pytest.importorskip("duckdb")
+    project_dir = tmp_path / "shop"
+    db_path = str(tmp_path / "dev.duckdb")
+    profile = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -45,58 +68,13 @@ def duckdb_profiles(db_path):
         "      path: " + repr(db_path).replace("'", '"') + "\n"
         "      schema: main\n"
     )
+    _write_project(str(project_dir), profile)
+    _isolate_env(monkeypatch, project_dir)
 
-
-def test_debug_postgres_connection_failure_masks_secret(tmp_path, capfd):
-    project_dir = str(tmp_path / "shop")
-    write_minimal_project(project_dir, "shop")
-    write_profiles(project_dir, postgres_profiles())
-
-    code = deploy_task.main(
-        ["debug", "--project-dir", project_dir, "--profiles-dir", project_dir, "--log-format", "json"]
+    rc = deploy_task.main(
+        ["debug", "--project-dir", str(project_dir), "--log-format", "json"]
     )
     out, err = capfd.readouterr()
 
-    assert code == 4, "expected exit 4, got " + repr(code) + "\nstdout:\n" + out + "\nstderr:\n" + err
-    assert "Connection test: FAILED" in out
-    assert "password: ***" in out
-    assert "user: u" in out
-    assert SECRET not in out
-    assert SECRET not in err
-
-
-def test_debug_postgres_without_profiles_dir_flag(tmp_path, capfd):
-    # Exactly the argv of the criterion: profiles.yml found in the project dir.
-    project_dir = str(tmp_path / "shop")
-    write_minimal_project(project_dir, "shop")
-    write_profiles(project_dir, postgres_profiles())
-
-    old_cwd = os.getcwd()
-    os.chdir(project_dir)
-    try:
-        code = deploy_task.main(["debug", "--project-dir", project_dir, "--log-format", "json"])
-    finally:
-        os.chdir(old_cwd)
-    out, err = capfd.readouterr()
-
-    assert code == 4, "expected exit 4, got " + repr(code) + "\nstdout:\n" + out + "\nstderr:\n" + err
-    assert "Connection test: FAILED" in out
-    assert "password: ***" in out
-    assert "user: u" in out
-    assert SECRET not in out
-    assert SECRET not in err
-
-
-def test_debug_duckdb_connection_ok(tmp_path, capfd):
-    project_dir = str(tmp_path / "shop")
-    write_minimal_project(project_dir, "shop")
-    db_path = str(tmp_path / "dev.duckdb")
-    write_profiles(project_dir, duckdb_profiles(db_path))
-
-    code = deploy_task.main(
-        ["debug", "--project-dir", project_dir, "--profiles-dir", project_dir, "--log-format", "json"]
-    )
-    out, err = capfd.readouterr()
-
-    assert code == 0, "expected exit 0, got " + repr(code) + "\nstdout:\n" + out + "\nstderr:\n" + err
+    assert rc == 0, "stdout:\n" + out + "\nstderr:\n" + err
     assert "Connection test: OK" in out

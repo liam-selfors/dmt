@@ -1,12 +1,14 @@
 {
-  "spec_bundle_hash": "sha256:c13bf4edfbf9a2270bbdc24a5d98a13d08b07a24866e0d28fe0d1a6350eaa61d",
+  "spec_bundle_hash": "sha256:7b9e905d1111c51bce37d5d355a7749f2dbb518a7d1d290cb6e50849645da3e2",
   "spec_bundle_parts": {
-    "spec": "sha256:01ef84129fb6c612220218437295a9ef36bf62dff4481a5f1e902e54a903615d",
-    "dependency_code": "sha256:949c642f1e1187e4a1b5efcdbef3812d4a763eca480a5666607863195bc86cf4"
+    "spec": "sha256:9063ab6414d7e586e219d91f3a2e42c639a99cb3b3a21617439486e7365699f8",
+    "dependency_code": "sha256:a60504820f52a6cee16250a0fbeab103832864e8641cffe78c3049cbd01582c6"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-CONF-001"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +17,24 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 16,
+  "attempts": 21,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-CONF-001"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-CONF-001"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +50,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:58:18Z",
-  "verification_run_id": "conformance-task-attempt-16",
+  "generated_at": "2026-12-01T01:47:06Z",
+  "verification_run_id": "conformance-task-attempt-21",
   "verification_report": {
     "component_id": "comp-conformance-task",
     "criteria": [
@@ -88,6 +102,12 @@
         "covers": "R-CONF-001",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-CONF-009",
+        "covers": "R-CONF-006",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -95,10 +115,11 @@
       "R-CONF-002": "pass",
       "R-CONF-003": "pass",
       "R-CONF-004": "pass",
-      "R-CONF-005": "pass"
+      "R-CONF-005": "pass",
+      "R-CONF-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8771929824561403,
+    "mutation_score": 0.8955223880597015,
     "mutation_error": null,
     "assets": [
       {

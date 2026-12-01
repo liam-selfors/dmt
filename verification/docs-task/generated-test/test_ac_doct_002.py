@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:0d7e98c4a29803eb575eb4236ee2f101792ff74371e807cbc8971e0e6defbfe0
+# hotdocs-criterion: sha256:967d3913f37d237024936ec6e2f8f81fd97e4cc2eba31c7d0215f825508d2994
 import json
-from pathlib import Path
+import os
 
 import docs_task
 
@@ -10,82 +10,100 @@ def field(value, name):
 
 
 def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
 def _make_project(root):
-    _write(root / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    db_path = str(root / "dev.duckdb")
+    project_dir = os.path.join(str(root), "shop")
+    os.makedirs(project_dir, exist_ok=True)
     _write(
-        root / "profiles.yml",
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n",
+    )
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n",
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: dev.duckdb\n"
+        + "      schema: main\n",
     )
     _write(
-        root / "models" / "shop.yml",
+        os.path.join(project_dir, "models", "shop.yml"),
         "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: name\n"
-        "        type: varchar(100)\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "        references: ref('customer')\n"
-        "  - name: order_item\n"
-        "    columns:\n"
-        "      - name: order_item_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "        references: ref('orders')\n",
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "  - name: product\n"
+        + "    columns:\n"
+        + "      - name: product_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "  - name: orders\n"
+        + "    columns:\n"
+        + "      - name: order_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        nullable: false\n"
+        + "        references: ref('customer')\n"
+        + "      - name: product_id\n"
+        + "        type: bigint\n"
+        + "        nullable: false\n"
+        + "        references: ref('product')\n",
     )
+    return project_dir
 
 
-def test_docs_generate_writes_site_and_with_plan_requires_plan(tmp_path, capsys):
-    project = tmp_path / "shop"
-    project.mkdir()
-    _make_project(project)
-    d = str(project)
+def test_ac_doct_002_docs_generate_and_missing_plan(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    project_dir = _make_project(tmp_path)
+    monkeypatch.chdir(project_dir)
 
-    rc = docs_task.main(["docs", "generate", "--project-dir", d, "--profiles-dir", d])
-    out = capsys.readouterr()
-    assert rc == 0, out.out + out.err
+    rc = docs_task.main(
+        ["docs", "generate", "--project-dir", project_dir, "--profiles-dir", project_dir]
+    )
+    captured = capsys.readouterr()
+    assert rc == 0, captured.out + captured.err
+    assert "Docs written to" in captured.out
 
-    docs_dir = project / "target" / "docs"
-    assert (docs_dir / "index.html").is_file()
-    graph_path = docs_dir / "graph.json"
-    assert graph_path.is_file()
-    data = json.loads(graph_path.read_text(encoding="utf-8"))
+    docs_dir = os.path.join(project_dir, "target", "docs")
+    assert os.path.isfile(os.path.join(docs_dir, "index.html"))
+
+    with open(os.path.join(docs_dir, "graph.json"), encoding="utf-8") as fh:
+        data = json.load(fh)
     graph = data["graph"]
-    assert len(graph["nodes"]) == 3
-    assert len(graph["edges"]) == 2
-    positions = data["layouts"]["keys"]["positions"]
-    for node in graph["nodes"]:
-        assert node["id"] in positions
-    assert "Docs written to" in out.out
+    nodes = graph["nodes"]
+    edges = graph["edges"]
+    assert len(nodes) == 3
+    assert len(edges) == 2
+    node_ids = {n["id"] for n in nodes}
+    keys_layout = data["layouts"]["keys"]
+    positions = keys_layout["positions"]
+    for node_id in node_ids:
+        assert node_id in positions, node_id
 
-    assert not (project / "target" / "plan.json").exists()
+    assert not os.path.exists(os.path.join(project_dir, "target", "plan.json"))
     rc2 = docs_task.main(
-        ["docs", "generate", "--project-dir", d, "--profiles-dir", d, "--with-plan"]
+        [
+            "docs",
+            "generate",
+            "--project-dir",
+            project_dir,
+            "--profiles-dir",
+            project_dir,
+            "--with-plan",
+        ]
     )
-    out2 = capsys.readouterr()
+    captured2 = capsys.readouterr()
     assert rc2 == 1
-    assert "no plan found: run dmt plan" in (out2.out + out2.err)
+    assert "no plan found: run dmt plan" in (captured2.out + captured2.err)

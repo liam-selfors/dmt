@@ -3,35 +3,27 @@
 import argparse
 import importlib.util
 import os
+import secrets
 import sys
-import uuid
-
-USAGE = "usage: dmt conformance [common] [--keep]"
-
-CHECKS = ["deploy", "introspect", "idempotent", "valid_rows", "orphan",
-          "integrity_tests", "cleanup"]
 
 PACKAGE = "dmt_conformance"
-CUSTOMER_ID = "entity.dmt_conformance.cf_customer"
-ORDER_ID = "entity.dmt_conformance.cf_order"
-NOTE_ID = "entity.dmt_conformance.cf_note"
+CHECKS = ["deploy", "introspect", "idempotent", "valid_rows", "orphan",
+          "integrity_tests", "cleanup"]
 FK_NAME = "fk_cf_order_cf_customer"
 
 
-# ---------------------------------------------------------------- loading
+# ---------------------------------------------------------------------------
+# Dependency loading
+# ---------------------------------------------------------------------------
 
 def _tool_root():
-    here = os.path.dirname(os.path.realpath(__file__))
-    while True:
-        if os.path.basename(here) == "gen":
-            return os.path.dirname(here)
-        parent = os.path.dirname(here)
-        if parent == here:
-            return None
-        here = parent
+    p = os.path.dirname(os.path.abspath(__file__))
+    while os.path.basename(p) != "gen" and os.path.dirname(p) != p:
+        p = os.path.dirname(p)
+    return os.path.dirname(p)
 
 
-def _dep_dir(slug, repo_root):
+def _gen_dir(slug, repo_root):
     if repo_root is not None:
         d = os.path.join(repo_root, "gen", slug)
         if os.path.isdir(d):
@@ -40,25 +32,23 @@ def _dep_dir(slug, repo_root):
 
 
 def _load(slug, name, repo_root):
-    d = _dep_dir(slug, repo_root)
+    d = _gen_dir(slug, repo_root)
     path = os.path.join(d, name + ".py")
-    package_dir = None
+    search = None
     if not os.path.isfile(path):
-        package_dir = os.path.join(d, name)
-        path = os.path.join(package_dir, "__init__.py")
-    path = os.path.realpath(path)
+        path = os.path.join(d, name, "__init__.py")
+        search = [os.path.dirname(path)]
+    real = os.path.realpath(path)
     existing = sys.modules.get(name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == path:
-            return existing
+    existing_file = getattr(existing, "__file__", None)
+    if existing_file and os.path.realpath(existing_file) == real:
+        return existing
     spec = importlib.util.spec_from_file_location(
-        name, path,
-        submodule_search_locations=[os.path.dirname(path)] if package_dir else None)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
+        name, path, submodule_search_locations=search)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _get(obj, key, default=None):
@@ -67,261 +57,292 @@ def _get(obj, key, default=None):
     return getattr(obj, key, default)
 
 
-# ---------------------------------------------------------------- reference model
+def _is_connection_failed(exc):
+    return any(cls.__name__ == "ConnectionFailed" for cls in type(exc).__mro__)
+
+
+# ---------------------------------------------------------------------------
+# Reference model
+# ---------------------------------------------------------------------------
 
 def _reference_manifest(schema, project_name, target_name, adapter_type, repo_root):
     mt = _load("manifest-types", "manifest_types", repo_root)
 
-    def node(name, columns, **kw):
-        return mt.Node(unique_id="entity.%s.%s" % (PACKAGE, name),
-                       resource_type="entity", package=PACKAGE, name=name,
-                       database=None, schema=schema, columns=columns,
-                       original_file_path=None, **kw)
+    def uid(name):
+        return "entity.%s.%s" % (PACKAGE, name)
 
-    customer = node(
-        "cf_customer",
-        [mt.Column(name="id", type="bigint", nullable=False, identity=True),
-         mt.Column(name="email", type="string(320)", nullable=False),
-         mt.Column(name="status", type="string(10)", default="'new'"),
-         mt.Column(name="created_at", type="timestamp_tz")],
-        description="Conformance customers",
+    customer = mt.Node(
+        unique_id=uid("cf_customer"), resource_type="entity", package=PACKAGE,
+        name="cf_customer", schema=schema, description="Conformance customers",
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=False, identity=True),
+            mt.Column(name="email", type="string(320)", nullable=False),
+            mt.Column(name="status", type="string(10)", default="'new'"),
+            mt.Column(name="created_at", type="timestamp_tz"),
+        ],
         primary_key=mt.KeyConstraint(name="pk_cf_customer", columns=["id"]),
-        unique_keys=[mt.KeyConstraint(name="uq_cf_customer_email", columns=["email"])])
-    order = node(
-        "cf_order",
-        [mt.Column(name="id", type="bigint", nullable=False),
-         mt.Column(name="customer_id", type="bigint", nullable=False),
-         mt.Column(name="amount", type="decimal(12,2)")],
+        unique_keys=[mt.KeyConstraint(name="uq_cf_customer_email", columns=["email"])],
+    )
+    order = mt.Node(
+        unique_id=uid("cf_order"), resource_type="entity", package=PACKAGE,
+        name="cf_order", schema=schema,
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=False),
+            mt.Column(name="customer_id", type="bigint", nullable=False),
+            mt.Column(name="amount", type="decimal(12,2)"),
+        ],
         primary_key=mt.KeyConstraint(name="pk_cf_order", columns=["id"]),
-        foreign_keys=[mt.ForeignKey(name=FK_NAME, columns=["customer_id"],
-                                    ref_unique_id=CUSTOMER_ID,
-                                    referenced_columns=["id"])],
+        foreign_keys=[mt.ForeignKey(
+            name=FK_NAME, columns=["customer_id"],
+            ref_unique_id=uid("cf_customer"), referenced_columns=["id"])],
         checks=[mt.Check(name="ck_cf_order_1", expression="amount >= 0")],
-        indexes=[mt.Index(name="ix_cf_order_customer_id", columns=["customer_id"])])
-    note = node(
-        "cf_note",
-        [mt.Column(name="id", type="integer", nullable=False),
-         mt.Column(name="body", type="string")],
-        primary_key=mt.KeyConstraint(name="pk_cf_note", columns=["id"]))
-
+        indexes=[mt.Index(name="ix_cf_order_customer_id", columns=["customer_id"])],
+    )
+    note = mt.Node(
+        unique_id=uid("cf_note"), resource_type="entity", package=PACKAGE,
+        name="cf_note", schema=schema,
+        columns=[
+            mt.Column(name="id", type="integer", nullable=False),
+            mt.Column(name="body", type="string"),
+        ],
+        primary_key=mt.KeyConstraint(name="pk_cf_note", columns=["id"]),
+    )
     return mt.Manifest(
         metadata=mt.new_metadata(), project_name=project_name,
         target_name=target_name, adapter_type=adapter_type,
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={customer.unique_id: customer, order.unique_id: order,
-               note.unique_id: note})
+        nodes={n.unique_id: n for n in (customer, order, note)},
+    )
 
 
 def reference_manifest(schema, project_name, target_name, adapter_type):
     return _reference_manifest(schema, project_name, target_name, adapter_type, None)
 
 
-# ---------------------------------------------------------------- CLI
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
 
-class _UsageError(Exception):
-    pass
+class _Exit(Exception):
+    def __init__(self, status):
+        super().__init__(status)
+        self.status = status
 
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
-        raise _UsageError(message)
+        sys.stderr.write(self.format_usage())
+        sys.stderr.write("%s: error: %s\n" % (self.prog, message))
+        raise _Exit(3)
+
+    def exit(self, status=0, message=None):
+        if message:
+            sys.stderr.write(message)
+        raise _Exit(status)
+
+
+def _build_parser(ct):
+    parser = _Parser(prog="dmt conformance", allow_abbrev=False)
+    ct.add_common_arguments(parser)
+    parser.add_argument("--keep", action="store_true",
+                        help="Keep the scratch schema after the run")
+    return parser
 
 
 def main(argv, *, repo_root=None):
+    ct = _load("compile-task", "compile_task", repo_root)
+    parser = _build_parser(ct)
+    argv = list(argv)
     if not argv or argv[0] != "conformance":
-        print(USAGE, file=sys.stderr)
+        sys.stderr.write(parser.format_usage())
         return 3
-
-    compile_task = _load("compile-task", "compile_task", repo_root)
-    parser = _Parser(prog="dmt conformance", add_help=False, allow_abbrev=False)
-    compile_task.add_common_arguments(parser)
-    parser.add_argument("--keep", action="store_true")
     try:
-        args = parser.parse_args(list(argv[1:]))
-    except _UsageError as exc:
-        print(USAGE, file=sys.stderr)
-        print("error: %s" % exc, file=sys.stderr)
-        return 3
+        args = parser.parse_args(argv[1:])
+    except _Exit as e:
+        return e.status
 
     try:
-        ctx = compile_task.build_context(args, needs_target=True, repo_root=repo_root)
-    except Exception as exc:
-        print("error: %s" % exc, file=sys.stderr)
-        return 3
+        ctx = ct.build_context(args, needs_target=True, repo_root=repo_root)
+    except Exception as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 4 if _is_connection_failed(e) else 3
 
-    connectors = _load("connectors", "connectors", repo_root)
     target = _get(ctx, "target")
     dialect = _get(ctx, "dialect")
     project = _get(ctx, "project")
+    project_name = _get(project, "name")
+    target_name = _get(target, "target_name")
+    adapter = _get(target, "type")
+
+    connectors = _load("connectors", "connectors", repo_root)
     try:
         conn = connectors.connect(target, repo_root=repo_root)
-    except connectors.ConnectionFailed as exc:
-        print("error: %s" % exc, file=sys.stderr)
-        return 4
+    except Exception as e:
+        if _is_connection_failed(e):
+            print("error: %s" % e, file=sys.stderr)
+            return 4
+        raise
 
     try:
-        return _run(conn, connectors, dialect, project, target, args.keep, repo_root)
+        return _run(conn, dialect, project_name, target_name, adapter,
+                    _get(target, "database"), args.keep, repo_root)
     finally:
         conn.close()
 
 
-# ---------------------------------------------------------------- checks
+# ---------------------------------------------------------------------------
+# Checks
+# ---------------------------------------------------------------------------
 
-def _run(conn, connectors, dialect, project, target, keep, repo_root):
+def _run(conn, dialect, project_name, target_name, adapter, database, keep, repo_root):
     mt = _load("manifest-types", "manifest_types", repo_root)
-    planner = _load("migration-planner", "migration_planner", repo_root)
-    executor = _load("deploy-executor", "deploy_executor", repo_root)
-    introspector = _load("catalog-introspector", "catalog_introspector", repo_root)
-    itests = _load("integrity-tests", "integrity_tests", repo_root)
+    mp = _load("migration-planner", "migration_planner", repo_root)
+    de = _load("deploy-executor", "deploy_executor", repo_root)
+    ci = _load("catalog-introspector", "catalog_introspector", repo_root)
+    it = _load("integrity-tests", "integrity_tests", repo_root)
 
-    adapter_type = _get(target, "type")
-    target_name = _get(target, "target_name")
-    schema = "dmt_conformance_" + uuid.uuid4().hex[:8]
-    manifest = _reference_manifest(schema, _get(project, "name"), target_name,
-                                   adapter_type, repo_root)
-    nodes = manifest.nodes
+    schema = "dmt_conformance_" + secrets.token_hex(4)
+    manifest = _reference_manifest(schema, project_name, target_name, adapter, repo_root)
+    entities = list(manifest.nodes.values())
+    customer, order, _note = entities
     q = dialect.quote_identifier
     state = {}
 
-    def deploy():
-        for sql in dialect.create_schema(schema):
-            conn.execute(sql)
-        empty = mt.Manifest(project_name=None, target_name=target_name,
-                            adapter_type=adapter_type)
-        plan = planner.plan(manifest, empty, dialect, previous=None, repo_root=repo_root)
-        state["plan"] = plan
-        result = executor.apply(plan, conn, dialect, manifest=manifest,
-                                audit_schema=schema, repo_root=repo_root)
+    for sql in dialect.create_schema(schema):
+        conn.execute(sql)
+
+    def check_deploy():
+        empty = mt.Manifest(
+            metadata=mt.new_metadata(), project_name=None,
+            target_name=target_name, adapter_type=adapter,
+            defaults={"enforcement": "auto", "strict_constraints": False},
+            nodes={})
+        p = mp.plan(manifest, empty, dialect, previous=None, repo_root=repo_root)
+        state["plan"] = p
+        result = de.apply(p, conn, dialect, manifest=manifest,
+                          audit_schema=schema, repo_root=repo_root)
         status = _get(result, "status")
         if status == "success":
             return []
-        for step in _get(result, "steps"):
+        for step in _get(result, "steps") or []:
             if _get(step, "status") == "error":
                 return [_get(step, "message")]
         return ["apply status %s" % status]
 
-    def introspect():
-        catalog = introspector.introspect(conn, dialect, [schema],
-                                          database=_get(target, "database"),
-                                          repo_root=repo_root)
+    def check_introspect():
+        catalog = ci.introspect(conn, dialect, [schema], database=database,
+                                repo_root=repo_root)
         state["catalog"] = catalog
         found = {}
-        for cnode in _get(catalog, "nodes").values():
-            key = (str(_get(cnode, "schema")).lower(), str(_get(cnode, "name")).lower())
-            found[key] = cnode
-        reasons = []
-        for n in nodes.values():
-            cnode = found.get((schema.lower(), n.name.lower()))
-            if cnode is None:
-                reasons.append("%s missing from the catalog" % n.name)
+        for n in (_get(catalog, "nodes") or {}).values():
+            key = (str(_get(n, "schema")).lower(), str(_get(n, "name")).lower())
+            found[key] = n
+        problems = []
+        for e in entities:
+            n = found.get((schema.lower(), e.name.lower()))
+            if n is None:
+                problems.append("%s missing from the catalog" % e.name)
                 continue
-            have = {str(_get(c, "name")).lower() for c in _get(cnode, "columns")}
-            missing = [c.name for c in n.columns if c.name.lower() not in have]
+            have = {str(_get(c, "name")).lower() for c in _get(n, "columns") or []}
+            missing = [c.name for c in e.columns if c.name.lower() not in have]
             if missing:
-                reasons.append("%s missing columns %s" % (n.name, ", ".join(missing)))
-        return reasons
+                problems.append("%s missing columns %s" % (e.name, ", ".join(missing)))
+        return problems
 
-    def idempotent():
-        second = planner.plan(manifest, state["catalog"], dialect, previous=manifest,
-                              repo_root=repo_root)
-        steps = _get(second, "steps")
+    def check_idempotent():
+        p2 = mp.plan(manifest, state["catalog"], dialect, previous=manifest,
+                     repo_root=repo_root)
+        steps = _get(p2, "steps") or []
         if not steps:
             return []
         return ["second plan has %d steps: %s" % (
             len(steps), "; ".join(_get(s, "description") for s in steps))]
 
-    def valid_rows():
-        crel = dialect.relation(nodes[CUSTOMER_ID])
-        orel = dialect.relation(nodes[ORDER_ID])
-        email = dialect.string_literal("conformance@example.com")
-        conn.execute("INSERT INTO %s (%s) VALUES (%s)" % (crel, q("email"), email))
-        rows = conn.query("SELECT %s FROM %s WHERE %s = %s"
-                          % (q("id"), crel, q("email"), email))
-        customer_id = _get(rows[0], "id")
-        conn.execute("INSERT INTO %s (%s, %s, %s) VALUES (1, %s, 10.00)"
-                     % (orel, q("id"), q("customer_id"), q("amount"), customer_id))
+    def insert_order(order_id, customer_id):
+        conn.execute(
+            "INSERT INTO %s (%s, %s, %s) VALUES (?, ?, ?)" % (
+                dialect.relation(order), q("id"), q("customer_id"), q("amount")),
+            [order_id, customer_id, 10])
+
+    def check_valid_rows():
+        rel = dialect.relation(customer)
+        email = "conformance@example.com"
+        conn.execute("INSERT INTO %s (%s) VALUES (?)" % (rel, q("email")), [email])
+        rows = conn.query("SELECT %s AS id FROM %s WHERE %s = ?" % (
+            q("id"), rel, q("email")), [email])
+        insert_order(1, _get(rows[0], "id"))
         return []
 
     def modes():
-        return _get(state["plan"], "enforcement")
+        return _get(state["plan"], "enforcement") or {}
 
-    def orphan():
-        orel = dialect.relation(nodes[ORDER_ID])
-        sql = ("INSERT INTO %s (%s, %s, %s) VALUES (2, 999999, 1.00)"
-               % (orel, q("id"), q("customer_id"), q("amount")))
-        fk_mode = _get(_get(modes(), ORDER_ID), FK_NAME)
-        if fk_mode == "native":
+    def run_tests():
+        tests = it.build_tests(manifest, modes(), dialect, repo_root=repo_root)
+        return it.run_tests(tests, conn, dialect)
+
+    def is_orphan_test(r):
+        return (_get(r, "unique_id") == order.unique_id
+                and _get(r, "constraint") == FK_NAME)
+
+    def check_orphan():
+        mode = _get(_get(modes(), order.unique_id) or {}, FK_NAME)
+        if mode == "native":
             try:
-                conn.execute(sql)
-            except connectors.QueryError:
+                insert_order(2, 999999)
+            except Exception:
                 return []
             return ["orphan row accepted although %s is native" % FK_NAME]
-        conn.execute(sql)
-        tests = itests.build_tests(manifest, modes(), dialect, repo_root=repo_root)
-        run = itests.run_tests(tests, conn, dialect)
-        for res in _get(run, "results"):
-            if _get(res, "constraint") == FK_NAME and _get(res, "status") == "fail":
+        insert_order(2, 999999)
+        run = run_tests()
+        for r in _get(run, "results") or []:
+            if is_orphan_test(r) and _get(r, "status") == "fail":
                 return []
         return ["the integrity test of %s did not report the orphan" % FK_NAME]
 
-    def integrity():
-        tests = itests.build_tests(manifest, modes(), dialect, repo_root=repo_root)
-        run = itests.run_tests(tests, conn, dialect)
-        reasons = []
-        for res in _get(run, "results"):
-            if _get(res, "constraint") == FK_NAME:
-                continue
-            if _get(res, "status") != "pass":
-                reasons.append("%s: %s %s" % (_get(res, "name"), _get(res, "status"),
-                                              _get(res, "message")))
-        return reasons
+    def check_integrity_tests():
+        run = run_tests()
+        return ["%s: %s %s" % (_get(r, "name"), _get(r, "status"), _get(r, "message"))
+                for r in _get(run, "results") or []
+                if not is_orphan_test(r) and _get(r, "status") != "pass"]
 
-    def cleanup():
+    def check_cleanup():
         if keep:
             print("kept schema %s" % schema)
             return []
-        reasons = []
-        to_drop = [nodes[NOTE_ID], nodes[ORDER_ID], nodes[CUSTOMER_ID]]
-        to_drop += list(executor.audit_nodes(schema, repo_root=repo_root))
-        for n in to_drop:
+        drops = list(reversed(entities)) + list(de.audit_nodes(schema, repo_root=repo_root))
+        for n in drops:
             for sql in dialect.drop_table(n):
-                try:
-                    conn.execute(sql)
-                except Exception as exc:
-                    reasons.append(str(exc))
+                conn.execute(sql)
         try:
             conn.execute("DROP SCHEMA %s" % q(schema))
         except Exception:
             pass
-        return reasons
+        return []
 
-    funcs = [deploy, introspect, idempotent, valid_rows, orphan, integrity]
+    funcs = {
+        "deploy": check_deploy, "introspect": check_introspect,
+        "idempotent": check_idempotent, "valid_rows": check_valid_rows,
+        "orphan": check_orphan, "integrity_tests": check_integrity_tests,
+        "cleanup": check_cleanup,
+    }
+
     passed = 0
     failed = False
-
-    def report(name, fn):
-        try:
-            reasons = fn()
-        except Exception as exc:
-            reasons = [str(exc)]
-        if reasons:
-            print("FAIL %s: %s" % (name, "; ".join(reasons)))
-            return False
-        print("PASS %s" % name)
-        return True
-
-    for name, fn in zip(CHECKS[:-1], funcs):
-        if failed:
+    for name in CHECKS:
+        if failed and name != "cleanup":
             print("SKIP %s" % name)
             continue
-        if report(name, fn):
-            passed += 1
-        else:
+        try:
+            problems = funcs[name]()
+        except Exception as e:
+            problems = [str(e)]
+        if problems:
             failed = True
-    if report("cleanup", cleanup):
-        passed += 1
+            print("FAIL %s: %s" % (name, "; ".join(problems)))
+        else:
+            passed += 1
+            print("PASS %s" % name)
 
-    total = len(CHECKS)
-    print("Conformance: %d/%d checks passed on %s (%s)"
-          % (passed, total, adapter_type, target_name))
-    return 0 if passed == total else 1
+    print("Conformance: %d/%d checks passed on %s (%s)" % (
+        passed, len(CHECKS), adapter, target_name))
+    return 0 if passed == len(CHECKS) else 1

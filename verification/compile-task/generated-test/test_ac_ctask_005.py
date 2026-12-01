@@ -1,10 +1,8 @@
-# hotdocs-criterion: sha256:cc34376cc61fe6118c9235893341b0d04445161a30dbb7f32a294fe56eb680a3
+# hotdocs-criterion: sha256:fa28e675b262511ca84df223a7021682aa290eb7dd294407fb1aa05005181d37
 import os
 
 import compile_task
 
-
-DMT_PROJECT = "name: shop\nconfig-version: 1\n"
 
 A_YML = (
     "version: 1\n"
@@ -13,6 +11,7 @@ A_YML = (
     "    columns:\n"
     "      - name: id\n"
     "        type: integer\n"
+    "    primary_key: [id]\n"
 )
 
 B_YML = (
@@ -26,26 +25,35 @@ B_YML = (
 )
 
 
-def write(path, text):
+def _write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
 
-def test_parse_reports_schema_issue_and_returns_1(tmp_path, capsys, monkeypatch):
-    project_dir = tmp_path / "shop"
-    project_dir.mkdir()
-    write(str(project_dir / "dmt_project.yml"), DMT_PROJECT)
-    write(str(project_dir / "models" / "a.yml"), A_YML)
-    write(str(project_dir / "models" / "b.yml"), B_YML)
+def test_ac_ctask_005_parse_reports_schema_issues(tmp_path, capsys, monkeypatch):
+    project = tmp_path / "shop"
+    project.mkdir()
+    _write(str(project / "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
+    _write(str(project / "models" / "a.yml"), A_YML)
+    _write(str(project / "models" / "b.yml"), B_YML)
 
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
     monkeypatch.chdir(str(tmp_path))
 
-    rc = compile_task.main(["parse", "--project-dir", str(project_dir)])
-    captured = capsys.readouterr()
-    out = captured.out
-
-    assert rc == 1, "expected exit 1, got " + repr(rc) + "; stdout=" + repr(out) + " stderr=" + repr(captured.err)
+    capsys.readouterr()
+    rc = compile_task.main(["parse", "--project-dir", str(project)])
+    out = capsys.readouterr().out
+    assert rc == 1, out
     assert "models/b.yml:" in out, out
     assert "E102" in out, out
     assert "Parsed 2 model file(s)" in out, out
+
+    os.remove(str(project / "models" / "b.yml"))
+
+    rc = compile_task.main(["parse", "--project-dir", str(project)])
+    out = capsys.readouterr().out
+    assert rc == 0, out
+    assert "Parsed 1 model file(s)" in out, out
+    assert "E102" not in out, out

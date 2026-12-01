@@ -1,12 +1,14 @@
 {
-  "spec_bundle_hash": "sha256:7c05058270b1883549f2a3a8c85aa8162fa395da58d03645ff43e616c7a6c698",
+  "spec_bundle_hash": "sha256:6582d4145d3ffa32e83426358f3aa2a18b87164188619629e7898a959129a7e7",
   "spec_bundle_parts": {
-    "spec": "sha256:c665ede208e7f3f34625bfdb860325107b8bea522fecc3644b3c15e897a17f0e",
-    "dependency_code": "sha256:1d79035b82033a8eff6733256f71914e73c2ca22fcb132e52a0245c59a729d8f"
+    "spec": "sha256:38932ac2581649ee18babdeeb719be56229a367f2eb59968fd14d4c6dfa299d5",
+    "dependency_code": "sha256:dddda080688b4a4473157d97ee9ea01202834fb21b9f8e43a4ec5cf3bfee323a"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-INIT-003"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +17,34 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 9,
+  "attempts": 12,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-INIT-003"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "generation_failed",
+      "retry_feedback": [
+        "R-INIT-003"
+      ],
+      "error_category": "empty_response",
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 3,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-INIT-003"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +60,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T19:02:00Z",
-  "verification_run_id": "dmt-init-attempt-9",
+  "generated_at": "2026-12-01T02:15:28Z",
+  "verification_run_id": "dmt-init-attempt-12",
   "verification_report": {
     "component_id": "comp-dmt-init",
     "criteria": [
@@ -70,15 +94,22 @@
         "covers": "R-INIT-002",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-INIT-006",
+        "covers": "R-INIT-004",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
       "R-INIT-001": "pass",
       "R-INIT-002": "pass",
-      "R-INIT-003": "pass"
+      "R-INIT-003": "pass",
+      "R-INIT-004": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9705882352941176,
+    "mutation_score": 0.9545454545454546,
     "mutation_error": null,
     "assets": [
       {

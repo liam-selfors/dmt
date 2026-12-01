@@ -8,3 +8,22 @@ dmt dbt lineage [common] --dbt-manifest FILE
 ```
 
 `[common]` is `compile-task`'s; `import ddl` needs no target.
+
+## Help
+
+Each option and positional argument carries, as its `argparse` `help`, exactly the text below (none contains `%`). `-h` or `--help` after the verb and subcommand prints the help to stdout and returns 0.
+
+| Argument | Help |
+| --- | --- |
+| `--schema S` (import warehouse) | Schema to import (repeatable) |
+| `--out DIR` (import warehouse, import ddl) | Directory for the model files, relative to the project directory |
+| `--overwrite` (import, dbt export) | Replace files that already exist |
+| `--fold-case` (import warehouse) | Name case: lower or preserve (default: lower on Snowflake and Oracle, else preserve) |
+| `--no-constraint-names` (import warehouse) | Leave constraint names out of the model files |
+| `--dialect TYPE` (import ddl) | SQL dialect of the files, as an adapter type |
+| `--default-schema S` (import ddl) | Schema for tables that name none (default: public) |
+| `FILE` (import ddl) | DDL file to import (one or more) |
+| `--out DIR` (dbt export) | Directory for the dbt YAML files |
+| `--contracts` (dbt export) | Also write model contracts with enforced column types and constraints |
+| `--no-dbt-utils` (dbt export) | Use only dbt's builtin tests, never dbt_utils tests |
+| `--dbt-manifest FILE` (dbt lineage) | The dbt manifest.json to read |

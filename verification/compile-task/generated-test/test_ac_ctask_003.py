@@ -1,6 +1,11 @@
-# hotdocs-criterion: sha256:7275541dcc2288b4b9f77cce481dcc427cc77d7dd9ca7e8510d06bdc7c1fe51e
+# hotdocs-criterion: sha256:a92d234825f31771e0b87852978f1c4c2fe80eefc99cf4978bff05244fef100c
+"""AC-CTASK-003: compile_context reports E301 for invalid physical options and
+E302 for strict_constraints violations, with ok false and no manifest."""
+
 import argparse
-import os
+from pathlib import Path
+
+import pytest
 
 import compile_task
 
@@ -19,104 +24,109 @@ PROFILES = (
     "      path: dev.duckdb\n"
 )
 
+PHYSICAL_MODEL = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: integer\n"
+    "    primary_key: [id]\n"
+    "    physical:\n"
+    "      duckdb:\n"
+    "        cluster_by: [id]\n"
+)
 
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+STRICT_MODEL = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: integer\n"
+    "    primary_key: [id]\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: integer\n"
+    "      - name: customer_id\n"
+    "        type: integer\n"
+    "      - name: amount\n"
+    "        type: decimal(10,2)\n"
+    "    primary_key: [id]\n"
+    "    checks:\n"
+    "      - expression: \"amount >= 0\"\n"
+    "    foreign_keys:\n"
+    "      - columns: [customer_id]\n"
+    "        references: \"ref('customer')\"\n"
+)
 
 
-def make_project(root, project_yml, model_yml):
-    write(os.path.join(root, "dmt_project.yml"), project_yml)
-    write(os.path.join(root, "profiles.yml"), PROFILES)
-    write(os.path.join(root, "models", "shop.yml"), model_yml)
+def make_project(root, project_yml, model_text):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "dmt_project.yml").write_text(project_yml)
+    (root / "profiles.yml").write_text(PROFILES)
+    models = root / "models"
+    models.mkdir()
+    (models / "orders.yml").write_text(model_text)
+    return root
 
 
 def run_compile(project_dir):
     parser = argparse.ArgumentParser()
     compile_task.add_common_arguments(parser)
     args = parser.parse_args(
-        [
-            "--project-dir",
-            str(project_dir),
-            "--profiles-dir",
-            str(project_dir),
-            "--target",
-            "dev",
-        ]
+        ["--project-dir", str(project_dir), "--profiles-dir", str(project_dir)]
     )
-    for name in ("select", "exclude", "state"):
-        if not hasattr(args, name):
-            setattr(args, name, None)
     ctx = compile_task.build_context(args)
     return compile_task.compile_context(ctx)
 
 
-def diags_with(outcome, code):
-    return [
-        d for d in field(outcome, "diagnostics") if field(d, "code") == code
-    ]
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch, tmp_path):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(tmp_path)
 
 
-def test_physical_and_strict_constraints_diagnostics(tmp_path):
-    p1 = tmp_path / "p1"
-    make_project(
-        str(p1),
+def test_physical_option_error_is_e301(tmp_path):
+    project = make_project(
+        tmp_path / "physical",
         "name: shop\nconfig-version: 1\n",
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "    physical:\n"
-        "      duckdb:\n"
-        "        cluster_by: [id]\n",
+        PHYSICAL_MODEL,
     )
+    outcome = run_compile(project)
 
-    p2 = tmp_path / "p2"
-    make_project(
-        str(p2),
-        "name: shop\nconfig-version: 1\n"
-        "defaults:\n"
-        "  strict_constraints: true\n",
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "      - name: amount\n"
-        "        type: decimal(10,2)\n"
-        "    foreign_keys:\n"
-        "      - columns: [customer_id]\n"
-        "        references: ref('customer')\n"
-        "    checks:\n"
-        "      - expression: amount >= 0\n",
+    assert field(outcome, "ok") is False
+    assert field(outcome, "manifest") is None
+    diags = list(field(outcome, "diagnostics"))
+    matching = [
+        d for d in diags
+        if field(d, "code") == "E301" and "cluster_by" in str(field(d, "message"))
+    ]
+    assert matching, "expected an E301 diagnostic mentioning cluster_by, got: " + repr(
+        [(field(d, "code"), field(d, "message")) for d in diags]
     )
+    assert all(field(d, "severity") == "error" for d in matching)
 
-    first = run_compile(p1)
-    assert field(first, "ok") is False
-    assert field(first, "manifest") is None
-    e301 = diags_with(first, "E301")
-    assert e301, [str(d) for d in field(first, "diagnostics")]
-    assert any("cluster_by" in field(d, "message") for d in e301)
-    assert any(field(d, "severity") == "error" for d in e301)
 
-    second = run_compile(p2)
-    assert field(second, "ok") is False
-    assert field(second, "manifest") is None
-    e302 = diags_with(second, "E302")
-    assert e302, [str(d) for d in field(second, "diagnostics")]
-    assert any("strict_constraints" in field(d, "message") for d in e302)
-    assert any(field(d, "severity") == "error" for d in e302)
+def test_strict_constraints_error_is_e302(tmp_path):
+    project = make_project(
+        tmp_path / "strict",
+        "name: shop\nconfig-version: 1\ndefaults:\n  strict_constraints: true\n",
+        STRICT_MODEL,
+    )
+    outcome = run_compile(project)
+
+    assert field(outcome, "ok") is False
+    assert field(outcome, "manifest") is None
+    diags = list(field(outcome, "diagnostics"))
+    matching = [
+        d for d in diags
+        if field(d, "code") == "E302"
+        and "strict_constraints" in str(field(d, "message"))
+    ]
+    assert matching, "expected an E302 diagnostic mentioning strict_constraints, got: " + repr(
+        [(field(d, "code"), field(d, "message")) for d in diags]
+    )
+    assert all(field(d, "severity") == "error" for d in matching)

@@ -43,7 +43,7 @@ this file, the glossary and the interfaces of the realizing components:
   the comma) and optionally `primary_key: true`, `nullable: false`,
   `unique: true`, `default`, `description`, `accepted_values: [...]` and
   `references: "ref('<entity>')"`, which declares a single-column
-  foreign key to that entity's primary key. No other keys are valid.
+  foreign key to that entity's primary key. Scenarios write only these keys. Model files that dmt itself writes, such as those `dmt import` writes, may also use the entity-level forms `primary_key: {columns: [...], name: <name>}` and `foreign_keys: [{name, columns: [...], references: "ref('<entity>')", referenced_columns: [...]}]`, which declare the same keys.
 - A command written `dmt <verb> <args>` is run by calling the `main` of
   the realizing component that owns the verb with
   `["<verb>", <args>..., "--project-dir", <dir>, "--profiles-dir", <dir>]`;
@@ -73,5 +73,7 @@ Kind: generated-test
 Given a file holding CREATE TABLE statements for customer and orders with
   a foreign key
 When "dmt import ddl --dialect postgres <file> --out models/imported" runs
-Then the written model files declare both entities and the foreign key
+Then the written model files declare both entities, and orders declares
+  a foreign key on customer_id that references ref('customer'), either
+  inline on the column or as an entry of its foreign_keys list
 ```

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:5bc99ce2e2d4d49d44f0dab281a07690b894081837a2eaacae9aa6b1cff938e3
+# hotdocs-criterion: sha256:f143a015b46ac27827242bbc95ca054eed7a91fb947d4d3fca20df6be574b424
 import importlib.util
 import os
 import sys
@@ -19,7 +19,7 @@ def _gen_dir():
     return next(p for p in Path(interop_task.__file__).resolve().parents if p.name == "gen")
 
 
-def _dep_path(slug):
+def _module_path(slug):
     base = _gen_dir() / slug
     module_name = slug.replace("-", "_")
     flat = base / (module_name + ".py")
@@ -28,68 +28,60 @@ def _dep_path(slug):
     return base / module_name / "__init__.py"
 
 
-def _get_or_load(slug, monkeypatch):
+def _get_or_load(slug):
     module_name = slug.replace("-", "_")
-    path = _dep_path(slug).resolve()
+    path = _module_path(slug)
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path:
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
-    if existing is not None:
-        monkeypatch.setitem(sys.modules, module_name, existing)
-    else:
-        monkeypatch.delitem(sys.modules, module_name, raising=False)
     return load_module(str(path), module_name)
 
 
-def _write_project(project_dir):
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
-    )
+def _write_project(tmp_path):
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
     db_path = str(project_dir / "dev.duckdb")
     profiles = (
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(db_path) + "\n"
+        "      schema: main\n"
     )
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
+    (project_dir / "profiles.yml").write_text(profiles)
+    return project_dir
 
 
-def test_ac_itask_010_query_error_from_introspect_returns_1(tmp_path, monkeypatch, capsys):
-    project_dir = tmp_path / "proj"
-    project_dir.mkdir()
-    _write_project(project_dir)
+def test_ac_itask_010_introspection_query_error_returns_1(tmp_path, monkeypatch, capsys):
+    project_dir = _write_project(tmp_path)
 
-    connectors = _get_or_load("connectors", monkeypatch)
-    catalog_introspector = _get_or_load("catalog-introspector", monkeypatch)
+    connectors = _get_or_load("connectors")
+    catalog_introspector = _get_or_load("catalog-introspector")
 
-    def fake_introspect(connection, dialect, schemas, *, database=None, repo_root=None):
+    def failing_introspect(connection, dialect, schemas, *, database=None, repo_root=None):
         raise connectors.QueryError("SELECT 1", "boom")
 
-    monkeypatch.setattr(catalog_introspector, "introspect", fake_introspect)
+    monkeypatch.setattr(catalog_introspector, "introspect", failing_introspect)
 
     d = str(project_dir)
-    argv = [
-        "import", "warehouse",
-        "--schema", "main",
-        "--out", "models/imported",
-        "--project-dir", d,
-        "--profiles-dir", d,
-    ]
-
     try:
-        rc = interop_task.main(argv)
-    except BaseException as exc:  # pragma: no cover - failure path
-        raise AssertionError("main raised: " + repr(exc))
+        rc = interop_task.main([
+            "import", "warehouse",
+            "--schema", "main",
+            "--out", "models/imported",
+            "--project-dir", d,
+            "--profiles-dir", d,
+        ])
+    except BaseException as exc:  # noqa: BLE001
+        raise AssertionError("main raised instead of returning: " + repr(exc))
 
     captured = capsys.readouterr()
-    assert rc == 1, (rc, captured.err)
+    assert rc == 1, "expected exit code 1, got " + repr(rc) + "; stderr: " + captured.err
     assert "error: " in captured.err
     assert "boom" in captured.err
     assert not os.path.exists(os.path.join(d, "models", "imported"))
-    assert not (Path.cwd() / "models" / "imported").exists() or Path.cwd() == project_dir

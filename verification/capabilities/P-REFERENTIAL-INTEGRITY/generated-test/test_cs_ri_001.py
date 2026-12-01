@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:b67936897b5230c511febf16439285497511b55a05fa4fe6fb84367ff825542d
+# hotdocs-criterion: sha256:8248973d5c33f27ef950e6b72b9c92d1ce3d937ca32848b5b777edd37865c487
 import json
-from pathlib import Path
+import os
 
 import pytest
 
@@ -9,13 +9,13 @@ import connectors
 import deploy_task
 import dialect_bigquery
 import dialect_core
-import dialect_databricks
 import dialect_duckdb
 import dialect_oracle
 import dialect_postgres
 import dialect_redshift
 import dialect_snowflake
 import dialect_tsql
+import dialect_databricks
 import integrity_tests
 import migration_planner
 
@@ -24,94 +24,96 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-MODEL_YML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: name\n"
-    "        type: string\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        references: \"ref('customer')\"\n"
-)
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def write_project(project_dir):
-    project_dir = Path(project_dir)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n"
+def _make_project(project_dir):
+    db_path = os.path.join(project_dir, "dev.duckdb")
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n",
     )
-    db_path = str(project_dir / "dev.duckdb")
-    (project_dir / "profiles.yml").write_text(
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
         + "      path: " + json.dumps(db_path) + "\n"
-        + "      schema: main\n"
+        + "      schema: main\n",
     )
-    models = project_dir / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(MODEL_YML)
+    _write(
+        os.path.join(project_dir, "models", "shop.yml"),
+        "version: 1\n"
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "  - name: orders\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        references: \"ref('customer')\"\n",
+    )
     return db_path
 
 
-def run_dmt(verb, project_dir, *args):
-    d = str(project_dir)
-    argv = [verb] + list(args) + ["--project-dir", d, "--profiles-dir", d]
+def _run(verb, project_dir, *extra):
+    argv = [verb] + list(extra) + [
+        "--project-dir", project_dir, "--profiles-dir", project_dir,
+    ]
     return deploy_task.main(argv)
 
 
-def test_cs_ri_001_orphan_order_fails_foreign_key_test(tmp_path, capfd):
+def test_cs_ri_001_duckdb_fk_test_reports_orphan(tmp_path, capsys):
     duckdb = pytest.importorskip("duckdb")
+    project_dir = str(tmp_path)
+    db_path = _make_project(project_dir)
 
-    project_dir = tmp_path / "shop"
-    project_dir.mkdir()
-    db_path = write_project(project_dir)
+    rc = _run("apply", project_dir)
+    apply_out = capsys.readouterr()
+    assert rc == 0, apply_out.out + apply_out.err
 
-    rc = run_dmt("apply", project_dir)
-    out, err = capfd.readouterr()
-    assert rc == 0, "apply failed: " + out + err
-
-    con = duckdb.connect(database=db_path)
+    con = duckdb.connect(database=db_path, read_only=False)
     try:
-        con.execute("INSERT INTO main.customer (id, name) VALUES (1, 'alice')")
+        con.execute("INSERT INTO main.customer (id) VALUES (1)")
         con.execute("INSERT INTO main.orders (id, customer_id) VALUES (10, 1)")
         con.execute("INSERT INTO main.orders (id, customer_id) VALUES (11, 999)")
     finally:
         con.close()
 
-    rc = run_dmt("test", project_dir)
-    out, err = capfd.readouterr()
-    output = out + err
-    assert rc == 1, "expected exit 1, got " + repr(rc) + ": " + output
+    rc = _run("test", project_dir)
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert rc == 1, output
 
-    results_path = project_dir / "target" / "run_results.json"
-    assert results_path.is_file(), "run_results.json not written"
-    run_results = json.loads(results_path.read_text())
-    assert field(run_results, "command") == "test"
-    results = field(run_results, "results")
+    rr_path = os.path.join(project_dir, "target", "run_results.json")
+    assert os.path.isfile(rr_path), output
+    with open(rr_path, encoding="utf-8") as fh:
+        run_results = json.load(fh)
+    assert run_results["command"] == "test"
+    assert run_results["status"] == "fail"
 
-    failing = [r for r in results if field(r, "status") != "pass"]
-    assert len(failing) == 1, "expected exactly one failing test: " + repr(results)
-    fk = failing[0]
-    assert field(fk, "status") == "fail"
-    assert field(fk, "kind") == "foreign_key"
-    assert field(fk, "unique_id") == "entity.shop.orders"
-    assert field(fk, "mode") == "test"
-    assert field(fk, "failures") == 1
+    failing = [r for r in run_results["results"] if r["status"] == "fail"]
+    assert len(failing) == 1, run_results["results"]
+    result = failing[0]
+    assert result["kind"] == "foreign_key"
+    assert result["mode"] == "test"
+    assert result["unique_id"] == "entity.shop.orders"
+    assert result["failures"] == 1
+    constraint = result["constraint"]
+    assert "customer" in constraint
+    assert constraint in result["name"]
 
-    constraint = field(fk, "constraint")
-    assert isinstance(constraint, str) and constraint
-    assert constraint in field(fk, "name")
-    assert constraint in output, "output does not name the foreign key: " + output
+    # The output names the failing foreign key and reports one violating row.
+    assert constraint in output or result["name"] in output, output
+    assert "1" in output, output

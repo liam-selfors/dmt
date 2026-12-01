@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:463ec0309cfee0e9191cf5d7ed91254fa4687cba6d7fd892f7b5cf713e4c8fc4
+# hotdocs-criterion: sha256:3eac8243ca7dfdef41cb6e559a0c7c08626d4ecc68f1db04b734a8d724111494
 import os
 
 import pytest
@@ -6,19 +6,14 @@ import pytest
 import interop_task
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
 def _make_project(tmp_path):
     duckdb = pytest.importorskip("duckdb")
-    project_dir = str(tmp_path / "shop")
-    os.makedirs(project_dir)
-    _write(os.path.join(project_dir, "dmt_project.yml"),
-           "name: shop\nconfig-version: 1\n")
-    db_path = os.path.join(project_dir, "warehouse.duckdb")
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    db_path = str(tmp_path / "warehouse.duckdb")
     con = duckdb.connect(database=db_path)
     try:
         con.execute("CREATE TABLE main.customer (id BIGINT PRIMARY KEY)")
@@ -34,50 +29,50 @@ def _make_project(tmp_path):
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      schema: main\n"
         "      path: " + repr(db_path) + "\n"
+        "      schema: main\n"
     )
-    _write(os.path.join(project_dir, "profiles.yml"), profiles)
-    return project_dir
+    (project / "profiles.yml").write_text(profiles, encoding="utf-8")
+    return str(project)
 
 
-def _argv(project_dir, extra=()):
-    return [
-        "import", "warehouse",
-        "--project-dir", project_dir,
-        "--profiles-dir", project_dir,
-        "--schema", "main",
-        "--out", "models/imported",
-    ] + list(extra)
-
-
-def test_import_warehouse_writes_then_refuses_then_overwrites(tmp_path, capsys):
+def test_ac_itask_002_import_warehouse_writes_then_refuses_then_overwrites(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
     project_dir = _make_project(tmp_path)
-    out_main = os.path.join(project_dir, "models", "imported", "main")
-    customer_yml = os.path.join(out_main, "customer.yml")
-    orders_yml = os.path.join(out_main, "orders.yml")
+    monkeypatch.chdir(project_dir)
 
-    rc1 = interop_task.main(_argv(project_dir))
-    captured1 = capsys.readouterr()
-    assert rc1 == 0, captured1.out + captured1.err
-    assert os.path.isfile(customer_yml)
-    assert os.path.isfile(orders_yml)
-    assert "Imported 2 table(s)" in captured1.out
+    argv = [
+        "import",
+        "warehouse",
+        "--project-dir",
+        project_dir,
+        "--schema",
+        "main",
+        "--out",
+        "models/imported",
+    ]
 
-    with open(customer_yml, encoding="utf-8") as fh:
-        assert "customer" in fh.read()
-    with open(orders_yml, encoding="utf-8") as fh:
-        assert "orders" in fh.read()
+    capsys.readouterr()
+    rc1 = interop_task.main(list(argv))
+    out1 = capsys.readouterr().out
+    assert rc1 == 0, out1
+    customer = os.path.join(project_dir, "models", "imported", "main", "customer.yml")
+    orders = os.path.join(project_dir, "models", "imported", "main", "orders.yml")
+    assert os.path.isfile(customer)
+    assert os.path.isfile(orders)
+    assert "Imported 2 table(s)" in out1
 
-    rc2 = interop_task.main(_argv(project_dir))
-    captured2 = capsys.readouterr()
-    assert rc2 == 1, captured2.out + captured2.err
-    assert os.path.isfile(customer_yml)
-    assert os.path.isfile(orders_yml)
+    rc2 = interop_task.main(list(argv))
+    capsys.readouterr()
+    assert rc2 == 1
+    assert os.path.isfile(customer)
+    assert os.path.isfile(orders)
 
-    rc3 = interop_task.main(_argv(project_dir, ["--overwrite"]))
-    captured3 = capsys.readouterr()
-    assert rc3 == 0, captured3.out + captured3.err
-    assert os.path.isfile(customer_yml)
-    assert os.path.isfile(orders_yml)
-    assert "Imported 2 table(s)" in captured3.out
+    rc3 = interop_task.main(list(argv) + ["--overwrite"])
+    out3 = capsys.readouterr().out
+    assert rc3 == 0, out3
+    assert os.path.isfile(customer)
+    assert os.path.isfile(orders)

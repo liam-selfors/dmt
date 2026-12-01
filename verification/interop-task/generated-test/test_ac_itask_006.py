@@ -1,5 +1,8 @@
-# hotdocs-criterion: sha256:ac20930f861bb47e840733cf277937d9717a69cbc9e006a1cdd945d81f5646c9
-import json
+# hotdocs-criterion: sha256:611d076eddc9ce43d8a317716c056bc15ba6b8a578ad1d62e9b24c89a63c7a52
+"""AC-ITASK-006: `dmt import warehouse` introspects, converts and writes model files.
+
+Covers: R-ITASK-002
+"""
 import os
 import re
 
@@ -8,115 +11,126 @@ import pytest
 import interop_task
 
 
-def _name_present(text, name):
-    pattern = r"""(?m)^[\s-]*name:\s*["']?""" + re.escape(name) + r"""["']?\s*$"""
-    return re.search(pattern, text) is not None
-
-
-def _write_project(root, profile_output_lines):
-    project_dir = os.path.join(root, "proj")
-    os.makedirs(project_dir)
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as fh:
-        fh.write("name: shop\nconfig-version: 1\n")
-    profiles_dir = os.path.join(root, "profiles")
-    os.makedirs(profiles_dir)
-    text = "shop:\n  target: dev\n  outputs:\n    dev:\n"
-    for line in profile_output_lines:
-        text += "      " + line + "\n"
-    with open(os.path.join(profiles_dir, "profiles.yml"), "w") as fh:
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
-    return project_dir, profiles_dir
 
 
-def test_import_warehouse_fold_case_constraint_names_and_connection_error(tmp_path, capsys):
+def _minimal_project(project_dir, profiles_text):
+    _write(os.path.join(project_dir, "dmt_project.yml"),
+           "name: shop\n" + "config-version: 1\n")
+    _write(os.path.join(project_dir, "profiles.yml"), profiles_text)
+
+
+def _has_name(text, value):
+    pattern = (r"name:\s*['\"]?" + re.escape(value) + r"['\"]?\s*(?:[,}\n]|$)")
+    return re.search(pattern, text, re.MULTILINE) is not None
+
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+
+
+def test_import_warehouse_duckdb_preserve_and_lower(tmp_path, clean_env, capfd):
     duckdb = pytest.importorskip("duckdb")
 
-    db_path = str(tmp_path / "wh.duckdb")
-    con = duckdb.connect(database=db_path)
-    con.execute(
-        'CREATE TABLE main."Customer" ("Id" BIGINT, CONSTRAINT pk_cust PRIMARY KEY ("Id"))'
-    )
-    con.close()
+    project_dir = str(tmp_path / "proj")
+    os.makedirs(project_dir)
+    db_path = str(tmp_path / "warehouse.duckdb")
 
-    project_dir, profiles_dir = _write_project(
-        str(tmp_path / "a"),
-        [
-            "type: duckdb",
-            "path: " + json.dumps(db_path),
-            "schema: main",
-        ],
-    )
+    con = duckdb.connect(db_path)
+    try:
+        con.execute(
+            'CREATE TABLE main."Customer" ("Id" BIGINT, '
+            'CONSTRAINT pk_cust PRIMARY KEY ("Id"))'
+        )
+    finally:
+        con.close()
 
-    # First run: preserve case by default for duckdb
-    rc1 = interop_task.main(
-        [
-            "import", "warehouse",
-            "--project-dir", project_dir,
-            "--profiles-dir", profiles_dir,
-            "--schema", "main",
-            "--out", "m1",
-        ]
+    profiles = (
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(db_path) + "\n"
+        "      schema: main\n"
     )
-    capsys.readouterr()
-    assert rc1 == 0
-    m1_dir = os.path.join(project_dir, "m1", "main")
-    assert "Customer.yml" in os.listdir(m1_dir)
-    with open(os.path.join(m1_dir, "Customer.yml")) as fh:
+    _minimal_project(project_dir, profiles)
+
+    rc1 = interop_task.main([
+        "import", "warehouse",
+        "--project-dir", project_dir,
+        "--profiles-dir", project_dir,
+        "--schema", "main",
+        "--out", "m1",
+    ])
+    out1 = capfd.readouterr()
+    assert rc1 == 0, out1.err
+
+    m1_schema_dir = os.path.join(project_dir, "m1", "main")
+    assert os.path.isdir(m1_schema_dir)
+    assert "Customer.yml" in os.listdir(m1_schema_dir)
+    with open(os.path.join(m1_schema_dir, "Customer.yml"), encoding="utf-8") as fh:
         text1 = fh.read()
-    assert _name_present(text1, "Customer")
-    assert _name_present(text1, "Id")
+    assert _has_name(text1, "Customer"), text1
+    assert _has_name(text1, "Id"), text1
 
-    # Second run: lower-cased, no constraint names
-    rc2 = interop_task.main(
-        [
-            "import", "warehouse",
-            "--project-dir", project_dir,
-            "--profiles-dir", profiles_dir,
-            "--schema", "main",
-            "--out", "m2",
-            "--fold-case", "lower",
-            "--no-constraint-names",
-        ]
-    )
-    capsys.readouterr()
-    assert rc2 == 0
-    m2_dir = os.path.join(project_dir, "m2", "main")
-    assert "customer.yml" in os.listdir(m2_dir)
-    with open(os.path.join(m2_dir, "customer.yml")) as fh:
+    rc2 = interop_task.main([
+        "import", "warehouse",
+        "--project-dir", project_dir,
+        "--profiles-dir", project_dir,
+        "--schema", "main",
+        "--out", "m2",
+        "--fold-case", "lower",
+        "--no-constraint-names",
+    ])
+    out2 = capfd.readouterr()
+    assert rc2 == 0, out2.err
+
+    m2_schema_dir = os.path.join(project_dir, "m2", "main")
+    assert os.path.isdir(m2_schema_dir)
+    assert "customer.yml" in os.listdir(m2_schema_dir)
+    with open(os.path.join(m2_schema_dir, "customer.yml"), encoding="utf-8") as fh:
         text2 = fh.read()
-    assert _name_present(text2, "customer")
-    assert _name_present(text2, "id")
-    assert not _name_present(text2, "Customer")
-    assert not _name_present(text2, "Id")
+    assert _has_name(text2, "customer"), text2
+    assert _has_name(text2, "id"), text2
+    assert not _has_name(text2, "Customer"), text2
+    assert not _has_name(text2, "Id"), text2
 
 
-def test_import_warehouse_connection_error_returns_4(tmp_path, capsys):
+def test_import_warehouse_unreachable_postgres_returns_4(tmp_path, clean_env, capfd):
     pytest.importorskip("psycopg")
 
-    project_dir, profiles_dir = _write_project(
-        str(tmp_path / "b"),
-        [
-            "type: postgres",
-            "host: " + json.dumps("127.0.0.1"),
-            "port: 1",
-            "user: " + json.dumps("u"),
-            "password: " + json.dumps("p"),
-            "dbname: " + json.dumps("db"),
-            "schema: public",
-            "connect_retries: 0",
-            "connect_timeout: 5",
-        ],
+    project_dir = str(tmp_path / "proj_pg")
+    os.makedirs(project_dir)
+    profiles = (
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: postgres\n"
+        "      host: 127.0.0.1\n"
+        "      port: 1\n"
+        "      user: dmt\n"
+        "      password: dmt\n"
+        "      dbname: dmt\n"
+        "      schema: public\n"
+        "      connect_retries: 0\n"
+        "      connect_timeout: 5\n"
     )
-    capsys.readouterr()
-    rc = interop_task.main(
-        [
-            "import", "warehouse",
-            "--project-dir", project_dir,
-            "--profiles-dir", profiles_dir,
-            "--schema", "main",
-            "--out", "m3",
-        ]
-    )
-    captured = capsys.readouterr()
-    assert rc == 4
+    _minimal_project(project_dir, profiles)
+
+    rc = interop_task.main([
+        "import", "warehouse",
+        "--project-dir", project_dir,
+        "--profiles-dir", project_dir,
+        "--schema", "public",
+        "--out", "m3",
+    ])
+    captured = capfd.readouterr()
+    assert rc == 4, (captured.out, captured.err)
     assert captured.err.strip() != ""

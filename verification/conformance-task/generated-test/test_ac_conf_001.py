@@ -1,54 +1,61 @@
-# hotdocs-criterion: sha256:93352affd636461a0cfa953e4d7879a892fb66adaed4100207441f358cf82123
+# hotdocs-criterion: sha256:25ccef04dc5db4851e0e3a334606330af73fb51ffabee9b0b28fac1931a37ba4
+"""AC-CONF-001: a wrong verb, a missing verb, an unknown flag, an
+abbreviated flag or a value given to a boolean flag prints usage to
+stderr and returns 3."""
+
+import os
+
 import pytest
 
 import conformance_task
 
 
-def _make_project(root):
-    project = root / "shop"
+def _make_project(tmp_path):
+    project = tmp_path / "shop"
     project.mkdir()
     (project / "dmt_project.yml").write_text(
         "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    db_path = str(project / "dev.duckdb")
+    db_path = str(tmp_path / "dev.duckdb")
     profiles = (
         "shop:\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      schema: main\n"
         + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n"
     )
     (project / "profiles.yml").write_text(profiles, encoding="utf-8")
-    return project
+    return str(project)
 
 
 CASES = [
     ("keep_with_value", lambda d: ["conformance", "--project-dir", d, "--keep=x"]),
     ("unknown_flag", lambda d: ["conformance", "--bogus"]),
     ("abbreviated_flag", lambda d: ["conformance", "--project-dir", d, "--kee"]),
-    ("missing_verb", lambda d: ["--project-dir", d]),
-    ("wrong_verb", lambda d: ["plan", "--project-dir", d]),
+    ("missing_verb_with_flags", lambda d: ["--project-dir", d]),
+    ("other_verb", lambda d: ["plan", "--project-dir", d]),
     ("empty_argv", lambda d: []),
 ]
 
 
-@pytest.mark.parametrize("label,build", CASES, ids=[c[0] for c in CASES])
-def test_usage_errors_return_3_and_print_usage(label, build, tmp_path, monkeypatch, capsys):
-    project = _make_project(tmp_path)
-    monkeypatch.chdir(project)
-    monkeypatch.setenv("DMT_PROFILES_DIR", str(project))
-    argv = build(str(project))
+@pytest.mark.parametrize("name,build", CASES, ids=[c[0] for c in CASES])
+def test_usage_errors_return_3_and_print_usage(name, build, tmp_path, monkeypatch, capsys):
+    project_dir = _make_project(tmp_path)
+    monkeypatch.chdir(project_dir)
+    monkeypatch.setenv("DMT_PROFILES_DIR", project_dir)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
 
+    argv = build(project_dir)
     capsys.readouterr()
-    try:
-        rc = conformance_task.main(argv)
-    except SystemExit as exc:  # main must return, not exit
-        pytest.fail("main raised SystemExit(" + repr(exc.code) + ") for " + repr(argv))
-
+    rc = conformance_task.main(argv)
     captured = capsys.readouterr()
-    assert rc == 3, "expected exit code 3 for " + repr(argv) + ", got " + repr(rc)
+
+    assert rc == 3, "argv " + repr(argv) + " returned " + repr(rc) + "; stderr: " + captured.err
+    assert captured.err.strip() != "", "argv " + repr(argv) + " printed nothing to stderr"
     assert "usage" in captured.err.lower(), (
-        "expected a usage message on stderr for " + repr(argv) + ", got " + repr(captured.err)
+        "argv " + repr(argv) + " did not print a usage message to stderr: " + repr(captured.err)
     )
+    # A usage error never touches the warehouse: no database file was created.
+    assert not os.path.exists(str(tmp_path / "dev.duckdb"))

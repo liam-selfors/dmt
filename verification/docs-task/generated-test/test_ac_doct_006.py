@@ -1,118 +1,121 @@
-# hotdocs-criterion: sha256:c458f302f41f0e43cf37ac087caa883186f7141c5ef82954bd34f9d9db9a9e21
-import json
+# hotdocs-criterion: sha256:90bd377dc96a9cb1344d6fd0e477736739487d6d8af8a214031bae01c7ac4853
 import os
-from pathlib import Path
+import shutil
 
 import docs_task
 
 
-PROJECT_YML = "name: shop\n" + "config-version: 1\n"
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
 
 
-def models_yml(fk_ref):
+def model_yml(ref_target):
     return (
         "version: 1\n"
-        + "entities:\n"
-        + "  - name: customer\n"
-        + "    columns:\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        nullable: false\n"
-        + "      - name: email\n"
-        + "        type: string\n"
-        + "    primary_key: [customer_id]\n"
-        + "  - name: orders\n"
-        + "    columns:\n"
-        + "      - name: order_id\n"
-        + "        type: bigint\n"
-        + "        nullable: false\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        nullable: false\n"
-        + "    primary_key: [order_id]\n"
-        + "    foreign_keys:\n"
-        + "      - name: fk_orders_customer\n"
-        + "        columns: [customer_id]\n"
-        + "        references: " + json.dumps(fk_ref) + "\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "      - name: email\n"
+        "        type: string\n"
+        "    primary_key: [customer_id]\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: order_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "    primary_key: [order_id]\n"
+        "    foreign_keys:\n"
+        "      - name: fk_orders_customer\n"
+        "        columns: [customer_id]\n"
+        "        references: " + repr(ref_target) + "\n"
     )
 
 
 def duckdb_profiles(db_path):
     return (
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + json.dumps(str(db_path)) + "\n"
-        + "      schema: main\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(str(db_path)) + "\n"
+        "      schema: main\n"
     )
 
 
 def postgres_profiles():
     return (
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: postgres\n"
-        + "      host: \"127.0.0.1\"\n"
-        + "      port: 1\n"
-        + "      user: dmt\n"
-        + "      password: dmt\n"
-        + "      dbname: dmt\n"
-        + "      schema: public\n"
-        + "      connect_retries: 0\n"
-        + "      connect_timeout: 3\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: postgres\n"
+        "      host: " + repr("127.0.0.1") + "\n"
+        "      port: " + repr(1) + "\n"
+        "      user: " + repr("dmt") + "\n"
+        "      password: " + repr("dmt") + "\n"
+        "      dbname: " + repr("dmt") + "\n"
+        "      schema: " + repr("public") + "\n"
+        "      connect_retries: " + repr(0) + "\n"
+        "      connect_timeout: " + repr(3) + "\n"
     )
 
 
-def make_project(root, profiles_text, fk_ref):
+def write_project(root, profiles_text, ref_target):
     root.mkdir(parents=True, exist_ok=True)
     (root / "dmt_project.yml").write_text(PROJECT_YML)
-    (root / "models").mkdir()
-    (root / "models" / "shop.yml").write_text(models_yml(fk_ref))
+    (root / "models").mkdir(exist_ok=True)
+    (root / "models" / "shop.yml").write_text(model_yml(ref_target))
     (root / "profiles.yml").write_text(profiles_text)
-    return root
 
 
-def run(project, extra):
-    argv = ["docs", "generate", "--project-dir", str(project),
-            "--profiles-dir", str(project)] + extra
+def run(project_dir, extra):
+    argv = [
+        "docs", "generate",
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
+    ] + extra
     return docs_task.main(argv)
 
 
-def test_ac_doct_006(tmp_path, capsys):
-    # First: duckdb file target with --catalog
-    p1 = tmp_path / "p1"
-    p1.mkdir()
-    make_project(p1 / "shop", duckdb_profiles(p1 / "shop" / "dev.duckdb"), "ref('customer')")
-    proj1 = p1 / "shop"
-    capsys.readouterr()
-    rc1 = run(proj1, ["--catalog"])
+def test_ac_doct_006(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+
+    base = tmp_path / "shop"
+    write_project(base, duckdb_profiles(tmp_path / "dev.duckdb"), "ref('customer')")
+
+    # Copies are taken before the first run, so no artifacts leak into them.
+    pg = tmp_path / "shop_pg"
+    shutil.copytree(base, pg)
+    (pg / "profiles.yml").write_text(postgres_profiles())
+
+    missing = tmp_path / "shop_missing"
+    shutil.copytree(base, missing)
+    (missing / "models" / "shop.yml").write_text(model_yml("ref('missing_entity')"))
+
+    # First: duckdb target with --catalog.
+    rc1 = run(base, ["--catalog"])
     out1 = capsys.readouterr()
     assert rc1 == 0, out1.err
-    catalog_path = proj1 / "target" / "catalog.json"
-    assert catalog_path.is_file()
-    json.loads(catalog_path.read_text())
+    assert (base / "target" / "catalog.json").is_file()
 
-    # Second: postgres at 127.0.0.1 port 1, connect_retries 0
-    proj2 = make_project(tmp_path / "p2" / "shop", postgres_profiles(), "ref('customer')")
-    rc2 = run(proj2, ["--catalog"])
+    # Second: unreachable postgres target with --catalog.
+    rc2 = run(pg, ["--catalog"])
     out2 = capsys.readouterr()
     assert rc2 == 4, out2.err
     assert out2.err.strip() != ""
-    docs_dir = proj2 / "target" / "docs"
+    docs_dir = pg / "target" / "docs"
     assert not (docs_dir / "index.html").exists()
-    assert not docs_dir.exists() or not any(docs_dir.iterdir())
+    assert not docs_dir.exists() or not any(os.scandir(docs_dir))
 
-    # Third: foreign key to a missing entity, no --catalog
-    proj3 = make_project(
-        tmp_path / "p3" / "shop",
-        duckdb_profiles(tmp_path / "p3" / "shop" / "dev.duckdb"),
-        "ref('missing_entity')",
-    )
-    rc3 = run(proj3, [])
+    # Third: unresolved reference, without --catalog.
+    rc3 = run(missing, [])
     out3 = capsys.readouterr()
     assert rc3 == 1, out3.err
     assert "missing_entity" in out3.err

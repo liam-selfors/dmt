@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:6e6a98c1818b9b56fc79eec9ac7aea1386ee769228321fd2f502a8e5c6735910
+# hotdocs-criterion: sha256:cb7501d4acba7ec606f6c9860b02a28488faf2e0d880472a05cb6f0aa6cf89a1
+"""AC-INIT-001: usage errors of `dmt init` return 3 with usage on stderr."""
+
 import pytest
 
 import dmt_init
@@ -13,13 +15,17 @@ CASES = [
 ]
 
 
-@pytest.mark.parametrize("argv", CASES, ids=[" ".join(c) for c in CASES])
-def test_ac_init_001_usage_errors_return_3(argv, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("argv", CASES, ids=[" ".join(a) for a in CASES])
+def test_usage_errors_return_3_with_usage_on_stderr(argv, tmp_path, monkeypatch, capsys):
     workdir = tmp_path / "work"
     workdir.mkdir()
     monkeypatch.chdir(workdir)
+    assert list(workdir.iterdir()) == []
 
-    rc = dmt_init.main(list(argv))
+    try:
+        rc = dmt_init.main(list(argv))
+    except SystemExit as exc:  # pragma: no cover - a raise is a failure
+        pytest.fail("main raised SystemExit(" + repr(exc.code) + ") instead of returning 3")
 
     captured = capsys.readouterr()
     assert rc == 3, "expected exit code 3 for " + repr(argv) + ", got " + repr(rc)
