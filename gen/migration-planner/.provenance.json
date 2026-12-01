@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:5d132225ae502c439993f59eb7b3f7e970c39daf61a46337deb27e521562ebf3",
+  "spec_bundle_hash": "sha256:b9df0b2ad6505c1af3692ca59eb6501abfc5c7fc5f95d1679e77d9cbc38b95bf",
   "spec_bundle_parts": {
     "spec": "sha256:8cfac6dd8feaf75565cdb3af337b3538b2e5000a9f122cfc67a1be5a28ffef83",
-    "dependency_code": "sha256:26928c556fd93cf4394d8ab6e832786ef05c97bfe3920f1177f210a156f0384f"
+    "dependency_code": "sha256:4771c3607460e6d4622babdec566da4ca60c0671b5eab4af8f4ca6aa2debe693"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -52,7 +52,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:55:25Z",
+  "generated_at": "2026-12-01T04:14:15Z",
   "verification_run_id": "migration-planner-attempt-18",
   "verification_report": {
     "component_id": "comp-migration-planner",
@@ -184,7 +184,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

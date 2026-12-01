@@ -1,12 +1,14 @@
 {
-  "spec_bundle_hash": "sha256:73b2c66603685453953c947fb1436d843531c8195c394674f07f409059d72a06",
+  "spec_bundle_hash": "sha256:337ae8c98a30c0aa25332caef9ee9e7e782922321e70fbdda03b7d58c8fdfaef",
   "spec_bundle_parts": {
-    "spec": "sha256:e5f2bb2d10f5fa6b7423cb2c20d775a814805a70e1c21fe0d3d4be8ed4be93dd",
+    "spec": "sha256:a27b3021716567cec6dd58f97b5fd8f58132b6887ed31bb04f2b3e1cbddcaa6e",
     "dependency_code": "sha256:4746dff00034a41efbbd51c67969f6e6f13b1ffdc73d55e4076a561813c6cf90"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-DIFF-007"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +17,24 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 8,
+  "attempts": 10,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-DIFF-007"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-DIFF-007"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +50,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:54:41Z",
-  "verification_run_id": "diff-engine-attempt-8",
+  "generated_at": "2026-12-01T03:56:00Z",
+  "verification_run_id": "diff-engine-attempt-10",
   "verification_report": {
     "component_id": "comp-diff-engine",
     "criteria": [
@@ -130,6 +144,12 @@
         "covers": "R-DIFF-007",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-016",
+        "covers": "R-DIFF-007",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -147,7 +167,7 @@
       "R-DIFF-012": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9014084507042254,
+    "mutation_score": 0.8173913043478261,
     "mutation_error": null,
     "assets": [
       {

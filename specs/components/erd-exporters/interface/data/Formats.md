@@ -6,14 +6,19 @@ strips trailing `_` (`decimal(10,2)` → `decimal_10_2`).
 
 **Mermaid**: `erDiagram`, then per node `  <name> {` / `    <type> <col>[ PK][ FK][ UK]` / `  }`,
 then per edge `  <target name> <left>--<right> <source name> : "<fk name>"`
-with `<left>` `||` and `<right>` `o{` (many_to_one, optional), `|{`
-(many_to_one, mandatory), `o|` (one_to_one, optional), `||` (one_to_one,
-mandatory).
+with `<left>` at the target (parent) end and `<right>` at the source
+(child) end. The foreign key's optionality says how many parents a child
+has, so `<left>` is `|o` when the edge is `optional` and `||` otherwise.
+A foreign key never requires a parent to have children, so `<right>` is
+`o{` for many_to_one and `o|` for one_to_one, whatever the optionality.
+For example, a mandatory many_to_one is `customer ||--o{ orders`, an
+optional many_to_one `customer |o--o{ orders` and an optional one_to_one
+`customer |o--o| orders`.
 
 **DBML**: per node `Table <schema>.<name> {` / `  <col> "<type>" [pk, not null, unique, note: '<desc>']` (only applicable settings, omitted brackets when none) / `  Note: '<desc>'` (when described) / `}` with a blank line between tables;
 then per edge `Ref <fk name>: <schema>.<source>.<col> > <schema>.<target>.<col>` (composite keys write the columns as `(c1, c2)` in place of `<col>` on both sides, e.g. `Ref fk_x: core.a.(k1, k2) > core.b.(k1, k2)`).
 
-**PlantUML**: `@startuml`, `hide circle`, per node `entity "<name>" as <id-safe name> {` / key columns as `  * <col> : <type> <<PK>>` / `  --` / other columns (`  * ` when not nullable, `    ` otherwise) `<col> : <type>[ <<FK>>]` / `}`, per edge `<target> ||..<o{ | |{ | o| | ||> <source>`, `@enduml`.
+**PlantUML**: `@startuml`, `hide circle`, per node `entity "<name>" as <id-safe name> {` / key columns as `  * <col> : <type> <<PK>>` / `  --` / other columns (`  * ` when not nullable, `    ` otherwise) `<col> : <type>[ <<FK>>]` / `}`, per edge `<target> <left>..<right> <source>` with `<left>` and `<right>` as in Mermaid, `@enduml`.
 
 **DOT**: `digraph erd {`, `rankdir=LR; node [shape=plaintext];`, per node an HTML-table label `<<table border="0" cellborder="1" cellspacing="0">` + a header row `<tr><td><b><name></b></td></tr>` + (when described) `<tr><td><i><description></i></td></tr>` + one `<tr><td><col> <type></td></tr>` per shown column + `</table>>`, per edge `"<source id>" -> "<target id>" [label="<fk name>"];`, `}`.
 

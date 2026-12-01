@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:f0c958f634a65bae3aa71003674c3e2db7fd36e7c68b4e078d8c8e1785749731
+# hotdocs-criterion: sha256:9161500838d42c209079b790ddddddc0257f8343aa92c122c368376552214b56
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -10,35 +10,36 @@ DESCRIPTION = "x < y & \"z\" 'q'"
 
 
 def make_graph():
-    node = {
-        "id": "entity.shop.a_b",
-        "name": "a_b",
-        "schema": "core",
-        "database": None,
-        "package": "shop",
-        "resource_type": "entity",
-        "relation_key": "core.a_b",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "description": DESCRIPTION,
-        "columns": [
+    return {
+        "nodes": [
             {
-                "name": "id",
-                "type": "bigint",
-                "nullable": False,
-                "pk": True,
-                "fk": False,
-                "unique": False,
-                "description": "",
-                "classification": None,
+                "id": "entity.shop.a_b",
+                "name": "a_b",
+                "schema": "core",
+                "database": None,
+                "package": "shop",
+                "resource_type": "entity",
+                "relation_key": "core.a_b",
+                "subject_area": None,
+                "tags": [],
+                "owner": None,
+                "description": DESCRIPTION,
+                "columns": [
+                    {
+                        "name": "id",
+                        "type": "bigint",
+                        "nullable": False,
+                        "pk": True,
+                        "fk": False,
+                        "unique": False,
+                        "description": "",
+                        "classification": None,
+                    }
+                ],
+                "change": None,
+                "dbt": {"sources": [], "models": []},
             }
         ],
-        "change": None,
-        "dbt": {"sources": [], "models": []},
-    }
-    return {
-        "nodes": [node],
         "edges": [],
         "subject_areas": [],
         "schemas": ["core"],
@@ -68,15 +69,15 @@ def test_ac_erdx_004_escaping_and_unknown_format():
     assert isinstance(dbml, str)
 
     for name, out in (("svg", svg), ("dot", dot)):
-        assert "&lt;" in out, name
-        assert "&amp;" in out, name
-        assert "&quot;" in out, name
-        assert "<y" not in out, name
+        assert "&lt;" in out, name + " output lacks &lt;: " + out
+        assert "&amp;" in out, name + " output lacks &amp;: " + out
+        assert "&quot;" in out, name + " output lacks &quot;: " + out
+        assert "<y" not in out, name + " output contains raw '<y': " + out
 
     # The SVG must be well-formed XML.
     ET.fromstring(svg)
 
-    assert "\\'q\\'" in dbml
+    assert "\\'q\\'" in dbml, dbml
 
     with pytest.raises(ValueError):
         erd_exporters.export(graph, "png")

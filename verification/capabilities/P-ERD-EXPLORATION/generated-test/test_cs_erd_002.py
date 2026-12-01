@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:e46143ed8b33efa1bc7c0935971f98a1ca968500c0c42b6149c975ff9ec2bdda
+# hotdocs-criterion: sha256:668f55316cea6146a490bfacafb033fba949ae3f8ac61de786a9182c21c299db
 import re
+from pathlib import Path
 
 import dbt_importer
 import docs_server
@@ -12,43 +13,13 @@ import erd_viewer_interact
 import erd_viewer_render
 
 
-MODEL_YML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: email\n"
-    "        type: string(320)\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        references: \"ref('customer')\"\n"
-    "      - name: total\n"
-    "        type: \"decimal(12,2)\"\n"
-    "  - name: payment\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: order_id\n"
-    "        type: bigint\n"
-    "        nullable: false\n"
-    "        references: \"ref('orders')\"\n"
-)
-
-
-def _write_project(project_dir):
+def write_project(project_dir):
+    project_dir = Path(project_dir)
+    project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "dmt_project.yml").write_text(
         "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    db_path = str(project_dir / "dev.duckdb")
+    db_path = str((project_dir / "dev.duckdb").resolve())
     (project_dir / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
@@ -60,17 +31,53 @@ def _write_project(project_dir):
         encoding="utf-8",
     )
     models = project_dir / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(MODEL_YML, encoding="utf-8")
+    models.mkdir(exist_ok=True)
+    (models / "shop.yml").write_text(
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: email\n"
+        "        type: string(320)\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        references: \"ref('customer')\"\n"
+        "      - name: amount\n"
+        "        type: \"decimal(12,2)\"\n"
+        "  - name: order_item\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: order_id\n"
+        "        type: bigint\n"
+        "        references: \"ref('orders')\"\n"
+        "      - name: quantity\n"
+        "        type: integer\n",
+        encoding="utf-8",
+    )
+    return project_dir
 
 
-def test_cs_erd_002_mermaid_export(tmp_path, capsys):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    _write_project(project_dir)
+BLOCK_OPEN = re.compile(r"^\s+([A-Za-z0-9_]+) \{$")
+BLOCK_CLOSE = re.compile(r"^\s+\}$")
+REL_LINE = re.compile(
+    r'^\s+([A-Za-z0-9_]+) (\|o|\|\|)--(o\{|o\|) ([A-Za-z0-9_]+) : "([^"]*)"$'
+)
 
-    capsys.readouterr()
-    rc = docs_task.main(
+
+def test_cs_erd_002_mermaid_export_has_block_per_entity_and_line_per_fk(tmp_path, capsys):
+    project_dir = write_project(tmp_path / "project")
+
+    code = docs_task.main(
         [
             "erd",
             "export",
@@ -83,24 +90,51 @@ def test_cs_erd_002_mermaid_export(tmp_path, capsys):
         ]
     )
     captured = capsys.readouterr()
-    assert rc == 0, captured.out + captured.err
+    output = captured.out + captured.err
 
-    out = captured.out
-    lines = [line for line in out.splitlines() if line.strip() != ""]
-    assert lines, "no output"
-    assert lines[0].strip() == "erDiagram", out
+    assert code == 0, output
 
-    block_re = re.compile(r"^  (\S+) \{$")
-    blocks = [m.group(1) for m in (block_re.match(l) for l in lines) if m]
-    assert sorted(blocks) == ["customer", "orders", "payment"], out
+    lines = captured.out.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.strip() == "erDiagram"]
+    assert starts, "no erDiagram line in output:\n" + output
+    diagram = lines[starts[0]:]
+    assert diagram[0] == "erDiagram"
 
-    closes = [l for l in lines if l == "  }"]
-    assert len(closes) == 3, out
+    blocks = []
+    relationships = []
+    inside = None
+    for line in diagram[1:]:
+        if not line.strip():
+            continue
+        if inside is None:
+            m = BLOCK_OPEN.match(line)
+            if m:
+                inside = m.group(1)
+                blocks.append(inside)
+                continue
+            r = REL_LINE.match(line)
+            if r:
+                relationships.append(
+                    (r.group(1), r.group(2), r.group(3), r.group(4), r.group(5))
+                )
+                continue
+        else:
+            if BLOCK_CLOSE.match(line):
+                inside = None
+                continue
+            assert not REL_LINE.match(line), (
+                "relationship line inside block " + inside + ": " + line
+            )
 
-    rel_re = re.compile(
-        r'^  (\S+) \|\|--(o\{|\|\{|o\||\|\|) (\S+) : "[^"]*"$'
-    )
-    rels = [m for m in (rel_re.match(l) for l in lines) if m]
-    assert len(rels) == 2, out
-    pairs = sorted((m.group(1), m.group(3)) for m in rels)
-    assert pairs == [("customer", "orders"), ("orders", "payment")], out
+    assert inside is None, "unterminated block in:\n" + captured.out
+
+    # one block per entity
+    assert sorted(blocks) == ["customer", "order_item", "orders"]
+
+    # one relationship line per foreign key, parent on the left, child on the right
+    assert len(relationships) == 2, relationships
+    pairs = sorted((rel[0], rel[3]) for rel in relationships)
+    assert pairs == [("customer", "orders"), ("orders", "order_item")]
+    for rel in relationships:
+        assert rel[2] == "o{", rel  # many_to_one
+        assert rel[4] != "", rel

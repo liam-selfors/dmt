@@ -9,7 +9,9 @@ Three entities in schema `<schema>`, package `dmt_conformance`:
 - `cf_order`: `id` bigint not null (primary key `pk_cf_order`),
   `customer_id` bigint not null (foreign key `fk_cf_order_cf_customer` to
   `cf_customer.id`), `amount` decimal(12,2) (check `ck_cf_order_1`:
-  `amount >= 0`), index `ix_cf_order_customer_id` on `customer_id`.
+  `amount >= 0`, then check `ck_cf_order_2`:
+  `amount is null or amount <= 1000000000`, a multi-clause check that
+  catalogs store reworded), index `ix_cf_order_customer_id` on `customer_id`.
 - `cf_note`: `id` integer not null (primary key `pk_cf_note`), `body`
   string.
 

@@ -6,7 +6,7 @@ Kind: generated-test
 ```gherkin
 Given AC-ERDX-001's graph plus a node "entity.shop.legacy" named legacy in schema core with column id bigint pk and change "dropped", and an edge "entity.shop.orders|fk_orders_legacy" from orders to legacy
 When export is called with mermaid
-Then the output has no "legacy" anywhere and ends with "  customer ||--|{ orders : \"fk_orders_customer\"\n"
+Then the output has no "legacy" anywhere and ends with "  customer ||--o{ orders : \"fk_orders_customer\"\n"
 
 Given a graph with nodes a (columns k1 bigint pk, k2 bigint pk) and b (columns k1 bigint fk, k2 bigint fk) in schema core and edge fk_b_a from b to a with columns ["k1", "k2"] and referenced_columns ["k1", "k2"]
 When export is called with dbml
