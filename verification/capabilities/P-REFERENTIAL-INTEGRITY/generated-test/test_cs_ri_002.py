@@ -1,109 +1,122 @@
-# hotdocs-criterion: sha256:cd827cee3bafbc8333372650a4aab90938517a98811531ac559131796aab166b
+# hotdocs-criterion: sha256:98e2c8efbc17b82bf9846e4913f98d90b2cbeec5fdf8a0db7256f439a70ab5e5
+"""CS-RI-002: on a postgres target, a foreign key declared in the model is
+enforced natively, so postgres rejects an orders row whose customer_id has
+no customer row with a foreign key violation."""
+
 import json
 import os
 import uuid
 
 import pytest
 
-import conformance_task
-import connectors
 import deploy_task
-import dialect_bigquery
-import dialect_core
-import dialect_databricks
-import dialect_duckdb
-import dialect_oracle
-import dialect_postgres
-import dialect_redshift
-import dialect_snowflake
-import dialect_tsql
-import integrity_tests
-import migration_planner
 
 
 DSN_VAR = "DMT_TEST_POSTGRES_DSN"
 
 
-def write_project(project_dir, dsn, schema):
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
-        f.write("name: shop\n")
-        f.write("config-version: 1\n")
-    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
-        f.write("shop:\n")
-        f.write("  target: dev\n")
-        f.write("  outputs:\n")
-        f.write("    dev:\n")
-        f.write("      type: postgres\n")
-        f.write("      dsn: " + json.dumps(dsn) + "\n")
-        f.write("      schema: " + json.dumps(schema) + "\n")
-    models = os.path.join(project_dir, "models")
-    os.makedirs(models, exist_ok=True)
-    with open(os.path.join(models, "shop.yml"), "w") as f:
-        f.write("version: 1\n")
-        f.write("entities:\n")
-        f.write("  - name: customer\n")
-        f.write("    columns:\n")
-        f.write("      - name: id\n")
-        f.write("        type: bigint\n")
-        f.write("        primary_key: true\n")
-        f.write("      - name: email\n")
-        f.write("        type: string(320)\n")
-        f.write("  - name: orders\n")
-        f.write("    columns:\n")
-        f.write("      - name: id\n")
-        f.write("        type: bigint\n")
-        f.write("        primary_key: true\n")
-        f.write("      - name: customer_id\n")
-        f.write("        type: bigint\n")
-        f.write("        references: \"ref('customer')\"\n")
-        f.write("      - name: amount\n")
-        f.write("        type: \"decimal(12,2)\"\n")
+def _q(value):
+    # A JSON string is a valid YAML double-quoted scalar.
+    return json.dumps(value)
 
 
-def run_dmt(module, verb, project_dir, *args):
-    argv = [verb] + list(args) + ["--project-dir", project_dir, "--profiles-dir", project_dir]
-    return module.main(argv)
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def test_cs_ri_002_postgres_rejects_orphan_order(tmp_path, capsys):
+def _write_project(project_dir, dsn, schema):
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\nconfig-version: 1\n",
+    )
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: postgres\n"
+        "      dsn: " + _q(dsn) + "\n"
+        "      schema: " + _q(schema) + "\n",
+    )
+    _write(
+        os.path.join(project_dir, "models", "shop.yml"),
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        references: \"ref('customer')\"\n"
+        "      - name: amount\n"
+        "        type: \"decimal(12,2)\"\n",
+    )
+
+
+def _ident(name):
+    return '"' + name.replace('"', '""') + '"'
+
+
+@pytest.fixture
+def pg():
     dsn = os.environ.get(DSN_VAR)
     if not dsn:
         pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
-
-    project_dir = str(tmp_path.resolve())
     schema = "dmt_ri_" + uuid.uuid4().hex[:12]
-    write_project(project_dir, dsn, schema)
-
+    conn = psycopg.connect(dsn, autocommit=True)
     try:
-        code = run_dmt(deploy_task, "apply", project_dir)
-        out = capsys.readouterr()
-        assert code == 0, "dmt apply failed: " + out.out + out.err
-
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            cur = conn.cursor()
-            qs = '"' + schema + '"'
-            # A valid customer and order are accepted.
-            cur.execute("INSERT INTO " + qs + ".customer (id, email) VALUES (1, 'a@example.com')")
-            cur.execute("INSERT INTO " + qs + ".orders (id, customer_id, amount) VALUES (1, 1, 10.00)")
-
-            # An order for an unknown customer is rejected by postgres.
-            with pytest.raises(psycopg.Error) as excinfo:
-                cur.execute(
-                    "INSERT INTO " + qs + ".orders (id, customer_id, amount) VALUES (2, 999999, 5.00)"
-                )
-            err = excinfo.value
-            sqlstate = getattr(err, "sqlstate", None)
-            if sqlstate is None and getattr(err, "diag", None) is not None:
-                sqlstate = err.diag.sqlstate
-            assert sqlstate == "23503", "expected foreign key violation, got " + repr(sqlstate) + ": " + str(err)
-            assert isinstance(err, psycopg.errors.ForeignKeyViolation)
-
-            cur.execute("SELECT COUNT(*) FROM " + qs + ".orders WHERE id = 2")
-            assert cur.fetchone()[0] == 0
+        yield psycopg, conn, dsn, schema
     finally:
         try:
-            with psycopg.connect(dsn, autocommit=True) as conn:
-                conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
-        except Exception:
-            pass
+            conn.execute("DROP SCHEMA IF EXISTS " + _ident(schema) + " CASCADE")
+        finally:
+            conn.close()
+
+
+def test_cs_ri_002_postgres_rejects_orphan_order_with_fk_violation(pg, tmp_path, capsys):
+    psycopg, conn, dsn, schema = pg
+    project_dir = str(tmp_path / "project")
+    os.makedirs(project_dir)
+    _write_project(project_dir, dsn, schema)
+
+    rc = deploy_task.main(
+        ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir]
+    )
+    out = capsys.readouterr()
+    assert rc == 0, "dmt apply failed:\n" + out.out + "\n" + out.err
+
+    customer = _ident(schema) + "." + _ident("customer")
+    orders = _ident(schema) + "." + _ident("orders")
+
+    # Sanity: a row whose customer exists is accepted, so the rejection
+    # below is due to the foreign key and nothing else.
+    conn.execute("INSERT INTO " + customer + " (id) VALUES (1)")
+    conn.execute(
+        "INSERT INTO " + orders + " (id, customer_id, amount) VALUES (1, 1, 5)"
+    )
+
+    with pytest.raises(psycopg.Error) as excinfo:
+        conn.execute(
+            "INSERT INTO " + orders + " (id, customer_id, amount) VALUES (2, 99, 5)"
+        )
+
+    err = excinfo.value
+    assert isinstance(err, psycopg.errors.ForeignKeyViolation) or getattr(
+        err, "sqlstate", None
+    ) == "23503", "expected a foreign key violation, got: " + repr(err)
+
+    rows = conn.execute(
+        "SELECT COUNT(*) FROM " + orders + " WHERE customer_id = 99"
+    ).fetchone()
+    assert rows[0] == 0

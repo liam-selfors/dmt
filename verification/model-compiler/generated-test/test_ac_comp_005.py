@@ -19,35 +19,37 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def load_dep(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
+
+
+def _escape(segment):
+    return str(segment).replace("~", "~0").replace("/", "~1")
 
 
 def _positions(data):
     positions = {}
     counter = [1]
 
-    def esc(seg):
-        return str(seg).replace("~", "~0").replace("/", "~1")
-
     def walk(value, pointer):
         positions[pointer] = counter[0]
         counter[0] += 1
         if isinstance(value, dict):
             for k, v in value.items():
-                walk(v, pointer + "/" + esc(k))
+                walk(v, pointer + "/" + _escape(k))
         elif isinstance(value, list):
             for i, v in enumerate(value):
                 walk(v, pointer + "/" + str(i))
@@ -56,23 +58,24 @@ def _positions(data):
     return positions
 
 
-def _project_and_target(tmp_path):
-    project_config = load_dep("project-config")
-    project = project_config.ProjectConfig(
+def _project(tmp_path):
+    pc = _dep("project-config")
+    return pc.ProjectConfig(
         name="shop",
         version="0.1.0",
         project_dir=str(tmp_path),
         profile="shop",
         model_paths=["models"],
+        fixture_paths=["fixtures"],
         target_path="target",
         packages_install_path="dmt_packages",
         vars={},
         cli_vars={},
         defaults={
-            "schema": "main",
+            "schema": None,
             "enforcement": "auto",
             "strict_constraints": False,
-            "audit_schema": "main",
+            "audit_schema": None,
         },
         models={},
         lint={},
@@ -80,32 +83,33 @@ def _project_and_target(tmp_path):
         on_apply_start=[],
         on_apply_end=[],
     )
-    target = project_config.TargetConfig(
+
+
+def _target(tmp_path):
+    pc = _dep("project-config")
+    return pc.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
         schema="main",
         database=None,
         threads=4,
-        credentials={"path": "dev.duckdb"},
+        credentials={"path": str(tmp_path / "dev.duckdb")},
     )
-    return project, target
 
 
 def _doc(tmp_path, data):
-    loader = load_dep("model-file-loader")
+    mfl = _dep("model-file-loader")
     models = tmp_path / "models"
     models.mkdir(parents=True, exist_ok=True)
-    file_path = models / "shop.yml"
-    file_path.write_text("version: 1\n")
-    ref = loader.ModelFileRef(
+    ref = mfl.ModelFileRef(
         package="shop",
-        path=str(file_path),
+        path=str(models / "shop.yml"),
         rel_path="models/shop.yml",
         model_path="models",
         rel_dir="",
     )
-    return loader.RawDocument(ref=ref, data=data, positions=_positions(data))
+    return mfl.RawDocument(ref=ref, data=data, positions=_positions(data))
 
 
 def _template():
@@ -121,51 +125,54 @@ def _template():
 def _first_entity():
     return {
         "name": "orders",
+        "schema": "main",
         "templates": ["audit"],
-        "columns": [{"name": "id", "type": "bigint", "primary_key": True}],
+        "columns": [{"name": "id", "type": "bigint"}],
     }
 
 
 def _second_entity():
     return {
         "name": "events",
+        "schema": "main",
         "templates": ["audit"],
         "columns": [{"name": "created_at", "type": "timestamp"}],
     }
 
 
-def test_template_columns_appended_in_order_and_conflict_is_e218(tmp_path):
-    project, target = _project_and_target(tmp_path)
-
-    # Both entities together: the second one conflicts with the template.
-    data_both = {
-        "version": 1,
-        "templates": [_template()],
-        "entities": [_first_entity(), _second_entity()],
-    }
-    result = model_compiler.compile_documents([_doc(tmp_path, data_both)], project, target)
-    diagnostics = list(field(result, "diagnostics"))
-    e218 = [d for d in diagnostics if field(d, "code") == "E218"]
-    assert e218, [str(d) for d in diagnostics]
-    assert all(field(d, "severity") == "error" for d in e218)
-    nodes = [field(d, "node") for d in e218 if field(d, "node") is not None]
-    for n in nodes:
-        assert n == "entity.shop.events"
-    assert not any(n == "entity.shop.orders" for n in nodes)
-    assert field(result, "manifest") is None
-
-    # The first entity alone compiles, with template columns appended in order.
-    data_first = {
+def test_template_columns_appended_in_order(tmp_path):
+    data = {
         "version": 1,
         "templates": [_template()],
         "entities": [_first_entity()],
     }
-    result2 = model_compiler.compile_documents([_doc(tmp_path, data_first)], project, target)
-    diagnostics2 = list(field(result2, "diagnostics"))
-    assert not any(field(d, "severity") == "error" for d in diagnostics2), [str(d) for d in diagnostics2]
-    manifest = field(result2, "manifest")
+    result = model_compiler.compile_documents(
+        [_doc(tmp_path, data)], _project(tmp_path), _target(tmp_path)
+    )
+    diags = field(result, "diagnostics")
+    errors = [d for d in diags if field(d, "severity") == "error"]
+    assert errors == [], [str(d) for d in errors]
+    manifest = field(result, "manifest")
     assert manifest is not None
-    nodes2 = field(manifest, "nodes")
-    node = nodes2["entity.shop.orders"]
+    nodes = field(manifest, "nodes")
+    node = nodes["entity.shop.orders"]
     names = [field(c, "name") for c in field(node, "columns")]
     assert names == ["id", "created_at", "updated_at"]
+
+
+def test_template_column_clashing_with_own_column_is_e218(tmp_path):
+    data = {
+        "version": 1,
+        "templates": [_template()],
+        "entities": [_first_entity(), _second_entity()],
+    }
+    result = model_compiler.compile_documents(
+        [_doc(tmp_path, data)], _project(tmp_path), _target(tmp_path)
+    )
+    diags = field(result, "diagnostics")
+    e218 = [d for d in diags if field(d, "code") == "E218"]
+    assert e218, [str(d) for d in diags]
+    assert all(field(d, "severity") == "error" for d in e218)
+    assert all(field(d, "node") != "entity.shop.orders" for d in e218)
+    assert field(result, "ok") is False
+    assert field(result, "manifest") is None

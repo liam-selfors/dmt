@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:d9a699268860644d403c8f4a391728422666a0c086970a54727492ee67c7a90f
+# hotdocs-criterion: sha256:84f283c9531f6cfb1db2785c8c79b02b71fe21022c26a4cd8c58f25804d4382c
+import importlib.util
 import os
 
 import pytest
@@ -9,22 +10,26 @@ import deploy_task
 SECRET = "s3cr3t-Value-91"
 
 
-def _write_project(project_dir, profile_body):
+def write_project(project_dir, profile_body):
     os.makedirs(project_dir, exist_ok=True)
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w", encoding="utf-8") as fh:
-        fh.write("name: shop\n")
-        fh.write("config-version: 1\n")
-    with open(os.path.join(project_dir, "profiles.yml"), "w", encoding="utf-8") as fh:
-        fh.write(profile_body)
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w", encoding="utf-8") as f:
+        f.write("name: shop\n" + "config-version: 1\n")
+    with open(os.path.join(project_dir, "profiles.yml"), "w", encoding="utf-8") as f:
+        f.write(profile_body)
 
 
-def _isolate_env(monkeypatch, project_dir):
+@pytest.fixture(autouse=True)
+def isolated_env(monkeypatch, tmp_path):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.setenv("DMT_PROFILES_DIR", str(project_dir))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(tmp_path)
 
 
-def test_debug_postgres_connection_failure_masks_secret(tmp_path, monkeypatch, capfd):
-    project_dir = tmp_path / "shop"
+def test_debug_postgres_unreachable_masks_secret_and_returns_4(tmp_path, capsys):
+    project_dir = str(tmp_path / "shop")
     profile = (
         "shop:\n"
         "  target: dev\n"
@@ -39,25 +44,22 @@ def test_debug_postgres_connection_failure_masks_secret(tmp_path, monkeypatch, c
         "      schema: public\n"
         "      connect_retries: 0\n"
     )
-    _write_project(str(project_dir), profile)
-    _isolate_env(monkeypatch, project_dir)
+    write_project(project_dir, profile)
 
-    rc = deploy_task.main(
-        ["debug", "--project-dir", str(project_dir), "--log-format", "json"]
-    )
-    out, err = capfd.readouterr()
+    rc = deploy_task.main(["debug", "--project-dir", project_dir, "--log-format", "json"])
+    captured = capsys.readouterr()
 
-    assert rc == 4, "stdout:\n" + out + "\nstderr:\n" + err
-    assert "Connection test: FAILED" in out
-    assert "password: ***" in out
-    assert "user: u" in out
-    assert SECRET not in out
-    assert SECRET not in err
+    assert rc == 4, (captured.out, captured.err)
+    assert "Connection test: FAILED" in captured.out
+    assert "password: ***" in captured.out
+    assert "user: u" in captured.out
+    assert SECRET not in captured.out
+    assert SECRET not in captured.err
 
 
-def test_debug_duckdb_connection_ok(tmp_path, monkeypatch, capfd):
-    pytest.importorskip("duckdb")
-    project_dir = tmp_path / "shop"
+@pytest.mark.skipif(importlib.util.find_spec("duckdb") is None, reason="duckdb driver not installed")
+def test_debug_duckdb_connects_and_returns_0(tmp_path, capsys):
+    project_dir = str(tmp_path / "shop")
     db_path = str(tmp_path / "dev.duckdb")
     profile = (
         "shop:\n"
@@ -67,14 +69,12 @@ def test_debug_duckdb_connection_ok(tmp_path, monkeypatch, capfd):
         "      type: duckdb\n"
         "      path: " + repr(db_path).replace("'", '"') + "\n"
         "      schema: main\n"
+        "      connect_retries: 0\n"
     )
-    _write_project(str(project_dir), profile)
-    _isolate_env(monkeypatch, project_dir)
+    write_project(project_dir, profile)
 
-    rc = deploy_task.main(
-        ["debug", "--project-dir", str(project_dir), "--log-format", "json"]
-    )
-    out, err = capfd.readouterr()
+    rc = deploy_task.main(["debug", "--project-dir", project_dir, "--log-format", "json"])
+    captured = capsys.readouterr()
 
-    assert rc == 0, "stdout:\n" + out + "\nstderr:\n" + err
-    assert "Connection test: OK" in out
+    assert rc == 0, (captured.out, captured.err)
+    assert "Connection test: OK" in captured.out

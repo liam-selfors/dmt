@@ -1,38 +1,37 @@
-# hotdocs-criterion: sha256:1dbd37b8abd4528fc95d5b37129a6812d413589f98cf87c00506ec9d6062c9b7
+# hotdocs-criterion: sha256:9702ad50ff57398e323610507ac7c1f3abb1a9d43156c3f4890d5a06ba4818b5
 import json
-import os
 import re
+
+import pytest
 
 import deploy_task
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+pytest.importorskip("duckdb")
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def _make_project(root):
-    project_dir = str(root / "proj")
-    os.makedirs(project_dir, exist_ok=True)
-    _write(os.path.join(project_dir, "dmt_project.yml"),
-           "name: shop\nconfig-version: 1\n")
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    profiles = (
+def build_project(root):
+    project = root / "shop"
+    project.mkdir()
+    write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
+    db_path = str(root / "dev.duckdb")
+    write(
+        project / "profiles.yml",
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
         "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n"
+        "      schema: main\n",
     )
-    _write(os.path.join(project_dir, "profiles.yml"), profiles)
-    model = (
+    write(
+        project / "models" / "shop.yml",
         "version: 1\n"
         "entities:\n"
         "  - name: customer\n"
@@ -50,47 +49,49 @@ def _make_project(root):
         "        references: ref('customer')\n"
         "    checks:\n"
         "      - name: ck_bad\n"
-        "        expression: " + json.dumps("customer_id > no_such_fn(1)") + "\n"
+        "        expression: " + json.dumps("customer_id > no_such_fn(1)") + "\n",
     )
-    _write(os.path.join(project_dir, "models", "shop.yml"), model)
-    return project_dir
+    return project
 
 
-def test_ac_dtask_013_apply_failed_step(tmp_path, monkeypatch, capsys):
+def test_ac_dtask_013_apply_failing_step_reports_error(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project_dir = _make_project(tmp_path)
-    monkeypatch.chdir(project_dir)
+    project = build_project(tmp_path)
+    monkeypatch.chdir(tmp_path)
 
-    rc = deploy_task.main(["apply", "--project-dir", project_dir])
+    rc = deploy_task.main(["apply", "--project-dir", str(project)])
+
     captured = capsys.readouterr()
-    out = captured.out
+    output = captured.out + "\n" + captured.err
 
-    assert rc == 1, "stdout:\n" + out + "\nstderr:\n" + captured.err
+    assert rc == 1, output
 
-    lines = [ln.strip() for ln in out.splitlines()]
-    step_index = None
-    for ln in lines:
-        m = re.match(r"^(\d+) error create table main\.orders$", ln)
+    lines = output.splitlines()
+    step_indices = []
+    for line in lines:
+        m = re.match(r"^\s*(\d+) error create table main\.orders\s*$", line)
         if m:
-            step_index = m.group(1)
+            step_indices.append(int(m.group(1)))
+    assert step_indices, "no '<i> error create table main.orders' line in:\n" + output
+    i = step_indices[0]
+
+    prefix = "Apply failed at step " + str(i) + ": "
+    pos = None
+    for idx, line in enumerate(lines):
+        if line.startswith(prefix):
+            pos = idx
             break
-    assert step_index is not None, "no error step line in stdout:\n" + out
+    assert pos is not None, "no line starting " + repr(prefix) + " in:\n" + output
+    first = lines[pos][len(prefix):]
+    remainder = "\n".join([first] + lines[pos + 1:])
+    assert "no_such_fn" in remainder, output
 
-    prefix = "Apply failed at step " + step_index + ": "
-    pos = out.find(prefix)
-    assert pos != -1, "no failure line for step " + step_index + " in:\n" + out
-    line_start = out.rfind("\n", 0, pos) + 1
-    assert out[line_start:pos].strip() == "", "failure line does not start with prefix"
-    rest = out[pos + len(prefix):]
-    assert "no_such_fn" in rest, "failure message lacks no_such_fn:\n" + out
-
-    rr_path = os.path.join(project_dir, "target", "run_results.json")
-    assert os.path.isfile(rr_path)
-    with open(rr_path, encoding="utf-8") as fh:
-        rr = json.load(fh)
-    assert field(rr, "command") == "apply"
-    assert field(rr, "status") == "error"
-    elapsed = field(rr, "elapsed_seconds")
-    assert isinstance(elapsed, (int, float))
+    rr_path = project / "target" / "run_results.json"
+    assert rr_path.is_file(), "run_results.json not written"
+    rr = json.loads(rr_path.read_text(encoding="utf-8"))
+    assert rr["command"] == "apply"
+    assert rr["status"] == "error"
+    elapsed = rr["elapsed_seconds"]
+    assert isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool)
     assert 0 <= elapsed <= 600

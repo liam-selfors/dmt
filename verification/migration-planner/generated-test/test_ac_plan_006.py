@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:f810ac3ace927235c6cd8bed70d3811eea958f7427851279fd42a78276b53873
+# hotdocs-criterion: sha256:90089354bed5910357651be4c7182dabd8bb7f54c0c72a49cbf05931a8fb852a
+"""AC-PLAN-006: with `select`, drop_table changes are skipped (with a warning)
+and only the selected entity's changes are planned."""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -31,19 +34,16 @@ def _load_dep(slug):
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
 
 
-def _column(name, type_text, nullable):
+def _column(name, type_text="integer"):
     return {
         "name": name,
         "type": type_text,
-        "nullable": nullable,
+        "nullable": True,
         "default": None,
         "identity": False,
         "description": "",
@@ -82,84 +82,67 @@ def _entity(name, columns):
     }
 
 
-def _manifest_dict(nodes):
+def _manifest(mt, nodes):
+    return mt.manifest_from_dict(
+        {
+            "metadata": mt.new_metadata(),
+            "project_name": "shop",
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {n["unique_id"]: n for n in nodes},
+        }
+    )
+
+
+def _col_row(table, name, pos):
     return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
-        },
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in nodes},
+        "table_schema": "core",
+        "table_name": table,
+        "column_name": name,
+        "ordinal_position": pos,
+        "data_type": "INTEGER",
+        "is_nullable": "YES",
+        "column_default": None,
+        "comment": None,
+        "is_identity": "NO",
     }
 
 
-def test_select_skips_drop_table_and_warns():
-    manifest_types = _load_dep("manifest-types")
-    dialect_core = _load_dep("dialect-core")
+def test_select_skips_drop_table_and_plans_only_selected_changes():
+    mt = _load_dep("manifest-types")
+    dc = _load_dep("dialect-core")
 
-    # Desired: x is gone, y gains column "note".
-    manifest = manifest_types.manifest_from_dict(
-        _manifest_dict(
-            [
-                _entity(
-                    "y",
-                    [_column("id", "bigint", False), _column("note", "string", True)],
-                )
-            ]
-        )
+    # Desired: only core.y, which gains column "extra".
+    manifest = _manifest(mt, [_entity("y", [_column("id"), _column("extra")])])
+
+    # Previous apply managed both core.x and core.y, so core.x must be dropped.
+    previous = _manifest(
+        mt,
+        [
+            _entity("x", [_column("id")]),
+            _entity("y", [_column("id")]),
+        ],
     )
 
-    # Previous apply managed both x and y (so x must be dropped).
-    previous = manifest_types.manifest_from_dict(
-        _manifest_dict(
-            [
-                _entity("x", [_column("id", "bigint", False)]),
-                _entity("y", [_column("id", "bigint", False)]),
-            ]
-        )
-    )
-
-    dialect = dialect_core.BaseDialect()
+    # Actual catalog: core.x and core.y (y without "extra").
     rows = {
         "tables": [
             {"table_schema": "core", "table_name": "x", "comment": None},
             {"table_schema": "core", "table_name": "y", "comment": None},
         ],
         "columns": [
-            {
-                "table_schema": "core",
-                "table_name": "x",
-                "column_name": "id",
-                "ordinal_position": 1,
-                "data_type": "BIGINT",
-                "is_nullable": "NO",
-                "column_default": None,
-                "comment": None,
-                "is_identity": "NO",
-            },
-            {
-                "table_schema": "core",
-                "table_name": "y",
-                "column_name": "id",
-                "ordinal_position": 1,
-                "data_type": "BIGINT",
-                "is_nullable": "NO",
-                "column_default": None,
-                "comment": None,
-                "is_identity": "NO",
-            },
+            _col_row("x", "id", 1),
+            _col_row("y", "id", 1),
         ],
         "key_constraints": [],
         "foreign_keys": [],
         "checks": [],
         "indexes": [],
     }
-    catalog = dialect.build_catalog(rows)
+    catalog = dc.BaseDialect().build_catalog(rows)
+
+    dialect = dc.BaseDialect()
 
     p = migration_planner.plan(
         manifest,
@@ -169,20 +152,19 @@ def test_select_skips_drop_table_and_warns():
         select=["entity.shop.y"],
     )
 
-    steps = [s for s in field(p, "steps") if field(s, "phase") != "create_schema"]
-    assert steps, "expected an add_column step for core.y"
-    for s in steps:
-        assert field(s, "kind") == "add_column"
-        assert field(s, "unique_id") == "entity.shop.y"
-        assert field(s, "relation_key") == "core.y"
-        assert field(s, "kind") != "drop_table"
+    steps = list(field(p, "steps"))
+    kinds = [field(s, "kind") for s in steps]
+    assert kinds == ["add_column"], kinds
 
-    summary = field(p, "summary")
-    assert summary["additive"] == 1
-    assert summary["safe"] == 0
-    assert summary["destructive"] == 0
-    assert field(p, "has_destructive") is False
+    step = steps[0]
+    assert field(step, "unique_id") == "entity.shop.y"
+    assert field(step, "relation_key") == "core.y"
+    reasons = field(step, "reasons")
+    assert [field(r, "column") for r in reasons] == ["extra"]
 
-    warnings = field(p, "warnings")
-    msg = "drop_table changes are skipped when selecting"
-    assert any(msg in w for w in warnings), warnings
+    assert all(field(s, "kind") != "drop_table" for s in steps)
+
+    warnings = list(field(p, "warnings"))
+    assert any(
+        "drop_table changes are skipped when selecting" in w for w in warnings
+    ), warnings

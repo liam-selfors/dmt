@@ -1,7 +1,4 @@
-# hotdocs-criterion: sha256:c9c05038312f5977fbc9b8818d6249f5cdd24a9c90965badb1bb7e7d7d5d88f1
-"""CS-SAFE-001: apply creates both tables on an empty duckdb file, and a
-second plan afterwards contains no steps."""
-
+# hotdocs-criterion: sha256:a10aa15a0ddd8af6c5312b110ba12c4aaa72dddefac5004e617dd7858f3b2a78
 import json
 import os
 
@@ -9,69 +6,81 @@ import pytest
 
 import deploy_task
 
+duckdb = pytest.importorskip("duckdb")
+
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def _write_project(project_dir):
+    db_path = os.path.join(str(project_dir), "dev.duckdb")
 
+    # An empty database file: a freshly created DuckDB database with no tables.
+    con = duckdb.connect(db_path)
+    con.close()
 
-def _make_project(project_dir):
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n",
-    )
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
+    with open(os.path.join(str(project_dir), "dmt_project.yml"), "w") as fh:
+        fh.write("name: shop\nconfig-version: 1\n")
+
+    profiles = (
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n",
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + json.dumps(db_path) + "\n"
+        "      schema: main\n"
     )
-    _write(
-        os.path.join(project_dir, "models", "shop.yml"),
+    with open(os.path.join(str(project_dir), "profiles.yml"), "w") as fh:
+        fh.write(profiles)
+
+    models_dir = os.path.join(str(project_dir), "models")
+    os.makedirs(models_dir, exist_ok=True)
+    model = (
         "version: 1\n"
-        + "entities:\n"
-        + "  - name: customer\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: email\n"
-        + "        type: string(320)\n"
-        + "        nullable: false\n"
-        + "      - name: created_at\n"
-        + "        type: timestamp_tz\n"
-        + "  - name: orders\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        nullable: false\n"
-        + "        references: \"ref('customer')\"\n"
-        + "      - name: amount\n"
-        + "        type: \"decimal(12,2)\"\n",
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: email\n"
+        "        type: string(320)\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        references: \"ref('customer')\"\n"
+        "      - name: amount\n"
+        "        type: \"decimal(12,2)\"\n"
     )
+    with open(os.path.join(models_dir, "shop.yml"), "w") as fh:
+        fh.write(model)
     return db_path
 
 
-def _common(project_dir):
-    return ["--project-dir", project_dir, "--profiles-dir", project_dir]
+def _run(verb, project_dir, *args):
+    d = str(project_dir)
+    argv = [verb] + list(args) + ["--project-dir", d, "--profiles-dir", d]
+    return deploy_task.main(argv)
 
 
-def _tables_in(db_path):
-    duckdb = pytest.importorskip("duckdb")
-    con = duckdb.connect(db_path)
+def test_cs_safe_001_apply_creates_tables_and_replan_is_empty(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    db_path = _write_project(tmp_path)
+
+    apply_code = _run("apply", tmp_path)
+    apply_out = capsys.readouterr()
+    assert apply_code == 0, (
+        "apply exited " + repr(apply_code) + "\nstdout:\n" + apply_out.out
+        + "\nstderr:\n" + apply_out.err
+    )
+
+    con = duckdb.connect(db_path, read_only=True)
     try:
         rows = con.execute(
             "SELECT lower(table_name) FROM information_schema.tables "
@@ -79,35 +88,23 @@ def _tables_in(db_path):
         ).fetchall()
     finally:
         con.close()
-    return {r[0] for r in rows}
+    tables = {r[0] for r in rows}
+    assert "customer" in tables, "customer table not created; tables: " + repr(sorted(tables))
+    assert "orders" in tables, "orders table not created; tables: " + repr(sorted(tables))
 
+    plan_json_path = os.path.join(str(tmp_path), "target", "plan.json")
+    if os.path.exists(plan_json_path):
+        os.remove(plan_json_path)
 
-def test_cs_safe_001_apply_then_plan_is_empty(tmp_path):
-    pytest.importorskip("duckdb")
-    project_dir = str(tmp_path / "project")
-    os.makedirs(project_dir)
-    db_path = _make_project(project_dir)
-    assert not os.path.exists(db_path)
-
-    rc_apply = deploy_task.main(["apply"] + _common(project_dir))
-    assert rc_apply == 0, "dmt apply exited " + repr(rc_apply)
-
-    tables = _tables_in(db_path)
-    assert "customer" in tables, "customer table missing: " + repr(sorted(tables))
-    assert "orders" in tables, "orders table missing: " + repr(sorted(tables))
-
-    plan_path = os.path.join(project_dir, "target", "plan.json")
-    if os.path.exists(plan_path):
-        os.remove(plan_path)
-
-    rc_plan = deploy_task.main(["plan"] + _common(project_dir))
-    assert rc_plan == 0, "second dmt plan exited " + repr(rc_plan)
-
-    assert os.path.isfile(plan_path), "second plan wrote no target/plan.json"
-    with open(plan_path, encoding="utf-8") as fh:
-        plan = json.load(fh)
-
-    steps = field(plan, "steps")
-    assert list(steps) == [], "second plan has steps: " + repr(
-        [field(s, "description") if isinstance(s, dict) else s for s in steps]
+    plan_code = _run("plan", tmp_path, "--detailed-exitcode")
+    plan_out = capsys.readouterr()
+    assert plan_code == 0, (
+        "second plan exited " + repr(plan_code) + " (expected 0: no changes)\nstdout:\n"
+        + plan_out.out + "\nstderr:\n" + plan_out.err
     )
+
+    assert os.path.exists(plan_json_path), "second plan did not write target/plan.json"
+    with open(plan_json_path) as fh:
+        plan = json.load(fh)
+    steps = field(plan, "steps")
+    assert list(steps) == [], "second plan has steps: " + repr(steps)

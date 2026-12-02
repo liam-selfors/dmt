@@ -26,4 +26,27 @@ statements MUST run on the raw connection itself (`raw.execute`, then
 DuckDB is a separate connection outside the open transaction. BigQuery:
 all three are no-ops.
 
+**Session timeouts.** `lock_timeout` (`L`) and `statement_timeout` (`S`)
+are optional target keys in seconds; each must be an `int` or `float`
+greater than 0 (a `bool` is not a number), else `connect` raises
+`ConnectionFailed` `<key> must be a positive number of seconds` before
+calling the driver. `ms(x)` is `int(round(x × 1000))` and `ceil(x)` is
+`math.ceil(x)`. After connecting and after the Transactions setup below,
+`connect` applies each present key once, `lock_timeout` first:
+
+| Adapter | `lock_timeout` | `statement_timeout` |
+| --- | --- | --- |
+| postgres | `execute("SET lock_timeout = <ms(L)>")` | `execute("SET statement_timeout = <ms(S)>")` |
+| redshift | unsupported | `execute("SET statement_timeout TO <ms(S)>")` |
+| snowflake | `"LOCK_TIMEOUT": ceil(L)` added to `session_parameters` | `"STATEMENT_TIMEOUT_IN_SECONDS": ceil(S)` added to `session_parameters` |
+| sqlserver | `execute("SET LOCK_TIMEOUT <ms(L)>")` | `raw.timeout = ceil(S)` |
+| synapse, fabric | unsupported | `raw.timeout = ceil(S)` |
+| oracle | `execute("ALTER SESSION SET DDL_LOCK_TIMEOUT = <ceil(L)>")` | `raw.call_timeout = ms(S)` |
+| duckdb, bigquery, databricks | unsupported | unsupported |
+
+Snowflake's parameters go into the one `connect` call, after
+`QUERY_TAG`. For an unsupported key, `connect` logs a `warning` event
+`connect.timeout_unsupported` through `dmt-logging` with message
+`<key> is not supported on <adapter>; ignored` and otherwise ignores it.
+
 **Timing.** `duration_ms` is `int((time.monotonic() after − time.monotonic() before) × 1000)`.

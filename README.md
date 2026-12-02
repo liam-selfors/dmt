@@ -31,13 +31,27 @@ models/*.yml ──compile──▶ target/manifest.json
   Renames use `renamed_from`. Type changes are widening or narrowing.
   When a platform cannot alter in place, dmt rebuilds the table by
   copy-and-swap. Destructive plans need `--allow-destructive`. FK
-  cycles are deployed tables-first, constraints-after.
+  cycles are deployed tables-first, constraints-after. Each plan step
+  names the changes behind it (for a check, the old and new
+  expressions), and `plan.json` carries them as structured `reasons`.
+  `dmt plan --preflight` counts existing rows that would violate the
+  constraints a plan adds or tightens, before anything runs.
+  `dmt plan --detailed-exitcode` exits 2 when changes are pending, for
+  drift detection in CI.
 - **Audited, locked deploys**: `dmt apply` takes a deploy lock, runs in a
   transaction where the platform allows, records every apply in a
-  `dmt_audit` table, and writes `target/run_results.json`.
+  `dmt_audit` table, and writes `target/run_results.json`. After a
+  successful apply it re-plans and exits 1 if anything is left to change
+  (`--skip-convergence-check` turns this off). Targets accept
+  `lock_timeout` and `statement_timeout` (seconds) so a migration cannot
+  queue indefinitely behind a long-running query.
 - **Referential integrity everywhere**: `dmt test` generates SQL for
   every constraint the platform does not enforce (or all of them with
-  `--all`) and reports violating rows.
+  `--all`) and reports violating rows. Constraint fixtures
+  (`fixtures/*.yml`) name rows that must be rejected or caught;
+  `dmt test --fixtures` inserts them in a transaction that is always
+  rolled back and reports, per target, whether the database rejected
+  them, an integrity test caught them, or nothing did.
 - **dbt-style workflow**: `dmt_project.yml`, `profiles.yml` (dbt
   profiles work), dbt's selector grammar (`+orders`, `tag:pii`,
   `path:`, `state:modified`), packages (`dmt deps`, `package-lock.yml`)
@@ -47,10 +61,12 @@ models/*.yml ──compile──▶ target/manifest.json
   subject-area colouring), search, focus on an entity ± N hops,
   filters, path highlighting, a plan-diff overlay, a dbt lineage
   overlay and SVG/PNG export. `dmt erd export` writes Mermaid, DBML,
-  PlantUML, Graphviz DOT or SVG.
+  PlantUML, Graphviz DOT or SVG; with `--check` it writes nothing and
+  exits 1 with a diff when a committed diagram is stale.
 - **dbt synergy**: `dmt dbt export` writes dbt `sources.yml` with
   `unique`, `not_null`, `relationships` and `accepted_values` tests,
-  plus contract-enforced staging models. `dmt dbt lineage` and
+  plus contract-enforced staging models (`--check` detects stale
+  committed files). `dmt dbt lineage` and
   `docs generate --dbt-manifest` overlay a dbt project's lineage on
   the ERD.
 - **Adoption**: `dmt import warehouse` reverse-engineers YAML from a live
@@ -95,9 +111,9 @@ dimensions, is in [examples/jaffle_enterprise](examples/jaffle_enterprise).
 | `dmt parse` / `dmt compile` | Validate model files and write the manifest |
 | `dmt ls [-s SEL]` | List selected nodes |
 | `dmt lint` | Run governance rules |
-| `dmt plan [--offline] [--state DIR]` | Diff against the target and write `plan.json` / `plan.sql` |
-| `dmt apply [--allow-destructive] [--plan FILE] [--break-lock]` | Deploy |
-| `dmt test [--all] [--sample-size N]` | Run integrity tests |
+| `dmt plan [--offline] [--state DIR] [--preflight] [--detailed-exitcode]` | Diff against the target and write `plan.json` / `plan.sql` |
+| `dmt apply [--allow-destructive] [--plan FILE] [--break-lock] [--preflight] [--skip-convergence-check]` | Deploy, then confirm a fresh plan is empty |
+| `dmt test [--all] [--sample-size N]` / `dmt test --fixtures` | Run integrity tests, or the constraint fixtures |
 | `dmt unlock` | Release a stale deploy lock |
 | `dmt import warehouse` / `dmt import ddl` | Reverse-engineer models |
 | `dmt dbt export` / `dmt dbt lineage` | dbt interop |
@@ -107,7 +123,35 @@ dimensions, is in [examples/jaffle_enterprise](examples/jaffle_enterprise).
 
 Exit codes: `0` success; `1` a failure was found (compile error, failed
 test, failed step); `2` refused by policy (destructive plan, held lock);
-`3` usage or configuration error; `4` connection error.
+`3` usage or configuration error; `4` connection error. With
+`--detailed-exitcode`, `dmt plan` exits `2` when the plan has changes.
+
+## Constraint fixtures
+
+Fixture files under `fixture-paths` (default `fixtures/`) prove that bad
+rows cannot get in unnoticed on each target:
+
+```yaml
+# fixtures/sales.yml
+version: 1
+fixtures:
+  - name: one_customer
+    insert:
+      customer: [{customer_id: 1, email: a@example.com}]
+    expect: accepted
+  - name: orphan_order
+    setup: [one_customer]          # inserted first
+    insert:
+      orders: [{order_id: 1, customer_id: 99}]
+    expect: rejected_or_caught     # rejected | caught | rejected_or_caught | accepted
+    constraint: fk_orders_customer # optional: the constraint expected to stop it
+```
+
+`dmt test --fixtures` runs each fixture in its own transaction and always
+rolls it back. A fixture is `rejected` when the database refuses a row,
+`caught` when an integrity test reports more violating rows than before,
+and `accepted` otherwise. BigQuery and Databricks are not supported,
+because dmt has no transaction to roll back there.
 
 ## Platform status
 

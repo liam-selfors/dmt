@@ -10,12 +10,15 @@ An example dmt project: 15 entities in four schemas (`core`, `sales`,
 - a one-to-one relationship (`order_return` -> `shipment`);
 - domains (`money` with a check, `email_address` with PII classification),
   an `audit` column template, accepted values, defaults and identity columns;
-- cross-package references (`ref('shared_dims', 'dim_date')`).
+- cross-package references (`ref('shared_dims', 'dim_date')`);
+- a constraint fixture (`fixtures/sales.yml`) proving an orphan payment
+  is rejected or caught on every target.
 
 ```
 dmt deps                       # installs ../shared_dims and writes package-lock.yml
 dmt compile && dmt lint
 dmt plan && dmt apply && dmt test --all
+dmt test --fixtures            # insert known-bad rows, check they are stopped, roll back
 dmt docs generate && dmt docs serve
 dmt apply --target pg          # PostgreSQL; set PGUSER/PGHOST/DMT_PASSWORD as needed
 ```

@@ -1,37 +1,21 @@
-# hotdocs-criterion: sha256:2b89790d4ed03a161db2023deb8ca2d95d083b10ec07ddfc1f5a1997c419e4c7
+# hotdocs-criterion: sha256:c49b758329b92cc10404e66b63b1830e046722f9b0e52d00b405258d76e48e16
 import os
+from pathlib import Path
 
 import interop_task
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
-
-PROFILES_YML = (
-    "shop:\n"
-    "  target: dev\n"
-    "  outputs:\n"
-    "    dev:\n"
-    "      type: duckdb\n"
-    "      path: dev.duckdb\n"
-    "      schema: main\n"
-)
-
-CUSTOMER_YML = (
+MODEL_YAML = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
-    "    schema: main\n"
     "    columns:\n"
     "      - name: customer_id\n"
     "        type: integer\n"
     "        primary_key: true\n"
-)
-
-ORDERS_YML = (
-    "version: 1\n"
-    "entities:\n"
+    "      - name: score\n"
+    "        type: integer\n"
     "  - name: orders\n"
-    "    schema: main\n"
     "    columns:\n"
     "      - name: order_id\n"
     "        type: integer\n"
@@ -40,54 +24,80 @@ ORDERS_YML = (
     "        type: integer\n"
     "        nullable: false\n"
     "        references: ref('customer')\n"
+    "      - name: amount\n"
+    "        type: integer\n"
 )
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def _build_project(root):
-    project = os.path.join(str(root), "shop")
-    os.makedirs(project)
-    _write(os.path.join(project, "dmt_project.yml"), PROJECT_YML)
-    _write(os.path.join(project, "profiles.yml"), PROFILES_YML)
-    _write(os.path.join(project, "models", "customer.yml"), CUSTOMER_YML)
-    _write(os.path.join(project, "models", "orders.yml"), ORDERS_YML)
+def _make_project(root):
+    project = root / "shop"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    models = project / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(MODEL_YAML)
+    db_path = str(project / "dev.duckdb")
+    (project / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(db_path) + "\n"
+        "      schema: main\n"
+        "      threads: 1\n"
+    )
     return project
 
 
-def test_ac_itask_004_dbt_export_refuses_without_overwrite(tmp_path, monkeypatch):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+def _snapshot(directory):
+    result = {}
+    if not directory.exists():
+        return result
+    for p in sorted(directory.rglob("*")):
+        if p.is_file():
+            result[str(p.relative_to(directory))] = p.read_bytes()
+    return result
+
+
+def test_dbt_export_writes_refuses_then_overwrites_with_contracts(tmp_path, monkeypatch):
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project = _build_project(tmp_path)
-    # Run from the project directory so "--out dbt" resolves to the same
-    # place whether it is taken relative to the cwd or the project dir.
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    project = _make_project(tmp_path)
+    # Run from inside the project so "--out dbt" resolves to the same
+    # directory whether it is taken relative to the cwd or the project.
     monkeypatch.chdir(project)
+    d = str(project)
+    out = project / "dbt"
 
-    out_dir = os.path.join(project, "dbt")
-    sources_file = os.path.join(out_dir, "sources", "main.yml")
-    stg_orders = os.path.join(out_dir, "models", "main", "stg_orders.sql")
+    base = ["dbt", "export", "--project-dir", d, "--profiles-dir", d, "--out", "dbt"]
 
-    argv = ["dbt", "export", "--project-dir", project, "--out", "dbt"]
+    # First run: succeeds and writes the sources file.
+    rc1 = interop_task.main(list(base))
+    assert rc1 == 0
+    sources_file = out / "sources" / "main.yml"
+    assert sources_file.is_file()
+    sources_text = sources_file.read_text()
+    assert "customer" in sources_text
+    assert "orders" in sources_text
+    assert not (out / "models" / "main" / "stg_orders.sql").exists()
 
-    first = interop_task.main(list(argv))
-    assert first == 0
-    assert os.path.isfile(sources_file), "first export did not write " + repr(sources_file)
-    assert not os.path.exists(stg_orders)
+    before = _snapshot(out)
 
-    with open(sources_file, "r", encoding="utf-8") as fh:
-        before = fh.read()
+    # Second run: files exist, no --overwrite -> refuses with 1, writes nothing.
+    rc2 = interop_task.main(list(base))
+    assert rc2 == 1
+    assert _snapshot(out) == before
+    assert not (out / "models" / "main" / "stg_orders.sql").exists()
 
-    second = interop_task.main(list(argv))
-    assert second == 1
-    with open(sources_file, "r", encoding="utf-8") as fh:
-        assert fh.read() == before
-    assert not os.path.exists(stg_orders)
-
-    third = interop_task.main(list(argv) + ["--overwrite", "--contracts"])
-    assert third == 0
-    assert os.path.isfile(sources_file)
-    assert os.path.isfile(stg_orders), "third export did not write " + repr(stg_orders)
+    # Third run: --overwrite --contracts -> 0 and also writes the staging model.
+    rc3 = interop_task.main(list(base) + ["--overwrite", "--contracts"])
+    assert rc3 == 0
+    assert sources_file.is_file()
+    stg_orders = out / "models" / "main" / "stg_orders.sql"
+    assert stg_orders.is_file()
+    stg_text = stg_orders.read_text()
+    assert stg_text.startswith("select\n")
+    assert "order_id" in stg_text
+    assert "customer_id" in stg_text
+    assert "source('main', 'orders')" in stg_text

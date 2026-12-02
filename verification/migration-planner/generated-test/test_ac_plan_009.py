@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:04c6ca383fc94367d795bb44857097da954a96b794fbd0841d176f728765a7b2
+# hotdocs-criterion: sha256:978e96f98ad1465d2112e2287930d53512c7ffe8734eb49ef6337b80988f941b
 import json
 
 import migration_planner
@@ -12,11 +12,21 @@ METADATA = {
 }
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _step(index, phase, kind, classification, unique_id, relation_key, sql, description):
+    return {
+        "index": index,
+        "phase": phase,
+        "kind": kind,
+        "classification": classification,
+        "unique_id": unique_id,
+        "relation_key": relation_key,
+        "sql": sql,
+        "description": description,
+        "reasons": [],
+    }
 
 
-def _plan_dict(steps, summary):
+def _plan_dict(steps, summary, has_destructive):
     return {
         "metadata": dict(METADATA),
         "project_name": "shop",
@@ -24,60 +34,106 @@ def _plan_dict(steps, summary):
         "adapter_type": "duckdb",
         "steps": steps,
         "summary": summary,
-        "has_destructive": False,
+        "has_destructive": has_destructive,
         "enforcement": {},
         "warnings": [],
         "unmanaged": [],
     }
 
 
-def _build_plan(d, tmp_path, name):
-    plan_cls = getattr(migration_planner, "Plan", None)
-    step_cls = getattr(migration_planner, "PlanStep", None)
-    if plan_cls is not None and step_cls is not None:
-        kwargs = dict(d)
-        kwargs["steps"] = [step_cls(**s) for s in d["steps"]]
-        return plan_cls(**kwargs)
-    directory = tmp_path / name
-    directory.mkdir()
-    path = directory / "plan.json"
-    path.write_text(json.dumps(d, indent=2), encoding="utf-8")
+def _load(tmp_path, name, d):
+    path = tmp_path / name
+    path.write_text(json.dumps(d), encoding="utf-8")
     return migration_planner.read_plan(str(path))
 
 
-def test_render_sql_header_steps_and_empty_plan(tmp_path):
-    step = {
-        "index": 1,
-        "phase": "create_table",
-        "kind": "create_table",
-        "classification": "additive",
-        "unique_id": "entity.shop.customer",
-        "relation_key": "core.customer",
-        "sql": "CREATE SCHEMA IF NOT EXISTS core",
-        "description": "create schema core",
-    }
-    one = _build_plan(
-        _plan_dict([step], {"additive": 1, "safe": 0, "destructive": 0}),
+def test_render_sql_single_step_and_empty_plan(tmp_path):
+    one = _load(
         tmp_path,
-        "one",
+        "plan_one.json",
+        _plan_dict(
+            [
+                _step(
+                    1,
+                    "create_schema",
+                    "create_schema",
+                    "additive",
+                    None,
+                    "core",
+                    "CREATE SCHEMA IF NOT EXISTS core",
+                    "create schema core",
+                )
+            ],
+            {"additive": 1, "safe": 0, "destructive": 0},
+            False,
+        ),
     )
-    empty = _build_plan(
-        _plan_dict([], {"additive": 0, "safe": 0, "destructive": 0}),
+    empty = _load(
         tmp_path,
-        "empty",
+        "plan_empty.json",
+        _plan_dict([], {"additive": 0, "safe": 0, "destructive": 0}, False),
     )
 
-    assert len(field(one, "steps")) == 1
-
-    first = migration_planner.render_sql(one)
-    second = migration_planner.render_sql(empty)
-
-    assert first == (
+    assert migration_planner.render_sql(one) == (
         "-- dmt plan for shop on dev (duckdb)\n"
         "-- 1 additive, 0 safe, 0 destructive\n"
         "\n"
         "-- [1] additive: create schema core\n"
         "CREATE SCHEMA IF NOT EXISTS core;\n"
     )
-    assert second.endswith("-- no changes\n")
-    assert second.startswith("-- dmt plan for shop on dev (duckdb)\n")
+    assert migration_planner.render_sql(empty).endswith("-- no changes\n")
+
+
+def test_render_sql_groups_consecutive_steps_of_one_change(tmp_path):
+    p = _load(
+        tmp_path,
+        "plan_group.json",
+        _plan_dict(
+            [
+                _step(
+                    1,
+                    "rebuild",
+                    "rebuild_table",
+                    "destructive",
+                    "entity.shop.t",
+                    "core.t",
+                    "CREATE TABLE a (id INTEGER)",
+                    "rebuild core.t: x",
+                ),
+                _step(
+                    2,
+                    "rebuild",
+                    "rebuild_table",
+                    "destructive",
+                    "entity.shop.t",
+                    "core.t",
+                    "DROP TABLE t",
+                    "rebuild core.t: x",
+                ),
+                _step(
+                    3,
+                    "drop_constraint",
+                    "drop_constraint",
+                    "safe",
+                    "entity.shop.u",
+                    "core.u",
+                    "ALTER TABLE core.u DROP CONSTRAINT c",
+                    "drop check c on core.u: (a > 0)",
+                ),
+            ],
+            {"additive": 0, "safe": 1, "destructive": 1},
+            True,
+        ),
+    )
+
+    assert migration_planner.render_sql(p) == (
+        "-- dmt plan for shop on dev (duckdb)\n"
+        "-- 0 additive, 1 safe, 1 destructive\n"
+        "\n"
+        "-- [1-2] destructive: rebuild core.t: x\n"
+        "CREATE TABLE a (id INTEGER);\n"
+        "DROP TABLE t;\n"
+        "\n"
+        "-- [3] safe: drop check c on core.u: (a > 0)\n"
+        "ALTER TABLE core.u DROP CONSTRAINT c;\n"
+    )

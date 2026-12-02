@@ -1,42 +1,20 @@
-# hotdocs-criterion: sha256:90bd377dc96a9cb1344d6fd0e477736739487d6d8af8a214031bae01c7ac4853
+# hotdocs-criterion: sha256:aa50aa20debfc1da3c14bbffcc63bc019419db88f1fa6eea538dd480c232d257
+"""AC-DOCT-006: dmt docs generate compiles, writes the catalog with --catalog,
+returns 4 on a warehouse connection error and 1 on a compile error."""
+
 import os
-import shutil
+from pathlib import Path
+
+import pytest
 
 import docs_task
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
+def _project_yml(name):
+    return "name: " + name + "\n" + "config-version: 1\n"
 
 
-def model_yml(ref_target):
-    return (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "      - name: email\n"
-        "        type: string\n"
-        "    primary_key: [customer_id]\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "    primary_key: [order_id]\n"
-        "    foreign_keys:\n"
-        "      - name: fk_orders_customer\n"
-        "        columns: [customer_id]\n"
-        "        references: " + repr(ref_target) + "\n"
-    )
-
-
-def duckdb_profiles(db_path):
+def _duckdb_profiles(db_path):
     return (
         "shop:\n"
         "  target: dev\n"
@@ -48,7 +26,7 @@ def duckdb_profiles(db_path):
     )
 
 
-def postgres_profiles():
+def _postgres_profiles():
     return (
         "shop:\n"
         "  target: dev\n"
@@ -56,66 +34,121 @@ def postgres_profiles():
         "    dev:\n"
         "      type: postgres\n"
         "      host: " + repr("127.0.0.1") + "\n"
-        "      port: " + repr(1) + "\n"
+        "      port: 1\n"
         "      user: " + repr("dmt") + "\n"
         "      password: " + repr("dmt") + "\n"
-        "      dbname: " + repr("dmt") + "\n"
-        "      schema: " + repr("public") + "\n"
-        "      connect_retries: " + repr(0) + "\n"
-        "      connect_timeout: " + repr(3) + "\n"
+        "      dbname: " + repr("shop") + "\n"
+        "      schema: public\n"
+        "      connect_retries: 0\n"
+        "      connect_timeout: 5\n"
     )
 
 
-def write_project(root, profiles_text, ref_target):
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "dmt_project.yml").write_text(PROJECT_YML)
-    (root / "models").mkdir(exist_ok=True)
-    (root / "models" / "shop.yml").write_text(model_yml(ref_target))
+def _model_yml(referenced):
+    ref_text = "ref(" + repr(referenced) + ")"
+    return (
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "      - name: email\n"
+        "        type: string\n"
+        "    primary_key:\n"
+        "      columns: [customer_id]\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: order_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "    primary_key:\n"
+        "      columns: [order_id]\n"
+        "    foreign_keys:\n"
+        "      - name: fk_orders_customer\n"
+        "        columns: [customer_id]\n"
+        "        references: \"" + ref_text + "\"\n"
+    )
+
+
+def _make_project(root, profiles_text, referenced="customer"):
+    root.mkdir(parents=True)
+    (root / "dmt_project.yml").write_text(_project_yml("shop"))
     (root / "profiles.yml").write_text(profiles_text)
+    models = root / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(_model_yml(referenced))
+    return root
 
 
-def run(project_dir, extra):
-    argv = [
-        "docs", "generate",
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(project_dir),
-    ] + extra
-    return docs_task.main(argv)
+def _no_docs(project):
+    docs = project / "target" / "docs"
+    if not docs.exists():
+        return True
+    return not (docs / "index.html").exists() and not any(docs.rglob("*"))
 
 
-def test_ac_doct_006(tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("DMT_TARGET", raising=False)
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch, tmp_path):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(tmp_path)
 
-    base = tmp_path / "shop"
-    write_project(base, duckdb_profiles(tmp_path / "dev.duckdb"), "ref('customer')")
 
-    # Copies are taken before the first run, so no artifacts leak into them.
-    pg = tmp_path / "shop_pg"
-    shutil.copytree(base, pg)
-    (pg / "profiles.yml").write_text(postgres_profiles())
+def test_ac_doct_006_catalog_connection_error_and_compile_error(tmp_path, capsys):
+    pytest.importorskip("duckdb")
 
-    missing = tmp_path / "shop_missing"
-    shutil.copytree(base, missing)
-    (missing / "models" / "shop.yml").write_text(model_yml("ref('missing_entity')"))
-
-    # First: duckdb target with --catalog.
-    rc1 = run(base, ["--catalog"])
+    # 1. duckdb file target with --catalog: returns 0 and writes target/catalog.json
+    p1 = _make_project(
+        tmp_path / "p1", _duckdb_profiles(tmp_path / "p1" / "dev.duckdb")
+    )
+    capsys.readouterr()
+    rc1 = docs_task.main(
+        [
+            "docs", "generate",
+            "--project-dir", str(p1),
+            "--profiles-dir", str(p1),
+            "--catalog",
+        ]
+    )
     out1 = capsys.readouterr()
-    assert rc1 == 0, out1.err
-    assert (base / "target" / "catalog.json").is_file()
+    assert rc1 == 0, "stdout:\n" + out1.out + "\nstderr:\n" + out1.err
+    assert (p1 / "target" / "catalog.json").is_file()
 
-    # Second: unreachable postgres target with --catalog.
-    rc2 = run(pg, ["--catalog"])
+    # 2. copy whose target is postgres at 127.0.0.1 port 1: returns 4, stderr, no docs
+    p2 = _make_project(tmp_path / "p2", _postgres_profiles())
+    capsys.readouterr()
+    rc2 = docs_task.main(
+        [
+            "docs", "generate",
+            "--project-dir", str(p2),
+            "--profiles-dir", str(p2),
+            "--catalog",
+        ]
+    )
     out2 = capsys.readouterr()
-    assert rc2 == 4, out2.err
+    assert rc2 == 4, "stdout:\n" + out2.out + "\nstderr:\n" + out2.err
     assert out2.err.strip() != ""
-    docs_dir = pg / "target" / "docs"
-    assert not (docs_dir / "index.html").exists()
-    assert not docs_dir.exists() or not any(os.scandir(docs_dir))
+    assert _no_docs(p2)
 
-    # Third: unresolved reference, without --catalog.
-    rc3 = run(missing, [])
+    # 3. copy whose foreign key references ref('missing_entity'), no --catalog: returns 1
+    p3 = _make_project(
+        tmp_path / "p3",
+        _duckdb_profiles(tmp_path / "p3" / "dev.duckdb"),
+        referenced="missing_entity",
+    )
+    capsys.readouterr()
+    rc3 = docs_task.main(
+        [
+            "docs", "generate",
+            "--project-dir", str(p3),
+            "--profiles-dir", str(p3),
+        ]
+    )
     out3 = capsys.readouterr()
-    assert rc3 == 1, out3.err
+    assert rc3 == 1, "stdout:\n" + out3.out + "\nstderr:\n" + out3.err
     assert "missing_entity" in out3.err

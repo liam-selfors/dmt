@@ -1,10 +1,8 @@
-# hotdocs-criterion: sha256:68d6d4ec1ca4cc627cb031fcfd70377691abbc20168202bbbe42891923931943
+# hotdocs-criterion: sha256:ecd031453b35f8cd3efe16020ec31c4405af8189c89557f1c3d464b7839907d3
 import importlib.util
 import os
 import sys
 from pathlib import Path
-
-import pytest
 
 import deploy_task
 
@@ -41,11 +39,15 @@ def _shared_module(slug):
     return load_module(str(path), module_name)
 
 
-def _write_project(d):
-    d = Path(d)
-    (d / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    db_path = str(d / "dev.duckdb")
-    profiles = (
+def _write_duckdb_project(root):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "dmt_project.yml").write_text(
+        "name: shop\n"
+        "config-version: 1\n"
+        "profile: shop\n"
+    )
+    db_path = str(root / "dev.duckdb")
+    (root / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -53,10 +55,8 @@ def _write_project(d):
         "      type: duckdb\n"
         "      path: " + repr(db_path) + "\n"
         "      schema: main\n"
-        "      threads: 1\n"
     )
-    (d / "profiles.yml").write_text(profiles)
-    models = d / "models"
+    models = root / "models"
     models.mkdir()
     (models / "customer.yml").write_text(
         "version: 1\n"
@@ -66,35 +66,38 @@ def _write_project(d):
         "      - name: customer_id\n"
         "        type: bigint\n"
         "        primary_key: true\n"
-        "      - name: email\n"
-        "        type: string(200)\n"
+        "      - name: name\n"
+        "        type: string\n"
     )
 
 
-def test_ac_dtask_016_introspection_query_error_returns_1(tmp_path, monkeypatch, capsys):
-    pytest.importorskip("duckdb")
-    project_dir = tmp_path / "proj"
-    project_dir.mkdir()
-    _write_project(project_dir)
+def test_plan_query_error_from_introspection_returns_1(tmp_path, monkeypatch, capsys):
+    project = tmp_path / "proj"
+    _write_duckdb_project(project)
+    monkeypatch.chdir(project)
 
     connectors = _shared_module("connectors")
     catalog_introspector = _shared_module("catalog-introspector")
 
+    log_path = tmp_path / "introspect_calls.log"
+
     def fake_introspect(connection, dialect, schemas, *, database=None, repo_root=None):
+        with open(log_path, "a") as fh:
+            fh.write("introspect\n")
         raise connectors.QueryError("SELECT 1", "boom")
 
     monkeypatch.setattr(catalog_introspector, "introspect", fake_introspect)
 
-    d = str(project_dir)
+    d = str(project)
     try:
         rc = deploy_task.main(["plan", "--project-dir", d, "--profiles-dir", d])
-    except BaseException as exc:  # noqa: BLE001
-        pytest.fail("main raised " + repr(exc))
+    except BaseException as exc:  # pragma: no cover - failure path
+        raise AssertionError("main raised " + repr(exc))
 
     captured = capsys.readouterr()
-    assert rc == 1, "stdout=" + captured.out + "\nstderr=" + captured.err
-    assert "error: " in captured.err
-    assert "boom" in captured.err
-    for line in captured.out.splitlines():
-        assert not line.startswith("Plan: "), captured.out
-    assert "Plan: " not in captured.out
+    assert rc == 1, (rc, captured.out, captured.err)
+    assert "error: " in captured.err, captured.err
+    assert "boom" in captured.err, captured.err
+    assert not any(line.startswith("Plan: ") for line in captured.out.splitlines()), captured.out
+    assert "Plan: " not in captured.out, captured.out
+    assert log_path.is_file() and os.path.getsize(log_path) > 0

@@ -1,84 +1,94 @@
-# hotdocs-criterion: sha256:9f0bf722e40e120353b81ba0bb83e65c0ad5f28e86698ec5806ac6c626bc08c5
-import os
+# hotdocs-criterion: sha256:4aeeda18d19515e1a92a1ed3a502f8649080e91d83d7a1b641c28d60f594cc0d
+import re
+from pathlib import Path
 
 import interop_task
 
 
-SQL = (
+SCHEMA_SQL = (
     "CREATE TABLE customer (\n"
-    "    customer_id integer NOT NULL,\n"
-    "    name varchar(100),\n"
-    "    PRIMARY KEY (customer_id)\n"
+    "    customer_id integer PRIMARY KEY,\n"
+    "    name varchar(100) NOT NULL\n"
     ");\n"
     "\n"
     "CREATE TABLE orders (\n"
-    "    order_id integer NOT NULL,\n"
+    "    order_id integer PRIMARY KEY,\n"
     "    customer_id integer NOT NULL,\n"
     "    amount numeric(10, 2),\n"
-    "    PRIMARY KEY (order_id),\n"
     "    FOREIGN KEY (customer_id) REFERENCES customer (customer_id)\n"
     ");\n"
     "\n"
-    "CREATE VIEW v_orders AS SELECT order_id, amount FROM orders;\n"
+    "CREATE VIEW customer_orders_v AS\n"
+    "    SELECT c.customer_id, o.order_id\n"
+    "    FROM customer c JOIN orders o ON o.customer_id = c.customer_id;\n"
 )
 
 
 def _write_project(project_dir):
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w", encoding="utf-8") as fh:
-        fh.write("name: shop\nconfig-version: 1\n")
-    with open(os.path.join(project_dir, "schema.sql"), "w", encoding="utf-8") as fh:
-        fh.write(SQL)
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    (project_dir / "schema.sql").write_text(SCHEMA_SQL, encoding="utf-8")
 
 
-def test_ac_itask_003_import_ddl_writes_model_files_and_warns_for_view(tmp_path, monkeypatch, capsys):
-    project_dir = str(tmp_path / "proj")
-    os.makedirs(project_dir)
+def _has_ref_customer(text):
+    # YAML single-quoted scalars double embedded single quotes; normalize that.
+    normalized = text.replace("''", "'")
+    return re.search(r"ref\(\s*['\"]customer['\"]\s*\)", normalized) is not None
+
+
+def test_import_ddl_writes_model_files_and_warns_for_view(tmp_path, monkeypatch, capsys):
+    project_dir = tmp_path / "shop"
     _write_project(project_dir)
     monkeypatch.chdir(project_dir)
 
-    rc = interop_task.main([
-        "import", "ddl",
-        "--project-dir", project_dir,
-        "--dialect", "postgres",
-        "--out", "models/ddl",
-        "schema.sql",
-    ])
-
+    rc = interop_task.main(
+        [
+            "import",
+            "ddl",
+            "--project-dir",
+            str(project_dir),
+            "--dialect",
+            "postgres",
+            "--out",
+            "models/ddl",
+            "schema.sql",
+        ]
+    )
     captured = capsys.readouterr()
     output = captured.out + "\n" + captured.err
 
     assert rc == 0, output
 
     warning_lines = [
-        line for line in output.splitlines() if line.strip().startswith("warning:")
+        line.strip()
+        for line in output.splitlines()
+        if line.strip().startswith("warning:")
     ]
-    assert warning_lines, "expected a 'warning:' line, got: " + repr(output)
-    view_warnings = [
-        line for line in warning_lines
-        if "v_orders" in line.lower() or "view" in line.lower()
-    ]
-    assert view_warnings, "expected a warning about the view, got: " + repr(warning_lines)
+    assert warning_lines, "expected at least one 'warning:' line, got:\n" + output
+    assert any(
+        ("customer_orders_v" in line.lower()) or ("view" in line.lower())
+        for line in warning_lines
+    ), "expected a warning about the view, got:\n" + "\n".join(warning_lines)
 
-    customer_path = os.path.join(project_dir, "models", "ddl", "public", "customer.yml")
-    orders_path = os.path.join(project_dir, "models", "ddl", "public", "orders.yml")
-    assert os.path.isfile(customer_path), customer_path
-    assert os.path.isfile(orders_path), orders_path
+    customer_file = project_dir / "models" / "ddl" / "public" / "customer.yml"
+    orders_file = project_dir / "models" / "ddl" / "public" / "orders.yml"
+    assert customer_file.is_file(), "missing " + str(customer_file)
+    assert orders_file.is_file(), "missing " + str(orders_file)
 
-    with open(customer_path, encoding="utf-8") as fh:
-        customer_text = fh.read()
-    with open(orders_path, encoding="utf-8") as fh:
-        orders_text = fh.read()
-
+    customer_text = customer_file.read_text(encoding="utf-8")
     assert "customer" in customer_text
-    assert "orders" in orders_text
 
-    ref_forms = (
-        "ref('customer')",
-        "ref(''customer'')",
-        'ref("customer")',
-        'ref(\\"customer\\")',
-    )
-    assert any(form in orders_text for form in ref_forms), (
-        "orders.yml has no foreign key referencing ref('customer'):\n" + orders_text
-    )
+    orders_text = orders_file.read_text(encoding="utf-8")
+    assert "orders" in orders_text
     assert "foreign_keys" in orders_text or "references" in orders_text, orders_text
+    assert _has_ref_customer(orders_text), (
+        "orders model file has no foreign key referencing ref('customer'):\n"
+        + orders_text
+    )
+
+    # The view is not written as an entity model file.
+    assert not (
+        project_dir / "models" / "ddl" / "public" / "customer_orders_v.yml"
+    ).exists()

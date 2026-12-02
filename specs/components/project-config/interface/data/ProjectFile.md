@@ -9,6 +9,7 @@ The normative format of a project's `dmt_project.yml`.
 | `config-version` | integer | required, MUST be `1` | |
 | `profile` | string | the project `name` | Profile to read from `profiles.yml`. |
 | `model-paths` | list of path | `["models"]` | Directories scanned for model files. |
+| `fixture-paths` | list of path | `["fixtures"]` | Directories scanned for constraint fixture files (`constraint-fixtures`). |
 | `target-path` | path | `"target"` | Artifact directory. |
 | `packages-install-path` | path | `"dmt_packages"` | Where `dmt deps` installs packages. |
 | `vars` | mapping | `{}` | Values for `var()`. |

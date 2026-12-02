@@ -1,27 +1,15 @@
-# hotdocs-criterion: sha256:b8803b63232c843d511c348f620e696e94d5ae9bdac9a555f70ce75000b20a1c
+# hotdocs-criterion: sha256:4f324d510ec51fa36c9013c8671916200529b117694727d4a5a447f221598e54
 import json
 import os
 
 import compile_task
-import dependency_graph
-import dmt_cli
-import dmt_init
-import manifest_types
-import model_compiler
-import model_file_loader
-import model_schema
-import package_manager
-import project_config
-import selector_engine
-import state_compare
-import type_system
 
 
-PROJECT_YML = (
-    "name: shop\n"
-    "config-version: 1\n"
-    "profile: shop\n"
-)
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
 
 PROFILES_YML = (
     "shop:\n"
@@ -55,60 +43,68 @@ MODEL_YML = (
 )
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def _run(argv):
-    try:
-        return compile_task.main(argv)
-    except SystemExit as exc:
-        code = exc.code
-        return 0 if code is None else code
-
-
-def test_cs_mac_001_compile_resolves_foreign_key(tmp_path, monkeypatch):
+def test_cs_mac_001_compile_writes_manifest_with_entities_and_fk(tmp_path, monkeypatch):
     project = tmp_path / "shop"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(PROJECT_YML, encoding="utf-8")
-    (project / "profiles.yml").write_text(PROFILES_YML, encoding="utf-8")
-    (project / "models" / "shop.yml").write_text(MODEL_YML, encoding="utf-8")
+    profiles = tmp_path / "profiles"
+    _write(str(project / "dmt_project.yml"), PROJECT_YML)
+    _write(str(project / "models" / "shop.yml"), MODEL_YML)
+    _write(str(profiles / "profiles.yml"), PROFILES_YML)
 
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(project)
+    monkeypatch.chdir(str(project))
 
-    code = _run([
-        "compile",
-        "--project-dir", str(project),
-        "--profiles-dir", str(project),
-    ])
-    assert code == 0
+    rc = compile_task.main(
+        [
+            "compile",
+            "--project-dir",
+            str(project),
+            "--profiles-dir",
+            str(profiles),
+        ]
+    )
+    assert rc == 0
 
     manifest_path = project / "target" / "manifest.json"
-    assert manifest_path.is_file()
-    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest_path.is_file(), "target/manifest.json was not written"
+    with open(str(manifest_path), encoding="utf-8") as fh:
+        manifest = json.load(fh)
 
-    nodes = data["nodes"]
+    nodes = manifest["nodes"]
+    assert isinstance(nodes, dict)
+
     by_name = {}
     for uid, node in nodes.items():
         if node.get("resource_type") == "entity":
-            by_name[node["name"]] = (uid, node)
+            by_name[node["name"].lower()] = (uid, node)
 
-    assert "customer" in by_name
-    assert "orders" in by_name
+    assert "customer" in by_name, "manifest lacks entity customer"
+    assert "orders" in by_name, "manifest lacks entity orders"
 
     customer_uid, customer = by_name["customer"]
     orders_uid, orders = by_name["orders"]
+    assert customer["unique_id"] == customer_uid
+    assert orders["unique_id"] == orders_uid
 
     pk = customer["primary_key"]
     assert pk is not None
-    assert pk["columns"] == ["customer_id"]
+    assert [c.lower() for c in pk["columns"]] == ["customer_id"]
 
+    fks = orders["foreign_keys"]
     matching = [
-        fk for fk in orders["foreign_keys"]
-        if fk["columns"] == ["customer_id"]
+        fk
+        for fk in fks
+        if [c.lower() for c in fk["columns"]] == ["customer_id"]
         and fk["ref_unique_id"] == customer_uid
-        and fk["referenced_columns"] == ["customer_id"]
+        and [c.lower() for c in fk["referenced_columns"]] == ["customer_id"]
     ]
-    assert len(matching) == 1, orders["foreign_keys"]
+    assert len(matching) == 1, (
+        "expected one foreign key orders.customer_id -> customer.customer_id, got "
+        + repr(fks)
+    )

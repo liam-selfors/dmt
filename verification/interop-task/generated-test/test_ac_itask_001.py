@@ -1,13 +1,12 @@
-# hotdocs-criterion: sha256:af5b860f6d2a1fa3b6a8c51701f4787435bbcb76b5c118f7e3120e7cce614cd2
-import os
+# hotdocs-criterion: sha256:217fe214de1cc632eedcce67d3bcb21acef6383808a52635dea2717e751e1863
+"""AC-ITASK-001: usage errors in `interop_task.main` return 3 with a usage message on stderr."""
 
 import pytest
 
 import interop_task
 
 
-DIR = object()
-
+DIR = "<DIR>"
 
 CASES = [
     ["import"],
@@ -21,6 +20,7 @@ CASES = [
     ["import", "ddl", "--project-dir", DIR, "--out", "x", "a.sql"],
     ["import", "ddl", "--project-dir", DIR, "--dialect", "postgres", "a.sql"],
     ["dbt", "lineage", "--project-dir", DIR],
+    # abbreviated flags are not accepted
     ["import", "warehouse", "--project-dir", DIR, "--schema", "main", "--out", "w", "--overw"],
     ["import", "ddl", "--project-dir", DIR, "--dialect", "postgres", "--out", "q",
      "--default-sch", "x", "a.sql"],
@@ -30,44 +30,37 @@ CASES = [
 
 
 def _make_project(root):
-    project = os.path.join(root, "shop")
-    os.makedirs(project)
-    with open(os.path.join(project, "dmt_project.yml"), "w") as fh:
-        fh.write("name: shop\nconfig-version: 1\n")
-    with open(os.path.join(project, "profiles.yml"), "w") as fh:
-        fh.write(
-            "shop:\n"
-            "  target: dev\n"
-            "  outputs:\n"
-            "    dev:\n"
-            "      type: duckdb\n"
-            "      schema: main\n"
-            "      path: dev.duckdb\n"
-        )
-    return project
+    (root / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    profiles = (
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr("dev.duckdb") + "\n"
+        "      schema: main\n"
+    )
+    (root / "profiles.yml").write_text(profiles)
+    (root / "a.sql").write_text("CREATE TABLE t (id integer);\n")
+    (root / "m.json").write_text("{}")
 
 
-@pytest.mark.parametrize("template", CASES, ids=[str(i) for i in range(len(CASES))])
-def test_usage_errors_return_3(template, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("argv", CASES, ids=[" ".join(c) or "<empty>" for c in CASES])
+def test_usage_errors_return_3_with_usage_on_stderr(argv, tmp_path, monkeypatch, capsys):
+    project = tmp_path / "shop"
+    project.mkdir()
+    _make_project(project)
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    root = str(tmp_path)
-    project = _make_project(root)
-    for base in (root, project):
-        with open(os.path.join(base, "a.sql"), "w") as fh:
-            fh.write("create table t (id integer primary key);\n")
-        with open(os.path.join(base, "m.json"), "w") as fh:
-            fh.write("{}\n")
-    monkeypatch.chdir(root)
+    monkeypatch.chdir(project)
 
-    argv = [project if part is DIR else part for part in template]
+    real_argv = [str(project) if a == DIR else a for a in argv]
     capsys.readouterr()
-    try:
-        rc = interop_task.main(argv)
-    except SystemExit as exc:  # pragma: no cover - failure path
-        pytest.fail("main raised SystemExit(" + repr(exc.code) + ") for " + repr(argv))
+
+    rc = interop_task.main(real_argv)
+
     captured = capsys.readouterr()
-    assert rc == 3, "argv " + repr(argv) + " returned " + repr(rc) + "; stderr: " + captured.err
+    assert rc == 3, "argv=" + repr(real_argv) + " stderr=" + repr(captured.err)
     assert "usage" in captured.err.lower(), (
-        "argv " + repr(argv) + " printed no usage on stderr: " + repr(captured.err)
+        "argv=" + repr(real_argv) + " stderr=" + repr(captured.err)
     )

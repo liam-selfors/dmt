@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:ffc3db0b2a64fd468d00568535e3ad170b1f2b4215f30ff2561c81b086caff08",
+  "spec_bundle_hash": "sha256:ac458c18b6e2faf37c16032618817d0fd1eeca4236f06aea291c04d9d951d2df",
   "spec_bundle_parts": {
-    "spec": "sha256:0dfe4575664df65f160c31dad02f2125323624961a796ea9a4e72a6cf9930d74",
-    "dependency_code": "sha256:10d6c559152f8ec8fad22f2b9ca8076bbd5575a0f714d761fbcb51b348da104c"
+    "spec": "sha256:dd07fd958c481343996945b895a509edc10e24853a9f45cfd35511cb17e1f014",
+    "dependency_code": "sha256:8387da7d93bfcbb82f11ddb928187fac3fa6fbe32a98dbba8e879465e4b6f939"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 3,
+  "attempts": 4,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:42:07Z",
-  "verification_run_id": "model-file-loader-attempt-3",
+  "generated_at": "2026-12-01T21:12:08Z",
+  "verification_run_id": "model-file-loader-attempt-4",
   "verification_report": {
     "component_id": "comp-model-file-loader",
     "criteria": [
@@ -87,7 +87,7 @@
       "R-LOAD-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8620689655172413,
+    "mutation_score": 0.8,
     "mutation_error": null,
     "assets": [
       {

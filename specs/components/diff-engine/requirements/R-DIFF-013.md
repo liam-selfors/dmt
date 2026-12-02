@@ -1,0 +1,3 @@
+# R-DIFF-013
+
+**R-DIFF-013** — The `add_constraint` and `drop_constraint` changes of a check MUST carry the check's expression, so that a reader of a plan can see what changed without querying the catalog: `add_constraint` has `detail.expression` = the desired check's expression as written and message `add check <name> on <relation key>: <expression>`; `drop_constraint` has `detail.expression` = the catalog check's expression as the catalog returns it and message `drop check <catalog name> on <relation key>: <expression>`. Changes of the other constraint kinds keep messages `add <kind> <name> on <relation key>` and `drop <kind> <catalog name> on <relation key>`.

@@ -1,0 +1,3 @@
+# R-FIX-007
+
+**R-FIX-007** — The status MUST be `pass` when the outcome satisfies `expect` (`rejected` needs `rejected`, `caught` needs `caught`, `rejected_or_caught` either, `accepted` needs `accepted`) and the constraint check of R-FIX-008 holds, else `fail`. Messages: pass `rejected: <error>`, `caught by <names joined with ", ">` or `accepted`; fail with outcome `accepted` `accepted and not caught`; fail with `expect` `rejected` and outcome `caught` `not rejected by the database; caught by <names>`; fail with outcome `rejected` (expect `caught` or `accepted`) `rejected by the database: <error>`; fail with `expect` `accepted` and outcome `caught` `caught by <names>`.

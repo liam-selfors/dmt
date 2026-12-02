@@ -1,18 +1,14 @@
-# hotdocs-criterion: sha256:7d0aa69e008fc773039ba32f75567db11e42a5fb1ace5d69022102b4dad461c8
-import dataclasses
-import importlib.machinery
+# hotdocs-criterion: sha256:dc51bfa7f638fb5b82fa1062516639e8f3b71e5ce3d5822ef22f2f4a41ac9b62
 import sys
 import types
+from dataclasses import dataclass, field as dc_field
 
 import pytest
 
 import connectors
 
 
-ODBC_PREFIX = "DRIVER={ODBC Driver 18 for SQL Server};"
-
-
-@dataclasses.dataclass
+@dataclass
 class TargetConfig:
     profile_name: str
     target_name: str
@@ -20,64 +16,55 @@ class TargetConfig:
     schema: str
     database: object
     threads: int
-    credentials: dict
+    credentials: dict = dc_field(default_factory=dict)
 
 
-def make_target(adapter_type, creds):
-    credentials = dict(creds)
-    credentials["database"] = "db1"
-    credentials["connect_timeout"] = 9
+def make_target(adapter_type, credentials, schema="dbo"):
+    creds = dict(credentials)
+    creds["database"] = "db1"
+    creds["connect_timeout"] = 9
     return TargetConfig(
         profile_name="p",
         target_name="dev",
         type=adapter_type,
-        schema="main",
+        schema=schema,
         database="db1",
         threads=4,
-        credentials=credentials,
+        credentials=creds,
     )
 
 
-def make_module(name):
-    mod = types.ModuleType(name)
-    mod.__spec__ = importlib.machinery.ModuleSpec(name, None)
-    return mod
-
-
 class FakeCursor:
-    def __init__(self, raw):
-        self.raw = raw
+    def __init__(self, log):
+        self.log = log
         self.description = None
 
-    def execute(self, sql, *args, **kwargs):
-        self.raw.executed.append(sql)
+    def execute(self, sql, *params):
+        self.log.append(sql)
         return self
 
     def fetchall(self):
         return []
+
+    def fetchone(self):
+        return None
 
     def close(self):
         pass
 
 
-class FakeRaw:
+class FakePyodbcConnection:
     def __init__(self):
-        self.executed = []
         self.autocommit = False
-        self.description = None
-
-    def execute(self, sql, *args, **kwargs):
-        self.executed.append(sql)
-        return self
-
-    def fetchall(self):
-        return []
+        self.timeout = 0
+        self.executed = []
 
     def cursor(self):
-        return FakeCursor(self)
+        return FakeCursor(self.executed)
 
-    def begin(self):
-        pass
+    def execute(self, sql, *params):
+        self.executed.append(sql)
+        return FakeCursor(self.executed)
 
     def commit(self):
         pass
@@ -89,66 +76,97 @@ class FakeRaw:
         pass
 
 
-@pytest.fixture
-def fake_pyodbc(monkeypatch):
+def install_fake_pyodbc(monkeypatch):
     calls = []
-    mod = make_module("pyodbc")
-
-    class Error(Exception):
-        pass
+    mod = types.ModuleType("pyodbc")
 
     def connect(*args, **kwargs):
         calls.append((args, kwargs))
-        return FakeRaw()
+        return FakePyodbcConnection()
 
-    mod.Error = Error
     mod.connect = connect
+    mod.Error = Exception
+    mod.DatabaseError = Exception
+    mod.OperationalError = Exception
+    mod.InterfaceError = Exception
     monkeypatch.setitem(sys.modules, "pyodbc", mod)
     return calls
 
 
-@pytest.fixture
-def fake_duckdb(monkeypatch):
+class FakeDuckdbConnection:
+    def __init__(self):
+        self.executed = []
+        self.description = None
+
+    def execute(self, sql, *params):
+        self.executed.append(sql)
+        return self
+
+    def fetchall(self):
+        return []
+
+    def fetchone(self):
+        return None
+
+    def begin(self):
+        pass
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def cursor(self):
+        return self
+
+    def close(self):
+        pass
+
+
+def install_fake_duckdb(monkeypatch):
     calls = []
     raws = []
-    mod = make_module("duckdb")
-
-    class Error(Exception):
-        pass
+    mod = types.ModuleType("duckdb")
 
     def connect(*args, **kwargs):
         calls.append((args, kwargs))
-        raw = FakeRaw()
+        raw = FakeDuckdbConnection()
         raws.append(raw)
         return raw
 
-    mod.Error = Error
     mod.connect = connect
+    mod.Error = Exception
+    mod.IOException = Exception
     monkeypatch.setitem(sys.modules, "duckdb", mod)
     return calls, raws
 
 
-def do_connect(target, tmp_path):
-    conn = connectors.connect(target, repo_root=str(tmp_path))
+def _close(conn):
     try:
         conn.close()
     except Exception:
         pass
 
 
-def test_sqlserver_connection_string(fake_pyodbc, tmp_path):
+def test_sqlserver_user_password_connection_string(monkeypatch):
+    calls = install_fake_pyodbc(monkeypatch)
     target = make_target("sqlserver", {"server": "s", "user": "u", "password": "p"})
-    do_connect(target, tmp_path)
-    assert len(fake_pyodbc) >= 1
-    args, kwargs = fake_pyodbc[0]
-    assert args == (
-        ODBC_PREFIX
-        + "SERVER=s,1433;DATABASE=db1;Encrypt=yes;TrustServerCertificate=no;UID=u;PWD=p",
-    )
-    assert kwargs == {"timeout": 9}
+    conn = connectors.connect(target)
+    try:
+        assert len(calls) == 1
+        args, kwargs = calls[0]
+        assert args == (
+            "DRIVER={ODBC Driver 18 for SQL Server};SERVER=s,1433;DATABASE=db1;"
+            "Encrypt=yes;TrustServerCertificate=no;UID=u;PWD=p",
+        )
+        assert kwargs == {"timeout": 9}
+    finally:
+        _close(conn)
 
 
-def test_fabric_service_principal(fake_pyodbc, tmp_path):
+def test_fabric_service_principal_connection_string(monkeypatch):
+    calls = install_fake_pyodbc(monkeypatch)
     target = make_target(
         "fabric",
         {
@@ -162,40 +180,54 @@ def test_fabric_service_principal(fake_pyodbc, tmp_path):
             "tenant_id": "t",
         },
     )
-    do_connect(target, tmp_path)
-    assert len(fake_pyodbc) >= 1
-    args, kwargs = fake_pyodbc[0]
-    assert args[0] == (
-        ODBC_PREFIX
-        + "SERVER=f,1444;DATABASE=db1;Encrypt=no;TrustServerCertificate=yes;"
-        + "Authentication=ActiveDirectoryServicePrincipal;UID=c;PWD=k"
-    )
-    assert kwargs == {"timeout": 9}
+    conn = connectors.connect(target)
+    try:
+        assert len(calls) == 1
+        args, kwargs = calls[0]
+        assert args == (
+            "DRIVER={ODBC Driver 18 for SQL Server};SERVER=f,1444;DATABASE=db1;"
+            "Encrypt=no;TrustServerCertificate=yes;"
+            "Authentication=ActiveDirectoryServicePrincipal;UID=c;PWD=k",
+        )
+        assert kwargs == {"timeout": 9}
+    finally:
+        _close(conn)
 
 
-def test_synapse_ad_default(fake_pyodbc, tmp_path):
+def test_synapse_ad_default_connection_string(monkeypatch):
+    calls = install_fake_pyodbc(monkeypatch)
     target = make_target(
         "synapse", {"server": "y", "authentication": "ActiveDirectoryDefault"}
     )
-    do_connect(target, tmp_path)
-    assert len(fake_pyodbc) >= 1
-    args, kwargs = fake_pyodbc[0]
-    conn_str = args[0]
-    assert conn_str.endswith(";Authentication=ActiveDirectoryDefault")
-    assert "UID=" not in conn_str
+    conn = connectors.connect(target)
+    try:
+        assert len(calls) == 1
+        args, kwargs = calls[0]
+        assert len(args) == 1
+        conn_str = args[0]
+        assert conn_str.endswith(";Authentication=ActiveDirectoryDefault")
+        assert "UID=" not in conn_str
+        assert kwargs == {"timeout": 9}
+    finally:
+        _close(conn)
 
 
-def test_duckdb_extensions(fake_duckdb, tmp_path):
-    calls, raws = fake_duckdb
-    target = make_target("duckdb", {"path": ":memory:", "extensions": ["json", "icu"]})
-    do_connect(target, tmp_path)
-    assert len(calls) >= 1
-    args, kwargs = calls[0]
-    assert args == ()
-    assert kwargs == {"database": ":memory:", "read_only": False}
-    assert len(raws) >= 1
-    ext_stmts = [
-        s for s in raws[0].executed
-        if isinstance(s, str) and (s.startswith("INSTALL") or s.startswith("LOAD"))
-    ]
-    assert ext_stmts == ["INSTALL json", "LOAD json", "INSTALL icu", "LOAD icu"]
+def test_duckdb_connect_and_extensions(monkeypatch):
+    calls, raws = install_fake_duckdb(monkeypatch)
+    target = make_target(
+        "duckdb", {"path": ":memory:", "extensions": ["json", "icu"]}, schema="main"
+    )
+    conn = connectors.connect(target)
+    try:
+        assert len(calls) == 1
+        args, kwargs = calls[0]
+        assert args == ()
+        assert kwargs == {"database": ":memory:", "read_only": False}
+        assert len(raws) == 1
+        ext_stmts = [
+            s for s in raws[0].executed
+            if isinstance(s, str) and s.strip().upper().startswith(("INSTALL", "LOAD"))
+        ]
+        assert ext_stmts == ["INSTALL json", "LOAD json", "INSTALL icu", "LOAD icu"]
+    finally:
+        _close(conn)

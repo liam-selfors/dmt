@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:6582d4145d3ffa32e83426358f3aa2a18b87164188619629e7898a959129a7e7",
+  "spec_bundle_hash": "sha256:762b6fb21c329b2a854aa64d41cc5f2055bc17552d9912e7112c00f271a1bc7e",
   "spec_bundle_parts": {
-    "spec": "sha256:38932ac2581649ee18babdeeb719be56229a367f2eb59968fd14d4c6dfa299d5",
-    "dependency_code": "sha256:dddda080688b4a4473157d97ee9ea01202834fb21b9f8e43a4ec5cf3bfee323a"
+    "spec": "sha256:ac6b593b9aaf5509769ed6b75e3ec7e77aeac83f5a8064c997a8167704255c05",
+    "dependency_code": "sha256:a0311f8d47cee29cc6d0b9eca4b04e3e22c6248c954813be3a169d22853ce2f6"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -60,7 +60,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-01T02:15:28Z",
+  "generated_at": "2026-12-01T23:40:21Z",
   "verification_run_id": "dmt-init-attempt-12",
   "verification_report": {
     "component_id": "comp-dmt-init",
@@ -138,7 +138,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

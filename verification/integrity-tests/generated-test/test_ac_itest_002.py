@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:e73991001e281ef4ba613fc83e10987a45e44cbe92d7aae4af75d4d08a7c8834
+# hotdocs-criterion: sha256:c435b3c2da5004d42ab38fa4ef20e2ebc56f6ef9eea44349e549737be1f27ad7
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -20,27 +19,23 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(
-        p for p in Path(integrity_tests.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(integrity_tests.__file__).resolve().parents if p.name == "gen")
 
 
-def _dependency(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
-    path = path.resolve()
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
 def _build_manifest(mt):
-    def entity(name, fks):
+    def entity(name, columns, fks):
         return mt.Node(
             unique_id="entity.shop." + name,
             resource_type="entity",
@@ -50,10 +45,11 @@ def _build_manifest(mt):
             schema="core",
             source_name=None,
             description="",
-            columns=[
-                mt.Column(name="id", type="bigint"),
-                mt.Column(name="x_id", type="bigint"),
-            ],
+            subject_area=None,
+            tags=[],
+            owner=None,
+            meta={},
+            columns=columns,
             primary_key=None,
             unique_keys=[],
             foreign_keys=fks,
@@ -61,12 +57,16 @@ def _build_manifest(mt):
             indexes=[],
             physical={},
             grants=[],
+            renamed_from=None,
             original_file_path="models/" + name + ".yml",
         )
 
-    def fk(owner):
+    def col(name):
+        return mt.Column(name=name, type="bigint", nullable=True)
+
+    def fk(name):
         return mt.ForeignKey(
-            name="fk_" + owner + "_x",
+            name=name,
             columns=["x_id"],
             ref_unique_id="entity.shop.x",
             referenced_columns=["x_id"],
@@ -77,67 +77,47 @@ def _build_manifest(mt):
             enforcement="test",
         )
 
-    node_b = entity("b", [fk("b")])
-    node_a = entity("a", [fk("a")])
-    node_x = mt.Node(
-        unique_id="entity.shop.x",
-        resource_type="entity",
-        package="shop",
-        name="x",
-        database=None,
-        schema="core",
-        source_name=None,
-        description="",
-        columns=[mt.Column(name="x_id", type="bigint")],
-        primary_key=None,
-        original_file_path="models/x.yml",
-    )
+    x = entity("x", [col("x_id")], [])
+    b = entity("b", [col("id"), col("x_id")], [fk("fk_b_x")])
+    a = entity("a", [col("id"), col("x_id")], [fk("fk_a_x")])
+
+    nodes = {}
+    # Deliberately insert b before a so ordering must come from unique id.
+    nodes["entity.shop.b"] = b
+    nodes["entity.shop.x"] = x
+    nodes["entity.shop.a"] = a
+
     manifest = mt.Manifest(
         metadata=mt.new_metadata(),
         project_name="shop",
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={
-            "entity.shop.b": node_b,
-            "entity.shop.a": node_a,
-            "entity.shop.x": node_x,
-        },
+        nodes=nodes,
     )
-    return manifest, node_a, node_b
+    return manifest, a, b
 
 
-def test_ac_itest_002_names_and_sql_ordered_by_unique_id():
-    mt = _dependency("manifest-types")
-    dc = _dependency("dialect-core")
+def test_ac_itest_002_fk_test_names_order_and_sql():
+    mt = _load_dep("manifest-types")
+    dc = _load_dep("dialect-core")
 
-    manifest, node_a, node_b = _build_manifest(mt)
+    manifest, a, b = _build_manifest(mt)
     modes = {
         "entity.shop.b": {"fk_b_x": "test"},
         "entity.shop.a": {"fk_a_x": "test"},
         "entity.shop.x": {},
     }
 
-    dialect = dc.BaseDialect()
-    tests = integrity_tests.build_tests(manifest, modes, dialect)
+    tests = integrity_tests.build_tests(manifest, modes, dc.BaseDialect())
 
     names = [field(t, "name") for t in tests]
     assert names == ["foreign_key__a__fk_a_x", "foreign_key__b__fk_b_x"]
 
     expected_dialect = dc.BaseDialect().bind(manifest)
-    expected_a = expected_dialect.integrity_query(
-        node_a, "foreign_key", node_a.foreign_keys[0]
-    )
-    expected_b = expected_dialect.integrity_query(
-        node_b, "foreign_key", node_b.foreign_keys[0]
-    )
-
-    assert field(tests[0], "sql") == expected_a
-    assert field(tests[1], "sql") == expected_b
-
-    assert field(tests[0], "unique_id") == "entity.shop.a"
-    assert field(tests[1], "unique_id") == "entity.shop.b"
-    assert field(tests[0], "kind") == "foreign_key"
-    assert field(tests[1], "kind") == "foreign_key"
-    assert field(tests[0], "constraint") == "fk_a_x"
-    assert field(tests[1], "constraint") == "fk_b_x"
+    expected = {
+        "foreign_key__a__fk_a_x": expected_dialect.integrity_query(a, "foreign_key", a.foreign_keys[0]),
+        "foreign_key__b__fk_b_x": expected_dialect.integrity_query(b, "foreign_key", b.foreign_keys[0]),
+    }
+    for t in tests:
+        assert field(t, "sql") == expected[field(t, "name")]

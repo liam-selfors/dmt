@@ -1,0 +1,3 @@
+# R-FIX-003
+
+**R-FIX-003** — Each `insert` key MUST resolve to exactly one entity node of `manifest` (resource type `entity`): a key containing `.` is matched case-insensitively against `<schema>.<name>`, any other key against `name`. No match is the problem `unknown entity <key>`; several are `ambiguous entity <key>: <unique ids joined with ", ">`. Each row key MUST match, case-insensitively, a column `name` of that entity, else the problem `unknown column <key> of <entity name>`; the `Fixture` row uses the manifest column's `name`. A row value that is a list or mapping is the problem `value of <column> must be a scalar or null`.

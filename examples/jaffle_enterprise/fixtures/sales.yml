@@ -1,0 +1,9 @@
+version: 1
+fixtures:
+  - name: orphan_payment
+    description: A payment for an order that does not exist must not get in unnoticed.
+    insert:
+      payment:
+        - {payment_id: 900001, order_id: 900001, method: card, amount: 5, paid_at: "2026-01-01 00:00:00+00"}
+    expect: rejected_or_caught
+    constraint: fk_payment_sales_order

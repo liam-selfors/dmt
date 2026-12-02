@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:464232df719f0fcbe47e818c195bc08a4f82cbf76bd8ddad371c995b7b18ee38
+# hotdocs-criterion: sha256:30dbb02713692ec93e3709ad6a4d159f16de3e93a58844b99aa0f147ed380f58
 import json
 import os
 
@@ -13,8 +13,8 @@ PROFILES_YML = (
     "  outputs:\n"
     "    dev:\n"
     "      type: duckdb\n"
-    "      path: ':memory:'\n"
     "      schema: main\n"
+    "      path: dev.duckdb\n"
 )
 
 MODEL_YML = (
@@ -24,16 +24,15 @@ MODEL_YML = (
     "    columns:\n"
     "      - name: customer_id\n"
     "        type: integer\n"
+    "        primary_key: true\n"
     "      - name: customer_name\n"
-    "        type: varchar(100)\n"
-    "    primary_key: [customer_id]\n"
+    "        type: string\n"
 )
-
-SOURCE_ID = "source.analytics.main.customer"
-MODEL_ID = "model.analytics.stg_customer"
 
 
 def _dbt_manifest():
+    source_id = "source.analytics.main.customer"
+    model_id = "model.analytics.stg_customer"
     return {
         "metadata": {
             "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
@@ -41,43 +40,40 @@ def _dbt_manifest():
             "project_name": "analytics",
         },
         "nodes": {
-            MODEL_ID: {
-                "unique_id": MODEL_ID,
+            model_id: {
+                "unique_id": model_id,
                 "resource_type": "model",
                 "package_name": "analytics",
                 "name": "stg_customer",
+                "alias": "stg_customer",
                 "database": None,
                 "schema": "main",
-                "alias": "stg_customer",
-                "config": {"materialized": "view"},
-                "depends_on": {"macros": [], "nodes": [SOURCE_ID]},
                 "fqn": ["analytics", "stg_customer"],
+                "config": {"materialized": "view"},
+                "depends_on": {"nodes": [source_id], "macros": []},
             }
         },
         "sources": {
-            SOURCE_ID: {
-                "unique_id": SOURCE_ID,
+            source_id: {
+                "unique_id": source_id,
                 "resource_type": "source",
                 "package_name": "analytics",
                 "name": "customer",
                 "source_name": "main",
+                "identifier": "customer",
                 "database": None,
                 "schema": "main",
-                "identifier": "customer",
                 "fqn": ["analytics", "main", "customer"],
             }
         },
-        "exposures": {},
-        "metrics": {},
-        "macros": {},
-        "parent_map": {MODEL_ID: [SOURCE_ID], SOURCE_ID: []},
-        "child_map": {SOURCE_ID: [MODEL_ID], MODEL_ID: []},
+        "parent_map": {model_id: [source_id], source_id: []},
+        "child_map": {source_id: [model_id], model_id: []},
     }
 
 
-def test_ac_itask_005_dbt_lineage_prints_entity_links(tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("DMT_TARGET", raising=False)
+def test_dbt_lineage_prints_entity_links(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
 
     project = tmp_path / "project"
     (project / "models").mkdir(parents=True)
@@ -85,40 +81,27 @@ def test_ac_itask_005_dbt_lineage_prints_entity_links(tmp_path, capsys, monkeypa
     (project / "profiles.yml").write_text(PROFILES_YML)
     (project / "models" / "customer.yml").write_text(MODEL_YML)
 
-    manifest_path = tmp_path / "dbt" / "manifest.json"
-    manifest_path.parent.mkdir(parents=True)
-    manifest_path.write_text(json.dumps(_dbt_manifest(), indent=2))
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(_dbt_manifest()))
 
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.chdir(project)
 
     rc = interop_task.main(
-        [
-            "dbt",
-            "lineage",
-            "--project-dir",
-            str(project),
-            "--profiles-dir",
-            str(project),
-            "--dbt-manifest",
-            str(manifest_path),
-        ]
+        ["dbt", "lineage", "--project-dir", str(project),
+         "--dbt-manifest", str(manifest_path)]
     )
-    captured = capsys.readouterr()
-    out = captured.out
+    out = capsys.readouterr().out
 
-    assert rc == 0, "exit code " + repr(rc) + "; stdout=" + repr(out) + "; stderr=" + repr(captured.err)
-
+    assert rc == 0, out
     lines = out.splitlines()
-    header = "customer: 1 source(s), 1 model(s)"
-    assert header in [ln.strip() for ln in lines], "missing header line in " + repr(out)
+    assert "customer: 1 source(s), 1 model(s)" in [l.strip() for l in lines], out
 
-    idx = [ln.strip() for ln in lines].index(header)
-    following = lines[idx + 1:]
-    indented_model_lines = [
-        ln for ln in following
-        if ln[:1].isspace() and ln.strip() == MODEL_ID
-    ]
-    assert indented_model_lines, "missing indented model id line after header in " + repr(out)
-    # The header itself is the entity name, not its unique id.
-    assert not any(ln.strip().startswith("entity.shop.customer:") for ln in lines)
-    assert os.path.isfile(str(manifest_path))
+    header_index = next(
+        i for i, l in enumerate(lines)
+        if l.strip() == "customer: 1 source(s), 1 model(s)"
+    )
+    following = lines[header_index + 1:]
+    assert following, out
+    model_line = following[0]
+    assert model_line != model_line.lstrip(), "model line is not indented: " + repr(model_line)
+    assert model_line.strip() == "model.analytics.stg_customer", out

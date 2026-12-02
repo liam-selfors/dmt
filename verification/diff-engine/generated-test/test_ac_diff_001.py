@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:8c44f92355133c9b9516a9779b6c391d7e57b290fc77d61b7e297ec1392a5afd
+# hotdocs-criterion: sha256:053f58467bb2895a97877d93fd6e3ac3bc737cbb673b282c00b900b77b3cf7a1
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -22,7 +23,7 @@ def _gen_dir():
     return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dep(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -37,12 +38,12 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _make_identity_dialect(dc):
-    class IdentityDuckdbDialect(dc.BaseDialect):
-        def __init__(self):
-            super().__init__(quoting=False)
-            self.name = "duckdb"
-            self.variant = None
+def _make_dialect():
+    dc = _dep("dialect-core")
+
+    class FakeDuckDialect(dc.BaseDialect):
+        name = "duckdb"
+        variant = None
 
         def quote_identifier(self, name):
             return name
@@ -65,25 +66,36 @@ def _make_identity_dialect(dc):
         def normalize_default(self, raw):
             return raw
 
-        def bind(self, manifest):
-            self._bound = manifest
-            return self
-
-    return IdentityDuckdbDialect()
+    d = FakeDuckDialect()
+    try:
+        d.name = "duckdb"
+        d.variant = None
+    except Exception:
+        pass
+    return d
 
 
 def _columns(mt, catalog):
     def meta(t):
         return {"physical_type": t} if catalog else {}
+
     return [
         mt.Column(name="customer_id", type="bigint", nullable=False, meta=meta("bigint")),
         mt.Column(name="full_name", type="string", nullable=True, meta=meta("string")),
     ]
 
 
-def test_ac_diff_001_rename_table_and_create_table():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
+def _metadata():
+    return {
+        "dmt_schema_version": 1,
+        "dmt_version": "0.1.0",
+        "generated_at": "2026-11-16T10:00:00Z",
+        "invocation_id": "test",
+    }
+
+
+def test_ac_diff_001_rename_and_create():
+    mt = _dep("manifest-types")
 
     customer = mt.Node(
         unique_id="entity.shop.customer",
@@ -105,12 +117,12 @@ def test_ac_diff_001_rename_table_and_create_table():
         schema="core",
         columns=[
             mt.Column(name="order_id", type="bigint", nullable=False),
-            mt.Column(name="amount", type="decimal(10,2)", nullable=True),
+            mt.Column(name="customer_id", type="bigint", nullable=False),
         ],
         original_file_path="models/orders.yml",
     )
     manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
+        metadata=_metadata(),
         project_name="shop",
         target_name="dev",
         adapter_type="duckdb",
@@ -129,7 +141,7 @@ def test_ac_diff_001_rename_table_and_create_table():
         original_file_path=None,
     )
     catalog = mt.Manifest(
-        metadata=mt.new_metadata(),
+        metadata=_metadata(),
         project_name=None,
         target_name="dev",
         adapter_type="duckdb",
@@ -137,36 +149,30 @@ def test_ac_diff_001_rename_table_and_create_table():
         nodes={client.unique_id: client},
     )
 
-    dialect = _make_identity_dialect(dc)
+    dialect = _make_dialect()
     modes = {customer.unique_id: {}, orders.unique_id: {}}
 
     result = diff_engine.diff(manifest, catalog, dialect, modes)
     changes = list(field(result, "changes"))
 
-    summary = [
-        (field(c, "kind"), field(c, "unique_id"), field(c, "relation_key"))
-        for c in changes
-    ]
-    assert len(changes) == 2, summary
+    summary = sorted((field(c, "kind"), field(c, "relation_key")) for c in changes)
+    assert summary == [
+        ("create_table", "core.orders"),
+        ("rename_table", "core.customer"),
+    ], summary
 
-    renames = [c for c in changes if field(c, "kind") == "rename_table"]
-    creates = [c for c in changes if field(c, "kind") == "create_table"]
-    assert len(renames) == 1, summary
-    assert len(creates) == 1, summary
-
-    rename = renames[0]
+    rename = next(c for c in changes if field(c, "kind") == "rename_table")
     assert field(rename, "unique_id") == "entity.shop.customer"
-    assert field(rename, "relation_key") == "core.customer"
     assert dict(field(rename, "detail")) == {"from": "client", "to": "customer"}
     assert field(rename, "classification") == "safe"
 
-    create = creates[0]
+    create = next(c for c in changes if field(c, "kind") == "create_table")
     assert field(create, "unique_id") == "entity.shop.orders"
-    assert field(create, "relation_key") == "core.orders"
     assert field(create, "classification") == "additive"
+    assert dict(field(create, "detail")) == {}
 
-    customer_changes = [
-        c for c in changes if field(c, "unique_id") == "entity.shop.customer"
+    customer_column_changes = [
+        c for c in changes
+        if field(c, "unique_id") == "entity.shop.customer" and field(c, "column") is not None
     ]
-    assert [field(c, "kind") for c in customer_changes] == ["rename_table"]
-    assert all(field(c, "column") is None for c in customer_changes)
+    assert customer_column_changes == []

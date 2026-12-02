@@ -1,8 +1,7 @@
-# hotdocs-criterion: sha256:c04478ddeb0a7501adfd50a1ec44c1c28bc3bf54bc4a9ccef2973386c39516d4
-import importlib.util
+# hotdocs-criterion: sha256:9d8a60f27e6040cec9ec423858986bc28cced1796f98dcb2a3244ff89121b3db
+import copy
 import os
 import sys
-from pathlib import Path
 
 import docs_task
 
@@ -11,29 +10,12 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def load_module(path, module_name):
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-def _tool_dependency_path(slug):
-    gen = next(p for p in Path(docs_task.__file__).resolve().parents if p.name == "gen")
-    module_name = slug.replace("-", "_")
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    if flat.is_file():
-        return flat
-    return base / module_name / "__init__.py"
-
-
 def _write_project(root):
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    db_path = str(root / "dev.duckdb")
-    (root / "profiles.yml").write_text(
+    project = root / "shop"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    db_path = str(project / "dev.duckdb")
+    (project / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -42,7 +24,7 @@ def _write_project(root):
         "      path: " + repr(db_path) + "\n"
         "      schema: main\n"
     )
-    models = root / "models"
+    models = project / "models"
     models.mkdir()
     (models / "shop.yml").write_text(
         "version: 1\n"
@@ -67,69 +49,68 @@ def _write_project(root):
         "    foreign_keys:\n"
         "      - name: fk_orders_customer\n"
         "        columns: [customer_id]\n"
-        "        references: " + repr("ref('customer')").replace("\\'", "''") + "\n"
+        "        references: \"ref('customer')\"\n"
     )
+    return project
 
 
-def _loaded_erd_exporters():
-    path = _tool_dependency_path("erd-exporters").resolve()
-    existing = sys.modules.get("erd_exporters")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path:
-            return existing
-    return load_module(str(path), "erd_exporters")
+def _loaded_exporters():
+    found = []
+    for mod in list(sys.modules.values()):
+        f = getattr(mod, "__file__", None)
+        if not f:
+            continue
+        path = os.path.realpath(f)
+        parts = path.replace("\\", "/").split("/")
+        is_flat = parts[-1] == "erd_exporters.py"
+        is_pkg = parts[-1] == "__init__.py" and len(parts) >= 2 and parts[-2] == "erd_exporters"
+        if (is_flat or is_pkg) and callable(getattr(mod, "export", None)):
+            found.append(mod)
+    return found
 
 
 def _node_ids(graph):
     return [field(n, "id") for n in field(graph, "nodes")]
 
 
-def _edges(graph):
-    return list(field(graph, "edges"))
-
-
-def test_ac_doct_009_erd_export_selection_restricts_graph(tmp_path, monkeypatch, capsys):
+def test_erd_export_restricts_graph_to_selection(tmp_path, monkeypatch):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-
-    project = tmp_path / "shop"
-    _write_project(project)
+    project = _write_project(tmp_path)
+    monkeypatch.chdir(project)
     d = str(project)
 
     rc = docs_task.main(["erd", "export", "--project-dir", d, "--format", "dot"])
     assert rc == 0
-    capsys.readouterr()
 
-    exporters = _loaded_erd_exporters()
+    modules = _loaded_exporters()
+    assert modules, "erd_exporters module was not loaded by the first run"
+
     recorded = []
 
     def fake_export(graph, fmt, *, column_mode="all", layout=None, repo_root=None):
-        recorded.append(graph)
+        recorded.append(copy.deepcopy(graph))
         return ""
 
-    monkeypatch.setattr(exporters, "export", fake_export)
+    for mod in modules:
+        monkeypatch.setattr(mod, "export", fake_export)
 
-    rc = docs_task.main(["erd", "export", "--project-dir", d, "--format", "dot", "-s", "orders"])
-    assert rc == 0
-    rc = docs_task.main(["erd", "export", "--project-dir", d, "--format", "dot", "-s", "+orders"])
-    assert rc == 0
-    rc = docs_task.main(["erd", "export", "--project-dir", d, "--format", "dot"])
-    assert rc == 0
-    capsys.readouterr()
-
+    rc1 = docs_task.main(["erd", "export", "--project-dir", d, "--format", "dot", "-s", "orders"])
+    rc2 = docs_task.main(["erd", "export", "--project-dir", d, "--format", "dot", "-s", "+orders"])
+    rc3 = docs_task.main(["erd", "export", "--project-dir", d, "--format", "dot"])
+    assert (rc1, rc2, rc3) == (0, 0, 0)
     assert len(recorded) == 3
 
-    first, second, third = recorded
+    g1, g2, g3 = recorded
 
-    assert _node_ids(first) == ["entity.shop.orders"]
-    assert _edges(first) == []
+    assert _node_ids(g1) == ["entity.shop.orders"]
+    assert list(field(g1, "edges")) == []
 
-    for graph in (second, third):
-        assert sorted(_node_ids(graph)) == ["entity.shop.customer", "entity.shop.orders"]
-        edges = _edges(graph)
+    for g in (g2, g3):
+        assert sorted(_node_ids(g)) == ["entity.shop.customer", "entity.shop.orders"]
+        edges = list(field(g, "edges"))
         assert len(edges) == 1
-        edge = edges[0]
-        assert field(edge, "source") == "entity.shop.orders"
-        assert field(edge, "target") == "entity.shop.customer"
-        assert field(edge, "name") == "fk_orders_customer"
+        e = edges[0]
+        assert field(e, "source") == "entity.shop.orders"
+        assert field(e, "target") == "entity.shop.customer"
+        assert field(e, "name") == "fk_orders_customer"

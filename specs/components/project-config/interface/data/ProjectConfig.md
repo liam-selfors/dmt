@@ -4,7 +4,7 @@ A dataclass, fields in this order:
 
 ```json
 {"name": "shop", "version": "0.1.0", "project_dir": "/abs/path", "profile": "shop",
- "model_paths": ["models"], "target_path": "target",
+ "model_paths": ["models"], "fixture_paths": ["fixtures"], "target_path": "target",
  "packages_install_path": "dmt_packages", "vars": {}, "cli_vars": {},
  "defaults": {"schema": null, "enforcement": "auto", "strict_constraints": false,
               "audit_schema": null},

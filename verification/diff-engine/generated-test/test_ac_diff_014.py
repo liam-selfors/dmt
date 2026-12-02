@@ -1,13 +1,11 @@
-# hotdocs-criterion: sha256:f3af5aceaf99db6cd9779f00f26af0021a86632f66898e273d4e0d5bdd9f9b7e
+# hotdocs-criterion: sha256:e7c049760e797971f5ce245c32143db1b19c3d148fb7fdd00364e0803a17e0a9
 import copy
 import dataclasses
 import importlib.util
 import os
 import sys
 import types
-from dataclasses import dataclass, field as dc_field
 from pathlib import Path
-from typing import Any, Optional
 
 import pytest
 
@@ -26,337 +24,286 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_candidates():
-    seen = []
-
-    def add(p):
-        try:
-            p = Path(p).resolve()
-        except Exception:
-            return
-        if p not in seen and p.is_dir():
-            seen.append(p)
-
-    bases = []
+def _has_all(mod, attr_names):
     try:
-        bases.extend(Path(diff_engine.__file__).resolve().parents)
+        return all(hasattr(mod, a) for a in attr_names)
     except Exception:
-        pass
-    try:
-        bases.extend(Path(__file__).resolve().parents)
-    except Exception:
-        pass
-    try:
-        cwd = Path(os.getcwd()).resolve()
-        bases.append(cwd)
-        bases.extend(cwd.parents)
-    except Exception:
-        pass
-    for entry in sys.path:
-        if entry:
-            try:
-                bases.append(Path(entry).resolve())
-            except Exception:
-                pass
-    for b in bases:
-        if b.name == "gen":
-            add(b)
-        g = b / "gen"
-        if g.is_dir():
-            add(g)
-    return seen
+        return False
 
 
-def _dep_path(slug):
-    module_name = slug.replace("-", "_")
-    for gen in _gen_candidates():
-        base = gen / slug
-        flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
-        pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            return pkg
-    return None
-
-
-def _find_dep(slug, marker):
-    module_name = slug.replace("-", "_")
-    existing = sys.modules.get(module_name)
-    if existing is not None and hasattr(existing, marker):
-        return existing
+def _from_target(attr_names):
     for value in list(vars(diff_engine).values()):
-        if isinstance(value, types.ModuleType) and hasattr(value, marker):
-            if getattr(value, "__name__", "").endswith(module_name):
-                return value
-    path = _dep_path(slug)
-    if path is not None:
-        return load_module(str(path), module_name)
+        if isinstance(value, types.ModuleType) and _has_all(value, attr_names):
+            return value
+        if isinstance(value, type):
+            mod = sys.modules.get(getattr(value, "__module__", None) or "")
+            if mod is not None and mod is not diff_engine and _has_all(mod, attr_names):
+                return mod
     return None
 
 
-# ---- local fallback shapes (documented fields, in order) ----
-
-@dataclass
-class _Column:
-    name: Optional[str] = None
-    type: Optional[str] = None
-    nullable: bool = True
-    default: Any = None
-    identity: bool = False
-    description: str = ""
-    classification: Any = None
-    tags: list = dc_field(default_factory=list)
-    accepted_values: Any = None
-    meta: dict = dc_field(default_factory=dict)
-    renamed_from: Any = None
+def _from_sys_modules(module_name, attr_names):
+    mod = sys.modules.get(module_name)
+    if mod is not None and _has_all(mod, attr_names):
+        return mod
+    for mod in list(sys.modules.values()):
+        if isinstance(mod, types.ModuleType) and mod is not diff_engine \
+                and _has_all(mod, attr_names):
+            return mod
+    return None
 
 
-@dataclass
-class _ForeignKey:
-    name: Optional[str] = None
-    columns: list = dc_field(default_factory=list)
-    ref_unique_id: Optional[str] = None
-    referenced_columns: list = dc_field(default_factory=list)
-    on_delete: str = "no_action"
-    on_update: str = "no_action"
-    cardinality: str = "many_to_one"
-    optional: bool = False
-    enforcement: str = "auto"
-
-
-@dataclass
-class _Node:
-    unique_id: Optional[str] = None
-    resource_type: Optional[str] = None
-    package: Optional[str] = None
-    name: Optional[str] = None
-    database: Optional[str] = None
-    schema: Optional[str] = None
-    source_name: Optional[str] = None
-    description: str = ""
-    subject_area: Any = None
-    tags: list = dc_field(default_factory=list)
-    owner: Any = None
-    meta: dict = dc_field(default_factory=dict)
-    columns: list = dc_field(default_factory=list)
-    primary_key: Any = None
-    unique_keys: list = dc_field(default_factory=list)
-    foreign_keys: list = dc_field(default_factory=list)
-    checks: list = dc_field(default_factory=list)
-    indexes: list = dc_field(default_factory=list)
-    physical: dict = dc_field(default_factory=dict)
-    grants: list = dc_field(default_factory=list)
-    renamed_from: Any = None
-    original_file_path: Optional[str] = None
-
-
-@dataclass
-class _Manifest:
-    metadata: dict = dc_field(default_factory=dict)
-    project_name: Optional[str] = None
-    target_name: Optional[str] = None
-    adapter_type: Optional[str] = None
-    defaults: dict = dc_field(default_factory=dict)
-    nodes: dict = dc_field(default_factory=dict)
-
-
-def _fallback_mt():
-    ns = types.SimpleNamespace()
-    ns.Column = _Column
-    ns.ForeignKey = _ForeignKey
-    ns.Node = _Node
-    ns.Manifest = _Manifest
-    ns.new_metadata = lambda: {
-        "dmt_schema_version": 1, "dmt_version": "0.1.0",
-        "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "test",
-    }
-    return ns
-
-
-def _base_caps_dict():
-    return {
-        "dialect": "ansi",
-        "modes": {"primary_key": ["native"], "unique": ["native"],
-                  "foreign_key": ["native"], "check": ["native"]},
-        "defaults": {"primary_key": "native", "unique": "native",
-                     "foreign_key": "native", "check": "native"},
-        "inline": {"primary_key": True, "unique": True, "foreign_key": True, "check": True},
-        "alter_add": {"primary_key": True, "unique": True, "foreign_key": True, "check": True},
-        "fk_actions": True, "transactional_ddl": True, "indexes": True,
-        "identity": True, "comments": True, "grants": True, "rename_column": True,
-        "rename_table": True, "alter_type": True, "constraint_names": True,
-        "drop_constraint": True, "index_blocks_alter": False,
-        "max_identifier_length": 63,
-    }
-
-
-class _FallbackDialect:
-    name = "ansi"
-    variant = None
-    quote_open = '"'
-    quote_close = '"'
-
-    def __init__(self, caps):
-        self.capabilities = caps
-        self._bound = None
-
-    def bind(self, manifest):
-        self._bound = manifest
-        return self
-
-    def quote_identifier(self, name):
-        return name
-
-    def normalize_physical(self, text):
-        return " ".join(str(text).upper().split())
-
-    def logical_type(self, physical):
-        return str(physical).lower()
-
-    def normalize_default(self, raw):
-        return raw
-
-
-@pytest.fixture(scope="module")
-def deps():
-    mt = _find_dep("manifest-types", "Manifest")
-    if mt is None:
-        mt = _fallback_mt()
-    dc = _find_dep("dialect-core", "BaseDialect")
-    return mt, dc
-
-
-def _col(mt, name):
-    return mt.Column(name=name, type="bigint", nullable=False)
-
-
-def _desired(mt):
-    customer = mt.Node(
-        unique_id="entity.shop.customer", resource_type="entity", package="shop",
-        name="customer", schema="core", columns=[_col(mt, "id")],
-        original_file_path="models/customer.yml",
-    )
-    region = mt.Node(
-        unique_id="entity.shop.region", resource_type="entity", package="shop",
-        name="region", schema="core", columns=[_col(mt, "id")],
-        original_file_path="models/region.yml",
-    )
-    orders = mt.Node(
-        unique_id="entity.shop.orders", resource_type="entity", package="shop",
-        name="orders", schema="core",
-        columns=[_col(mt, "id"), _col(mt, "customer_id"), _col(mt, "region_id")],
-        foreign_keys=[mt.ForeignKey(
-            name="fk_orders_customer", columns=["customer_id"],
-            ref_unique_id="entity.shop.customer", referenced_columns=["id"],
-            enforcement="test",
-        )],
-        original_file_path="models/orders.yml",
-    )
-    return mt.Manifest(
-        metadata=mt.new_metadata(), project_name="shop", target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={n.unique_id: n for n in (customer, region, orders)},
-    )
-
-
-def _catalog(mt):
-    customer = mt.Node(
-        unique_id="table.core.customer", resource_type="table", package=None,
-        name="customer", schema="core", columns=[_col(mt, "id")],
-        original_file_path=None,
-    )
-    region = mt.Node(
-        unique_id="table.core.region", resource_type="table", package=None,
-        name="region", schema="core", columns=[_col(mt, "id")],
-        original_file_path=None,
-    )
-    orders = mt.Node(
-        unique_id="table.core.orders", resource_type="table", package=None,
-        name="orders", schema="core",
-        columns=[_col(mt, "id"), _col(mt, "customer_id"), _col(mt, "region_id")],
-        foreign_keys=[
-            mt.ForeignKey(
-                name="orders_customer_id_fkey", columns=["customer_id"],
-                ref_unique_id="table.core.customer", referenced_columns=["id"],
-            ),
-            mt.ForeignKey(
-                name="stray_fk", columns=["region_id"],
-                ref_unique_id="table.core.region", referenced_columns=["id"],
-            ),
-        ],
-        original_file_path=None,
-    )
-    return mt.Manifest(
-        metadata=mt.new_metadata(), project_name=None, target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={n.unique_id: n for n in (customer, region, orders)},
-    )
-
-
-def _dialect(dc, drop_constraint):
-    if dc is None:
-        d = _base_caps_dict()
-        d["drop_constraint"] = drop_constraint
-        caps = types.SimpleNamespace(**d)
-        return _FallbackDialect(caps)
-
-    caps = copy.deepcopy(dc.BaseDialect().capabilities)
-    if isinstance(caps, dict):
-        caps["drop_constraint"] = drop_constraint
-    elif dataclasses.is_dataclass(caps):
-        caps = dataclasses.replace(caps, drop_constraint=drop_constraint)
-    else:
-        caps.drop_constraint = drop_constraint
-
-    class _Dialect(dc.BaseDialect):
-        pass
-
-    _Dialect.capabilities = caps
-    d = _Dialect()
+def _candidate_dirs(slug):
+    dirs = []
+    roots = []
     try:
-        d.capabilities = caps
+        here = Path(diff_engine.__file__).resolve()
+        dirs.append(here.parent.parent / slug)
+        for p in here.parents:
+            roots.append(p)
     except Exception:
         pass
-    return d
+    for start in (os.getcwd(), __file__):
+        try:
+            sp = Path(start).resolve()
+            roots.extend([sp] + list(sp.parents))
+        except Exception:
+            pass
+    for entry in sys.path:
+        try:
+            ep = Path(entry or os.getcwd()).resolve()
+            dirs.append(ep / slug)
+            dirs.append(ep.parent / slug)
+            roots.append(ep)
+        except Exception:
+            pass
+    for r in roots:
+        dirs.append(r / "gen" / slug)
+        if r.name == "gen":
+            dirs.append(r / slug)
+    out = []
+    for d in dirs:
+        if d not in out:
+            out.append(d)
+    return out
 
 
-MODES = {
-    "entity.shop.customer": {},
-    "entity.shop.region": {},
-    "entity.shop.orders": {"fk_orders_customer": "test"},
-}
+def _from_files(slug, module_name, attr_names):
+    for base in _candidate_dirs(slug):
+        flat = base / (module_name + ".py")
+        pkg = base / module_name / "__init__.py"
+        path = flat if flat.is_file() else pkg
+        if not path.is_file():
+            continue
+        path = path.resolve()
+        existing = sys.modules.get(module_name)
+        if existing is not None:
+            ef = getattr(existing, "__file__", None)
+            if ef and Path(ef).resolve() == path:
+                return existing
+        mod = load_module(str(path), module_name)
+        if _has_all(mod, attr_names):
+            return mod
+    return None
 
 
-def _changes(deps, drop_constraint):
-    mt, dc = deps
-    cs = diff_engine.diff(
-        _desired(mt), _catalog(mt), _dialect(dc, drop_constraint), copy.deepcopy(MODES)
+def _trigger_target_loading():
+    try:
+        diff_engine.diff(None, None, None, {})
+    except Exception:
+        pass
+
+
+def load_dep(slug, attr_names):
+    module_name = slug.replace("-", "_")
+    for attempt in range(2):
+        found = _from_target(attr_names)
+        if found is not None:
+            return found
+        found = _from_sys_modules(module_name, attr_names)
+        if found is not None:
+            return found
+        found = _from_files(slug, module_name, attr_names)
+        if found is not None:
+            return found
+        if attempt == 0:
+            _trigger_target_loading()
+    pytest.fail("could not locate dependency " + slug)
+
+
+@pytest.fixture
+def mt():
+    return load_dep("manifest-types",
+                    ["Manifest", "Node", "ForeignKey", "Column", "new_metadata"])
+
+
+@pytest.fixture
+def dc():
+    return load_dep("dialect-core", ["BaseDialect", "Capabilities"])
+
+
+def col(mt, name, type_text="bigint", nullable=False, catalog=False):
+    meta = {"physical_type": type_text.upper()} if catalog else {}
+    return mt.Column(
+        name=name,
+        type=type_text,
+        nullable=nullable,
+        default=None,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta=meta,
+        renamed_from=None,
     )
-    return list(field(cs, "changes"))
 
 
-def _orders_changes(changes):
-    return [c for c in changes
-            if field(c, "relation_key") == "core.orders"
-            or field(c, "unique_id") in ("entity.shop.orders", "table.core.orders")]
+def make_node(mt, unique_id, resource_type, package, name, columns,
+              foreign_keys, original_file_path):
+    return mt.Node(
+        unique_id=unique_id,
+        resource_type=resource_type,
+        package=package,
+        name=name,
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=columns,
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=foreign_keys,
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path=original_file_path,
+    )
 
 
-def _drop_names(changes):
-    return [field(field(c, "detail"), "name") for c in changes
-            if field(c, "kind") == "drop_constraint"]
+def fk(mt, name, columns, ref_unique_id, referenced_columns, enforcement):
+    return mt.ForeignKey(
+        name=name,
+        columns=columns,
+        ref_unique_id=ref_unique_id,
+        referenced_columns=referenced_columns,
+        on_delete="no_action",
+        on_update="no_action",
+        cardinality="many_to_one",
+        optional=False,
+        enforcement=enforcement,
+    )
 
 
-def test_ac_diff_014_test_mode_match_kept_without_drop_constraint(deps):
-    changes = _changes(deps, False)
-    assert _drop_names(changes) == ["stray_fk"]
-    assert [c for c in changes if field(c, "kind") == "add_constraint"] == []
+def build_inputs(mt):
+    desired_orders = make_node(
+        mt, "entity.shop.orders", "entity", "shop", "orders",
+        [col(mt, "id"), col(mt, "customer_id"), col(mt, "region_id")],
+        [fk(mt, "fk_orders_customer", ["customer_id"], "entity.shop.customer",
+            ["id"], "test")],
+        "models/orders.yml",
+    )
+    desired_customer = make_node(
+        mt, "entity.shop.customer", "entity", "shop", "customer",
+        [col(mt, "id")], [], "models/customer.yml",
+    )
+    manifest = mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={
+            "entity.shop.orders": desired_orders,
+            "entity.shop.customer": desired_customer,
+        },
+    )
+
+    cat_orders = make_node(
+        mt, "table.core.orders", "table", None, "orders",
+        [col(mt, "id", catalog=True), col(mt, "customer_id", catalog=True),
+         col(mt, "region_id", catalog=True)],
+        [
+            fk(mt, "orders_customer_id_fkey", ["customer_id"],
+               "table.core.customer", ["id"], "auto"),
+            fk(mt, "stray_fk", ["region_id"], "table.core.region", ["id"],
+               "auto"),
+        ],
+        None,
+    )
+    cat_customer = make_node(
+        mt, "table.core.customer", "table", None, "customer",
+        [col(mt, "id", catalog=True)], [], None,
+    )
+    cat_region = make_node(
+        mt, "table.core.region", "table", None, "region",
+        [col(mt, "id", catalog=True)], [], None,
+    )
+    catalog = mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=None,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={
+            "table.core.orders": cat_orders,
+            "table.core.customer": cat_customer,
+            "table.core.region": cat_region,
+        },
+    )
+    modes = {
+        "entity.shop.orders": {"fk_orders_customer": "test"},
+        "entity.shop.customer": {},
+    }
+    return manifest, catalog, modes
 
 
-def test_ac_diff_014_test_mode_match_dropped_with_drop_constraint(deps):
-    changes = _changes(deps, True)
-    names = _drop_names(changes)
-    assert "orders_customer_id_fkey" in names
-    assert "stray_fk" in names
+def make_dialect(dc, drop_constraint):
+    dialect = dc.BaseDialect()
+    caps = dialect.capabilities
+    if dataclasses.is_dataclass(caps):
+        new_caps = dataclasses.replace(caps, drop_constraint=drop_constraint)
+    elif isinstance(caps, dict):
+        new_caps = copy.deepcopy(caps)
+        new_caps["drop_constraint"] = drop_constraint
+    else:
+        new_caps = copy.copy(caps)
+        setattr(new_caps, "drop_constraint", drop_constraint)
+    try:
+        dialect.capabilities = new_caps
+    except AttributeError:
+        object.__setattr__(dialect, "capabilities", new_caps)
+    return dialect
+
+
+def changes_of(change_set, kind):
+    return [c for c in field(change_set, "changes") if field(c, "kind") == kind]
+
+
+def drop_names(change_set):
+    return [field(field(c, "detail"), "name")
+            for c in changes_of(change_set, "drop_constraint")]
+
+
+def test_ac_diff_014_test_mode_fk_kept_without_drop_constraint(mt, dc):
+    manifest, catalog, modes = build_inputs(mt)
+    result = diff_engine.diff(manifest, catalog, make_dialect(dc, False), modes)
+
+    names = drop_names(result)
+    assert names == ["stray_fk"], names
+    assert changes_of(result, "add_constraint") == []
+
+
+def test_ac_diff_014_test_mode_fk_dropped_with_drop_constraint(mt, dc):
+    manifest, catalog, modes = build_inputs(mt)
+    result = diff_engine.diff(manifest, catalog, make_dialect(dc, True), modes)
+
+    names = drop_names(result)
+    assert "orders_customer_id_fkey" in names, names
+    assert "stray_fk" in names, names

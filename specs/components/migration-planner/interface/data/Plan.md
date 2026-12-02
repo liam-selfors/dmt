@@ -8,12 +8,24 @@ Dataclasses, fields in this order; `plan.json` is `plan_to_dict`:
  "steps": [{"index": 1, "phase": "create_table", "kind": "create_table",
             "classification": "additive", "unique_id": "entity.shop.customer",
             "relation_key": "core.customer", "sql": "CREATE TABLE ...",
-            "description": "create table core.customer"}],
+            "description": "create table core.customer",
+            "reasons": [{"kind": "create_table", "column": null, "constraint": null,
+                         "constraint_kind": null, "detail": {},
+                         "message": "create table core.customer"}]}],
  "summary": {"additive": 1, "safe": 0, "destructive": 0},
  "has_destructive": false,
  "enforcement": {"entity.shop.customer": {"pk_customer": "native"}},
  "warnings": [], "unmanaged": []}
 ```
+
+A step's `reasons` are the diff changes it renders, each as the dict of
+its `diff-engine` `Change` fields `kind`, `column`, `constraint`,
+`constraint_kind`, `detail` and `message` (in that order): the one change
+a step renders, or for a planner rebuild (R-PLAN-005) every change the
+rebuild replaced. Steps the planner adds on its own (`create_schema`,
+the catalog foreign key drops before a rebuild, R-PLAN-010's index drops
+and re-creations) have `[]`. `read_plan` gives `[]` to a step without
+`reasons` (a plan.json written by an older dmt).
 
 `summary` counts the diff's planned changes (not statements, and not the planner's own `create_schema` steps) per classification.
 `enforcement` is every planned entity's resolved modes, whether or not it

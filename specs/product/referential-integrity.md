@@ -45,6 +45,12 @@ this file, the glossary and the interfaces of the realizing components:
   `unique: true`, `default`, `description`, `accepted_values: [...]` and
   `references: "ref('<entity>')"`, which declares a single-column
   foreign key to that entity's primary key. No other keys are valid.
+- `fixtures/<name>.yml` (constraint fixtures): a mapping with
+  `version: 1` and `fixtures`, a list of fixtures, each with `name`,
+  `insert` (a mapping from entity name to a list of rows, each row a
+  mapping from column name to value), `expect` (`rejected`, `caught`,
+  `rejected_or_caught` or `accepted`) and optionally `setup` (a list of
+  fixture names whose rows are inserted first) and `constraint`.
 - A command written `dmt <verb> <args>` is run by calling the `main` of
   the realizing component that owns the verb with
   `["<verb>", <args>..., "--project-dir", <dir>, "--profiles-dir", <dir>]`;
@@ -75,4 +81,24 @@ Kind: generated-test
 Given the same project applied to a postgres target
 When a row with an unknown customer_id is inserted into orders
 Then postgres rejects the insert with a foreign key violation
+```
+
+### CS-RI-003
+Covers: P-REFERENTIAL-INTEGRITY
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, an applied
+  project where orders (id bigint primary key, customer_id bigint
+  referencing customer, amount "decimal(12,2)") references customer
+  (id bigint primary key), with the entity check "amount >= 0" on
+  orders, and a fixtures file holding: one_customer (customer row id 1,
+  expect accepted); orphan_order (setup one_customer, orders row id 1,
+  customer_id 99, amount 5, expect rejected_or_caught); negative_amount
+  (setup one_customer, orders row id 2, customer_id 1, amount -1, expect
+  rejected_or_caught)
+When "dmt test --fixtures" runs
+Then it exits 0 on both targets and prints "Fixtures: 3 passed, 0 failed,
+  0 errored"; on postgres orphan_order is reported as rejected, on
+  duckdb as caught; and afterwards both tables are empty
 ```

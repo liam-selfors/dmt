@@ -1,75 +1,61 @@
-# hotdocs-criterion: sha256:36cbb1fc546674a1c15714f51b9ad9aaa6d760deb1c41635f746ccc0d99cf911
+# hotdocs-criterion: sha256:5713a03fbbe69a5db5872f8fb731d8f8b6f1eae2d90c37bd148d2b8c16428fd3
+"""CS-ERD-003: the generated docs site shows an interactive ERD that can be
+searched, focused and exported to SVG, offline and without console errors."""
+
 import time
 from pathlib import Path
 
-import dbt_importer
-import docs_server
-import docs_site
 import docs_task
-import erd_exporters
-import erd_graph
-import erd_layout
-import erd_viewer_interact
-import erd_viewer_render
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _write_project(project_dir):
     project_dir = Path(project_dir)
-    project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "models").mkdir(parents=True, exist_ok=True)
-
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+        "name: shop\n" "config-version: 1\n", encoding="utf-8"
     )
-
-    db_path = str((project_dir / "dev.duckdb").resolve())
-    profiles = (
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(str(project_dir / "dev.duckdb")) + "\n"
+        "      schema: main\n",
+        encoding="utf-8",
     )
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
-
-    model = (
+    (project_dir / "models" / "shop.yml").write_text(
         "version: 1\n"
-        + "entities:\n"
-        + "  - name: customer\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "  - name: orders\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        references: " + "\"ref('customer')\"" + "\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        references: \"ref('customer')\"\n",
+        encoding="utf-8",
     )
-    (project_dir / "models" / "shop.yml").write_text(model, encoding="utf-8")
     return project_dir
 
 
-def _wait_for(predicate, timeout=5.0, interval=0.05):
+def _wait_for_downloads(page, timeout=5.0):
     deadline = time.monotonic() + timeout
-    result = predicate()
-    while not result and time.monotonic() < deadline:
-        time.sleep(interval)
-        result = predicate()
-    return result
+    downloads = page.downloads()
+    while not downloads and time.monotonic() < deadline:
+        time.sleep(0.1)
+        downloads = page.downloads()
+    return downloads
 
 
-def test_cs_erd_003_docs_site_erd_search_detail_and_export(browser, tmp_path, capsys):
-    project_dir = _write_project(tmp_path / "project")
+def test_cs_erd_003_docs_site_explore_and_export(browser, tmp_path):
+    project_dir = _write_project(tmp_path / "shop")
 
     code = docs_task.main(
         [
@@ -81,32 +67,26 @@ def test_cs_erd_003_docs_site_erd_search_detail_and_export(browser, tmp_path, ca
             str(project_dir),
         ]
     )
-    captured = capsys.readouterr()
-    assert code == 0, captured.out + captured.err
+    assert code == 0
 
     index = project_dir / "target" / "docs" / "index.html"
     assert index.is_file()
 
-    page = browser.open(index.resolve(), width=1280, height=800)
+    page = browser.open(index, width=1280, height=800)
 
-    nodes = page.find(css="#dmt-erd .dmt-node")
-    edges = page.find(css="#dmt-erd .dmt-edge")
-    _wait_for(lambda: nodes.count() == 2 and edges.count() == 1)
-    assert nodes.count() == 2
-    assert edges.count() == 1
+    assert page.find(css="#dmt-erd .dmt-node").count() == 2
+    assert page.find(css="#dmt-erd .dmt-edge").count() == 1
     assert page.console_errors() == []
     assert page.blocked_requests() == []
 
     page.find(css="#dmt-search").fill("orders")
-    first_result = page.find(css=".dmt-result").nth(0)
-    assert first_result.text() == "orders"
-
-    first_result.click()
+    first = page.find(css=".dmt-result").nth(0)
+    assert first.text() == "orders"
+    first.click()
     assert page.find(css="#dmt-detail h2").text() == "orders"
 
     page.find(role="button", name="Export SVG").click()
-    _wait_for(lambda: len(page.downloads()) >= 1)
-    downloads = page.downloads()
+    downloads = _wait_for_downloads(page)
     assert [Path(p).name for p in downloads] == ["erd.svg"]
 
     assert page.console_errors() == []

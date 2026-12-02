@@ -1,5 +1,6 @@
 # hotdocs-criterion: sha256:807bc570e045b2d11a0cdfb446df57c969758ba4378868473e988762bf970cd0
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -24,7 +25,7 @@ def _gen_dir():
     )
 
 
-def _load_dependency(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -37,42 +38,56 @@ def _load_dependency(slug):
     return load_module(str(path), module_name)
 
 
-def _build_inputs(tmp_path):
-    project_config = _load_dependency("project-config")
-    loader = _load_dependency("model-file-loader")
-
-    project_dir = tmp_path / "proj"
-    models_dir = project_dir / "models"
-    models_dir.mkdir(parents=True)
-    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-
-    yaml_text = (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: a\n"
-        "        type: integer\n"
-        "      - name: b\n"
-        "        type: integer\n"
-        "      - name: c\n"
-        "        type: integer\n"
-        "      - name: code\n"
-        "        type: string\n"
-        "        unique: true\n"
-        "    unique_keys:\n"
-        "      - columns: [a, b]\n"
-        "    indexes:\n"
-        "      - columns: [c]\n"
-        "    checks:\n"
-        "      - expression: \"a > 0\"\n"
-        "      - name: ck_named\n"
-        "        expression: \"b > 0\"\n"
-        "      - expression: \"c > 0\"\n"
+def _project_and_target(tmp_path):
+    project_config = _dependency("project-config")
+    project = project_config.ProjectConfig(
+        name="shop",
+        version="0.1.0",
+        project_dir=str(tmp_path),
+        profile="shop",
+        model_paths=["models"],
+        fixture_paths=["fixtures"],
+        target_path="target",
+        packages_install_path="dmt_packages",
+        vars={},
+        cli_vars={},
+        defaults={
+            "schema": "public",
+            "enforcement": "auto",
+            "strict_constraints": False,
+            "audit_schema": "public",
+        },
+        models={},
+        lint={},
+        quoting={"identifier": False},
+        on_apply_start=[],
+        on_apply_end=[],
     )
-    file_path = models_dir / "orders.yml"
-    file_path.write_text(yaml_text)
+    target = project_config.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="postgres",
+        schema="public",
+        database="d",
+        threads=4,
+        credentials={"host": "localhost", "user": "u", "port": 5432, "dbname": "d"},
+    )
+    return project, target
 
+
+def _document(tmp_path):
+    loader = _dependency("model-file-loader")
+    models_dir = tmp_path / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    file_path = models_dir / "orders.yml"
+    file_path.write_text("version: 1\n")
+    ref = loader.ModelFileRef(
+        package="shop",
+        path=str(file_path),
+        rel_path="models/orders.yml",
+        model_path="models",
+        rel_dir="",
+    )
     data = {
         "version": 1,
         "entities": [
@@ -97,122 +112,37 @@ def _build_inputs(tmp_path):
     positions = {
         "": 1,
         "/version": 1,
-        "/entities": 3,
-        "/entities/0": 3,
-        "/entities/0/name": 3,
-        "/entities/0/columns": 5,
-        "/entities/0/columns/0": 5,
-        "/entities/0/columns/0/name": 5,
-        "/entities/0/columns/0/type": 6,
-        "/entities/0/columns/1": 7,
-        "/entities/0/columns/1/name": 7,
-        "/entities/0/columns/1/type": 8,
-        "/entities/0/columns/2": 9,
-        "/entities/0/columns/2/name": 9,
-        "/entities/0/columns/2/type": 10,
-        "/entities/0/columns/3": 11,
-        "/entities/0/columns/3/name": 11,
-        "/entities/0/columns/3/type": 12,
-        "/entities/0/columns/3/unique": 13,
-        "/entities/0/unique_keys": 15,
-        "/entities/0/unique_keys/0": 15,
-        "/entities/0/unique_keys/0/columns": 15,
-        "/entities/0/unique_keys/0/columns/0": 15,
-        "/entities/0/unique_keys/0/columns/1": 15,
-        "/entities/0/indexes": 17,
-        "/entities/0/indexes/0": 17,
-        "/entities/0/indexes/0/columns": 17,
-        "/entities/0/indexes/0/columns/0": 17,
-        "/entities/0/checks": 19,
-        "/entities/0/checks/0": 19,
-        "/entities/0/checks/0/expression": 19,
-        "/entities/0/checks/1": 20,
-        "/entities/0/checks/1/name": 20,
-        "/entities/0/checks/1/expression": 21,
-        "/entities/0/checks/2": 22,
-        "/entities/0/checks/2/expression": 22,
+        "/entities": 2,
+        "/entities/0": 2,
+        "/entities/0/name": 2,
     }
-
-    ref = loader.ModelFileRef(
-        package="shop",
-        path=str(file_path.resolve()),
-        rel_path="models/orders.yml",
-        model_path="models",
-        rel_dir="",
-    )
-    doc = loader.RawDocument(ref=ref, data=data, positions=positions)
-
-    project = project_config.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(project_dir.resolve()),
-        profile="shop",
-        model_paths=["models"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": "public",
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": "public",
-        },
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
-    )
-    target = project_config.TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="postgres",
-        schema="public",
-        database="shop",
-        threads=4,
-        credentials={
-            "host": "localhost",
-            "port": 5432,
-            "user": "dmt",
-            "dbname": "shop",
-        },
-    )
-    return [doc], project, target
+    return loader.RawDocument(ref=ref, data=data, positions=positions)
 
 
-def test_ac_comp_008_default_constraint_names(tmp_path):
-    docs, project, target = _build_inputs(tmp_path)
+def test_ac_comp_008_default_constraint_and_index_names(tmp_path):
+    project, target = _project_and_target(tmp_path)
+    doc = _document(tmp_path)
 
-    result = model_compiler.compile_documents(docs, project, target)
+    result = model_compiler.compile_documents([doc], project, target)
 
     diagnostics = field(result, "diagnostics")
     errors = [d for d in diagnostics if field(d, "severity") == "error"]
-    assert errors == [], [str(d) for d in errors]
-    assert field(result, "ok") is True
+    assert errors == [], [str(d) for d in diagnostics]
 
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
+    assert "entity.shop.orders" in nodes
+    node = nodes["entity.shop.orders"]
 
-    node = None
-    if "entity.shop.orders" in nodes:
-        node = nodes["entity.shop.orders"]
-    else:
-        for value in nodes.values():
-            if field(value, "name") == "orders":
-                node = value
-                break
-    assert node is not None, list(nodes)
-
-    unique_names = [field(uk, "name") for uk in field(node, "unique_keys")]
+    unique_names = [field(k, "name") for k in field(node, "unique_keys")]
     assert unique_names == ["uq_orders_a_b", "uq_orders_code"]
 
-    unique_columns = [list(field(uk, "columns")) for uk in field(node, "unique_keys")]
+    unique_columns = [list(field(k, "columns")) for k in field(node, "unique_keys")]
     assert unique_columns == [["a", "b"], ["code"]]
 
-    index_names = [field(ix, "name") for ix in field(node, "indexes")]
+    index_names = [field(i, "name") for i in field(node, "indexes")]
     assert index_names == ["ix_orders_c"]
 
-    check_names = [field(ck, "name") for ck in field(node, "checks")]
+    check_names = [field(c, "name") for c in field(node, "checks")]
     assert check_names == ["ck_orders_1", "ck_named", "ck_orders_2"]

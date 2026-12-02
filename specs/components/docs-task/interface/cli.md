@@ -3,7 +3,7 @@
 ```
 dmt docs generate [common] [--with-plan] [--dbt-manifest FILE] [--catalog] [--title TEXT]
 dmt docs serve [common] [--host HOST] [--port N] [--open]
-dmt erd export [common] --format mermaid|dbml|plantuml|dot|svg [--column-mode all|keys|none] [--select S ...] [--exclude S ...] [--out FILE]
+dmt erd export [common] --format mermaid|dbml|plantuml|dot|svg [--column-mode all|keys|none] [--select S ...] [--exclude S ...] [--out FILE] [--check]
 ```
 
 `[common]` is `compile-task`'s.
@@ -26,3 +26,4 @@ Each option and positional argument carries, as its `argparse` `help`, exactly t
 | `--select`, `-s` S (erd export) | Include the entities these selectors match (repeatable) |
 | `--exclude S` (erd export) | Leave out the entities these selectors match (repeatable) |
 | `--out FILE` (erd export) | Write the diagram to FILE instead of stdout |
+| `--check` (erd export) | Write nothing; exit 1 with a diff when FILE differs from the diagram dmt would write |
