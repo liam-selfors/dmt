@@ -1,16 +1,14 @@
-"""Model File Loader: discovers, renders and parses model files with line positions."""
+"""Model file loader: discovers, renders and parses a project's model files."""
 
+import dataclasses
 import importlib.util
 import os
-import posixpath
 import sys
-from dataclasses import dataclass, field
 
 import yaml
+from yaml.constructor import SafeConstructor
 
-
-_DEP_SLUG = "project-config"
-_DEP_MODULE = "project_config"
+_MERGE_TAG = "tag:yaml.org,2002:merge"
 
 
 class LoadError(Exception):
@@ -18,14 +16,15 @@ class LoadError(Exception):
         self.path = path
         self.line = line
         self.message = message
-        if line is None:
-            text = "%s: %s" % (path, message)
-        else:
-            text = "%s:%s: %s" % (path, line, message)
-        super().__init__(text)
+        super().__init__(self.__str__())
+
+    def __str__(self):
+        if self.line is None:
+            return f"{self.path}: {self.message}"
+        return f"{self.path}:{self.line}: {self.message}"
 
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class ModelFileRef:
     package: str
     path: str
@@ -34,117 +33,139 @@ class ModelFileRef:
     rel_dir: str
 
 
-@dataclass
+@dataclasses.dataclass
 class RawDocument:
     ref: ModelFileRef
-    data: object = None
-    positions: dict = field(default_factory=dict)
+    data: object
+    positions: dict
 
 
-def _get(obj, name, default=None):
+# --------------------------------------------------------------------------
+# dependency loading
+
+
+def _get(obj, name):
     if isinstance(obj, dict):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
+        return obj[name]
+    return getattr(obj, name)
 
 
 def _tool_root():
-    current = os.path.dirname(os.path.abspath(__file__))
-    while True:
-        if os.path.basename(current) == "gen":
-            return os.path.dirname(current)
-        parent = os.path.dirname(current)
-        if parent == current:
-            return None
-        current = parent
+    d = os.path.dirname(os.path.abspath(__file__))
+    while os.path.basename(d) != "gen" and os.path.dirname(d) != d:
+        d = os.path.dirname(d)
+    return os.path.dirname(d)
 
 
-def _load_project_config(repo_root):
-    base = None
-    if repo_root is not None:
-        base = os.path.join(repo_root, "gen", _DEP_SLUG)
-    if base is None or not os.path.isdir(base):
-        base = os.path.join(_tool_root(), "gen", _DEP_SLUG)
-    path = os.path.join(base, _DEP_MODULE + ".py")
-    existing = sys.modules.get(_DEP_MODULE)
+def _load_dep(repo_root, slug, module_name):
+    base = os.path.join(repo_root or "", "gen", slug)
+    if not (repo_root and os.path.isdir(base)):
+        base = os.path.join(_tool_root(), "gen", slug)
+    flat = os.path.join(base, module_name + ".py")
+    if os.path.isfile(flat):
+        file_path = flat
+        search = None
+    else:
+        file_path = os.path.join(base, module_name, "__init__.py")
+        search = [os.path.dirname(file_path)]
+    existing = sys.modules.get(module_name)
     existing_file = getattr(existing, "__file__", None)
-    if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
+    if existing_file and os.path.realpath(existing_file) == os.path.realpath(file_path):
         return existing
-    spec = importlib.util.spec_from_file_location(_DEP_MODULE, path)
+    spec = importlib.util.spec_from_file_location(
+        module_name, file_path, submodule_search_locations=search
+    )
     module = importlib.util.module_from_spec(spec)
-    sys.modules[_DEP_MODULE] = module
+    sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
 
 
-def _scan(package, pkg_root, model_paths):
+def _project_config(repo_root):
+    return _load_dep(repo_root, "project-config", "project_config")
+
+
+# --------------------------------------------------------------------------
+# discovery
+
+
+def _package_files(package, root, model_paths):
     refs = []
     for model_path in model_paths:
-        base = os.path.join(pkg_root, model_path)
+        base = os.path.join(root, model_path)
         for dirpath, dirnames, filenames in os.walk(base):
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-            for name in filenames:
-                if name.startswith(".") or not name.endswith((".yml", ".yaml")):
+            rel = os.path.relpath(dirpath, base).replace(os.sep, "/")
+            rel_dir = "" if rel == "." else rel
+            for fn in filenames:
+                if fn.startswith(".") or not fn.endswith((".yml", ".yaml")):
                     continue
-                full = os.path.join(dirpath, name)
-                rel_path = os.path.relpath(full, pkg_root).replace(os.sep, "/")
-                rel_file = os.path.relpath(full, base).replace(os.sep, "/")
-                refs.append(ModelFileRef(
-                    package=package,
-                    path=full,
-                    rel_path=rel_path,
-                    model_path=model_path,
-                    rel_dir=posixpath.dirname(rel_file),
-                ))
+                full = os.path.join(dirpath, fn)
+                refs.append(
+                    ModelFileRef(
+                        package=package,
+                        path=full,
+                        rel_path=os.path.relpath(full, root).replace(os.sep, "/"),
+                        model_path=model_path,
+                        rel_dir=rel_dir,
+                    )
+                )
     refs.sort(key=lambda r: r.rel_path)
     return refs
 
 
 def discover(project, *, repo_root=None):
-    pc = _load_project_config(repo_root)
-    project_dir = os.path.abspath(_get(project, "project_dir"))
     root_name = _get(project, "name")
+    project_dir = os.path.abspath(_get(project, "project_dir"))
+    refs = _package_files(root_name, project_dir, _get(project, "model_paths"))
+
     seen = {root_name: project_dir}
     packages = []
-    pkgs_dir = os.path.join(project_dir, _get(project, "packages_install_path"))
-    entries = sorted(os.listdir(pkgs_dir)) if os.path.isdir(pkgs_dir) else []
+    install_dir = os.path.join(project_dir, _get(project, "packages_install_path"))
+    entries = sorted(os.listdir(install_dir)) if os.path.isdir(install_dir) else []
     for entry in entries:
-        pkg_dir = os.path.join(pkgs_dir, entry)
+        pkg_dir = os.path.abspath(os.path.join(install_dir, entry))
         if not os.path.isfile(os.path.join(pkg_dir, "dmt_project.yml")):
             continue
-        cfg = pc.load_project(pkg_dir)
-        name = _get(cfg, "name")
+        pkg = _project_config(repo_root).load_project(pkg_dir)
+        name = _get(pkg, "name")
         if name in seen:
             raise LoadError(
-                pkg_dir, None,
-                "duplicate package name %s: %s and %s" % (name, seen[name], pkg_dir),
+                pkg_dir,
+                None,
+                f"duplicate package name {name}: {seen[name]} and {pkg_dir}",
             )
         seen[name] = pkg_dir
-        packages.append((name, pkg_dir, _get(cfg, "model_paths")))
-    refs = _scan(root_name, project_dir, _get(project, "model_paths"))
+        packages.append((name, pkg_dir, _get(pkg, "model_paths")))
+
     for name, pkg_dir, model_paths in sorted(packages, key=lambda p: p[0]):
-        refs.extend(_scan(name, pkg_dir, model_paths))
+        refs.extend(_package_files(name, pkg_dir, model_paths))
     return refs
+
+
+# --------------------------------------------------------------------------
+# parsing
 
 
 def _escape(segment):
     return segment.replace("~", "~0").replace("/", "~1")
 
 
-def _walk(node, pointer, line, positions, path):
-    positions[pointer] = line
+def _walk(node, pointer, positions, constructor, path):
+    positions[pointer] = node.start_mark.line + 1
     if isinstance(node, yaml.MappingNode):
-        seen = set()
+        seen = []
         for key_node, value_node in node.value:
-            key = str(key_node.value)
-            key_line = key_node.start_mark.line + 1
+            if key_node.tag == _MERGE_TAG:
+                continue
+            key = constructor.construct_object(key_node, deep=True)
             if key in seen:
-                raise LoadError(path, key_line, "duplicate key %s" % key)
-            seen.add(key)
-            _walk(value_node, pointer + "/" + _escape(key), key_line, positions, path)
+                raise LoadError(path, key_node.start_mark.line + 1, f"duplicate key {key}")
+            seen.append(key)
+            _walk(value_node, pointer + "/" + _escape(str(key)), positions, constructor, path)
     elif isinstance(node, yaml.SequenceNode):
         for index, item in enumerate(node.value):
-            _walk(item, "%s/%d" % (pointer, index), item.start_mark.line + 1,
-                  positions, path)
+            _walk(item, f"{pointer}/{index}", positions, constructor, path)
 
 
 def _parse(text, path):
@@ -153,23 +174,23 @@ def _parse(text, path):
         node = yaml.compose(text, Loader=yaml.SafeLoader)
         if node is None:
             return None, positions
-        _walk(node, "", node.start_mark.line + 1, positions, path)
-        data = yaml.SafeLoader("").construct_document(node)
+        constructor = SafeConstructor()
+        _walk(node, "", positions, constructor, path)
+        data = constructor.construct_document(node)
     except yaml.MarkedYAMLError as exc:
-        raise LoadError(path, exc.problem_mark.line + 1, exc.problem)
+        raise LoadError(path, exc.problem_mark.line + 1, exc.problem) from exc
     return data, positions
 
 
 def load_file(ref, project, *, target=None, repo_root=None):
-    pc = _load_project_config(repo_root)
-    path = ref.path
-    with open(path, "r", encoding="utf-8") as handle:
-        text = handle.read()
+    pc = _project_config(repo_root)
+    with open(ref.path, encoding="utf-8") as fh:
+        text = fh.read()
     try:
-        rendered = pc.render_text(text, project=project, target=target, source_name=path)
+        rendered = pc.render_text(text, project=project, target=target, source_name=ref.path)
     except pc.ConfigError as exc:
-        raise LoadError(path, None, _get(exc, "message"))
-    data, positions = _parse(rendered, path)
+        raise LoadError(ref.path, None, _get(exc, "message")) from exc
+    data, positions = _parse(rendered, ref.path)
     return RawDocument(ref=ref, data=data, positions=positions)
 
 
@@ -182,10 +203,8 @@ def load_all(project, *, target=None, repo_root=None):
 
 def line_of(doc, pointer):
     positions = doc.positions
-    current = pointer
-    while True:
-        if current in positions:
-            return positions[current]
-        if current == "":
+    while pointer not in positions:
+        if pointer == "":
             return None
-        current = current[:max(current.rfind("/"), 0)]
+        pointer = pointer[: pointer.rfind("/")] if "/" in pointer else ""
+    return positions[pointer]

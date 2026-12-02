@@ -8,6 +8,8 @@ Dataclasses, fields in this order:
  "sql": "SELECT ..."}
 ```
 
+A `not_null` test has `constraint` = the column name and `mode` `native`.
+
 `TestResult`: the test's fields followed by `status` (`pass`, `fail`,
 `error`), `failures` (int, `0` on error), `sample` (list of row dicts),
 `message` (str, `""` on pass). `TestRun`: `results` (list of

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:a359514d63f64e5f49c56f5b928e95901e7122635489059f1dc396df7a2fd45e",
+  "spec_bundle_hash": "sha256:45eacce977732b866a48841a178a8f6892a51479bb63aea34860fc11c05a0924",
   "spec_bundle_parts": {
-    "spec": "sha256:83cf0efa3ec832d02562b48f1759a554a2c0308ed4bc1aeb0844227d85ca9246",
-    "dependency_code": "sha256:7bf7cd174468b6ac8eb519e44fc5841e6b18b00ff6b8410fdfa1621b93c59993"
+    "spec": "sha256:7db58a24525b52185599d07a5c0ea4ca179221515ada14f4ac6bd64f97c4efc4",
+    "dependency_code": "sha256:97d2278739f05a9f8c6545d33edc0d48d38827acb8b2bd5eaf13822b6635ae64"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 8,
+  "attempts": 9,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:39:27Z",
-  "verification_run_id": "connectors-attempt-8",
+  "generated_at": "2026-12-01T21:09:39Z",
+  "verification_run_id": "connectors-attempt-9",
   "verification_report": {
     "component_id": "comp-connectors",
     "criteria": [
@@ -45,61 +45,133 @@
         "id": "AC-CONN-001",
         "covers": "R-CONN-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CONN-002",
         "covers": "R-CONN-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CONN-003",
         "covers": "R-CONN-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CONN-004",
         "covers": "R-CONN-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CONN-005",
         "covers": "R-CONN-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CONN-006",
         "covers": "R-CONN-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CONN-007",
         "covers": "R-CONN-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CONN-008",
         "covers": "R-CONN-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CONN-009",
         "covers": "R-CONN-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CONN-010",
         "covers": "R-CONN-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-CONN-011",
+        "covers": "R-CONN-009",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -110,10 +182,11 @@
       "R-CONN-005": "pass",
       "R-CONN-006": "pass",
       "R-CONN-007": "pass",
-      "R-CONN-008": "pass"
+      "R-CONN-008": "pass",
+      "R-CONN-009": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9166666666666666,
+    "mutation_score": 0.971830985915493,
     "mutation_error": null,
     "assets": [
       {

@@ -1,109 +1,102 @@
-# hotdocs-criterion: sha256:967d3913f37d237024936ec6e2f8f81fd97e4cc2eba31c7d0215f825508d2994
+# hotdocs-criterion: sha256:77318df365876602e0fd1bfdef2ddeb4c6eb00c0378796da6506808f8ca71e8e
+"""AC-DOCT-002: `dmt docs generate` writes the site; `--with-plan` without a plan fails."""
+
 import json
-import os
+from pathlib import Path
 
 import docs_task
+
+
+MODEL_YAML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: customer_id\n"
+    "        type: integer\n"
+    "        primary_key: true\n"
+    "      - name: email\n"
+    "        type: varchar(200)\n"
+    "  - name: product\n"
+    "    columns:\n"
+    "      - name: product_id\n"
+    "        type: integer\n"
+    "        primary_key: true\n"
+    "      - name: title\n"
+    "        type: varchar(200)\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: order_id\n"
+    "        type: integer\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: integer\n"
+    "        nullable: false\n"
+    "        references: ref('customer')\n"
+    "      - name: product_id\n"
+    "        type: integer\n"
+    "        nullable: false\n"
+    "        references: ref('product')\n"
+)
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def _make_project(root):
-    project_dir = os.path.join(str(root), "shop")
-    os.makedirs(project_dir, exist_ok=True)
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n",
-    )
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
+def _make_project(tmp_path):
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (project / "models").mkdir()
+    (project / "models" / "shop.yml").write_text(MODEL_YAML)
+    db_path = str(tmp_path / "dev.duckdb")
+    profiles = (
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: dev.duckdb\n"
-        + "      schema: main\n",
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      schema: main\n"
+        "      path: " + json.dumps(db_path) + "\n"
     )
-    _write(
-        os.path.join(project_dir, "models", "shop.yml"),
-        "version: 1\n"
-        + "entities:\n"
-        + "  - name: customer\n"
-        + "    columns:\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "  - name: product\n"
-        + "    columns:\n"
-        + "      - name: product_id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "  - name: orders\n"
-        + "    columns:\n"
-        + "      - name: order_id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        nullable: false\n"
-        + "        references: ref('customer')\n"
-        + "      - name: product_id\n"
-        + "        type: bigint\n"
-        + "        nullable: false\n"
-        + "        references: ref('product')\n",
-    )
-    return project_dir
+    (project / "profiles.yml").write_text(profiles)
+    return project
 
 
-def test_ac_doct_002_docs_generate_and_missing_plan(tmp_path, capsys, monkeypatch):
+def test_docs_generate_and_with_plan_without_plan(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project_dir = _make_project(tmp_path)
-    monkeypatch.chdir(project_dir)
+    project = _make_project(tmp_path)
+    d = str(project)
 
-    rc = docs_task.main(
-        ["docs", "generate", "--project-dir", project_dir, "--profiles-dir", project_dir]
-    )
-    captured = capsys.readouterr()
-    assert rc == 0, captured.out + captured.err
-    assert "Docs written to" in captured.out
+    rc = docs_task.main(["docs", "generate", "--project-dir", d, "--profiles-dir", d])
+    out1 = capsys.readouterr()
+    assert rc == 0, out1.out + out1.err
 
-    docs_dir = os.path.join(project_dir, "target", "docs")
-    assert os.path.isfile(os.path.join(docs_dir, "index.html"))
+    docs_dir = project / "target" / "docs"
+    assert (docs_dir / "index.html").is_file()
+    graph_path = docs_dir / "graph.json"
+    assert graph_path.is_file()
+    data = json.loads(graph_path.read_text())
 
-    with open(os.path.join(docs_dir, "graph.json"), encoding="utf-8") as fh:
-        data = json.load(fh)
     graph = data["graph"]
     nodes = graph["nodes"]
     edges = graph["edges"]
     assert len(nodes) == 3
     assert len(edges) == 2
-    node_ids = {n["id"] for n in nodes}
+
     keys_layout = data["layouts"]["keys"]
     positions = keys_layout["positions"]
-    for node_id in node_ids:
-        assert node_id in positions, node_id
+    for node in nodes:
+        assert node["id"] in positions, node["id"]
 
-    assert not os.path.exists(os.path.join(project_dir, "target", "plan.json"))
+    assert "Docs written to" in out1.out
+
+    assert not (project / "target" / "plan.json").exists()
     rc2 = docs_task.main(
-        [
-            "docs",
-            "generate",
-            "--project-dir",
-            project_dir,
-            "--profiles-dir",
-            project_dir,
-            "--with-plan",
-        ]
+        ["docs", "generate", "--project-dir", d, "--profiles-dir", d, "--with-plan"]
     )
-    captured2 = capsys.readouterr()
+    out2 = capsys.readouterr()
     assert rc2 == 1
-    assert "no plan found: run dmt plan" in (captured2.out + captured2.err)
+    assert "no plan found: run dmt plan" in (out2.out + out2.err)

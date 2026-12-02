@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8ee911b96e1565b20e5e07520c002f0a2cd92c08c0f31a019af76da6c468e5e1
+# hotdocs-criterion: sha256:6f87de70ed71d4c39ac8b7e21556370710e8572348e28062c36f757893b15f41
 import json
 import os
 
@@ -17,61 +17,60 @@ def _write(path, text):
         fh.write(text)
 
 
-def _make_project(root):
-    project_dir = os.path.join(root, "proj")
-    os.makedirs(project_dir)
-    db_path = os.path.join(project_dir, "dev.duckdb")
+def _make_project(tmp_path):
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    db_path = str(tmp_path / "dev.duckdb")
     _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n"
-        "config-version: 1\n"
-        "profile: shop\n",
+        str(project_dir / "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n",
     )
     _write(
-        os.path.join(project_dir, "profiles.yml"),
+        str(project_dir / "profiles.yml"),
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n",
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n",
     )
     _write(
-        os.path.join(project_dir, "models", "customer.yml"),
+        str(project_dir / "models" / "customer.yml"),
         "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_name\n"
-        "        type: string(100)\n",
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: customer_id\n"
+        + "        type: integer\n"
+        + "        primary_key: true\n"
+        + "      - name: customer_name\n"
+        + "        type: string(100)\n",
     )
-    return project_dir, db_path
+    return str(project_dir), db_path
 
 
-def _read_run_results(project_dir):
-    path = os.path.join(project_dir, "target", "run_results.json")
-    with open(path, encoding="utf-8") as fh:
+def _run_results(project_dir):
+    with open(os.path.join(project_dir, "target", "run_results.json"), encoding="utf-8") as fh:
         return json.load(fh)
 
 
-def test_ac_dtask_012_lock_held_break_lock_and_usage_errors(tmp_path, monkeypatch, capsys):
+def test_ac_dtask_012_lock_refusal_break_lock_and_usage_errors(tmp_path, monkeypatch, capsys):
     duckdb = pytest.importorskip("duckdb")
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
 
-    project_dir, db_path = _make_project(str(tmp_path))
+    project_dir, db_path = _make_project(tmp_path)
 
     # Given: the project applied once.
-    rc0 = deploy_task.main(["apply", "--project-dir", project_dir])
-    setup_out = capsys.readouterr()
-    assert rc0 == 0, setup_out.err
+    rc = deploy_task.main(["apply", "--project-dir", project_dir])
+    out = capsys.readouterr()
+    assert rc == 0, out.err
 
-    # And a stale lock row held by someone else.
-    con = duckdb.connect(database=db_path)
+    # And a foreign lock row inserted.
+    con = duckdb.connect(db_path)
     try:
         con.execute(
             "INSERT INTO main.dmt_deploy_lock (lock_name, invocation_id, holder, acquired_at) "
@@ -82,28 +81,27 @@ def test_ac_dtask_012_lock_held_break_lock_and_usage_errors(tmp_path, monkeypatc
         con.close()
 
     # First apply: refused by the held lock.
-    rc1 = deploy_task.main(["apply", "--project-dir", project_dir])
-    out1 = capsys.readouterr()
-    assert rc1 == 2
-    assert "someone@host" in out1.err
-    rr1 = _read_run_results(project_dir)
-    assert rr1["command"] == "apply"
-    assert rr1["status"] == "refused"
+    rc = deploy_task.main(["apply", "--project-dir", project_dir])
+    out = capsys.readouterr()
+    assert rc == 2, out.err
+    assert "someone@host" in out.err
+    results = _run_results(project_dir)
+    assert field(results, "command") == "apply"
+    assert field(results, "status") == "refused"
 
     # Second apply with --break-lock: succeeds.
-    rc2 = deploy_task.main(["apply", "--project-dir", project_dir, "--break-lock"])
-    out2 = capsys.readouterr()
-    assert rc2 == 0, out2.err
-    rr2 = _read_run_results(project_dir)
-    assert rr2["command"] == "apply"
-    assert rr2["status"] == "success"
+    rc = deploy_task.main(["apply", "--project-dir", project_dir, "--break-lock"])
+    out = capsys.readouterr()
+    assert rc == 0, out.err
+    results = _run_results(project_dir)
+    assert field(results, "command") == "apply"
+    assert field(results, "status") == "success"
 
-    # Unknown selector method: SelectorError -> 3.
-    rc3 = deploy_task.main(["plan", "--project-dir", project_dir, "-s", "colour:red"])
+    # Plans with an invalid selector and an abbreviated flag: usage/config errors.
+    rc = deploy_task.main(["plan", "--project-dir", project_dir, "-s", "colour:red"])
     capsys.readouterr()
-    assert rc3 == 3
+    assert rc == 3
 
-    # Abbreviated flag is unknown (no prefix matching) -> 3.
-    rc4 = deploy_task.main(["plan", "--project-dir", project_dir, "--offl"])
+    rc = deploy_task.main(["plan", "--project-dir", project_dir, "--offl"])
     capsys.readouterr()
-    assert rc4 == 3
+    assert rc == 3

@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:9f968043c34f80f7f32bb36466a0e043065e40401154059735d5c8d3ee4cc72f",
+  "spec_bundle_hash": "sha256:180d906d9963222ca2075080995ef85f880429623b7edfb8926a618559a8d6b5",
   "spec_bundle_parts": {
-    "spec": "sha256:cd3889a3237a8dc7861ceaa341e754fd8251bd8867f35e2d2689f6041bcc6b4f",
+    "spec": "sha256:62e8b562acf71f05a86345e83c043c29ac877bc7b0dbbe8f156b38212618ddc9",
     "dependency_code": "sha256:b6c6cf9fcf6aa9a9041fb5ebba8a921e1a6da034463b4bfd2fb544e1cf6eaa38"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 6,
   "attempt_history": [
     {
       "number": 1,
@@ -44,8 +44,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:38:22Z",
-  "verification_run_id": "project-config-attempt-4",
+  "generated_at": "2026-12-01T20:57:42Z",
+  "verification_run_id": "project-config-attempt-6",
   "verification_report": {
     "component_id": "comp-project-config",
     "criteria": [
@@ -102,7 +102,7 @@
       "R-CFG-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8360655737704918,
+    "mutation_score": 0.8571428571428571,
     "mutation_error": null,
     "assets": [
       {

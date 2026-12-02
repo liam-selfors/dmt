@@ -1,0 +1,3 @@
+# R-DOCT-006
+
+**R-DOCT-006** — With `--check`, `dmt erd export` MUST render the diagram exactly as without it but write nothing, and compare the text with the current content of `--out` (read as UTF-8; a missing file counts as empty). `--check` without `--out` prints `--check needs --out` to stderr and returns 3. When they are equal it prints `<out> is up to date` and returns 0. Otherwise it prints to stdout the lines of `difflib.unified_diff(<file lines>, <rendered lines>, fromfile=<out>, tofile=<out> + " (expected)")`, both split with `splitlines(keepends=True)`, joined with `""`, prints `<out> is out of date: run dmt erd export without --check` to stderr and returns 1, so a CI step catches a committed diagram that has gone stale.

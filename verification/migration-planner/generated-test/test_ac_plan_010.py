@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:ff8412bd0f735dda53486b703969ec93435ee3231004289fcca0e6cfc7da91a9
+# hotdocs-criterion: sha256:c9b06f2b8e427bfdaf21e8332c5db21b9177a73e4fe9a3b26705a7b1e2e49823
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -25,25 +24,47 @@ def _gen_dir():
     )
 
 
-def _dep(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
+    path = path.resolve()
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path:
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), module_name)
 
 
-def _node(unique_id, resource_type, package, columns, original_file_path):
+def _column(name, type_text, physical=None):
+    meta = {}
+    if physical is not None:
+        meta["physical_type"] = physical
+    return {
+        "name": name,
+        "type": type_text,
+        "nullable": True,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": meta,
+        "renamed_from": None,
+    }
+
+
+def _node(unique_id, resource_type, package, name, columns, original_file_path):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
         "package": package,
-        "name": "t",
+        "name": name,
         "database": None,
         "schema": "core",
         "source_name": None,
@@ -65,25 +86,9 @@ def _node(unique_id, resource_type, package, columns, original_file_path):
     }
 
 
-def _column(type_text, meta):
-    return {
-        "name": "note",
-        "type": type_text,
-        "nullable": True,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": meta,
-        "renamed_from": None,
-    }
-
-
-def test_widening_string_column_yields_one_safe_alter_column_type_step():
-    manifest_types = _dep("manifest-types")
-    dialect_core = _dep("dialect-core")
+def test_ac_plan_010_widening_string_is_one_safe_alter_column_type_step():
+    manifest_types = _load_dep("manifest-types")
+    dialect_core = _load_dep("dialect-core")
 
     manifest_dict = {
         "metadata": manifest_types.new_metadata(),
@@ -93,8 +98,12 @@ def test_widening_string_column_yields_one_safe_alter_column_type_step():
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
             "entity.shop.t": _node(
-                "entity.shop.t", "entity", "shop",
-                [_column("string(40)", {})], "models/t.yml",
+                "entity.shop.t",
+                "entity",
+                "shop",
+                "t",
+                [_column("note", "string(40)")],
+                "models/t.yml",
             )
         },
     }
@@ -106,8 +115,12 @@ def test_widening_string_column_yields_one_safe_alter_column_type_step():
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
             "table.core.t": _node(
-                "table.core.t", "table", None,
-                [_column("string(20)", {"physical_type": "VARCHAR(20)"})], None,
+                "table.core.t",
+                "table",
+                None,
+                "t",
+                [_column("note", "string(20)", physical="VARCHAR(20)")],
+                None,
             )
         },
     }
@@ -117,17 +130,22 @@ def test_widening_string_column_yields_one_safe_alter_column_type_step():
     dialect = dialect_core.BaseDialect()
     p = migration_planner.plan(manifest, catalog, dialect)
 
-    steps = list(field(p, "steps"))
-    alter_steps = [s for s in steps if field(s, "kind") == "alter_column_type"]
-    assert len(alter_steps) == 1, [field(s, "kind") for s in steps]
-    step = alter_steps[0]
-    assert field(step, "classification") == "safe"
-
+    # Expected SQL from the dialect's own alter_column_type renderer.
     ref_dialect = dialect_core.BaseDialect()
     ref_dialect.bind(manifest)
-    m_node = manifest.nodes["entity.shop.t"]
-    c_node = catalog.nodes["table.core.t"]
-    expected = ref_dialect.alter_column_type(m_node, m_node.columns[0], old=c_node.columns[0])
-    assert len(expected) == 1
+    entity = manifest.nodes["entity.shop.t"] if not isinstance(manifest.nodes["entity.shop.t"], dict) else manifest.nodes["entity.shop.t"]
+    cat_node = catalog.nodes["table.core.t"]
+    new_col = field(entity, "columns")[0]
+    old_col = field(cat_node, "columns")[0]
+    expected = ref_dialect.alter_column_type(entity, new_col, old=old_col)
+    assert expected == ["ALTER TABLE core.t ALTER COLUMN note SET DATA TYPE VARCHAR(40)"]
+
+    steps = list(field(p, "steps"))
+    alter_steps = [s for s in steps if field(s, "kind") == "alter_column_type"]
+    assert len(alter_steps) == 1, [
+        (field(s, "kind"), field(s, "sql")) for s in steps
+    ]
+    step = alter_steps[0]
+    assert field(step, "classification") == "safe"
     assert field(step, "sql") == expected[0]
-    assert field(step, "sql") == "ALTER TABLE core.t ALTER COLUMN note SET DATA TYPE VARCHAR(40)"
+    assert field(step, "unique_id") == "entity.shop.t"

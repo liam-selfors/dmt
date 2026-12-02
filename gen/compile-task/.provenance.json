@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:87bcd5055e6be2654f86dc0a2191ebfc2e49f6d1537c73471ab6819781d09691",
+  "spec_bundle_hash": "sha256:095749e9c08f0660a51be02f80d24df40f8672b12d01680682e8c49de50a36fe",
   "spec_bundle_parts": {
-    "spec": "sha256:705cca1d31a9483d556416ed280dee22197c8520ae1607ba5cd7110d40262e53",
-    "dependency_code": "sha256:3a226bbcb5946ab6d1fb3f1cb5b81271d42530ccfc76edb56820e418e354976b"
+    "spec": "sha256:a0901eef73fe3274f838cf46686349b9b500de9f8d151c7a4311adb9aa08c79c",
+    "dependency_code": "sha256:e7bb416fb6fd87912306ca503b8702fcad0c8f26d0ba746a550009409dd74d47"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 6,
+  "attempts": 7,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-01T01:15:21Z",
-  "verification_run_id": "compile-task-attempt-6",
+  "generated_at": "2026-12-01T21:47:18Z",
+  "verification_run_id": "compile-task-attempt-7",
   "verification_report": {
     "component_id": "comp-compile-task",
     "criteria": [
@@ -45,13 +45,7 @@
         "id": "AC-CTASK-001",
         "covers": "R-CTASK-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CTASK-002",
@@ -75,13 +69,7 @@
         "id": "AC-CTASK-005",
         "covers": "R-CTASK-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CTASK-006",
@@ -105,13 +93,7 @@
         "id": "AC-CTASK-009",
         "covers": "R-CTASK-009",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CTASK-010",
@@ -133,7 +115,7 @@
       "R-CTASK-010": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.85,
+    "mutation_score": 0.9076923076923077,
     "mutation_error": null,
     "assets": [
       {

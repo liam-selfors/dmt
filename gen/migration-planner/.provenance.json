@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:b9df0b2ad6505c1af3692ca59eb6501abfc5c7fc5f95d1679e77d9cbc38b95bf",
+  "spec_bundle_hash": "sha256:31b78877d744018d5fba17fc8ba4622a729f94d1ad3469135a9b7294375764f0",
   "spec_bundle_parts": {
-    "spec": "sha256:8cfac6dd8feaf75565cdb3af337b3538b2e5000a9f122cfc67a1be5a28ffef83",
-    "dependency_code": "sha256:4771c3607460e6d4622babdec566da4ca60c0671b5eab4af8f4ca6aa2debe693"
+    "spec": "sha256:ceb3bd7d384ccbaf706bc4ad480e491b45799cdc582e3b6817e50b8ea03bf181",
+    "dependency_code": "sha256:d040a15f778074e2d3a6735acf1ef4f27522ccaf042c4e954aae0ca2ec58598e"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 18,
+  "attempts": 20,
   "attempt_history": [
     {
       "number": 1,
@@ -27,14 +27,6 @@
     },
     {
       "number": 2,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [],
-      "transcript_sha256": null
-    },
-    {
-      "number": 3,
       "outcome": "passed",
       "retry_feedback": [],
       "error_category": null,
@@ -52,8 +44,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-01T04:14:15Z",
-  "verification_run_id": "migration-planner-attempt-18",
+  "generated_at": "2026-12-01T22:41:13Z",
+  "verification_run_id": "migration-planner-attempt-20",
   "verification_report": {
     "component_id": "comp-migration-planner",
     "criteria": [
@@ -155,7 +147,7 @@
       "R-PLAN-010": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8333333333333334,
+    "mutation_score": 0.8292682926829268,
     "mutation_error": null,
     "assets": [
       {
@@ -184,7 +176,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

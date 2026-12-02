@@ -1,0 +1,3 @@
+# R-FIX-008
+
+**R-FIX-008** — When a fixture names a `constraint` and its outcome satisfies `expect`: for `caught`, some test in `caught_by` MUST have that `constraint` (case-insensitive), else the status is `fail` with message `caught by <names>, none of them <constraint>`; for `rejected`, when `dialect.capabilities.constraint_names` is true the lower-cased error text MUST contain the lower-cased constraint name, else the status is `fail` with message `rejected, but the error does not name <constraint>: <error>`; when `constraint_names` is false the name is not checked and the pass message gets the suffix ` (constraint not checked: <adapter> does not report constraint names)`, `<adapter>` being `connection.adapter_type`.

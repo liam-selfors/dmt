@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:f75cf87df5cc6b11cb2d0304fa4c2b19a47bd95377acbd51a132e896d122881f",
+  "spec_bundle_hash": "sha256:8ba2f12f227c1e8d8a86c9bdaf2a7d26e3079a8690fe5c52a6ea6728dfe25147",
   "spec_bundle_parts": {
-    "spec": "sha256:dabd78689ccf3f585a68e0b05ed72fa90efe02bdd41a1ce68914fa69504abf33",
+    "spec": "sha256:bec1eb02ef3118001dd97bc91c70df412c8ac8b49b0459b01deba52ff2d72716",
     "dependency_code": "sha256:28acfb08491a4901c385c3f0eb4f1c0111a61b33088c891c5b6ef9e316dee6be"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -17,7 +17,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 6,
+  "attempts": 9,
   "attempt_history": [
     {
       "number": 1,
@@ -62,8 +62,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:56:37Z",
-  "verification_run_id": "integrity-tests-attempt-6",
+  "generated_at": "2026-12-01T22:51:33Z",
+  "verification_run_id": "integrity-tests-attempt-9",
   "verification_report": {
     "component_id": "comp-integrity-tests",
     "criteria": [
@@ -89,7 +89,13 @@
         "id": "AC-ITEST-004",
         "covers": "R-ITEST-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -99,7 +105,7 @@
       "R-ITEST-004": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8275862068965517,
+    "mutation_score": 0.8064516129032258,
     "mutation_error": null,
     "assets": [
       {

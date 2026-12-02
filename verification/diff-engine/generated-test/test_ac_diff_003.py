@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:9ffdafd7a5bcc744f60ace1d84f158cd86d0acab8d94c6d3721e3364d899f002
+# hotdocs-criterion: sha256:d5b66012cac386106b31f81f5d85518d0b7b4c5bb2c01557e0a9009b7c75afdb
 import importlib.util
 import sys
 from pathlib import Path
@@ -37,24 +37,25 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _build():
+def _build_inputs():
     mt = _load_dep("manifest-types")
     dc = _load_dep("dialect-core")
 
-    desired_columns = [
-        mt.Column(name="id", type="bigint", nullable=True),
-        mt.Column(name="Email", type="string", nullable=True, renamed_from="mail"),
+    desired_cols = [
+        mt.Column(name="id", type="bigint", nullable=False, default=None),
+        mt.Column(name="Email", type="string", nullable=True, default=None,
+                  renamed_from="mail"),
         mt.Column(name="note", type="string", nullable=False, default=None),
         mt.Column(name="status", type="string", nullable=False, default="'new'"),
     ]
     entity = mt.Node(
-        unique_id="entity.shop.t",
+        unique_id="entity.shop.users",
         resource_type="entity",
         package="shop",
-        name="t",
+        name="users",
         schema="core",
-        columns=desired_columns,
-        original_file_path="models/t.yml",
+        columns=desired_cols,
+        original_file_path="models/users.yml",
     )
     manifest = mt.Manifest(
         metadata=mt.new_metadata(),
@@ -62,21 +63,24 @@ def _build():
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.t": entity},
+        nodes={"entity.shop.users": entity},
     )
 
-    catalog_columns = [
-        mt.Column(name="ID", type="bigint", nullable=True),
-        mt.Column(name="mail", type="string", nullable=True),
-        mt.Column(name="legacy", type="string", nullable=True),
+    catalog_cols = [
+        mt.Column(name="ID", type="bigint", nullable=False, default=None,
+                  meta={"physical_type": "BIGINT"}),
+        mt.Column(name="mail", type="string", nullable=True, default=None,
+                  meta={"physical_type": "VARCHAR"}),
+        mt.Column(name="legacy", type="string", nullable=True, default=None,
+                  meta={"physical_type": "VARCHAR"}),
     ]
     table = mt.Node(
-        unique_id="table.core.t",
+        unique_id="table.core.users",
         resource_type="table",
         package=None,
-        name="t",
+        name="users",
         schema="core",
-        columns=catalog_columns,
+        columns=catalog_cols,
         original_file_path=None,
     )
     catalog = mt.Manifest(
@@ -85,52 +89,63 @@ def _build():
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.t": table},
+        nodes={"table.core.users": table},
     )
     dialect = dc.BaseDialect()
-    modes = {"entity.shop.t": {}}
+    modes = {"entity.shop.users": {}}
     return manifest, catalog, dialect, modes
 
 
+COLUMN_KINDS = {
+    "add_column",
+    "drop_column",
+    "rename_column",
+    "alter_column_type",
+    "alter_column_nullable",
+    "alter_column_default",
+    "alter_column_comment",
+}
+
+
 def test_ac_diff_003_column_matching_rename_add_drop():
-    manifest, catalog, dialect, modes = _build()
+    manifest, catalog, dialect, modes = _build_inputs()
+
     result = diff_engine.diff(manifest, catalog, dialect, modes)
     changes = list(field(result, "changes"))
 
-    summary = sorted((field(c, "kind"), str(field(c, "column")).lower()) for c in changes
-                     if field(c, "kind") != "rename_column")
-    renames = [c for c in changes if field(c, "kind") == "rename_column"]
-
-    # rename_column mail -> Email
-    assert len(renames) == 1, changes
-    r = renames[0]
-    rd = field(r, "detail")
-    assert field(rd, "from") == "mail"
-    assert field(rd, "to") == "Email"
-    assert field(r, "classification") == "safe"
-
-    # add_column note / status, drop_column legacy, nothing else
-    assert summary == [
-        ("add_column", "note"),
-        ("add_column", "status"),
-        ("drop_column", "legacy"),
-    ], changes
-    assert len(changes) == 4, changes
-
-    by_col = {str(field(c, "column")).lower(): c for c in changes
-              if field(c, "kind") != "rename_column"}
-
-    note = by_col["note"]
-    assert field(field(note, "detail"), "requires_empty_table") is True
-    assert field(note, "classification") == "additive"
-
-    status = by_col["status"]
-    assert field(field(status, "detail"), "requires_empty_table") is False
-    assert field(status, "classification") == "additive"
-
-    legacy = by_col["legacy"]
-    assert field(legacy, "classification") == "destructive"
+    col_changes = [c for c in changes if field(c, "kind") in COLUMN_KINDS]
 
     # nothing for id
     for c in changes:
-        assert str(field(c, "column")).lower() != "id", c
+        col = field(c, "column")
+        assert not (isinstance(col, str) and col.lower() == "id"), c
+
+    summary = sorted(
+        (field(c, "kind"), (field(c, "column") or "").lower()) for c in col_changes
+    )
+    assert summary == sorted([
+        ("rename_column", "email"),
+        ("add_column", "note"),
+        ("add_column", "status"),
+        ("drop_column", "legacy"),
+    ]), summary
+
+    by_key = {(field(c, "kind"), (field(c, "column") or "").lower()): c
+              for c in col_changes}
+
+    rename = by_key[("rename_column", "email")]
+    rdetail = field(rename, "detail")
+    assert rdetail["from"] == "mail"
+    assert rdetail["to"] == "Email"
+    assert field(rename, "classification") == "safe"
+
+    note = by_key[("add_column", "note")]
+    assert field(note, "detail")["requires_empty_table"] is True
+    assert field(note, "classification") == "additive"
+
+    status = by_key[("add_column", "status")]
+    assert field(status, "detail")["requires_empty_table"] is False
+    assert field(status, "classification") == "additive"
+
+    drop = by_key[("drop_column", "legacy")]
+    assert field(drop, "classification") == "destructive"

@@ -3,7 +3,7 @@
 ```
 dmt import warehouse [common] --schema S [--schema S ...] --out DIR [--overwrite] [--fold-case lower|preserve] [--no-constraint-names]
 dmt import ddl [common] --dialect TYPE --out DIR [--default-schema S] [--overwrite] FILE [FILE ...]
-dmt dbt export [common] --out DIR [--contracts] [--no-dbt-utils] [--overwrite]
+dmt dbt export [common] --out DIR [--contracts] [--no-dbt-utils] [--overwrite] [--check]
 dmt dbt lineage [common] --dbt-manifest FILE
 ```
 
@@ -26,4 +26,5 @@ Each option and positional argument carries, as its `argparse` `help`, exactly t
 | `--out DIR` (dbt export) | Directory for the dbt YAML files |
 | `--contracts` (dbt export) | Also write model contracts with enforced column types and constraints |
 | `--no-dbt-utils` (dbt export) | Use only dbt's builtin tests, never dbt_utils tests |
+| `--check` (dbt export) | Write nothing; exit 1 with a diff when any file under DIR differs from what dmt would write |
 | `--dbt-manifest FILE` (dbt lineage) | The dbt manifest.json to read |

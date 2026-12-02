@@ -12,4 +12,5 @@
 | oracle | `oracledb` (oracledb) | `user`, `password`, and `dsn`, or `host`, `port` (1521), `service_name` |
 
 Every adapter also accepts `connect_timeout` and `connect_retries`
-(default 1).
+(default 1), and the session timeouts `lock_timeout` and
+`statement_timeout` (seconds; see `DriverCalls.md`).

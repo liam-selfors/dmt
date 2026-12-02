@@ -1,6 +1,7 @@
-# hotdocs-criterion: sha256:a28ceb8d8f8f9454d7f6322cd57f472e0b62e5a5fb7f6278edc95f16f6e9260f
+# hotdocs-criterion: sha256:c887a920805f11803a4610b21c2181f49b69f690f86bcdc319a27c0eec493c66
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -22,18 +23,20 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(p for p in Path(deploy_executor.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(deploy_executor.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def _load_dep(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
-    resolved = str(path.resolve())
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if str(Path(existing.__file__).resolve()) == resolved:
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
@@ -47,25 +50,23 @@ class RecordingConnection:
 
     def execute(self, sql, params=None):
         self.statements.append(sql)
-        self.calls.append(("execute", sql))
         return None
 
     def query(self, sql, params=None):
         self.statements.append(sql)
-        self.calls.append(("query", sql))
         return []
 
     def begin(self):
-        self.calls.append(("begin", None))
+        self.calls.append("begin")
 
     def commit(self):
-        self.calls.append(("commit", None))
+        self.calls.append("commit")
 
     def rollback(self):
-        self.calls.append(("rollback", None))
+        self.calls.append("rollback")
 
     def close(self):
-        self.calls.append(("close", None))
+        self.calls.append("close")
 
     def __enter__(self):
         return self
@@ -75,62 +76,57 @@ class RecordingConnection:
         return False
 
 
-def _metadata():
+def _step(index, phase, kind, classification, unique_id, relation_key, sql, description):
     return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.1.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "00000000-0000-0000-0000-000000000001",
+        "index": index,
+        "phase": phase,
+        "kind": kind,
+        "classification": classification,
+        "unique_id": unique_id,
+        "relation_key": relation_key,
+        "sql": sql,
+        "description": description,
+        "reasons": [
+            {
+                "kind": kind,
+                "column": None,
+                "constraint": None,
+                "constraint_kind": None,
+                "detail": {},
+                "message": description,
+            }
+        ],
     }
 
 
-def _build_plan(tmp_path):
-    migration_planner = _load_dep("migration-planner")
+def _make_plan(tmp_path, steps):
+    manifest_types = _dep("manifest-types")
+    migration_planner = _dep("migration-planner")
+    summary = {"additive": 0, "safe": 0, "destructive": 0}
+    for s in steps:
+        summary[s["classification"]] += 1
     plan_dict = {
-        "metadata": _metadata(),
+        "metadata": manifest_types.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
-        "steps": [
-            {
-                "index": 1,
-                "phase": "create_table",
-                "kind": "create_table",
-                "classification": "additive",
-                "unique_id": "entity.shop.new_table",
-                "relation_key": "core.new_table",
-                "sql": "CREATE TABLE core.new_table (\n  id INTEGER\n)",
-                "description": "create table core.new_table",
-            },
-            {
-                "index": 2,
-                "phase": "drop",
-                "kind": "drop_table",
-                "classification": "destructive",
-                "unique_id": "table.core.old",
-                "relation_key": "core.old",
-                "sql": "DROP TABLE core.old",
-                "description": "drop table core.old",
-            },
-        ],
-        "summary": {"additive": 1, "safe": 0, "destructive": 1},
-        "has_destructive": True,
-        "enforcement": {"entity.shop.new_table": {}},
+        "steps": steps,
+        "summary": summary,
+        "has_destructive": summary["destructive"] > 0,
+        "enforcement": {},
         "warnings": [],
         "unmanaged": [],
     }
-    plan_path = tmp_path / "plan.json"
-    plan_path.write_text(json.dumps(plan_dict), encoding="utf-8")
-    plan = migration_planner.read_plan(str(plan_path))
-    assert field(plan, "has_destructive") is True
-    return plan
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan_dict), encoding="utf-8")
+    return migration_planner.read_plan(str(path))
 
 
-def _build_manifest():
-    manifest_types = _load_dep("manifest-types")
+def _make_manifest():
+    manifest_types = _dep("manifest-types")
     return manifest_types.manifest_from_dict(
         {
-            "metadata": _metadata(),
+            "metadata": manifest_types.new_metadata(),
             "project_name": "shop",
             "target_name": "dev",
             "adapter_type": "duckdb",
@@ -140,26 +136,61 @@ def _build_manifest():
     )
 
 
-def _build_dialect():
-    dialect_core = _load_dep("dialect-core")
+def _make_dialect():
+    dialect_core = _dep("dialect-core")
     return dialect_core.BaseDialect()
 
 
-def test_destructive_plan_refused_without_allow_destructive(tmp_path):
-    plan = _build_plan(tmp_path)
-    manifest = _build_manifest()
-    dialect = _build_dialect()
-    connection = RecordingConnection()
+def test_single_destructive_step_refused_before_any_sql(tmp_path):
+    steps = [
+        _step(1, "create_table", "create_table", "additive", "entity.shop.new",
+              "core.new", "CREATE TABLE core.new (\n  id INTEGER\n)",
+              "create table core.new"),
+        _step(2, "drop", "drop_table", "destructive", "entity.shop.old",
+              "core.old", "DROP TABLE core.old", "drop table core.old"),
+    ]
+    plan = _make_plan(tmp_path, steps)
+    assert field(plan, "has_destructive") is True
+    conn = RecordingConnection()
 
     with pytest.raises(deploy_executor.PolicyRefused) as excinfo:
         deploy_executor.apply(
             plan,
-            connection,
-            dialect,
-            manifest=manifest,
+            conn,
+            _make_dialect(),
+            manifest=_make_manifest(),
             audit_schema="dmt_meta",
         )
 
     assert "[2] drop table core.old" in str(excinfo.value)
-    assert connection.statements == []
-    assert not any(kind in ("execute", "query", "begin", "commit") for kind, _ in connection.calls)
+    assert conn.statements == []
+
+
+def test_consecutive_destructive_steps_listed_once_per_run(tmp_path):
+    steps = [
+        _step(1, "rebuild", "rebuild", "destructive", "entity.shop.t", "core.t",
+              "CREATE TABLE core.t__dmt_new (\n  x INTEGER\n)", "rebuild core.t: x"),
+        _step(2, "rebuild", "rebuild", "destructive", "entity.shop.t", "core.t",
+              "INSERT INTO core.t__dmt_new (x) SELECT x FROM core.t", "rebuild core.t: x"),
+        _step(3, "rebuild", "rebuild", "destructive", "entity.shop.t", "core.t",
+              "DROP TABLE core.t", "rebuild core.t: x"),
+        _step(4, "alter_column", "drop_column", "destructive", "entity.shop.u", "core.u",
+              "ALTER TABLE core.u DROP COLUMN c", "drop column core.u.c"),
+    ]
+    plan = _make_plan(tmp_path, steps)
+    conn = RecordingConnection()
+
+    with pytest.raises(deploy_executor.PolicyRefused) as excinfo:
+        deploy_executor.apply(
+            plan,
+            conn,
+            _make_dialect(),
+            manifest=_make_manifest(),
+            audit_schema="dmt_meta",
+        )
+
+    message = str(excinfo.value)
+    assert "[1-3] rebuild core.t: x" in message
+    assert "[4] drop column core.u.c" in message
+    assert message.count("rebuild core.t: x") == 1
+    assert conn.statements == []

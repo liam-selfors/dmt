@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:1d276e73d1595fc737da1dc2a97a8520b4f740388878e85d907e5aa7e6d0d59e
+# hotdocs-criterion: sha256:74fc8ca22d7a9fbf08738c9eca2a96aedce4247ada350d1f0e78c3e12ddd8ef4
+"""AC-DOCT-010: every docs/erd option carries its Help-table text, and -h/--help prints it and returns 0."""
+
+import pytest
+
 import docs_task
 
 
@@ -23,56 +27,49 @@ ERD_EXPORT_HELP = [
     "Include the entities these selectors match (repeatable)",
     "Leave out the entities these selectors match (repeatable)",
     "Write the diagram to FILE instead of stdout",
+    "Write nothing; exit 1 with a diff when FILE differs from the diagram dmt would write",
 ]
 
 
-def normalize(text):
+def _norm(text):
     return " ".join(text.split())
 
 
-def run_help(argv, capsys):
+def _run(argv, capsys):
     capsys.readouterr()
     try:
         rc = docs_task.main(list(argv))
     except SystemExit as exc:  # pragma: no cover - failure path
-        raise AssertionError(
-            "main raised SystemExit(" + repr(exc.code) + ") for " + repr(argv)
-        )
+        pytest.fail("main(" + repr(argv) + ") raised SystemExit(" + repr(exc.code) + ")")
     out = capsys.readouterr().out
     return rc, out
 
 
-def assert_contains_all(out, expected, argv):
-    norm = normalize(out)
-    for text in [PROJECT_DIR_HELP] + list(expected):
-        assert normalize(text) in norm, (
-            "help text " + repr(text) + " missing from output of " + repr(argv)
-            + ":\n" + out
-        )
-
-
-def test_ac_doct_010_help_texts(monkeypatch, capsys):
+@pytest.fixture(autouse=True)
+def _wide_columns(monkeypatch):
     monkeypatch.setenv("COLUMNS", "200")
 
-    # Verb-level help
-    rc, out = run_help(["docs", "--help"], capsys)
-    assert rc == 0
 
-    # docs generate
-    argv = ["docs", "generate", "--help"]
-    rc, out = run_help(argv, capsys)
+def test_docs_verb_help_returns_zero(capsys):
+    rc, out = _run(["docs", "--help"], capsys)
     assert rc == 0
-    assert_contains_all(out, DOCS_GENERATE_HELP, argv)
+    assert out.strip() != ""
 
-    # docs serve
-    argv = ["docs", "serve", "--help"]
-    rc, out = run_help(argv, capsys)
+
+@pytest.mark.parametrize(
+    "argv, expected",
+    [
+        (["docs", "generate", "--help"], DOCS_GENERATE_HELP),
+        (["docs", "serve", "--help"], DOCS_SERVE_HELP),
+        (["erd", "export", "--help"], ERD_EXPORT_HELP),
+        (["erd", "export", "-h"], ERD_EXPORT_HELP),
+    ],
+)
+def test_subcommand_help_contains_help_texts(argv, expected, capsys):
+    rc, out = _run(argv, capsys)
     assert rc == 0
-    assert_contains_all(out, DOCS_SERVE_HELP, argv)
-
-    # erd export, --help and -h
-    for flag in ("--help", "-h"):
-        argv = ["erd", "export", flag]
-        rc, out = run_help(argv, capsys)
-        assert rc == 0
-        assert_contains_all(out, ERD_EXPORT_HELP, argv)
+    normalized = _norm(out)
+    for text in [PROJECT_DIR_HELP] + expected:
+        assert _norm(text) in normalized, (
+            "help of " + repr(argv) + " lacks " + repr(text) + "\n---\n" + out
+        )

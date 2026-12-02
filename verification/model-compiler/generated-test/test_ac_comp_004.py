@@ -7,10 +7,6 @@ from pathlib import Path
 import model_compiler
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
@@ -23,7 +19,7 @@ def _gen_dir():
     return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dep(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -36,66 +32,17 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _project(tmp_path):
-    pc = _load_dep("project-config")
-    return pc.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(tmp_path),
-        profile="shop",
-        model_paths=["models"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={"schema": "main", "enforcement": "auto",
-                  "strict_constraints": False, "audit_schema": "main"},
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
-    )
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _target():
-    pc = _load_dep("project-config")
-    return pc.TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
-        threads=4,
-        credentials={"path": "dev.duckdb"},
-    )
+def _setup(tmp_path, with_bad_domain):
+    project_config = _dep("project-config")
+    model_file_loader = _dep("model-file-loader")
 
-
-CHECK_TEMPLATE = "{" + "column" + "} like '" + "%" + "@" + "%" + "'"
-
-
-def _doc(tmp_path, with_nope):
-    mfl = _load_dep("model-file-loader")
-    models = tmp_path / "models"
-    models.mkdir(parents=True, exist_ok=True)
-    fpath = models / "customer.yml"
-
-    columns = [
-        {"name": "email", "domain": "email"},
-        {"name": "backup_email", "domain": "email", "classification": "confidential"},
-    ]
-    if with_nope:
-        columns.append({"name": "other", "domain": "nope"})
-    data = {
-        "version": 1,
-        "domains": [
-            {"name": "email", "type": "string(320)", "classification": "pii",
-             "checks": [CHECK_TEMPLATE]},
-        ],
-        "entities": [
-            {"name": "customer", "columns": columns},
-        ],
-    }
+    project_dir = tmp_path / "proj"
+    (project_dir / "models").mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
 
     lines = [
         "version: 1",
@@ -104,69 +51,50 @@ def _doc(tmp_path, with_nope):
         "    type: string(320)",
         "    classification: pii",
         "    checks:",
-        "      - " + repr(CHECK_TEMPLATE).replace("'", "\"") if False else "      - \"" + CHECK_TEMPLATE + "\"",
+        "      - " + "\"" + "{column} like '%@%'" + "\"",
         "entities:",
         "  - name: customer",
         "    columns:",
+        "      - name: id",
+        "        type: bigint",
         "      - name: email",
         "        domain: email",
         "      - name: backup_email",
         "        domain: email",
         "        classification: confidential",
     ]
-    if with_nope:
-        lines += ["      - name: other", "        domain: nope"]
-    fpath.write_text("\n".join(lines) + "\n")
+    if with_bad_domain:
+        lines += [
+            "      - name: other",
+            "        domain: nope",
+        ]
+    (project_dir / "models" / "customer.yml").write_text("\n".join(lines) + "\n")
 
-    positions = {
-        "": 1,
-        "/version": 1,
-        "/domains": 3,
-        "/domains/0": 3,
-        "/domains/0/name": 3,
-        "/domains/0/type": 4,
-        "/domains/0/classification": 5,
-        "/domains/0/checks": 7,
-        "/domains/0/checks/0": 7,
-        "/entities": 9,
-        "/entities/0": 9,
-        "/entities/0/name": 9,
-        "/entities/0/columns": 11,
-        "/entities/0/columns/0": 11,
-        "/entities/0/columns/0/name": 11,
-        "/entities/0/columns/0/domain": 12,
-        "/entities/0/columns/1": 13,
-        "/entities/0/columns/1/name": 13,
-        "/entities/0/columns/1/domain": 14,
-        "/entities/0/columns/1/classification": 15,
-    }
-    if with_nope:
-        positions["/entities/0/columns/2"] = 16
-        positions["/entities/0/columns/2/name"] = 16
-        positions["/entities/0/columns/2/domain"] = 17
-
-    ref = mfl.ModelFileRef(
-        package="shop",
-        path=str(fpath),
-        rel_path="models/customer.yml",
-        model_path="models",
-        rel_dir="",
+    project = project_config.load_project(str(project_dir))
+    defaults = field(project, "defaults")
+    defaults["schema"] = "main"
+    defaults["audit_schema"] = "main"
+    target = project_config.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=4,
+        credentials={"path": "dev.duckdb"},
     )
-    return mfl.RawDocument(ref=ref, data=data, positions=positions)
+    docs = model_file_loader.load_all(project, target=target)
+    return docs, project, target
 
 
-def test_ac_comp_004_domain_adoption(tmp_path):
-    project = _project(tmp_path)
-    target = _target()
-
-    result = model_compiler.compile_documents([_doc(tmp_path, False)], project, target)
+def test_domain_adoption_and_checks(tmp_path):
+    docs, project, target = _setup(tmp_path, with_bad_domain=False)
+    result = model_compiler.compile_documents(docs, project, target)
     diags = field(result, "diagnostics")
     errors = [d for d in diags if field(d, "severity") == "error"]
     assert errors == [], [str(d) for d in errors]
-    assert field(result, "ok") is True
     manifest = field(result, "manifest")
     assert manifest is not None
-
     nodes = field(manifest, "nodes")
     node = nodes["entity.shop.customer"]
     cols = {field(c, "name"): c for c in field(node, "columns")}
@@ -180,15 +108,13 @@ def test_ac_comp_004_domain_adoption(tmp_path):
     assert field(backup, "classification") == "confidential"
 
     checks = {field(c, "name"): field(c, "expression") for c in field(node, "checks")}
-    assert "ck_customer_email_1" in checks
+    assert "ck_customer_email_1" in checks, checks
     assert checks["ck_customer_email_1"] == "email like '%@%'"
 
 
-def test_ac_comp_004_unknown_domain_is_e203(tmp_path):
-    project = _project(tmp_path)
-    target = _target()
-
-    result = model_compiler.compile_documents([_doc(tmp_path, True)], project, target)
+def test_unknown_domain_is_e203(tmp_path):
+    docs, project, target = _setup(tmp_path, with_bad_domain=True)
+    result = model_compiler.compile_documents(docs, project, target)
     diags = field(result, "diagnostics")
     e203 = [d for d in diags if field(d, "code") == "E203"]
     assert e203, [str(d) for d in diags]

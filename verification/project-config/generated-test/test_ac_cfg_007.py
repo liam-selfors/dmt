@@ -1,46 +1,53 @@
-# hotdocs-criterion: sha256:74c9814eda31fda5e154a5d43715aec23bf9b0d1fc29481ae9b397f938fccead
+# hotdocs-criterion: sha256:015e5ed51d71fee465cadc1651868945c1923eaf5b05c1a53fbbc9a1baee3339
 import pytest
 
 import project_config
 
 
-PROJECT_YML = (
-    "name: shop\n"
-    "config-version: 1\n"
-    "models:\n"
-    "  shop:\n"
-    "    +tags: [a]\n"
-    "    +schema: core\n"
-    "    finance:\n"
-    "      +tags: [b, a]\n"
-    "      +schema: fin\n"
-    "      +meta:\n"
-    "        x: 1\n"
-    "      ledger:\n"
-    "        +meta:\n"
-    "          y: 2\n"
-)
-
-COLOUR_YML = (
-    "name: shop\n"
-    "config-version: 1\n"
-    "models:\n"
-    "  shop:\n"
-    "    +tags: [a]\n"
-    "    +colour: red\n"
-)
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write_project(tmp_path, name, text):
-    project_dir = tmp_path / name
-    project_dir.mkdir()
-    (project_dir / "dmt_project.yml").write_text(text, encoding="utf-8")
-    (project_dir / "models").mkdir()
+BASE_LINES = [
+    "name: shop",
+    "config-version: 1",
+]
+
+
+def _models_block(extra_top_lines):
+    lines = [
+        "models:",
+        "  shop:",
+        '    "+tags":',
+        "      - a",
+        '    "+schema": core',
+    ]
+    lines.extend(extra_top_lines)
+    lines.extend([
+        "    finance:",
+        '      "+tags":',
+        "        - b",
+        "        - a",
+        '      "+schema": fin',
+        '      "+meta":',
+        "        x: 1",
+        "      ledger:",
+        '        "+meta":',
+        "          y: 2",
+    ])
+    return lines
+
+
+def _write_project(project_dir, extra_top_lines):
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "models").mkdir(exist_ok=True)
+    lines = list(BASE_LINES) + _models_block(extra_top_lines)
+    (project_dir / "dmt_project.yml").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return project_dir
 
 
-def test_ac_cfg_007_folder_config_merging(tmp_path):
-    project_dir = _write_project(tmp_path, "shop_project", PROJECT_YML)
+def test_ac_cfg_007_folder_config_merges_and_rejects_unknown_key(tmp_path):
+    project_dir = _write_project(tmp_path / "shop", [])
     project = project_config.load_project(str(project_dir))
 
     top = project_config.folder_config(project, "shop", "")
@@ -48,19 +55,19 @@ def test_ac_cfg_007_folder_config_merging(tmp_path):
     ledger = project_config.folder_config(project, "shop", "finance/ledger")
     other = project_config.folder_config(project, "shop", "other")
 
-    assert dict(top) == {"tags": ["a"], "schema": "core"}
-    assert dict(finance) == {"tags": ["a", "b"], "schema": "fin", "meta": {"x": 1}}
-    assert dict(ledger) == {
-        "tags": ["a", "b"],
-        "schema": "fin",
-        "meta": {"x": 1, "y": 2},
-    }
-    assert dict(other) == {"tags": ["a"], "schema": "core"}
+    assert top == {"tags": ["a"], "schema": "core"}
+    assert finance == {"tags": ["a", "b"], "schema": "fin", "meta": {"x": 1}}
+    assert ledger == {"tags": ["a", "b"], "schema": "fin", "meta": {"x": 1, "y": 2}}
+    assert other == {"tags": ["a"], "schema": "core"}
 
 
-def test_ac_cfg_007_unknown_plus_key_raises(tmp_path):
-    project_dir = _write_project(tmp_path, "colour_project", COLOUR_YML)
+def test_ac_cfg_007_unknown_plus_key_raises_config_error(tmp_path):
+    project_dir = _write_project(tmp_path / "shop_bad", ['    "+colour": red'])
+
     with pytest.raises(project_config.ConfigError) as excinfo:
         project = project_config.load_project(str(project_dir))
         project_config.folder_config(project, "shop", "")
-    assert "colour" in str(excinfo.value)
+
+    err = excinfo.value
+    text = str(err) + " " + str(field(err, "message"))
+    assert "colour" in text

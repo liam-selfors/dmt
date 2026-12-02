@@ -34,7 +34,9 @@ this file, the glossary and the interfaces of the realizing components:
   `{type: <adapter>, schema: main}`. A postgres output is
   `{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>, schema: <a fresh
   schema name>}`; a scenario that needs it is skipped when that
-  environment variable is unset, and drops its schema afterwards.
+  environment variable is unset, and drops its schema afterwards. An
+  output may also set `lock_timeout` (seconds): on postgres, a statement
+  that waits longer than that for a lock fails.
 - `models/<name>.yml`: a mapping whose first key is `version: 1` and
   whose `entities` is a list. An entity has `name` and optionally
   `schema`, `description` (a string) and `checks` (a list of
@@ -77,4 +79,52 @@ When "dmt apply" runs without --allow-destructive
 Then it exits 2, the warehouse still has customer.email, and the output
   names the destructive step; and when it runs with --allow-destructive,
   it exits 0 and the column is gone
+```
+
+### CS-SAFE-003
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  entity "time_entry" (columns id bigint primary key, hours integer) and
+  the entity check "hours > 0 and hours <= 24"
+When "dmt apply" runs, then "dmt plan --detailed-exitcode", then the
+  check is changed to "hours > 0 and hours <= 20" and
+  "dmt plan --detailed-exitcode" runs again
+Then the apply exits 0 and its output contains "Converged"; the first
+  plan exits 0; the second exits 2, and some line of its output that
+  begins with "-- [" contains "20" and some such line (the same one or
+  another) contains "24", so the reader sees the new check and the old one (the catalog may show the old expression
+  with quotes and parentheses, such as ("hours" <= 24)); and no line of that output that starts with "-- [" appears
+  twice
+```
+
+### CS-SAFE-004
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given that time_entry project applied to a postgres target, a row
+  (1, 22) inserted into time_entry, and the check then changed to
+  "hours > 0 and hours <= 20"
+When "dmt plan --preflight" runs, then "dmt apply --preflight"
+Then the plan exits 1 and its output contains "1 existing rows violate";
+  the apply exits 2 and applies nothing, so inserting the row (2, 23)
+  into time_entry still succeeds
+```
+
+### CS-SAFE-005
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given that time_entry project applied to a postgres target whose output
+  sets lock_timeout: 1, and a second database session that has run
+  "BEGIN" and then a SELECT from time_entry and keeps its transaction
+  open
+When a nullable column "note" (string) is added to time_entry and
+  "dmt apply" runs
+Then it exits 1 within 30 seconds and its output contains "lock timeout";
+  after the second session rolls back, "dmt apply" exits 0
 ```

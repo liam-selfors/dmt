@@ -1,24 +1,10 @@
-# hotdocs-criterion: sha256:cb6ef66492bf27647e47d7b4bddedb932ee42a93bdd808f8f2419ec263d18d75
+# hotdocs-criterion: sha256:c9367079c804605436d3309143c7edbd2b8cd004b8a65ee7da1484b6741c8678
 import os
-
-import pytest
 
 import docs_task
 
 
-DMT_PROJECT = "name: shop\nconfig-version: 1\n"
-
-PROFILES = (
-    "shop:\n"
-    "  target: dev\n"
-    "  outputs:\n"
-    "    dev:\n"
-    "      type: duckdb\n"
-    "      path: dev.duckdb\n"
-    "      schema: main\n"
-)
-
-MODEL = (
+MODEL_YML = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -45,86 +31,76 @@ MODEL = (
 )
 
 
-def _write_project(root):
-    project = root / "shop"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(DMT_PROJECT)
-    (project / "profiles.yml").write_text(PROFILES)
-    (project / "models" / "shop.yml").write_text(MODEL)
-    return str(project)
+def _make_project(tmp_path):
+    proj = tmp_path / "shop"
+    proj.mkdir()
+    (proj / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    db_path = str(proj / "dev.duckdb")
+    (proj / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(db_path) + "\n"
+        "      schema: main\n"
+    )
+    models = proj / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(MODEL_YML)
+    return proj
 
 
-def _parse_mermaid(text):
-    """Return (blocks, relationship_lines): blocks maps entity name to list of column names."""
-    blocks = {}
-    rels = []
-    current = None
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line == "erDiagram":
-            continue
-        if current is None and line.endswith("{"):
-            current = line[:-1].strip()
-            blocks[current] = []
-            continue
-        if current is not None:
-            if line == "}":
-                current = None
-                continue
+def _column_names(text):
+    names = []
+    for line in text.splitlines():
+        if line.startswith("    ") and line.strip() and not line.strip().startswith("}"):
             tokens = line.split()
-            assert len(tokens) >= 2, "unexpected column line: " + repr(raw)
-            blocks[current].append(tokens[1])
-            continue
-        rels.append(line)
-    return blocks, rels
+            if len(tokens) >= 2:
+                names.append(tokens[1])
+    return names
 
 
 def _run(capsys, argv):
     capsys.readouterr()
     rc = docs_task.main(argv)
     out = capsys.readouterr().out
-    assert rc == 0, "exit code " + repr(rc) + " for " + repr(argv) + "; output: " + repr(out)
+    assert rc == 0, out
     return out
 
 
-def test_ac_doct_005_column_modes(tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+def test_ac_doct_005_erd_export_column_modes(tmp_path, monkeypatch, capsys):
+    proj = _make_project(tmp_path)
+    monkeypatch.setenv("DMT_PROFILES_DIR", str(proj))
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project_dir = _write_project(tmp_path)
-    monkeypatch.chdir(project_dir)
+    monkeypatch.chdir(tmp_path)
 
-    base = ["erd", "export", "--project-dir", project_dir, "--format", "mermaid"]
+    d = str(proj)
+    base = ["erd", "export", "--project-dir", d, "--format", "mermaid"]
 
     out_all = _run(capsys, list(base))
     out_keys = _run(capsys, base + ["--column-mode", "keys"])
     out_none = _run(capsys, base + ["--column-mode", "none"])
 
-    # First output: all columns.
-    blocks, rels = _parse_mermaid(out_all)
-    assert "customer" in blocks and "orders" in blocks, out_all
-    all_cols = blocks["customer"] + blocks["orders"]
-    assert "customer_id" in blocks["customer"], out_all
-    assert "email" in blocks["customer"], out_all
-    assert "order_id" in blocks["orders"], out_all
-    assert "customer_id" in all_cols and "email" in all_cols and "order_id" in all_cols
+    cols_all = _column_names(out_all)
+    assert "customer_id" in cols_all
+    assert "email" in cols_all
+    assert "order_id" in cols_all
 
-    # Second output: keys only.
-    blocks, rels = _parse_mermaid(out_keys)
-    assert "customer" in blocks and "orders" in blocks, out_keys
-    key_cols = blocks["customer"] + blocks["orders"]
-    assert "customer_id" in key_cols, out_keys
-    assert "order_id" in key_cols, out_keys
-    assert "email" not in key_cols, out_keys
-    for line in out_keys.splitlines():
-        tokens = line.split()
-        assert not (len(tokens) >= 2 and tokens[1] == "email"), out_keys
+    cols_keys = _column_names(out_keys)
+    assert "customer_id" in cols_keys
+    assert "order_id" in cols_keys
+    assert "email" not in cols_keys
 
-    # Third output: no columns, blocks and relationship kept.
-    blocks, rels = _parse_mermaid(out_none)
-    assert "customer" in blocks and "orders" in blocks, out_none
-    assert blocks["customer"] == [], out_none
-    assert blocks["orders"] == [], out_none
-    assert any(
-        '"fk_orders_customer"' in r and "--" in r and "customer" in r and "orders" in r
-        for r in rels
-    ), out_none
+    lines_none = out_none.splitlines()
+    stripped = [ln.strip() for ln in lines_none]
+    assert "customer {" in stripped
+    assert "orders {" in stripped
+    assert _column_names(out_none) == []
+    rel = [
+        ln for ln in lines_none
+        if "fk_orders_customer" in ln and "--" in ln
+    ]
+    assert len(rel) == 1
+    assert "customer" in rel[0]
+    assert "orders" in rel[0]

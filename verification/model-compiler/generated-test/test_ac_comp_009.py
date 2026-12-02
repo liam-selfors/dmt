@@ -1,6 +1,5 @@
 # hotdocs-criterion: sha256:36109866f73bec6ba6511fb1027bdc497ed02dade0f41c407b9929b8f9948eb5
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -33,20 +32,42 @@ def _dep(slug):
     path = path.resolve()
     existing = sys.modules.get(module_name)
     if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        f = getattr(existing, "__file__", None)
+        if f is not None and Path(f).resolve() == path:
             return existing
     return load_module(str(path), module_name)
 
 
+def _positions(data):
+    positions = {}
+    counter = [1]
+
+    def esc(seg):
+        return str(seg).replace("~", "~0").replace("/", "~1")
+
+    def walk(value, pointer):
+        positions[pointer] = counter[0]
+        counter[0] += 1
+        if isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, pointer + "/" + esc(k))
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                walk(v, pointer + "/" + str(i))
+
+    walk(data, "")
+    return positions
+
+
 def _project(tmp_path):
-    pc = _dep("project-config")
-    return pc.ProjectConfig(
+    project_config = _dep("project-config")
+    project = project_config.ProjectConfig(
         name="shop",
         version="0.1.0",
         project_dir=str(tmp_path.resolve()),
         profile="shop",
         model_paths=["models"],
+        fixture_paths=["fixtures"],
         target_path="target",
         packages_install_path="dmt_packages",
         vars={},
@@ -63,11 +84,7 @@ def _project(tmp_path):
         on_apply_start=[],
         on_apply_end=[],
     )
-
-
-def _target():
-    pc = _dep("project-config")
-    return pc.TargetConfig(
+    target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
@@ -76,51 +93,81 @@ def _target():
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
+    return project, target
 
 
-def _doc(tmp_path, data):
+def _doc(tmp_path, entities):
     loader = _dep("model-file-loader")
+    models = tmp_path / "models"
+    models.mkdir(exist_ok=True)
+    abs_path = str((models / "shop.yml").resolve())
     ref = loader.ModelFileRef(
         package="shop",
-        path=str((tmp_path / "models" / "shop.yml").resolve()),
+        path=abs_path,
         rel_path="models/shop.yml",
         model_path="models",
         rel_dir="",
     )
-    return loader.RawDocument(ref=ref, data=data, positions={"": 1})
+    data = {"version": 1, "entities": entities}
+    return loader.RawDocument(ref=ref, data=data, positions=_positions(data))
 
 
-def test_column_references_adds_single_column_fk(tmp_path):
-    data = {
-        "version": 1,
-        "entities": [
-            {
-                "name": "customer",
-                "columns": [{"name": "id", "type": "bigint"}],
-                "primary_key": ["id"],
-            },
-            {
-                "name": "orders",
-                "columns": [
-                    {"name": "order_id", "type": "bigint"},
-                    {
-                        "name": "customer_id",
-                        "type": "bigint",
-                        "references": 'ref("customer")',
-                    },
-                ],
-                "primary_key": ["order_id"],
-            },
-        ],
+def _customer():
+    return {
+        "name": "customer",
+        "columns": [{"name": "id", "type": "bigint"}],
+        "primary_key": ["id"],
     }
-    result = model_compiler.compile_documents(
-        [_doc(tmp_path, data)], _project(tmp_path), _target()
-    )
-    diags = field(result, "diagnostics")
-    assert field(result, "ok") is True, [str(d) for d in diags]
+
+
+def _orders():
+    return {
+        "name": "orders",
+        "columns": [
+            {"name": "id", "type": "bigint"},
+            {"name": "customer_id", "type": "bigint", "references": "ref('customer')"},
+        ],
+        "primary_key": ["id"],
+    }
+
+
+def _pair():
+    return {
+        "name": "pair",
+        "columns": [
+            {"name": "a", "type": "integer"},
+            {"name": "b", "type": "integer"},
+        ],
+        "primary_key": ["a", "b"],
+    }
+
+
+def _line_item():
+    return {
+        "name": "line_item",
+        "columns": [
+            {"name": "id", "type": "bigint"},
+            {"name": "x", "type": "integer", "references": "ref('pair')"},
+        ],
+        "primary_key": ["id"],
+    }
+
+
+def test_column_references_adds_single_column_foreign_key(tmp_path):
+    project, target = _project(tmp_path)
+    doc = _doc(tmp_path, [_customer(), _orders()])
+
+    result = model_compiler.compile_documents([doc], project, target)
+
+    diagnostics = field(result, "diagnostics")
+    errors = [d for d in diagnostics if field(d, "severity") == "error"]
+    assert errors == [], [str(d) for d in errors]
+    assert field(result, "ok") is True
     manifest = field(result, "manifest")
     assert manifest is not None
+
     nodes = field(manifest, "nodes")
+    assert "entity.shop.orders" in nodes
     orders = nodes["entity.shop.orders"]
     fks = field(orders, "foreign_keys")
     matching = [fk for fk in fks if field(fk, "name") == "fk_orders_customer"]
@@ -131,35 +178,19 @@ def test_column_references_adds_single_column_fk(tmp_path):
     assert list(field(fk, "referenced_columns")) == ["id"]
 
 
-def test_column_references_to_composite_pk_is_e219(tmp_path):
-    data = {
-        "version": 1,
-        "entities": [
-            {
-                "name": "pair",
-                "columns": [
-                    {"name": "a", "type": "integer"},
-                    {"name": "b", "type": "integer"},
-                ],
-                "primary_key": ["a", "b"],
-            },
-            {
-                "name": "line_item",
-                "columns": [
-                    {"name": "id", "type": "bigint"},
-                    {"name": "x", "type": "integer", "references": 'ref("pair")'},
-                ],
-                "primary_key": ["id"],
-            },
-        ],
-    }
-    result = model_compiler.compile_documents(
-        [_doc(tmp_path, data)], _project(tmp_path), _target()
-    )
-    diags = field(result, "diagnostics")
-    codes = [field(d, "code") for d in diags]
-    assert "E219" in codes, [str(d) for d in diags]
-    e219 = [d for d in diags if field(d, "code") == "E219"]
+def test_column_references_to_composite_primary_key_is_e219(tmp_path):
+    project, target = _project(tmp_path)
+    doc = _doc(tmp_path, [_customer(), _orders(), _pair(), _line_item()])
+
+    result = model_compiler.compile_documents([doc], project, target)
+
+    diagnostics = field(result, "diagnostics")
+    e219 = [d for d in diagnostics if field(d, "code") == "E219"]
+    assert e219, [str(d) for d in diagnostics]
     assert all(field(d, "severity") == "error" for d in e219)
+    assert any(field(d, "node") == "entity.shop.line_item" for d in e219), [
+        str(d) for d in e219
+    ]
+    assert not any(field(d, "node") == "entity.shop.orders" for d in e219)
     assert field(result, "ok") is False
     assert field(result, "manifest") is None

@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:02ca5cacb1951491bf7b921214c8af1e6dfc75286b3a21f8ec646812d73f37e5
+# hotdocs-criterion: sha256:d1790470bb093b34b62e7af269944add69a2b3d8299de98c85b21ad12fbe5e10
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -25,20 +24,19 @@ def _gen_dir():
     )
 
 
-def _dep(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _column(name, type_text, description=""):
+def _column(name, type_text, description, meta=None):
     return {
         "name": name,
         "type": type_text,
@@ -49,7 +47,7 @@ def _column(name, type_text, description=""):
         "classification": None,
         "tags": [],
         "accepted_values": None,
-        "meta": {},
+        "meta": meta or {},
         "renamed_from": None,
     }
 
@@ -82,99 +80,92 @@ def _node(unique_id, resource_type, package, name, database, schema, description
     }
 
 
+def _manifest_dict(project_name, nodes):
+    return {
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "test-invocation",
+        },
+        "project_name": project_name,
+        "target_name": "dev",
+        "adapter_type": "postgres",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {n["unique_id"]: n for n in nodes},
+    }
+
+
 def _sql_text(step):
     sql = field(step, "sql")
     if isinstance(sql, (list, tuple)):
-        return "\n".join(str(s) for s in sql)
+        return "\n".join(sql)
     return sql
 
 
-def _build():
-    mt = _dep("manifest-types")
-    dc = _dep("dialect-core")
-
-    catalog_col = _column("id", "integer", "")
-    catalog_col["meta"] = {"physical_type": "INTEGER"}
-    catalog_dict = {
-        "metadata": mt.new_metadata(),
-        "project_name": None,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "table.core.orders": _node(
-                "table.core.orders", "table", None, "orders", None, "core", "Old",
-                [catalog_col], [], None,
-            ),
-        },
-    }
-    manifest_dict = {
-        "metadata": mt.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "entity.shop.orders": _node(
-                "entity.shop.orders", "entity", "shop", "orders", None, "core", "New",
-                [_column("id", "integer", "Key")],
-                [{"privilege": "select", "to": ["analyst"]}],
-                "models/orders.yml",
-            ),
-            "entity.shop.wh_items": _node(
-                "entity.shop.wh_items", "entity", "shop", "wh_items", "wh", "core", "",
-                [_column("id", "integer", "")], [],
-                "models/wh_items.yml",
-            ),
-        },
-    }
-    manifest = mt.manifest_from_dict(manifest_dict)
-    catalog = mt.manifest_from_dict(catalog_dict)
-    dialect = dc.BaseDialect()
-    return migration_planner.plan(manifest, catalog, dialect, previous=None)
+def _is_orders(step):
+    return (
+        field(step, "relation_key") == "core.orders"
+        or field(step, "unique_id") == "entity.shop.orders"
+    )
 
 
-def test_ac_plan_012_create_schema_first_and_metadata_steps_for_existing_table():
-    p = _build()
+def test_ac_plan_012_phase_order_schema_create_and_metadata_only_for_existing():
+    manifest_types = _load_dep("manifest-types")
+    dialect_core = _load_dep("dialect-core")
+
+    catalog = manifest_types.manifest_from_dict(_manifest_dict(None, [
+        _node(
+            "table.core.orders", "table", None, "orders", None, "core", "Old",
+            [_column("id", "integer", "", {"physical_type": "INTEGER"})],
+            [], None,
+        ),
+    ]))
+    manifest = manifest_types.manifest_from_dict(_manifest_dict("shop", [
+        _node(
+            "entity.shop.orders", "entity", "shop", "orders", None, "core", "New",
+            [_column("id", "integer", "Key")],
+            [{"privilege": "select", "to": ["analyst"]}],
+            "models/orders.yml",
+        ),
+        _node(
+            "entity.shop.wh_items", "entity", "shop", "wh_items", "wh", "core", "",
+            [_column("id", "integer", "")],
+            [], "models/wh_items.yml",
+        ),
+    ]))
+
+    dialect = dialect_core.BaseDialect()
+    p = migration_planner.plan(manifest, catalog, dialect, previous=None)
     steps = list(field(p, "steps"))
     assert len(steps) >= 2
 
     first = steps[0]
     assert field(first, "phase") == "create_schema"
     assert field(first, "kind") == "create_schema"
-    assert _sql_text(first) == "CREATE SCHEMA IF NOT EXISTS wh.core"
+    assert _sql_text(first).strip() == "CREATE SCHEMA IF NOT EXISTS wh.core"
 
     second = steps[1]
     assert field(second, "phase") == "create_table"
     assert field(second, "kind") == "create_table"
     assert field(second, "unique_id") == "entity.shop.wh_items"
-    assert _sql_text(second).startswith("CREATE TABLE wh.core.wh_items (")
-
-    # Only one create_schema step (one distinct schema/database being created).
-    assert [field(s, "phase") for s in steps].count("create_schema") == 1
+    assert "CREATE TABLE wh.core.wh_items" in _sql_text(second)
 
     metadata_orders = [
-        s for s in steps
-        if field(s, "phase") == "metadata"
-        and field(s, "unique_id") == "entity.shop.orders"
+        s for s in steps if field(s, "phase") == "metadata" and _is_orders(s)
     ]
-    assert [_sql_text(s) for s in metadata_orders] == [
+    assert len(metadata_orders) == 3
+    assert [_sql_text(s).strip() for s in metadata_orders] == [
         "COMMENT ON TABLE core.orders IS 'New'",
         "COMMENT ON COLUMN core.orders.id IS 'Key'",
         "GRANT SELECT ON TABLE core.orders TO analyst",
     ]
 
-    all_metadata = [s for s in steps if field(s, "phase") == "metadata"]
-    assert len(all_metadata) == 3
-
     for s in steps:
         sql = _sql_text(s)
-        uid = field(s, "unique_id")
-        rel = field(s, "relation_key")
-        is_orders = uid in ("entity.shop.orders", "table.core.orders") or rel == "core.orders"
-        if is_orders:
-            assert field(s, "phase") not in ("create_table", "rebuild", "drop"), s
-            assert field(s, "kind") not in ("create_table", "drop_table", "rebuild_table", "rebuild"), s
         assert "DROP TABLE core.orders" not in sql
         assert "CREATE TABLE core.orders" not in sql
-        assert "core.orders__dmt_new" not in sql
+        assert "orders__dmt_new" not in sql
+        if _is_orders(s):
+            assert field(s, "kind") not in ("drop_table", "rebuild_table", "create_table")
+            assert field(s, "phase") not in ("rebuild", "create_table", "drop")

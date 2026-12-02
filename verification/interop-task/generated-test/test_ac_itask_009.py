@@ -1,12 +1,12 @@
-# hotdocs-criterion: sha256:dd05444adb5972f60506614d7dc030980499728fa79fd1a8bca6c0a477d5c775
+# hotdocs-criterion: sha256:055350af19138ced629a35d46e97f45b6e9e6596a32d86720419039b20a7fa91
 import os
 
 import interop_task
 
 
-DMT_PROJECT = "name: shop\nconfig-version: 1\n"
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
 
-PROFILES = (
+PROFILES_YML = (
     "shop:\n"
     "  target: dev\n"
     "  outputs:\n"
@@ -16,7 +16,7 @@ PROFILES = (
     "      schema: main\n"
 )
 
-ORDERS = (
+ORDERS_YML = (
     "version: 1\n"
     "entities:\n"
     "  - name: orders\n"
@@ -33,21 +33,24 @@ ORDERS = (
 
 
 def _make_project(root):
-    project = root / "proj"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(DMT_PROJECT)
-    (project / "profiles.yml").write_text(PROFILES)
-    (project / "models" / "orders.yml").write_text(ORDERS)
+    project = root / "shop"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text(PROJECT_YML)
+    (project / "profiles.yml").write_text(PROFILES_YML)
+    models = project / "models"
+    models.mkdir()
+    (models / "orders.yml").write_text(ORDERS_YML)
     return project
 
 
-def test_ac_itask_009_unresolved_ref_fails_without_writing(tmp_path, monkeypatch, capsys):
+def test_dbt_export_fails_on_unresolved_ref_and_writes_nothing(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+
     project = _make_project(tmp_path)
-    cwd = tmp_path / "cwd"
-    cwd.mkdir()
-    monkeypatch.chdir(cwd)
 
     rc = interop_task.main(
         ["dbt", "export", "--project-dir", str(project), "--out", "dbt"]
@@ -56,5 +59,7 @@ def test_ac_itask_009_unresolved_ref_fails_without_writing(tmp_path, monkeypatch
 
     assert rc == 1
     assert "missing_entity" in captured.err
+    # No dbt directory anywhere "--out dbt" could resolve to.
+    assert not os.path.exists(os.path.join(str(work), "dbt"))
     assert not os.path.exists(os.path.join(str(project), "dbt"))
-    assert not os.path.exists(os.path.join(str(cwd), "dbt"))
+    assert not os.path.exists(os.path.join(str(tmp_path), "dbt"))

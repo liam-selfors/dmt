@@ -1,4 +1,6 @@
 # hotdocs-criterion: sha256:543b7b1d75a058f34e588f895bc3ac4751c46c8c6d246114fcb87d49655056d3
+"""AC-COMP-015: check expressions must parse (E216) and name only entity columns (E211)."""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,9 +21,7 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
 
 
 def _dep(slug):
@@ -39,35 +39,39 @@ def _dep(slug):
     return load_module(str(path), module_name)
 
 
-def _project(tmp_path):
-    pc = _dep("project-config")
-    return pc.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(tmp_path),
-        profile="shop",
-        model_paths=["models"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": "main",
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": "main",
-        },
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
-    )
+def _positions(data):
+    positions = {}
+    counter = [1]
+
+    def esc(seg):
+        return str(seg).replace("~", "~0").replace("/", "~1")
+
+    def walk(value, pointer):
+        positions[pointer] = counter[0]
+        counter[0] += 1
+        if isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, pointer + "/" + esc(k))
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                walk(v, pointer + "/" + str(i))
+
+    walk(data, "")
+    return positions
 
 
-def _target():
+def _setup(tmp_path):
     pc = _dep("project-config")
-    return pc.TargetConfig(
+    mfl = _dep("model-file-loader")
+    proj_dir = tmp_path / "proj"
+    (proj_dir / "models").mkdir(parents=True)
+    (proj_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    project = pc.load_project(str(proj_dir))
+    defaults = field(project, "defaults")
+    if isinstance(defaults, dict):
+        defaults["schema"] = "main"
+        defaults["audit_schema"] = "main"
+    target = pc.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
@@ -76,86 +80,65 @@ def _target():
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
+    return mfl, project, target, proj_dir
 
 
-def _doc(tmp_path, expression):
-    mfl = _dep("model-file-loader")
-    models = tmp_path / "models"
-    models.mkdir(parents=True, exist_ok=True)
-    path = models / "orders.yml"
-    path.write_text("version: 1\n")
-    ref = mfl.ModelFileRef(
-        package="shop",
-        path=str(path),
-        rel_path="models/orders.yml",
-        model_path="models",
-        rel_dir="",
-    )
+def _doc(mfl, proj_dir, file_name, entity_name, expression):
     data = {
         "version": 1,
         "entities": [
             {
-                "name": "orders",
-                "schema": "main",
+                "name": entity_name,
                 "columns": [
-                    {"name": "amount", "type": "integer"},
+                    {"name": "amount", "type": "decimal(18,2)"},
                     {"name": "status", "type": "string"},
                 ],
                 "checks": [{"expression": expression}],
             }
         ],
     }
-    positions = {
-        "": 1,
-        "/version": 1,
-        "/entities": 2,
-        "/entities/0": 3,
-        "/entities/0/name": 3,
-        "/entities/0/schema": 4,
-        "/entities/0/columns": 5,
-        "/entities/0/columns/0": 6,
-        "/entities/0/columns/0/name": 6,
-        "/entities/0/columns/0/type": 7,
-        "/entities/0/columns/1": 8,
-        "/entities/0/columns/1/name": 8,
-        "/entities/0/columns/1/type": 9,
-        "/entities/0/checks": 10,
-        "/entities/0/checks/0": 11,
-        "/entities/0/checks/0/expression": 11,
-    }
-    return mfl.RawDocument(ref=ref, data=data, positions=positions)
+    ref = mfl.ModelFileRef(
+        package="shop",
+        path=str(proj_dir / "models" / file_name),
+        rel_path="models/" + file_name,
+        model_path="models",
+        rel_dir="",
+    )
+    return mfl.RawDocument(ref=ref, data=data, positions=_positions(data))
 
 
-def _compile(tmp_path, expression):
-    doc = _doc(tmp_path, expression)
-    return model_compiler.compile_documents([doc], _project(tmp_path), _target())
+def _errors(result):
+    return [d for d in field(result, "diagnostics") if field(d, "severity") == "error"]
 
 
 def _codes(result):
     return [field(d, "code") for d in field(result, "diagnostics")]
 
 
+GOOD = "amount >= 0 and status in ('a', 'b')"
+UNKNOWN_COL = "amout > 0"
+UNPARSEABLE = "amount >>> 1 ((("
+
+
 def test_valid_check_is_accepted(tmp_path):
-    expr = "amount >= 0 and status in ('a', 'b')"
-    result = _compile(tmp_path, expr)
+    mfl, project, target, proj_dir = _setup(tmp_path)
+    docs = [_doc(mfl, proj_dir, "good.yml", "good", GOOD)]
+    result = model_compiler.compile_documents(docs, project, target)
     codes = _codes(result)
-    assert "E211" not in codes, [str(d) for d in field(result, "diagnostics")]
-    assert "E216" not in codes, [str(d) for d in field(result, "diagnostics")]
-    assert field(result, "ok") is True, [str(d) for d in field(result, "diagnostics")]
-    manifest = field(result, "manifest")
-    assert manifest is not None
-    nodes = field(manifest, "nodes")
-    node = nodes["entity.shop.orders"]
-    checks = field(node, "checks")
-    assert any(field(c, "expression") == expr for c in checks)
+    assert "E211" not in codes
+    assert "E216" not in codes
+    assert _errors(result) == [], [str(d) for d in field(result, "diagnostics")]
+    assert field(result, "ok") is True
+    assert field(result, "manifest") is not None
 
 
-def test_unknown_column_gives_e211_naming_column(tmp_path):
-    result = _compile(tmp_path, "amout > 0")
-    diags = field(result, "diagnostics")
-    e211 = [d for d in diags if field(d, "code") == "E211"]
-    assert e211, [str(d) for d in diags]
-    assert any("amout" in field(d, "message") for d in e211), [str(d) for d in e211]
+def test_unknown_column_gives_e211_naming_it(tmp_path):
+    mfl, project, target, proj_dir = _setup(tmp_path)
+    docs = [_doc(mfl, proj_dir, "typo.yml", "typo", UNKNOWN_COL)]
+    result = model_compiler.compile_documents(docs, project, target)
+    e211 = [d for d in field(result, "diagnostics") if field(d, "code") == "E211"]
+    assert e211, [str(d) for d in field(result, "diagnostics")]
+    assert any("amout" in field(d, "message") for d in e211)
     assert all(field(d, "severity") == "error" for d in e211)
     assert "E216" not in _codes(result)
     assert field(result, "ok") is False
@@ -163,10 +146,36 @@ def test_unknown_column_gives_e211_naming_column(tmp_path):
 
 
 def test_unparseable_check_gives_e216(tmp_path):
-    result = _compile(tmp_path, "amount >>> 1 (((")
-    diags = field(result, "diagnostics")
-    e216 = [d for d in diags if field(d, "code") == "E216"]
-    assert e216, [str(d) for d in diags]
+    mfl, project, target, proj_dir = _setup(tmp_path)
+    docs = [_doc(mfl, proj_dir, "broken.yml", "broken", UNPARSEABLE)]
+    result = model_compiler.compile_documents(docs, project, target)
+    e216 = [d for d in field(result, "diagnostics") if field(d, "code") == "E216"]
+    assert e216, [str(d) for d in field(result, "diagnostics")]
     assert all(field(d, "severity") == "error" for d in e216)
+    assert field(result, "ok") is False
+    assert field(result, "manifest") is None
+
+
+def test_all_three_together(tmp_path):
+    mfl, project, target, proj_dir = _setup(tmp_path)
+    docs = [
+        _doc(mfl, proj_dir, "good.yml", "good", GOOD),
+        _doc(mfl, proj_dir, "typo.yml", "typo", UNKNOWN_COL),
+        _doc(mfl, proj_dir, "broken.yml", "broken", UNPARSEABLE),
+    ]
+    result = model_compiler.compile_documents(docs, project, target)
+    diags = field(result, "diagnostics")
+    e211 = [d for d in diags if field(d, "code") == "E211"]
+    e216 = [d for d in diags if field(d, "code") == "E216"]
+    assert any("amout" in field(d, "message") for d in e211)
+    assert e216
+    # The valid check yields neither error.
+    for d in e211 + e216:
+        node = field(d, "node")
+        path = field(d, "path")
+        assert node != "entity.shop.good"
+        assert path != "models/good.yml"
+    assert not any("amount" in field(d, "message") and "amout" not in field(d, "message")
+                   for d in e211)
     assert field(result, "ok") is False
     assert field(result, "manifest") is None

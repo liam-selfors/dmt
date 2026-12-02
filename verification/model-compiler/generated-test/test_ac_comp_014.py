@@ -7,10 +7,6 @@ from pathlib import Path
 import model_compiler
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
@@ -19,13 +15,15 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _gen_dir():
-    return next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
 
 
-def load_dep(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -38,30 +36,42 @@ def load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _project_and_target(tmp_path):
-    project_config = load_dep("project-config")
-    project = project_config.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(tmp_path),
-        profile="shop",
-        model_paths=["models"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": "main",
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": "main",
-        },
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
-    )
+ENTITY_HEAD = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: Id\n"
+    "        type: bigint\n"
+    "      - name: name\n"
+    "        type: string\n"
+    "    primary_key: [id]\n"
+    "    unique_keys:\n"
+    "      - columns: [NAME]\n"
+)
+
+BAD_INDEX = (
+    "    indexes:\n"
+    "      - columns: [nme]\n"
+)
+
+
+def _compile(project_dir, model_text):
+    project_config = _dep("project-config")
+    model_file_loader = _dep("model-file-loader")
+
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    models = project_dir / "models"
+    models.mkdir(exist_ok=True)
+    (models / "customer.yml").write_text(model_text)
+
+    project = project_config.load_project(str(project_dir))
+    defaults = dict(field(project, "defaults"))
+    defaults["schema"] = "main"
+    defaults["audit_schema"] = "main"
+    project.defaults = defaults
+
     target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
@@ -71,83 +81,45 @@ def _project_and_target(tmp_path):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
-    return project, target
+    docs = model_file_loader.load_all(project, target=target)
+    assert len(docs) == 1
+    return model_compiler.compile_documents(docs, project, target)
 
 
-def _doc(tmp_path, entity):
-    loader = load_dep("model-file-loader")
-    models_dir = tmp_path / "models"
-    models_dir.mkdir(parents=True, exist_ok=True)
-    file_path = models_dir / "things.yml"
-    file_path.write_text("version: 1\n")
-    ref = loader.ModelFileRef(
-        package="shop",
-        path=str(file_path),
-        rel_path="models/things.yml",
-        model_path="models",
-        rel_dir="",
-    )
-    data = {"version": 1, "entities": [entity]}
-    positions = {
-        "": 1,
-        "/version": 1,
-        "/entities": 3,
-        "/entities/0": 3,
-        "/entities/0/name": 3,
-    }
-    return loader.RawDocument(ref=ref, data=data, positions=positions)
+def _node(manifest, uid):
+    nodes = field(manifest, "nodes")
+    return nodes[uid]
 
 
-def _entity(with_bad_index):
-    entity = {
-        "name": "things",
-        "columns": [
-            {"name": "Id", "type": "integer"},
-            {"name": "name", "type": "string"},
-        ],
-        "primary_key": ["id"],
-        "unique_keys": [{"columns": ["NAME"]}],
-    }
-    if with_bad_index:
-        entity["indexes"] = [{"columns": ["nme"]}]
-    return entity
-
-
-def test_key_columns_stored_with_declared_spelling(tmp_path):
-    project, target = _project_and_target(tmp_path)
-    doc = _doc(tmp_path, _entity(with_bad_index=False))
-    result = model_compiler.compile_documents([doc], project, target)
-
-    diags = field(result, "diagnostics")
-    assert [field(d, "code") for d in diags if field(d, "code") == "E211"] == []
-    assert field(result, "ok") is True
+def test_ac_comp_014_key_columns_stored_with_declared_spelling(tmp_path):
+    result = _compile(tmp_path / "good", ENTITY_HEAD)
+    diags = list(field(result, "diagnostics"))
+    assert not [d for d in diags if field(d, "severity") == "error"], [str(d) for d in diags]
+    assert result.ok is True
     manifest = field(result, "manifest")
     assert manifest is not None
 
-    nodes = field(manifest, "nodes")
-    node = nodes["entity.shop.things"]
+    node = _node(manifest, "entity.shop.customer")
     pk = field(node, "primary_key")
     assert pk is not None
     assert list(field(pk, "columns")) == ["Id"]
 
-    uks = field(node, "unique_keys")
+    uks = list(field(node, "unique_keys"))
     assert len(uks) == 1
     assert list(field(uks[0], "columns")) == ["name"]
 
 
-def test_index_on_missing_column_gives_e211_naming_column(tmp_path):
-    project, target = _project_and_target(tmp_path)
-    doc = _doc(tmp_path, _entity(with_bad_index=True))
-    result = model_compiler.compile_documents([doc], project, target)
-
-    assert field(result, "ok") is False
+def test_ac_comp_014_index_on_unknown_column_gives_e211(tmp_path):
+    result = _compile(tmp_path / "bad", ENTITY_HEAD + BAD_INDEX)
+    assert result.ok is False
     assert field(result, "manifest") is None
 
-    diags = field(result, "diagnostics")
+    diags = list(field(result, "diagnostics"))
     e211 = [d for d in diags if field(d, "code") == "E211"]
-    assert len(e211) >= 1
-    assert all(field(d, "severity") == "error" for d in e211)
-    assert any("nme" in field(d, "message") for d in e211)
-    # Only the index's missing column triggers E211; Id/name match case-insensitively.
+    assert e211, [str(d) for d in diags]
+    assert any(field(d, "severity") == "error" for d in e211)
+    assert any("nme" in field(d, "message") for d in e211), [str(d) for d in e211]
+    # The correctly-matched keys must not raise E211 for Id/name.
     for d in e211:
-        assert "nme" in field(d, "message")
+        msg = field(d, "message")
+        assert "NAME" not in msg.replace("nme", "")

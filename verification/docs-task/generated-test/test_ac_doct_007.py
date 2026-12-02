@@ -1,84 +1,78 @@
-# hotdocs-criterion: sha256:42fa796e720573032e484ded129380371ba21bf0fc42f9b2382b60131096bcc0
+# hotdocs-criterion: sha256:6682192a4cfd8dc6f01aca90d73ba50106f9b95ca426a848214e3db7c6c2a76e
 import sys
-from pathlib import Path
 
 import docs_task
 
 
-def _write(path, text):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+MODEL_YML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "      - name: email\n"
+    "        type: string\n"
+    "    primary_key: [customer_id]\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: order_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "    primary_key: [order_id]\n"
+    "    foreign_keys:\n"
+    "      - name: fk_orders_customer\n"
+    "        columns: [customer_id]\n"
+    "        references: \"ref('customer')\"\n"
+)
 
 
-def _make_project(project_dir):
-    project_dir = Path(project_dir)
-    project_dir.mkdir(parents=True, exist_ok=True)
-    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    db_path = str(project_dir / "dev.duckdb")
-    _write(
-        project_dir / "profiles.yml",
+def _make_project(tmp_path):
+    project = tmp_path / "shop"
+    (project / "models").mkdir(parents=True)
+    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (project / "models" / "shop.yml").write_text(MODEL_YML)
+    db_path = str(tmp_path / "dev.duckdb")
+    profiles = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
         "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
+        "      schema: main\n"
     )
-    _write(
-        project_dir / "models" / "shop.yml",
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "      - name: email\n"
-        "        type: string\n"
-        "    primary_key: [customer_id]\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "    primary_key: [order_id]\n"
-        "    foreign_keys:\n"
-        "      - name: fk_orders_customer\n"
-        "        columns: [customer_id]\n"
-        "        references: " + repr("ref('customer')") + "\n",
+    (project / "profiles.yml").write_text(profiles)
+    return project
+
+
+def _make_fake_repo(tmp_path):
+    repo_root = tmp_path / "fake_repo"
+    pkg = repo_root / "gen" / "erd-exporters" / "erd_exporters"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("from .impl import export\n")
+    (pkg / "impl.py").write_text(
+        "def export(graph, fmt, **kw):\n"
+        "    return 'PKG ' + str(len(graph['nodes'])) + '\\n'\n"
     )
-    return project_dir
+    return repo_root
 
 
-def _write_fake_package(repo_root):
-    pkg = Path(repo_root) / "gen" / "erd-exporters" / "erd_exporters"
-    _write(pkg / "__init__.py", "from .impl import export\n")
-    impl_src = "\n".join([
-        "def export(graph, fmt, **kw):",
-        "    return " + repr("PKG ") + " + str(len(graph[" + repr("nodes") + "])) + " + repr("\n"),
-        "",
-    ])
-    _write(pkg / "impl.py", impl_src)
+def test_erd_export_uses_shared_loaded_module_then_repo_root_package(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    project = _make_project(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    argv = ["erd", "export", "--project-dir", str(project), "--format", "mermaid"]
 
-
-def test_ac_doct_007_erd_exporters_shared_and_package_loaded(tmp_path, capsys, monkeypatch):
-    project_dir = _make_project(tmp_path / "shop")
-    argv = [
-        "erd", "export",
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(project_dir),
-        "--format", "mermaid",
-    ]
-
-    # Already run once.
-    rc0 = docs_task.main(list(argv))
+    # Initial run, loading erd_exporters for real.
+    rc = docs_task.main(list(argv))
     capsys.readouterr()
-    assert rc0 == 0
+    assert rc == 0
 
     assert "erd_exporters" in sys.modules
     loaded = sys.modules["erd_exporters"]
@@ -88,24 +82,16 @@ def test_ac_doct_007_erd_exporters_shared_and_package_loaded(tmp_path, capsys, m
 
     monkeypatch.setattr(loaded, "export", patched_export)
 
-    rc1 = docs_task.main(list(argv))
+    rc = docs_task.main(list(argv))
     out1 = capsys.readouterr().out
-    assert rc1 == 0
-    assert "PATCHED" in [line.strip() for line in out1.splitlines()], out1
+    assert rc == 0
+    assert "PATCHED" in out1
 
-    # Second scenario: erd_exporters removed from sys.modules, package-shaped fake under repo_root.
-    repo_root = tmp_path / "repo"
-    _write_fake_package(repo_root)
-
-    before_sub = {k for k in sys.modules if k.startswith("erd_exporters.")}
+    # Remove the loaded module and point repo_root at a package-shaped copy.
     monkeypatch.delitem(sys.modules, "erd_exporters")
-    try:
-        rc2 = docs_task.main(list(argv), repo_root=str(repo_root))
-        out2 = capsys.readouterr().out
-    finally:
-        for k in [k for k in sys.modules if k.startswith("erd_exporters.")]:
-            if k not in before_sub:
-                del sys.modules[k]
+    repo_root = _make_fake_repo(tmp_path)
 
-    assert rc2 == 0
-    assert "PKG 2" in [line.strip() for line in out2.splitlines()], out2
+    rc = docs_task.main(list(argv), repo_root=str(repo_root))
+    out2 = capsys.readouterr().out
+    assert rc == 0
+    assert "PKG 2" in out2

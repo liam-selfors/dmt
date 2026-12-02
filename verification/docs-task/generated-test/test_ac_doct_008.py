@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:b6f0329c7283d8158f8af4749bc9e7e27d76758fda843cc3814435737da52657
+# hotdocs-criterion: sha256:57f53b8ac1fe30e52065e8d23ea98c6bf4990a2c7d122d0f5125ac488f23eb59
 import json
-from pathlib import Path
+import os
 
 import docs_task
 
@@ -9,62 +9,54 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
+
+MODEL_YML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "      - name: email\n"
+    "        type: string\n"
+    "    primary_key: [customer_id]\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: order_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "    primary_key: [order_id]\n"
+    "    foreign_keys:\n"
+    "      - name: fk_orders_customer\n"
+    "        columns: [customer_id]\n"
+    "        references: \"ref('customer')\"\n"
+)
 
 
-def _build_project(tmp_path):
-    project = tmp_path / "shop"
-    project.mkdir()
-    _write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    db_path = str(project / "dev.duckdb")
-    _write(
-        project / "profiles.yml",
+def _profiles_yml(db_path):
+    return (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
         "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n",
+        "      schema: main\n"
+        "      threads: 1\n"
     )
-    _write(
-        project / "models" / "shop.yml",
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "      - name: email\n"
-        "        type: string\n"
-        "    primary_key: [customer_id]\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "    primary_key: [order_id]\n"
-        "    foreign_keys:\n"
-        "      - name: fk_orders_customer\n"
-        "        columns: [customer_id]\n"
-        "        references: \"ref('customer')\"\n",
-    )
-    return project
 
 
-def _build_dbt_manifest(tmp_path):
+def _dbt_manifest():
     source_id = "source.jaffle.raw.customer"
     model_id = "model.jaffle.stg_customer"
-    manifest = {
+    return {
         "metadata": {
             "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
-            "dbt_version": "1.8.0",
             "project_name": "jaffle",
         },
         "nodes": {
@@ -92,35 +84,43 @@ def _build_dbt_manifest(tmp_path):
                 "source_name": "raw",
             }
         },
-        "parent_map": {model_id: [source_id], source_id: []},
-        "child_map": {source_id: [model_id], model_id: []},
     }
-    path = tmp_path / "dbt" / "manifest.json"
-    _write(path, json.dumps(manifest, indent=2))
-    return path
 
 
 def test_ac_doct_008_dbt_links_in_graph(tmp_path, monkeypatch):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    project = _build_project(tmp_path)
-    dbt_manifest = _build_dbt_manifest(tmp_path)
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text(PROJECT_YML)
+    (project / "profiles.yml").write_text(_profiles_yml(str(project / "dev.duckdb")))
+    models = project / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(MODEL_YML)
 
-    rc = docs_task.main(
-        ["docs", "generate", "--project-dir", str(project), "--dbt-manifest", str(dbt_manifest)]
-    )
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(_dbt_manifest()))
+
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.chdir(project)
+
+    rc = docs_task.main([
+        "docs", "generate",
+        "--project-dir", str(project),
+        "--profiles-dir", str(project),
+        "--dbt-manifest", str(manifest_path),
+    ])
     assert rc == 0
 
     graph_path = project / "target" / "docs" / "graph.json"
     assert graph_path.is_file()
-    data = json.loads(graph_path.read_text(encoding="utf-8"))
-    graph = field(data, "graph")
-    nodes = {field(n, "id"): n for n in field(graph, "nodes")}
+    data = json.loads(graph_path.read_text())
+    graph = data["graph"]
+    nodes = {n["id"]: n for n in graph["nodes"]}
 
     assert "entity.shop.customer" in nodes
     assert "entity.shop.orders" in nodes
-    assert field(nodes["entity.shop.customer"], "dbt") == {
+    assert nodes["entity.shop.customer"]["dbt"] == {
         "sources": ["source.jaffle.raw.customer"],
         "models": ["model.jaffle.stg_customer"],
     }
-    assert field(nodes["entity.shop.orders"], "dbt") == {"sources": [], "models": []}
+    assert nodes["entity.shop.orders"]["dbt"] == {"sources": [], "models": []}

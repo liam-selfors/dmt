@@ -1,10 +1,18 @@
 # hotdocs-criterion: sha256:e730b07eb31d6aedb7049fc6273856d13ae75b46f0234a2b08535adc3a0820d8
+"""AC-COMP-011: referenced_columns defaulting and validation (R-COMP-011).
+
+Given customer with primary key [id] and unique key [email], and foreign keys
+to it with referenced_columns unset, [email], [name], and columns [a, b] with
+referenced_columns [id]
+When compile_documents runs
+Then the first resolves to [id], the second is accepted, the third gives E208,
+the fourth gives E209
+"""
+
 import importlib.util
 import os
 import sys
 from pathlib import Path
-
-import pytest
 
 import model_compiler
 
@@ -22,7 +30,9 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+    )
 
 
 def _dep(slug):
@@ -32,123 +42,123 @@ def _dep(slug):
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and os.path.realpath(f) == os.path.realpath(str(path)):
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _project(tmp_path):
-    pc = _dep("project-config")
-    return pc.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(tmp_path),
-        profile="shop",
-        model_paths=["models"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={"schema": "main", "enforcement": "auto",
-                  "strict_constraints": False, "audit_schema": "main"},
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
+def _model_yaml(fk_lines):
+    return (
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: integer\n"
+        "      - name: email\n"
+        "        type: string\n"
+        "      - name: name\n"
+        "        type: string\n"
+        "    primary_key: [id]\n"
+        "    unique_keys:\n"
+        "      - columns: [email]\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: integer\n"
+        "      - name: cust_id\n"
+        "        type: integer\n"
+        "      - name: cust_email\n"
+        "        type: string\n"
+        "      - name: cust_name\n"
+        "        type: string\n"
+        "      - name: a\n"
+        "        type: integer\n"
+        "      - name: b\n"
+        "        type: integer\n"
+        "    primary_key: [id]\n"
+        "    foreign_keys:\n" + fk_lines
     )
 
 
-def _target():
-    pc = _dep("project-config")
-    return pc.TargetConfig(
+def _compile(tmp_path, fk_lines):
+    project_config = _dep("project-config")
+    model_file_loader = _dep("model-file-loader")
+
+    project_dir = tmp_path / "proj"
+    (project_dir / "models").mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    (project_dir / "models" / "shop.yml").write_text(
+        _model_yaml(fk_lines), encoding="utf-8"
+    )
+
+    project = project_config.load_project(str(project_dir))
+    target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
         schema="main",
         database=None,
         threads=4,
-        credentials={"path": "dev.duckdb"},
+        credentials={"path": os.path.join(str(tmp_path), "dev.duckdb")},
     )
+    defaults = field(project, "defaults")
+    if defaults.get("schema") is None:
+        defaults["schema"] = "main"
+    if defaults.get("audit_schema") is None:
+        defaults["audit_schema"] = "main"
 
-
-def _doc(tmp_path, fk):
-    mfl = _dep("model-file-loader")
-    models = tmp_path / "models"
-    models.mkdir(parents=True, exist_ok=True)
-    path = models / "shop.yml"
-    ref = mfl.ModelFileRef(
-        package="shop",
-        path=str(path),
-        rel_path="models/shop.yml",
-        model_path="models",
-        rel_dir="",
-    )
-    data = {
-        "version": 1,
-        "entities": [
-            {
-                "name": "customer",
-                "columns": [
-                    {"name": "id", "type": "bigint"},
-                    {"name": "email", "type": "string"},
-                    {"name": "name", "type": "string"},
-                ],
-                "primary_key": ["id"],
-                "unique_keys": [{"columns": ["email"]}],
-            },
-            {
-                "name": "orders",
-                "columns": [
-                    {"name": "id", "type": "bigint"},
-                    {"name": "customer_id", "type": "bigint"},
-                    {"name": "customer_email", "type": "string"},
-                    {"name": "customer_name", "type": "string"},
-                    {"name": "a", "type": "bigint"},
-                    {"name": "b", "type": "bigint"},
-                ],
-                "primary_key": ["id"],
-                "foreign_keys": [fk],
-            },
-        ],
-    }
-    return mfl.RawDocument(ref=ref, data=data, positions={"": 1})
-
-
-def _compile(tmp_path, fk):
-    return model_compiler.compile_documents(
-        [_doc(tmp_path, fk)], _project(tmp_path), _target()
-    )
+    docs = model_file_loader.load_all(project, target=target)
+    return model_compiler.compile_documents(docs, project, target)
 
 
 def _codes(result):
-    return [field(d, "code") for d in field(result, "diagnostics")
-            if field(d, "severity") == "error"]
+    return [field(d, "code") for d in field(result, "diagnostics")]
+
+
+def _errors(result):
+    return [
+        field(d, "code")
+        for d in field(result, "diagnostics")
+        if field(d, "severity") == "error"
+    ]
 
 
 def test_unset_referenced_columns_defaults_to_primary_key(tmp_path):
-    result = _compile(tmp_path, {"columns": ["customer_id"],
-                                 "references": "ref('customer')"})
-    assert result.ok, [str(d) for d in field(result, "diagnostics")]
+    fk = (
+        "      - columns: [cust_id]\n"
+        "        references: ref('customer')\n"
+    )
+    result = _compile(tmp_path, fk)
+    assert _errors(result) == [], [str(d) for d in field(result, "diagnostics")]
+    assert field(result, "ok") is True
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
     orders = nodes["entity.shop.orders"]
     fks = field(orders, "foreign_keys")
     assert len(fks) == 1
-    assert list(field(fks[0], "referenced_columns")) == ["id"]
-    assert field(fks[0], "ref_unique_id") == "entity.shop.customer"
+    fk_obj = fks[0]
+    assert field(fk_obj, "ref_unique_id") == "entity.shop.customer"
+    assert [c.lower() for c in field(fk_obj, "referenced_columns")] == ["id"]
 
 
 def test_referenced_columns_matching_unique_key_is_accepted(tmp_path):
-    result = _compile(tmp_path, {"columns": ["customer_email"],
-                                 "references": "ref('customer')",
-                                 "referenced_columns": ["email"]})
-    assert result.ok, [str(d) for d in field(result, "diagnostics")]
+    fk = (
+        "      - columns: [cust_email]\n"
+        "        references: ref('customer')\n"
+        "        referenced_columns: [email]\n"
+    )
+    result = _compile(tmp_path, fk)
     assert "E208" not in _codes(result)
     assert "E209" not in _codes(result)
+    assert _errors(result) == [], [str(d) for d in field(result, "diagnostics")]
+    assert field(result, "ok") is True
     manifest = field(result, "manifest")
+    assert manifest is not None
     orders = field(manifest, "nodes")["entity.shop.orders"]
     fks = field(orders, "foreign_keys")
     assert len(fks) == 1
@@ -156,18 +166,28 @@ def test_referenced_columns_matching_unique_key_is_accepted(tmp_path):
 
 
 def test_referenced_columns_not_a_key_gives_e208(tmp_path):
-    result = _compile(tmp_path, {"columns": ["customer_name"],
-                                 "references": "ref('customer')",
-                                 "referenced_columns": ["name"]})
-    assert not result.ok
+    fk = (
+        "      - columns: [cust_name]\n"
+        "        references: ref('customer')\n"
+        "        referenced_columns: [name]\n"
+    )
+    result = _compile(tmp_path, fk)
+    assert "E208" in _errors(result), [
+        str(d) for d in field(result, "diagnostics")
+    ]
+    assert field(result, "ok") is False
     assert field(result, "manifest") is None
-    assert "E208" in _codes(result)
 
 
 def test_column_count_mismatch_gives_e209(tmp_path):
-    result = _compile(tmp_path, {"columns": ["a", "b"],
-                                 "references": "ref('customer')",
-                                 "referenced_columns": ["id"]})
-    assert not result.ok
+    fk = (
+        "      - columns: [a, b]\n"
+        "        references: ref('customer')\n"
+        "        referenced_columns: [id]\n"
+    )
+    result = _compile(tmp_path, fk)
+    assert "E209" in _errors(result), [
+        str(d) for d in field(result, "diagnostics")
+    ]
+    assert field(result, "ok") is False
     assert field(result, "manifest") is None
-    assert "E209" in _codes(result)

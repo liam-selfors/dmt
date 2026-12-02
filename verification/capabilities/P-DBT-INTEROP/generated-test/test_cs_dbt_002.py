@@ -1,15 +1,23 @@
-# hotdocs-criterion: sha256:8648d165d13a599aaa339aa9fb897aed40d214a250378355fa2e8d121f0724ec
-"""CS-DBT-002: a profiles.yml found only in ~/.dbt/ supplies the target "dmt debug" reports.
+# hotdocs-criterion: sha256:e018fc6f13ddd5746b448e01826380b90e3ba0646de4d0ddf3226a9b2fc573ca
+"""CS-DBT-002: a profiles.yml found only in ~/.dbt/ supplies dmt's target.
 
 Given a profiles.yml only in ~/.dbt/ holding the project's profile
 When "dmt debug" runs
 Then it reports that profile's target as the selected target
 """
 
+import json
 import os
-import re
 
+import dbt_exporter  # noqa: F401
+import dbt_importer  # noqa: F401
 import deploy_task
+import docs_task  # noqa: F401
+import interop_task  # noqa: F401
+import project_config  # noqa: F401
+
+
+TARGET_NAME = "dbt_home_target"
 
 
 def _write(path, text):
@@ -17,53 +25,61 @@ def _write(path, text):
     path.write_text(text, encoding="utf-8")
 
 
-def test_cs_dbt_002_debug_reports_target_from_dbt_home_profiles(tmp_path, monkeypatch, capsys):
-    project_dir = (tmp_path / "project").resolve()
-    home_dir = (tmp_path / "home").resolve()
-    project_dir.mkdir(parents=True)
-    home_dir.mkdir(parents=True)
+def test_debug_reports_target_from_profiles_in_home_dbt(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    project = tmp_path / "project"
+    home.mkdir()
+    project.mkdir()
 
-    # The project: dmt_project.yml and an (empty) model path; no profiles.yml here.
-    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    (project_dir / "models").mkdir()
+    # The project holds only what a real user writes, and no profiles.yml.
+    _write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
+    _write(
+        project / "models" / "shop.yml",
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n",
+    )
 
-    # profiles.yml only in ~/.dbt/ (no ~/.dmt/ exists in this fresh home).
-    db_path = str(project_dir / "dev.duckdb")
+    db_path = str(project / "dev.duckdb")
     profiles_text = (
         "shop:\n"
-        "  target: dev\n"
+        "  target: " + TARGET_NAME + "\n"
         "  outputs:\n"
-        "    dev:\n"
+        "    " + TARGET_NAME + ":\n"
         "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
+        "      path: " + json.dumps(db_path) + "\n"
         "      schema: main\n"
     )
-    _write(home_dir / ".dbt" / "profiles.yml", profiles_text)
+    # profiles.yml exists only in ~/.dbt/; ~/.dmt/ is absent.
+    _write(home / ".dbt" / "profiles.yml", profiles_text)
+    assert not (home / ".dmt").exists()
+    assert not (project / "profiles.yml").exists()
 
-    assert not (project_dir / "profiles.yml").exists()
-    assert not (home_dir / ".dmt").exists()
-
-    # Point the home directory at the fresh one and make sure no other
+    # Point the home directory at the fake home, and make sure no earlier
     # search location or target override applies.
-    monkeypatch.setenv("HOME", str(home_dir))
-    monkeypatch.setenv("USERPROFILE", str(home_dir))
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(project_dir)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    for name in list(os.environ):
+        if name.startswith("DMT_") or name == "DBT_PROFILES_DIR" or name == "DBT_TARGET":
+            monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(project)
 
-    capsys.readouterr()
-    rc = deploy_task.main(["debug", "--project-dir", str(project_dir)])
+    # No --profiles-dir: the file must be found in ~/.dbt/.
+    code = deploy_task.main(["debug", "--project-dir", str(project)])
     captured = capsys.readouterr()
     output = captured.out + captured.err
 
-    # A missing or unreadable profile would be a configuration error (exit 3).
-    assert rc != 3, "dmt debug reported a configuration error:\n" + output
-
-    # Strip the temporary paths so that only reported names remain, then look
-    # for the target name "dev" as a word (not the "dev.duckdb" file name).
-    scrubbed = output
-    for p in sorted({str(project_dir), str(home_dir), str(tmp_path.resolve()), str(tmp_path)}, key=len, reverse=True):
-        scrubbed = scrubbed.replace(p, "")
-    assert re.search(r"(?<![\w.])dev\b(?!\.duckdb)", scrubbed), (
-        "dmt debug did not report the profile's target 'dev' as selected:\n" + output
+    assert TARGET_NAME in output, (
+        "dmt debug did not report the profile's target "
+        + repr(TARGET_NAME)
+        + "; exit code "
+        + repr(code)
+        + ", output:\n"
+        + output
     )
+    # A configuration error (exit 3) would mean the profile was not found.
+    assert code != 3, "dmt debug failed with a configuration error:\n" + output

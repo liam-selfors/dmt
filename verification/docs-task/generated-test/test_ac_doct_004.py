@@ -1,105 +1,111 @@
-# hotdocs-criterion: sha256:39d97435f0f8e3782f3df7dc1d3f706bf808908b9cad775970ef32c9652c5256
+# hotdocs-criterion: sha256:423ec78cb1aa5b674ddf66825ebf1a07dfde15494755e38bce5c5b8a4f2ebc70
 import re
-from pathlib import Path
 
 import docs_task
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
-
-PROFILES_YML = (
-    "shop:\n"
-    "  target: dev\n"
-    "  outputs:\n"
-    "    dev:\n"
-    "      type: duckdb\n"
-    "      schema: main\n"
-    "      path: ':memory:'\n"
+ENTITY_BLOCK = re.compile(r"^\s+([A-Za-z_][A-Za-z0-9_$]*)\s*\{\s*$")
+RELATIONSHIP = re.compile(
+    r"^\s+[A-Za-z_][A-Za-z0-9_$]*\s+\S+--\S+\s+[A-Za-z_][A-Za-z0-9_$]*\s*:"
 )
 
-MODEL_YML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: customer_id\n"
-    "        type: integer\n"
-    "        primary_key: true\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: order_id\n"
-    "        type: integer\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: integer\n"
-    "        references: \"ref('customer')\"\n"
-    "  - name: line\n"
-    "    columns:\n"
-    "      - name: line_id\n"
-    "        type: integer\n"
-    "        primary_key: true\n"
-    "      - name: order_id\n"
-    "        type: integer\n"
-    "        references: \"ref('orders')\"\n"
-)
 
-ENTITY_RE = re.compile(r"^  \S+ \{\s*$")
-REL_RE = re.compile(r"^  \S+ \S*--\S* \S+ : \".*\"\s*$")
-
-
-def make_project(root):
-    project = root / "proj"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(PROJECT_YML)
-    (project / "profiles.yml").write_text(PROFILES_YML)
-    (project / "models" / "shop.yml").write_text(MODEL_YML)
-    return project
+def write_project(project_dir):
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n"
+    )
+    (project_dir / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: ':memory:'\n"
+        "      schema: main\n"
+    )
+    models = project_dir / "models"
+    models.mkdir(exist_ok=True)
+    (models / "shop.yml").write_text(
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_name\n"
+        "        type: varchar(100)\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: order_id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "        references: ref('customer')\n"
+        "  - name: line\n"
+        "    columns:\n"
+        "      - name: line_id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: order_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "        references: ref('orders')\n"
+    )
 
 
 def entity_blocks(text):
-    return [ln for ln in text.splitlines() if ENTITY_RE.match(ln)]
+    names = []
+    for line in text.splitlines():
+        m = ENTITY_BLOCK.match(line)
+        if m:
+            names.append(m.group(1))
+    return names
 
 
 def relationship_lines(text):
-    return [ln for ln in text.splitlines() if REL_RE.match(ln)]
+    return [line for line in text.splitlines() if RELATIONSHIP.match(line)]
 
 
-def test_ac_doct_004_erd_export_mermaid_all_and_selected(tmp_path, monkeypatch, capsys):
+def test_erd_export_mermaid_all_and_selected(tmp_path, capsys, monkeypatch):
+    project_dir = tmp_path / "proj"
+    write_project(project_dir)
+    monkeypatch.chdir(project_dir)
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project = make_project(tmp_path)
-    monkeypatch.chdir(project)
-    d = str(project)
+    d = str(project_dir)
 
-    rc = docs_task.main(["erd", "export", "--project-dir", d, "--format", "mermaid"])
-    captured = capsys.readouterr()
-    assert rc == 0, captured.err
-    out = captured.out
-    assert "erDiagram" in out
-    lines = out.splitlines()
-    first = next(ln for ln in lines if ln.strip())
-    assert first.strip() == "erDiagram"
-    blocks = entity_blocks(out)
-    assert len(blocks) == 3, out
-    names = sorted(b.strip()[:-1].strip() for b in blocks)
-    assert names == ["customer", "line", "orders"]
-    rels = relationship_lines(out)
-    assert len(rels) == 2, out
-
-    rc2 = docs_task.main(
-        ["erd", "export", "--project-dir", d, "--format", "mermaid",
-         "-s", "orders", "--out", "o.mmd"]
+    # First: whole project to stdout
+    rc1 = docs_task.main(
+        ["erd", "export", "--project-dir", d, "--profiles-dir", d,
+         "--format", "mermaid"]
     )
-    captured2 = capsys.readouterr()
-    assert rc2 == 0, captured2.err
-    assert "Wrote" in captured2.out
+    out1 = capsys.readouterr().out
+    assert rc1 == 0, out1
+    assert "erDiagram" in out1
+    blocks1 = entity_blocks(out1)
+    assert len(blocks1) == 3, out1
+    assert sorted(blocks1) == ["customer", "line", "orders"]
+    rels1 = relationship_lines(out1)
+    assert len(rels1) == 2, out1
 
-    out_path = Path("o.mmd")
-    assert out_path.is_file()
-    text = out_path.read_text()
+    # Second: only orders, written to o.mmd
+    rc2 = docs_task.main(
+        ["erd", "export", "--project-dir", d, "--profiles-dir", d,
+         "--format", "mermaid", "-s", "orders", "--out", "o.mmd"]
+    )
+    out2 = capsys.readouterr().out
+    assert rc2 == 0, out2
+    assert "Wrote" in out2
+
+    written = project_dir / "o.mmd"
+    assert written.is_file()
+    text = written.read_text()
     assert "erDiagram" in text
     blocks2 = entity_blocks(text)
-    assert len(blocks2) == 1, text
-    assert blocks2[0].strip()[:-1].strip() == "orders"
+    assert blocks2 == ["orders"], text
     assert relationship_lines(text) == [], text
-    assert "erDiagram" not in captured2.out
+    assert "--" not in text

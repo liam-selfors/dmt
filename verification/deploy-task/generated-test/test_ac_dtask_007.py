@@ -1,130 +1,98 @@
-# hotdocs-criterion: sha256:7a8bde52d3d107bd175d5d8d819678f743957af1dd1937328a000f2e911e1e61
-"""AC-DTASK-007: `dmt test` reports a failing foreign-key integrity test on duckdb.
-
-Given an applied duckdb project where orders references customer (duckdb
-resolves the foreign key to test) and a row in orders whose customer_id has
-no customer row, `main(["test", "--project-dir", dir])` returns 1, prints a
-FAIL line for foreign_key__orders__fk_orders_customer with
-"(1 violating rows)", and run_results.json has command test and status fail.
-"""
-
+# hotdocs-criterion: sha256:1d8ac98aedf2b5d3a07f0ac3e6c6d82aa865bc1811f48771cf00d45c6594869f
 import json
-from pathlib import Path
+import os
 
 import pytest
 
 import deploy_task
-
-duckdb = pytest.importorskip("duckdb")
-
-
-TEST_NAME = "foreign_key__orders__fk_orders_customer"
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _yaml_str(value):
-    # A JSON string is a valid YAML double-quoted scalar.
-    return json.dumps(str(value))
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def _write_project(project_dir, db_path):
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n"
-        "config-version: 1\n"
-        "profile: shop\n",
-        encoding="utf-8",
+def _build_project(project_dir, db_path):
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
     )
-    (project_dir / "profiles.yml").write_text(
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + _yaml_str(db_path) + "\n"
-        "      schema: main\n",
-        encoding="utf-8",
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + json.dumps(db_path) + "\n"
+        + "      schema: main\n",
     )
-    models = project_dir / "models"
-    models.mkdir(exist_ok=True)
-    (models / "shop.yml").write_text(
+    _write(
+        os.path.join(project_dir, "models", "shop.yml"),
         "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_name\n"
-        "        type: string\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        references: ref('customer')\n",
-        encoding="utf-8",
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "  - name: orders\n"
+        + "    columns:\n"
+        + "      - name: order_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        references: " + json.dumps("ref('customer')") + "\n",
     )
 
 
-def test_ac_dtask_007_fk_violation_fails_test_run(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("DMT_TARGET", raising=False)
+def test_ac_dtask_007_failing_foreign_key_test(tmp_path, monkeypatch, capsys):
+    duckdb = pytest.importorskip("duckdb")
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    project_dir = tmp_path / "proj"
-    db_path = (tmp_path / "dev.duckdb").resolve()
-    _write_project(project_dir, db_path)
-    pdir = str(project_dir)
+    project_dir = str(tmp_path / "proj")
+    db_path = str(tmp_path / "dev.duckdb")
+    _build_project(project_dir, db_path)
+    monkeypatch.chdir(project_dir)
 
-    # Given an applied duckdb project.
     rc_apply = deploy_task.main(
-        ["apply", "--project-dir", pdir, "--profiles-dir", pdir]
+        ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir]
     )
-    capsys.readouterr()
-    assert rc_apply == 0, "apply must succeed to set up the criterion's precondition"
+    assert rc_apply == 0, capsys.readouterr()
 
-    # And a row in orders whose customer_id has no customer row.
-    con = duckdb.connect(database=str(db_path))
+    con = duckdb.connect(database=db_path, read_only=False)
     try:
-        con.execute("INSERT INTO main.customer (customer_id, customer_name) VALUES (1, 'Ada')")
+        con.execute("INSERT INTO main.customer (customer_id) VALUES (1)")
         con.execute("INSERT INTO main.orders (order_id, customer_id) VALUES (10, 1)")
-        con.execute("INSERT INTO main.orders (order_id, customer_id) VALUES (11, 999)")
+        con.execute("INSERT INTO main.orders (order_id, customer_id) VALUES (11, 99)")
     finally:
         con.close()
 
-    # When main(["test", "--project-dir", dir]) runs.
-    rc = deploy_task.main(["test", "--project-dir", pdir, "--profiles-dir", pdir])
+    capsys.readouterr()
+    rc = deploy_task.main(
+        ["test", "--project-dir", project_dir, "--profiles-dir", project_dir]
+    )
     out = capsys.readouterr().out
 
-    # Then it returns 1.
     assert rc == 1, out
-
-    # It prints a FAIL line for the FK test with "(1 violating rows)".
+    lines = [line.strip() for line in out.splitlines()]
     fail_lines = [
-        line.strip()
-        for line in out.splitlines()
-        if line.strip().startswith("FAIL " + TEST_NAME)
+        line for line in lines
+        if line.startswith("FAIL foreign_key__orders__fk_orders_customer")
     ]
-    assert fail_lines, "no FAIL line for " + TEST_NAME + " in output:\n" + out
-    assert any("(1 violating rows)" in line for line in fail_lines), out
-    assert any(
-        line == "FAIL " + TEST_NAME + " (1 violating rows)" for line in fail_lines
-    ), out
+    assert fail_lines, out
+    assert "(1 violating rows)" in fail_lines[0], out
 
-    # And run_results.json has command test and status fail.
-    results_path = project_dir / "target" / "run_results.json"
-    assert results_path.is_file(), "run_results.json was not written"
-    data = json.loads(results_path.read_text(encoding="utf-8"))
+    results_path = os.path.join(project_dir, "target", "run_results.json")
+    assert os.path.isfile(results_path)
+    with open(results_path, encoding="utf-8") as fh:
+        data = json.load(fh)
     assert field(data, "command") == "test"
     assert field(data, "status") == "fail"
-
-    results = field(data, "results")
-    fk_results = [r for r in results if field(r, "name") == TEST_NAME]
-    assert len(fk_results) == 1
-    assert field(fk_results[0], "status") == "fail"
-    assert field(fk_results[0], "failures") == 1

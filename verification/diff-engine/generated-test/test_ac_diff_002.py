@@ -1,5 +1,9 @@
-# hotdocs-criterion: sha256:48bfcbf9e19976a8a2e914c6e0ce1f3c35f3447e01f0a20b0f9918dce71bf419
+# hotdocs-criterion: sha256:2de5c398197279b827cfacb1eed68d920fab203bd9c0d7fd33acc73799253195
+"""AC-DIFF-002: a previously managed table missing from the manifest is dropped,
+other unmatched catalog tables are unmanaged, audit tables are ignored."""
+
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -19,37 +23,32 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    path = path.resolve()
+    path = base / (module_name + ".py")
+    if not path.is_file():
+        path = base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path:
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
+            str(path)
+        ):
             return existing
     return load_module(str(path), module_name)
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.1.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test-invocation",
-    }
-
-
-def _column(name, type_text="bigint", nullable=False):
+def _column(name, type_text="bigint"):
     return {
         "name": name,
         "type": type_text,
-        "nullable": nullable,
+        "nullable": True,
         "default": None,
         "identity": False,
         "description": "",
@@ -61,7 +60,7 @@ def _column(name, type_text="bigint", nullable=False):
     }
 
 
-def _node(unique_id, resource_type, package, name, schema, original_file_path):
+def _node(unique_id, resource_type, package, schema, name, original_file_path):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -88,58 +87,63 @@ def _node(unique_id, resource_type, package, name, schema, original_file_path):
     }
 
 
-def _manifest_dict(project_name, nodes):
-    return {
-        "metadata": _metadata(),
-        "project_name": project_name,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in nodes},
-    }
-
-
-def _catalog_node(name):
-    return _node("table.core." + name, "table", None, name, "core", None)
-
-
-def test_ac_diff_002_drop_previous_unmanaged_and_audit_ignored():
-    manifest_types = load_dep("manifest-types")
-    dialect_core = load_dep("dialect-core")
-
-    previous = manifest_types.manifest_from_dict(
-        _manifest_dict(
-            "shop",
-            [
-                _node(
-                    "entity.shop.old_orders",
-                    "entity",
-                    "shop",
-                    "old_orders",
-                    "core",
-                    "models/old_orders.yml",
-                )
-            ],
-        )
+def _manifest(mt, project_name, nodes):
+    return mt.manifest_from_dict(
+        {
+            "metadata": mt.new_metadata(),
+            "project_name": project_name,
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {n["unique_id"]: n for n in nodes},
+        }
     )
-    catalog = manifest_types.manifest_from_dict(
-        _manifest_dict(
-            None,
-            [
-                _catalog_node("old_orders"),
-                _catalog_node("legacy"),
-                _catalog_node("dmt_audit"),
-                _catalog_node("dmt_deploy_lock"),
-            ],
-        )
-    )
-    manifest = manifest_types.manifest_from_dict(_manifest_dict("shop", []))
 
-    dialect = dialect_core.BaseDialect()
+
+def _catalog_table(schema, name):
+    return _node(
+        "table." + schema + "." + name, "table", None, schema, name, None
+    )
+
+
+def test_drop_previous_entity_unmanaged_and_audit_tables_ignored():
+    mt = _load_dependency("manifest-types")
+    dc = _load_dependency("dialect-core")
+
+    previous = _manifest(
+        mt,
+        "shop",
+        [
+            _node(
+                "entity.shop.old_orders",
+                "entity",
+                "shop",
+                "core",
+                "old_orders",
+                "models/old_orders.yml",
+            )
+        ],
+    )
+    catalog = _manifest(
+        mt,
+        None,
+        [
+            _catalog_table("core", "old_orders"),
+            _catalog_table("core", "legacy"),
+            _catalog_table("core", "dmt_audit"),
+            _catalog_table("core", "dmt_deploy_lock"),
+        ],
+    )
+    manifest = _manifest(mt, "shop", [])
+
+    dialect = dc.BaseDialect()
 
     result = diff_engine.diff(manifest, catalog, dialect, {}, previous=previous)
 
     changes = list(field(result, "changes"))
+    unmanaged = list(field(result, "unmanaged"))
+    warnings = list(field(result, "warnings"))
+
     drops = [c for c in changes if field(c, "kind") == "drop_table"]
     assert len(drops) == 1, changes
     drop = drops[0]
@@ -147,23 +151,30 @@ def test_ac_diff_002_drop_previous_unmanaged_and_audit_ignored():
     assert field(drop, "classification") == "destructive"
     assert field(drop, "unique_id") == "table.core.old_orders"
 
-    unmanaged = list(field(result, "unmanaged"))
     assert unmanaged == ["core.legacy"]
 
+    # core.legacy is never changed.
+    for c in changes:
+        assert field(c, "relation_key") != "core.legacy", c
+
+    # Nothing mentions the audit tables.
     audit_names = ("dmt_audit", "dmt_deploy_lock")
-    for change in changes:
-        texts = [
-            str(field(change, "unique_id")),
-            str(field(change, "relation_key")),
-            str(field(change, "message")),
-            str(field(change, "detail")),
-        ]
-        for text in texts:
-            for audit in audit_names:
-                assert audit not in text, (audit, change)
+    for c in changes:
+        text = " ".join(
+            [
+                str(field(c, "relation_key")),
+                str(field(c, "unique_id")),
+                str(field(c, "message")),
+                str(field(c, "detail")),
+                str(field(c, "column")),
+                str(field(c, "constraint")),
+            ]
+        )
+        for audit in audit_names:
+            assert audit not in text, c
     for entry in unmanaged:
         for audit in audit_names:
             assert audit not in str(entry)
-    for warning in list(field(result, "warnings")):
+    for w in warnings:
         for audit in audit_names:
-            assert audit not in str(warning), (audit, warning)
+            assert audit not in str(w), w

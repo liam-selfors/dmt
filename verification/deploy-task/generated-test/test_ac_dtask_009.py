@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:405f3da239a9db5180d06a5805891dedb64dafb226760b08d223a8ff0276da79
+# hotdocs-criterion: sha256:417ea9f783d2a5331b3248df16c78aed1eade840cd4f69220f92d3c75c3acc52
+"""AC-DTASK-009: `plan --select audit_log` plans only the selected entity's steps."""
 import json
 import os
 
@@ -9,7 +10,13 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _models_yaml(with_note):
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def _models(with_note):
     note = ""
     if with_note:
         note = (
@@ -33,7 +40,7 @@ def _models_yaml(with_note):
         "        primary_key: true\n"
         "      - name: customer_id\n"
         "        type: bigint\n"
-        "        references: " + "ref('customer')" + "\n"
+        "        references: \"ref('customer')\"\n"
         + note
         + "  - name: audit_log\n"
         "    columns:\n"
@@ -44,71 +51,63 @@ def _models_yaml(with_note):
     )
 
 
-def _write_project(project_dir):
-    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
-        f.write("name: shop\nconfig-version: 1\n")
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
-        f.write(
-            "shop:\n"
-            "  target: dev\n"
-            "  outputs:\n"
-            "    dev:\n"
-            "      type: duckdb\n"
-            "      path: " + repr(db_path) + "\n"
-            "      schema: main\n"
-        )
-    with open(os.path.join(project_dir, "models", "shop.yml"), "w") as f:
-        f.write(_models_yaml(False))
+def _setup_project(tmp_path):
+    project = tmp_path / "shop"
+    project.mkdir()
+    _write(str(project / "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
+    db_path = str(tmp_path / "shop.duckdb")
+    _write(
+        str(project / "profiles.yml"),
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + json.dumps(db_path) + "\n"
+        "      schema: main\n",
+    )
+    _write(str(project / "models" / "shop.yml"), _models(False))
+    return project
 
 
-def test_ac_dtask_009_plan_select_limits_steps_to_selected_entity(tmp_path, monkeypatch):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+def _step_mentions_note(step):
+    reasons = field(step, "reasons") or []
+    for reason in reasons:
+        column = field(reason, "column")
+        if isinstance(column, str) and column.lower() == "note":
+            return True
+    sql = (field(step, "sql") or "").upper()
+    return "ADD" in sql and "NOTE" in sql
+
+
+def test_plan_with_select_only_plans_selected_entity(tmp_path, monkeypatch):
+    project = _setup_project(tmp_path)
+    monkeypatch.chdir(str(tmp_path))
+    monkeypatch.setenv("DMT_PROFILES_DIR", str(project))
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project_dir = str(tmp_path / "shop")
-    os.makedirs(project_dir)
-    _write_project(project_dir)
-    monkeypatch.chdir(project_dir)
+    common = ["--project-dir", str(project), "--profiles-dir", str(project)]
 
-    rc = deploy_task.main(
-        ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir]
-    )
+    rc = deploy_task.main(["apply"] + common)
+    assert rc == 0, "initial apply failed with exit code " + repr(rc)
+
+    _write(str(project / "models" / "shop.yml"), _models(True))
+
+    rc = deploy_task.main(["plan"] + common + ["-s", "audit_log"])
     assert rc == 0
 
-    with open(os.path.join(project_dir, "models", "shop.yml"), "w") as f:
-        f.write(_models_yaml(True))
+    plan_path = project / "target" / "plan.json"
+    assert plan_path.is_file()
+    with open(str(plan_path), encoding="utf-8") as fh:
+        plan = json.load(fh)
 
-    rc = deploy_task.main(
-        [
-            "plan",
-            "--project-dir",
-            project_dir,
-            "--profiles-dir",
-            project_dir,
-            "-s",
-            "audit_log",
-        ]
-    )
-    assert rc == 0
-
-    plan_path = os.path.join(project_dir, "target", "plan.json")
-    assert os.path.isfile(plan_path)
-    with open(plan_path) as f:
-        plan = json.load(f)
-
-    steps = field(plan, "steps")
+    steps = plan["steps"]
     assert len(steps) >= 1
 
     non_schema = [s for s in steps if field(s, "phase") != "create_schema"]
-    assert non_schema, "expected steps beyond create_schema"
-    for s in non_schema:
-        assert field(s, "unique_id") == "entity.shop.audit_log", s
-
-    adds_note = [
-        s
-        for s in non_schema
-        if "ADD COLUMN" in (field(s, "sql") or "").upper()
-        and "NOTE" in (field(s, "sql") or "").upper()
-    ]
-    assert adds_note, non_schema
+    for step in non_schema:
+        assert field(step, "unique_id") == "entity.shop.audit_log", (
+            "unexpected step for " + repr(field(step, "unique_id"))
+        )
+    assert any(_step_mentions_note(s) for s in non_schema), (
+        "no step adds column note: " + repr(non_schema)
+    )

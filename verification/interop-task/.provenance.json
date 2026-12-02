@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:f19a9bf0ff00d720aa925a19757df4346f2864db30d9745528e4750d69d733d3",
+  "spec_bundle_hash": "sha256:ad85456b29bffc230e5449323465f5c8220f9df1d57262a26cacc65efc7b155a",
   "spec_bundle_parts": {
-    "spec": "sha256:23224a2ce60a35966e9e2077ba1c0a624ab8b454f6daf294b88cfaeb9d102dd8",
-    "dependency_code": "sha256:30cea4b5ead6afa21ec3415a5fd7b5409dbb290162345553e2f24dca8f50648c"
+    "spec": "sha256:d3c29e04d3b78a635d123fb2bdf3c91159dccd9eb6639ca6ed9b75047e1d9be4",
+    "dependency_code": "sha256:72ee00788bf19add0fec14a9265485f79b03e44d3f788fd8580890ebee90ade3"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 10,
+  "attempts": 11,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-01T02:28:21Z",
-  "verification_run_id": "interop-task-attempt-10",
+  "generated_at": "2026-12-01T23:55:09Z",
+  "verification_run_id": "interop-task-attempt-11",
   "verification_report": {
     "component_id": "comp-interop-task",
     "criteria": [
@@ -172,6 +172,18 @@
           "prompt_version": "v1",
           "cache_hit": false
         }
+      },
+      {
+        "id": "AC-ITASK-012",
+        "covers": "R-ITASK-007",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -180,10 +192,11 @@
       "R-ITASK-003": "pass",
       "R-ITASK-004": "pass",
       "R-ITASK-005": "pass",
-      "R-ITASK-006": "pass"
+      "R-ITASK-006": "pass",
+      "R-ITASK-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9318181818181818,
+    "mutation_score": 0.8461538461538461,
     "mutation_error": null,
     "assets": [
       {

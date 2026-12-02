@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:ba3d2f752a69887b4608c3841c8e98c7b219184ce7156e97d62ddaf8bf1b37a4
+# hotdocs-criterion: sha256:928678e22525cb616016ca434007adcdee791554b0403b49c0651c808684369a
 import importlib.util
 import os
 import sys
@@ -21,26 +21,63 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+_CACHE = {}
+
+
 def _gen_dir():
-    return next(
-        p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen"
-    )
+    if "gen" in _CACHE:
+        return _CACHE["gen"]
+    candidates = []
+    try:
+        candidates.extend(Path(migration_planner.__file__).resolve().parents)
+    except Exception:
+        pass
+    cwd = Path.cwd().resolve()
+    candidates.extend([cwd] + list(cwd.parents))
+    found = None
+    for p in candidates:
+        if p.name == "gen" and p.is_dir():
+            found = p
+            break
+        if (p / "gen").is_dir() and (p / "gen" / "manifest-types").is_dir():
+            found = p / "gen"
+            break
+    _CACHE["gen"] = found
+    return found
 
 
-def _load_dep(slug):
+def _repo_root():
+    gen = _gen_dir()
+    return str(gen.parent) if gen is not None else None
+
+
+def load_dep(slug):
+    if slug in _CACHE:
+        return _CACHE[slug]
+    gen = _gen_dir()
+    if gen is None:
+        pytest.fail("cannot locate gen directory for dependency " + slug)
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
+    if not path.is_file():
+        pytest.fail("dependency not found: " + str(path))
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), module_name)
+    module = None
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+                module = existing
+        except Exception:
+            module = None
+    if module is None:
+        module = load_module(str(path), module_name)
+    _CACHE[slug] = module
+    return module
 
 
-def _node(name, physical=None, checks=None):
+def make_node(name, physical=None, checks=None):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
@@ -55,19 +92,9 @@ def _node(name, physical=None, checks=None):
         "owner": None,
         "meta": {},
         "columns": [
-            {
-                "name": "id",
-                "type": "integer",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
+            {"name": "id", "type": "integer", "nullable": False, "default": None,
+             "identity": False, "description": "", "classification": None,
+             "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None}
         ],
         "primary_key": None,
         "unique_keys": [],
@@ -81,68 +108,59 @@ def _node(name, physical=None, checks=None):
     }
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.1.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test",
-    }
+def make_manifest(nodes, project_name="shop"):
+    manifest_types = load_dep("manifest-types")
+    return manifest_types.manifest_from_dict({
+        "metadata": manifest_types.new_metadata(),
+        "project_name": project_name,
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {n["unique_id"]: n for n in nodes},
+    })
 
 
-def _manifest(mt, nodes, project_name="shop"):
-    return mt.manifest_from_dict(
-        {
-            "metadata": _metadata(),
-            "project_name": project_name,
-            "target_name": "dev",
-            "adapter_type": "duckdb",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {field(n, "unique_id") if False else n["unique_id"]: n for n in nodes},
-        }
-    )
+def empty_catalog():
+    return make_manifest([], project_name=None)
 
 
-def _messages(exc):
-    msgs = getattr(exc, "messages", None)
-    if msgs is None:
+def error_messages(exc):
+    try:
+        msgs = list(field(exc, "messages"))
+    except Exception:
+        msgs = []
+    if not msgs:
         msgs = str(exc).split("\n")
-    return list(msgs)
+    return [str(m) for m in msgs]
 
 
-def test_ac_plan_001_physical_and_strict_errors_raise_plan_error():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
-
-    # Unknown physical option for the dialect
-    manifest = _manifest(mt, [_node("u", physical={"ansi": {"x": 1}})])
-    catalog = _manifest(mt, [], project_name=None)
-    dialect = dc.BaseDialect()
+def test_physical_option_error_prefixed_with_unique_id():
+    dialect_core = load_dep("dialect-core")
+    dialect = dialect_core.BaseDialect()
     assert dialect.name == "ansi"
-
+    manifest = make_manifest([make_node("u", physical={"ansi": {"x": 1}})])
     with pytest.raises(migration_planner.PlanError) as info:
-        migration_planner.plan(manifest, catalog, dialect)
-    msgs = _messages(info.value)
+        migration_planner.plan(manifest, empty_catalog(), dialect, repo_root=_repo_root())
+    msgs = error_messages(info.value)
     assert any(
         m.startswith("entity.shop.u") and "unknown physical option x" in m for m in msgs
     ), msgs
+    assert str(info.value).startswith("entity.shop.u")
     assert "unknown physical option x" in str(info.value)
 
-    # strict=True with a check whose enforcement is test
-    manifest2 = _manifest(
-        mt,
-        [
-            _node(
-                "u",
-                checks=[{"name": "ck_u_1", "expression": "id >= 0", "enforcement": "test"}],
-            )
-        ],
-    )
-    catalog2 = _manifest(mt, [], project_name=None)
-    dialect2 = dc.BaseDialect()
 
-    with pytest.raises(migration_planner.PlanError) as info2:
-        migration_planner.plan(manifest2, catalog2, dialect2, strict=True)
-    msgs2 = _messages(info2.value)
-    assert any("strict_constraints" in m for m in msgs2), msgs2
-    assert all(m.startswith("entity.shop.u") for m in msgs2 if m), msgs2
+def test_strict_enforcement_error_raises_plan_error():
+    dialect_core = load_dep("dialect-core")
+    dialect = dialect_core.BaseDialect()
+    node = make_node(
+        "u",
+        checks=[{"name": "ck_u_1", "expression": "id >= 0", "enforcement": "test"}],
+    )
+    manifest = make_manifest([node])
+    with pytest.raises(migration_planner.PlanError) as info:
+        migration_planner.plan(
+            manifest, empty_catalog(), dialect, strict=True, repo_root=_repo_root()
+        )
+    msgs = error_messages(info.value)
+    assert "strict_constraints" in str(info.value)
+    assert any("strict_constraints" in m and m.startswith("entity.shop.u") for m in msgs), msgs
