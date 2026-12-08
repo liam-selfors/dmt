@@ -32,9 +32,9 @@ dmt = "dmt_entry:main"
 dependencies = {file = ["requirements.txt"]}
 
 # The components under gen/ are data found by path (decision D1), not
-# importable packages. Only the entry module is a Python module; use an
-# editable install of this checkout, or tools/build_wheel.py for a
-# self-contained wheel.
+# importable packages. Only the entry module is a Python module; setup.py
+# copies gen/ into every non-editable build as dmt/gen/, and MANIFEST.in
+# puts it in the sdist, so every install mode gets a working `dmt`.
 [tool.setuptools]
 py-modules = ["dmt_entry"]
 
