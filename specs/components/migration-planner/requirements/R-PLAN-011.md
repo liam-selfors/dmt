@@ -1,0 +1,3 @@
+# R-PLAN-011
+
+**R-PLAN-011** — `group_steps` MUST split a list of steps (`PlanStep`s or dicts with the same keys), in the order given, into `StepGroup`s, one per run of consecutive steps that share `description`, `kind`, `classification` and `unique_id`, with `first` and `last` the run's first and last step `index`, `label` `[<first>]` for a run of one step or `[<first>-<last>]` for a longer run, `kind`, `classification`, `unique_id` and `description` the run's shared values, and `steps` the run's steps in order; an empty list gives `[]`. A group is a plan *change*: the unit that `render_sql`, the plan summary and `dmt apply` all count and report, so a change rendered as several statements is counted and reported once.

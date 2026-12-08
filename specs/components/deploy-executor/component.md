@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- apply.step.done is logged once per change (migration-planner group_steps group) rather than once per statement; apply.step.error still names the failing statement's index (issue #10).

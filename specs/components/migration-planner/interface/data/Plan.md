@@ -1,4 +1,4 @@
-# `Plan` and `PlanStep`
+# `Plan`, `PlanStep` and `StepGroup`
 
 Dataclasses, fields in this order; `plan.json` is `plan_to_dict`:
 
@@ -27,10 +27,16 @@ the catalog foreign key drops before a rebuild, R-PLAN-010's index drops
 and re-creations) have `[]`. `read_plan` gives `[]` to a step without
 `reasons` (a plan.json written by an older dmt).
 
-`summary` counts the diff's planned changes (not statements, and not the planner's own `create_schema` steps) per classification.
+`summary` counts changes, not statements: the `group_steps` groups of
+`steps` per classification, every group counted, `create_schema` included.
 `enforcement` is every planned entity's resolved modes, whether or not it
 has steps.
 
 Phases, in execution order: `create_schema`, `drop_constraint`,
 `rename`, `create_table`, `alter_column`, `rebuild`, `add_constraint`,
 `index`, `metadata` (comments, grants, revokes), `drop`.
+
+`StepGroup` (returned by `group_steps`, never serialized), fields in this
+order: `first` (int), `last` (int), `label` (str, `[<first>]` or
+`[<first>-<last>]`), `kind`, `classification`, `unique_id`, `description`,
+`steps` (the run's steps, as given).

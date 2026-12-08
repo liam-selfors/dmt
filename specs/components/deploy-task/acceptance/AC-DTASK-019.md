@@ -12,7 +12,7 @@ Then it returns 0, prints "Converged: a fresh plan has no changes.", and run_res
 
 Given a fresh copy of that project whose dmt_project.yml also has on-apply-end ["ALTER TABLE main.customer ADD COLUMN extra INTEGER"]
 When main(["apply", "--project-dir", dir]) runs
-Then it returns 1, stdout contains "Apply did not converge: a fresh plan still has 1 step(s):" followed by a line starting "  [1] " that contains "extra", run_results.json has status not_converged, and the dmt_audit table's latest row has status success
+Then it returns 1, stdout contains "Apply did not converge: a fresh plan still has 1 change(s):" followed by a line starting "  [1] " that contains "extra", run_results.json has status not_converged, and the dmt_audit table's latest row has status success
 
 Given another fresh copy with the same on-apply-end
 When main(["apply", "--project-dir", dir, "--skip-convergence-check"]) runs
