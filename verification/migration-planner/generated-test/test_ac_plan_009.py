@@ -1,15 +1,17 @@
-# hotdocs-criterion: sha256:978e96f98ad1465d2112e2287930d53512c7ffe8734eb49ef6337b80988f941b
+# hotdocs-criterion: sha256:17cf8896391542d91cc60faf53722f1f3841a7cd3641f6a94f532629cc4de159
 import json
+import os
 
 import migration_planner
 
 
-METADATA = {
-    "dmt_schema_version": 1,
-    "dmt_version": "0.1.0",
-    "generated_at": "2026-11-16T10:00:00Z",
-    "invocation_id": "00000000-0000-0000-0000-000000000000",
-}
+def _metadata():
+    return {
+        "dmt_schema_version": 1,
+        "dmt_version": "0.1.0",
+        "generated_at": "2026-11-16T10:00:00Z",
+        "invocation_id": "00000000-0000-0000-0000-000000000000",
+    }
 
 
 def _step(index, phase, kind, classification, unique_id, relation_key, sql, description):
@@ -26,31 +28,34 @@ def _step(index, phase, kind, classification, unique_id, relation_key, sql, desc
     }
 
 
-def _plan_dict(steps, summary, has_destructive):
+def _plan_dict(steps, summary):
     return {
-        "metadata": dict(METADATA),
+        "metadata": _metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "steps": steps,
         "summary": summary,
-        "has_destructive": has_destructive,
+        "has_destructive": summary["destructive"] > 0,
         "enforcement": {},
         "warnings": [],
         "unmanaged": [],
     }
 
 
-def _load(tmp_path, name, d):
-    path = tmp_path / name
-    path.write_text(json.dumps(d), encoding="utf-8")
-    return migration_planner.read_plan(str(path))
+def _load_plan(tmp_path, name, plan_dict):
+    directory = tmp_path / name
+    directory.mkdir()
+    path = directory / "plan.json"
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(plan_dict, fh)
+    return migration_planner.read_plan(os.fspath(path))
 
 
 def test_render_sql_single_step_and_empty_plan(tmp_path):
-    one = _load(
+    one = _load_plan(
         tmp_path,
-        "plan_one.json",
+        "one",
         _plan_dict(
             [
                 _step(
@@ -65,68 +70,69 @@ def test_render_sql_single_step_and_empty_plan(tmp_path):
                 )
             ],
             {"additive": 1, "safe": 0, "destructive": 0},
-            False,
         ),
     )
-    empty = _load(
+    empty = _load_plan(
         tmp_path,
-        "plan_empty.json",
-        _plan_dict([], {"additive": 0, "safe": 0, "destructive": 0}, False),
+        "empty",
+        _plan_dict([], {"additive": 0, "safe": 0, "destructive": 0}),
     )
 
-    assert migration_planner.render_sql(one) == (
+    first = migration_planner.render_sql(one)
+    second = migration_planner.render_sql(empty)
+
+    assert first == (
         "-- dmt plan for shop on dev (duckdb)\n"
         "-- 1 additive, 0 safe, 0 destructive\n"
         "\n"
         "-- [1] additive: create schema core\n"
         "CREATE SCHEMA IF NOT EXISTS core;\n"
     )
-    assert migration_planner.render_sql(empty).endswith("-- no changes\n")
+    assert second.endswith("-- no changes\n")
 
 
-def test_render_sql_groups_consecutive_steps_of_one_change(tmp_path):
-    p = _load(
-        tmp_path,
-        "plan_group.json",
-        _plan_dict(
-            [
-                _step(
-                    1,
-                    "rebuild",
-                    "rebuild_table",
-                    "destructive",
-                    "entity.shop.t",
-                    "core.t",
-                    "CREATE TABLE a (id INTEGER)",
-                    "rebuild core.t: x",
-                ),
-                _step(
-                    2,
-                    "rebuild",
-                    "rebuild_table",
-                    "destructive",
-                    "entity.shop.t",
-                    "core.t",
-                    "DROP TABLE t",
-                    "rebuild core.t: x",
-                ),
-                _step(
-                    3,
-                    "drop_constraint",
-                    "drop_constraint",
-                    "safe",
-                    "entity.shop.u",
-                    "core.u",
-                    "ALTER TABLE core.u DROP CONSTRAINT c",
-                    "drop check c on core.u: (a > 0)",
-                ),
-            ],
-            {"additive": 0, "safe": 1, "destructive": 1},
-            True,
+def test_render_sql_groups_run_of_steps(tmp_path):
+    steps = [
+        _step(
+            1,
+            "rebuild",
+            "rebuild_table",
+            "destructive",
+            "entity.shop.t",
+            "core.t",
+            "CREATE TABLE a (id INTEGER)",
+            "rebuild core.t: x",
         ),
+        _step(
+            2,
+            "rebuild",
+            "rebuild_table",
+            "destructive",
+            "entity.shop.t",
+            "core.t",
+            "DROP TABLE t",
+            "rebuild core.t: x",
+        ),
+        _step(
+            3,
+            "drop_constraint",
+            "drop_constraint",
+            "safe",
+            "entity.shop.u",
+            "core.u",
+            "ALTER TABLE core.u DROP CONSTRAINT c",
+            "drop check c on core.u: (a > 0)",
+        ),
+    ]
+    p = _load_plan(
+        tmp_path,
+        "grouped",
+        _plan_dict(steps, {"additive": 0, "safe": 1, "destructive": 1}),
     )
 
-    assert migration_planner.render_sql(p) == (
+    rendered = migration_planner.render_sql(p)
+
+    assert rendered == (
         "-- dmt plan for shop on dev (duckdb)\n"
         "-- 0 additive, 1 safe, 1 destructive\n"
         "\n"

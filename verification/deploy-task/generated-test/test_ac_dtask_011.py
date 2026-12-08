@@ -1,7 +1,6 @@
-# hotdocs-criterion: sha256:8a2b19752512864f3673f764903e5d7769071ea60dc43dabc042b5fbd6e3eb50
-"""AC-DTASK-011: after apply, the postgres foreign key is enforced natively and
-a fresh plan reports "No changes."."""
-
+# hotdocs-criterion: sha256:76c79b6b444cd145c1936f4a3e8d3e0b9b3cb93a1190dbea8ed8ac952063580e
+"""AC-DTASK-011: after apply on postgres, the foreign key is enforced natively
+and a second plan reports no changes."""
 import json
 import os
 import uuid
@@ -15,102 +14,83 @@ DSN_ENV = "DMT_TEST_POSTGRES_DSN"
 
 
 def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-@pytest.fixture
-def pg_dsn():
+def _build_project(root, dsn, schema):
+    _write(
+        os.path.join(root, "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n",
+    )
+    _write(
+        os.path.join(root, "profiles.yml"),
+        "shop:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: postgres\n"
+        + "      dsn: " + json.dumps(dsn) + "\n"
+        + "      schema: " + json.dumps(schema) + "\n",
+    )
+    _write(
+        os.path.join(root, "models", "shop.yml"),
+        "version: 1\n"
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: name\n"
+        + "        type: string(100)\n"
+        + "  - name: orders\n"
+        + "    columns:\n"
+        + "      - name: order_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        nullable: false\n"
+        + "        references: ref('customer')\n",
+    )
+
+
+def test_ac_dtask_011_apply_then_fk_enforced_and_plan_no_changes(tmp_path, monkeypatch, capsys):
     dsn = os.environ.get(DSN_ENV)
     if not dsn:
         pytest.skip(DSN_ENV + " is not set")
-    return dsn
-
-
-def test_apply_then_fk_violation_then_plan_no_changes(tmp_path, pg_dsn, monkeypatch, capsys):
     psycopg = pytest.importorskip("psycopg")
 
     monkeypatch.delenv("DMT_TARGET", raising=False)
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
 
-    schema = "dmt_ac011_" + uuid.uuid4().hex[:12]
+    schema = "dmt_t_" + uuid.uuid4().hex[:12]
+    project_dir = str(tmp_path / "shop")
+    _build_project(project_dir, dsn, schema)
 
-    project_dir = tmp_path / "shop"
-    profiles_dir = tmp_path / "profiles"
-
-    # Minimal project: exactly the two lines.
-    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-
-    profiles = (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: postgres\n"
-        "      dsn: " + json.dumps(pg_dsn) + "\n"
-        "      schema: " + json.dumps(schema) + "\n"
-    )
-    _write(profiles_dir / "profiles.yml", profiles)
-
-    model = (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        references: ref('customer')\n"
-    )
-    _write(project_dir / "models" / "shop.yml", model)
-
-    common = [
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(profiles_dir),
-        "--target", "dev",
-    ]
+    common = ["--project-dir", project_dir, "--profiles-dir", project_dir, "--target", "dev"]
 
     try:
         rc_apply = deploy_task.main(["apply"] + common)
         apply_out = capsys.readouterr()
-        assert rc_apply == 0, (
-            "apply returned " + repr(rc_apply)
-            + "\nstdout:\n" + apply_out.out + "\nstderr:\n" + apply_out.err
-        )
+        assert rc_apply == 0, apply_out.out + apply_out.err
 
-        fk_violation = False
-        error_text = ""
-        with psycopg.connect(pg_dsn, autocommit=True) as conn:
-            try:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            with pytest.raises(psycopg.errors.ForeignKeyViolation):
                 conn.execute(
                     "INSERT INTO " + schema + ".orders (order_id, customer_id) VALUES (1, 987654321)"
                 )
-            except psycopg.errors.ForeignKeyViolation as exc:
-                fk_violation = True
-                error_text = str(exc)
-            except psycopg.Error as exc:
-                error_text = type(exc).__name__ + ": " + str(exc)
-        assert fk_violation, "expected a foreign key violation, got: " + repr(error_text)
 
         rc_plan = deploy_task.main(["plan"] + common)
         plan_out = capsys.readouterr()
-        assert rc_plan == 0, (
-            "plan returned " + repr(rc_plan)
-            + "\nstdout:\n" + plan_out.out + "\nstderr:\n" + plan_out.err
-        )
-        assert "No changes." in plan_out.out, (
-            "plan output:\n" + plan_out.out + "\nstderr:\n" + plan_out.err
-        )
+        assert "No changes." in plan_out.out, plan_out.out + plan_out.err
+        assert rc_plan == 0, plan_out.out + plan_out.err
     finally:
         try:
-            with psycopg.connect(pg_dsn, autocommit=True) as conn:
+            with psycopg.connect(dsn, autocommit=True) as conn:
                 conn.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
         except Exception:
             pass

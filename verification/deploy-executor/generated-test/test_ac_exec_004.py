@@ -1,17 +1,23 @@
-# hotdocs-criterion: sha256:e9798f9b60276db96a1ea7fe71b48a5fc9ef5f2b37b72884494dabd42066b88b
+# hotdocs-criterion: sha256:44bcaeb34389ebe4c8ad5559423c318adc45edcd4ba0a3b773874eeb1893c172
+"""AC-EXEC-004: transactional rollback vs. non-transactional step-by-step apply.
+
+Given a transactional connection (DuckDB) and a plan of three steps where
+step 2 is invalid SQL, when apply is called with allow_destructive True,
+then the result status is error, steps are rolled_back, error, skipped, and
+the table created by step 1 does not exist; and with a BaseDialect subclass
+whose transactional_ddl is false the steps are success, error, skipped and
+step 1's table exists.
+"""
+
 import dataclasses
 import importlib.util
 import json
+import os
 import sys
+import types
 from pathlib import Path
 
-import pytest
-
 import deploy_executor
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -22,79 +28,126 @@ def load_module(path, module_name):
     return module
 
 
-def find_gen():
-    candidates = []
-    try:
-        candidates.extend(Path(deploy_executor.__file__).resolve().parents)
-    except Exception:
-        pass
-    cwd = Path.cwd().resolve()
-    candidates.append(cwd / "gen")
-    candidates.extend(p / "gen" for p in [cwd] + list(cwd.parents))
-    for p in candidates:
-        if p.name == "gen" and p.is_dir():
-            return p
-    return None
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def dep_path(slug):
-    gen = find_gen()
-    if gen is None:
-        return None
+def _gen_dirs():
+    dirs = []
+    for p in Path(deploy_executor.__file__).resolve().parents:
+        if p.name == "gen":
+            dirs.append(p)
+            break
+    for root in (Path.cwd(), Path(__file__).resolve().parent):
+        for p in [root] + list(root.parents):
+            cand = p / "gen"
+            if cand.is_dir() and cand not in dirs:
+                dirs.append(cand)
+    return dirs
+
+
+def _dep_path(slug):
     module_name = slug.replace("-", "_")
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    if flat.is_file():
-        return flat
-    pkg = base / module_name / "__init__.py"
-    if pkg.is_file():
-        return pkg
-    return None
+    for gen in _gen_dirs():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    raise AssertionError("dependency not found: " + slug)
+
+
+_CACHE = {}
 
 
 def load_dep(slug):
+    if slug in _CACHE:
+        return _CACHE[slug]
     module_name = slug.replace("-", "_")
-    path = dep_path(slug)
-    if path is None:
-        pytest.skip("dependency " + slug + " not found")
+    path = _dep_path(slug)
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(str(path), module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            _CACHE[slug] = existing
+            return existing
+    module = load_module(str(path), module_name)
+    _CACHE[slug] = module
+    return module
 
 
-class _Target:
-    def __init__(self, **kw):
-        for k, v in kw.items():
-            setattr(self, k, v)
-
-
-@pytest.fixture
-def deps():
-    manifest_types = load_dep("manifest-types")
+def make_non_transactional_dialect():
     dialect_core = load_dep("dialect-core")
-    migration_planner = load_dep("migration-planner")
-    connectors = load_dep("connectors")
-    project_config = None
-    if dep_path("project-config") is not None:
-        try:
-            project_config = load_dep("project-config")
-        except Exception:
-            project_config = None
+
+    class NonTransactionalDialect(dialect_core.BaseDialect):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.capabilities = dataclasses.replace(
+                self.capabilities, transactional_ddl=False
+            )
+
+    return NonTransactionalDialect()
+
+
+def make_manifest():
+    manifest_types = load_dep("manifest-types")
+    return manifest_types.manifest_from_dict({
+        "metadata": manifest_types.new_metadata(),
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {},
+    })
+
+
+def make_step(index, name, sql):
     return {
-        "manifest_types": manifest_types,
-        "dialect_core": dialect_core,
-        "migration_planner": migration_planner,
-        "connectors": connectors,
-        "project_config": project_config,
+        "index": index,
+        "phase": "create_table",
+        "kind": "create_table",
+        "classification": "additive",
+        "unique_id": "entity.shop." + name,
+        "relation_key": "main." + name,
+        "sql": sql,
+        "description": "create table main." + name,
+        "reasons": [{
+            "kind": "create_table", "column": None, "constraint": None,
+            "constraint_kind": None, "detail": {},
+            "message": "create table main." + name,
+        }],
     }
 
 
-def make_connection(deps, tmp_path, name):
+def make_plan(tmp_dir):
+    manifest_types = load_dep("manifest-types")
+    migration_planner = load_dep("migration-planner")
+    plan_dict = {
+        "metadata": manifest_types.new_metadata(),
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "steps": [
+            make_step(1, "t_one", "CREATE TABLE main.t_one (id INTEGER)"),
+            make_step(2, "t_two", "THIS IS NOT VALID SQL AT ALL"),
+            make_step(3, "t_three", "CREATE TABLE main.t_three (id INTEGER)"),
+        ],
+        "summary": {"additive": 3, "safe": 0, "destructive": 0},
+        "has_destructive": False,
+        "enforcement": {},
+        "warnings": [],
+        "unmanaged": [],
+    }
+    path = os.path.join(str(tmp_dir), "plan.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(plan_dict, fh)
+    return migration_planner.read_plan(path)
+
+
+def make_connection(db_path):
+    connectors = load_dep("connectors")
     kwargs = dict(
         profile_name="shop",
         target_name="dev",
@@ -102,68 +155,14 @@ def make_connection(deps, tmp_path, name):
         schema="main",
         database=None,
         threads=1,
-        credentials={"path": str(tmp_path / (name + ".duckdb"))},
+        credentials={"path": str(db_path)},
     )
-    pc = deps["project_config"]
-    if pc is not None and hasattr(pc, "TargetConfig"):
-        target = pc.TargetConfig(**kwargs)
-    else:
-        target = _Target(**kwargs)
-    return deps["connectors"].connect(target)
-
-
-def make_manifest(deps):
-    mt = deps["manifest_types"]
-    return mt.manifest_from_dict(
-        {
-            "metadata": mt.new_metadata(),
-            "project_name": "shop",
-            "target_name": "dev",
-            "adapter_type": "duckdb",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {},
-        }
-    )
-
-
-def make_plan(deps, tmp_path, name):
-    mt = deps["manifest_types"]
-    sqls = [
-        "CREATE TABLE main.t1 (id INTEGER)",
-        "CREATE TABL main.t2 (id INTEGER)",
-        "CREATE TABLE main.t3 (id INTEGER)",
-    ]
-    steps = []
-    for i, sql in enumerate(sqls, start=1):
-        steps.append(
-            {
-                "index": i,
-                "phase": "create_table",
-                "kind": "create_table",
-                "classification": "additive",
-                "unique_id": "entity.shop.t" + str(i),
-                "relation_key": "main.t" + str(i),
-                "sql": sql,
-                "description": "create table main.t" + str(i),
-            }
-        )
-    d = {
-        "metadata": mt.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "steps": steps,
-        "summary": {"additive": 3, "safe": 0, "destructive": 0},
-        "has_destructive": False,
-        "enforcement": {},
-        "warnings": [],
-        "unmanaged": [],
-    }
-    out_dir = tmp_path / (name + "_plan")
-    out_dir.mkdir()
-    path = out_dir / "plan.json"
-    path.write_text(json.dumps(d), encoding="utf-8")
-    return deps["migration_planner"].read_plan(str(path))
+    try:
+        project_config = load_dep("project-config")
+        target = project_config.TargetConfig(**kwargs)
+    except Exception:
+        target = types.SimpleNamespace(**kwargs)
+    return connectors.connect(target)
 
 
 def table_exists(conn, name):
@@ -174,78 +173,47 @@ def table_exists(conn, name):
     return len(rows) > 0
 
 
-def non_transactional_dialect(dialect_core):
-    base_caps = dialect_core.BaseDialect().capabilities
-    caps = dataclasses.replace(base_caps, transactional_ddl=False)
-
-    class AssignedDialect(dialect_core.BaseDialect):
-        def __init__(self, **kw):
-            super().__init__(**kw)
-            self.capabilities = caps
-
-    try:
-        d = AssignedDialect()
-        if field(d.capabilities, "transactional_ddl") is False:
-            return d
-    except AttributeError:
-        pass
-
-    class PropertyDialect(dialect_core.BaseDialect):
-        @property
-        def capabilities(self):
-            return caps
-
-        @capabilities.setter
-        def capabilities(self, value):
-            pass
-
-    return PropertyDialect()
-
-
-def statuses(result):
+def step_statuses(result):
     steps = sorted(field(result, "steps"), key=lambda s: field(s, "index"))
     return [field(s, "status") for s in steps]
 
 
-def test_transactional_rollback(deps, tmp_path):
-    conn = make_connection(deps, tmp_path, "tx")
+def test_transactional_dialect_rolls_back_everything(tmp_path):
+    dialect_core = load_dep("dialect-core")
+    plan = make_plan(tmp_path)
+    conn = make_connection(tmp_path / "tx.duckdb")
     try:
-        dialect = deps["dialect_core"].BaseDialect()
-        assert field(dialect.capabilities, "transactional_ddl") is True
+        dialect = dialect_core.BaseDialect()
+        assert dialect.capabilities.transactional_ddl is True
         result = deploy_executor.apply(
-            make_plan(deps, tmp_path, "tx"),
-            conn,
-            dialect,
-            manifest=make_manifest(deps),
+            plan, conn, dialect,
+            manifest=make_manifest(),
             audit_schema="main",
             allow_destructive=True,
         )
         assert field(result, "status") == "error"
-        assert statuses(result) == ["rolled_back", "error", "skipped"]
-        assert not table_exists(conn, "t1")
-        assert not table_exists(conn, "t3")
+        assert step_statuses(result) == ["rolled_back", "error", "skipped"]
+        assert not table_exists(conn, "t_one")
+        assert not table_exists(conn, "t_three")
     finally:
         conn.close()
 
 
-def test_non_transactional_keeps_earlier_steps(deps, tmp_path):
-    conn = make_connection(deps, tmp_path, "ntx")
+def test_non_transactional_dialect_keeps_earlier_steps(tmp_path):
+    plan = make_plan(tmp_path)
+    conn = make_connection(tmp_path / "nontx.duckdb")
     try:
-        dialect_core = deps["dialect_core"]
-        dialect = non_transactional_dialect(dialect_core)
-        assert isinstance(dialect, dialect_core.BaseDialect)
-        assert field(dialect.capabilities, "transactional_ddl") is False
+        dialect = make_non_transactional_dialect()
+        assert dialect.capabilities.transactional_ddl is False
         result = deploy_executor.apply(
-            make_plan(deps, tmp_path, "ntx"),
-            conn,
-            dialect,
-            manifest=make_manifest(deps),
+            plan, conn, dialect,
+            manifest=make_manifest(),
             audit_schema="main",
             allow_destructive=True,
         )
         assert field(result, "status") == "error"
-        assert statuses(result) == ["success", "error", "skipped"]
-        assert table_exists(conn, "t1")
-        assert not table_exists(conn, "t3")
+        assert step_statuses(result) == ["success", "error", "skipped"]
+        assert table_exists(conn, "t_one")
+        assert not table_exists(conn, "t_three")
     finally:
         conn.close()
