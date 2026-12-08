@@ -1,10 +1,12 @@
-# hotdocs-criterion: sha256:edac7260c2de3fc18e1e81e93424acdc9a3eb1e1d36c173a0d2c3a0a3c2af64f
+# hotdocs-criterion: sha256:e81d13d73d6d5dbfa2f6c6e6e5bfbe7d4290f22f059e1abc5a99e75142165c92
+"""AC-SNOW-002: Snowflake type mapping and the logical/physical round trip (R-SNOW-002)."""
+
 import pytest
 
 import dialect_snowflake
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def d():
     return dialect_snowflake.dialect()
 
@@ -36,8 +38,8 @@ LOGICAL_CASES = [
 
 ROUND_TRIP_TYPES = [
     "string",
-    "string(10)",
-    "char(3)",
+    "string(20)",
+    "char(1)",
     "bigint",
     "decimal(10,2)",
     "float64",
@@ -52,17 +54,17 @@ ROUND_TRIP_TYPES = [
 ]
 
 
-@pytest.mark.parametrize("logical,expected", RENDER_CASES)
+@pytest.mark.parametrize("logical, expected", RENDER_CASES)
 def test_render_type(d, logical, expected):
     assert d.render_type(logical) == expected
 
 
-@pytest.mark.parametrize("physical,expected", NORMALIZE_CASES)
+@pytest.mark.parametrize("physical, expected", NORMALIZE_CASES)
 def test_normalize_physical(d, physical, expected):
     assert d.normalize_physical(physical) == expected
 
 
-@pytest.mark.parametrize("physical,expected", LOGICAL_CASES)
+@pytest.mark.parametrize("physical, expected", LOGICAL_CASES)
 def test_logical_type(d, physical, expected):
     assert d.logical_type(physical) == expected
 
@@ -71,4 +73,7 @@ def test_logical_type(d, physical, expected):
 def test_round_trip(d, logical):
     rendered = d.render_type(logical)
     normalized = d.normalize_physical(rendered)
-    assert d.logical_type(normalized) == logical
+    assert d.logical_type(normalized) == logical, (
+        "round trip failed for " + repr(logical) + ": rendered " + repr(rendered)
+        + ", normalized " + repr(normalized)
+    )
