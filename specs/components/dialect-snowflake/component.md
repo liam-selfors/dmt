@@ -12,7 +12,7 @@ sealed: false
 
 ## Purpose
 
-Renders dmt models as Snowflake DDL, declaring primary, unique and foreign keys as informational (optionally RELY) constraints because Snowflake does not enforce them, maps logical types to Snowflake types and back, and reads a Snowflake schema's tables, columns, keys and comments through INFORMATION_SCHEMA and SHOW commands.
+Renders dmt models as Snowflake DDL, declaring primary, unique and foreign keys as informational (optionally RELY) constraints because Snowflake does not enforce them and CHECK constraints as enforced ones, maps logical types to Snowflake types and back, and reads a Snowflake schema's tables, columns, keys and comments through INFORMATION_SCHEMA and SHOW commands.
 
 ## Scope
 
@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- Snowflake enforces CHECK constraints: `native` check mode (opt-in; `auto` stays `test` until a live conformance run), `ENABLE NOVALIDATE` when adding a check to an existing table with a plan warning, checks introspected from `CHECK_CONSTRAINTS`, and the `pipe_loaded` physical option (issue #11).

@@ -52,6 +52,7 @@ Renderers (`n` a node, `c` a column, `k` a constraint, `m` a mode):
 | `alter_column_default(n, c)` | `... ALTER COLUMN <c> SET DEFAULT <d>` or `DROP DEFAULT` |
 | `add_constraint(n, kind, k, m)` | `ALTER TABLE <rel> ADD CONSTRAINT <name> <body><suffix>` |
 | `drop_constraint(n, kind, name)` | `ALTER TABLE <rel> DROP CONSTRAINT <name>` |
+| `add_constraint_warning(n, kind, k, m)` | `None`. A dialect returns a message when `add_constraint` on an existing table leaves something unenforced that a reader of the plan must know about (e.g. rows already in the table are not checked); `migration-planner` adds it to the plan's warnings |
 | `create_index(n, i)` / `drop_index(n, name)` | `CREATE [UNIQUE ]INDEX <name> ON <rel> (<cols>)` / `DROP INDEX <schema>.<name>` |
 | `comment_table(n)` / `comment_column(n, c)` | `COMMENT ON TABLE <rel> IS <string_literal>` / `COMMENT ON COLUMN <rel>.<c> IS ...`; nothing for an empty description |
 | `grant(n, g)` / `revoke(n, g)` | one `GRANT <PRIV> ON TABLE <rel> TO <role>` / `REVOKE ... FROM <role>` per role; `all` → `ALL PRIVILEGES` |
