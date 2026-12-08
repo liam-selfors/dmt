@@ -77,13 +77,18 @@ models/*.yml ──compile──▶ target/manifest.json
 
 ```
 python -m venv .venv && . .venv/bin/activate
-pip install -e .                     # from a checkout
+pip install -e .                     # from a checkout, editable
+pip install .                        # from a checkout, copied
+pip install "git+https://github.com/liam-selfors/dmt"   # from git
 pip install -e '.[snowflake]'        # plus a cloud driver: snowflake, bigquery,
                                      # redshift, databricks, sqlserver, oracle, all
 ```
 
-DuckDB and PostgreSQL drivers are always installed. To build a
-self-contained wheel, run `python tools/build_wheel.py`.
+DuckDB and PostgreSQL drivers are always installed. Every build ships
+the generated components, so `python -m build` (or
+`python tools/build_wheel.py`) gives a self-contained wheel. A tool built
+on dmt can depend on it as
+`dmt-modeling @ git+https://github.com/liam-selfors/dmt`.
 
 ## Quick start
 
