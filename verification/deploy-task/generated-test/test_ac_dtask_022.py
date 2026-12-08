@@ -1,8 +1,4 @@
-# hotdocs-criterion: sha256:f26939fc969c21daf2628d0f022c63395d14365b8a717b26deea22064768a00b
-"""AC-DTASK-022: `dmt apply --preflight` refuses when existing rows violate a
-constraint the plan would enforce, and `--preflight` cannot be combined with
-`--offline` on `dmt plan`."""
-
+# hotdocs-criterion: sha256:63e7aa6e478e9e27e966ef803383ca5ff5fc228e99bdf1507f6fb73f66989836
 import os
 
 import pytest
@@ -13,17 +9,11 @@ import deploy_task
 duckdb = pytest.importorskip("duckdb")
 
 
-PREFLIGHT_REFUSAL = "Apply refused: existing rows violate constraints the plan would enforce"
-OFFLINE_CONFLICT = "--preflight needs a connection; it cannot be combined with --offline"
+MESSAGE_REFUSED = "Apply refused: existing rows violate constraints the plan would enforce"
+MESSAGE_OFFLINE = "--preflight needs a connection; it cannot be combined with --offline"
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def _model_text(name_not_null):
+def model_text(name_not_null):
     text = (
         "version: 1\n"
         "entities:\n"
@@ -42,29 +32,26 @@ def _model_text(name_not_null):
     return text
 
 
-def _build_project(root):
-    project_dir = os.path.join(str(root), "shop")
-    db_path = os.path.join(str(root), "shop.duckdb")
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n",
-    )
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
-    )
-    _write(os.path.join(project_dir, "models", "customer.yml"), _model_text(False))
-    return project_dir, db_path
+def write_project(project_dir, db_path):
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: shop\nconfig-version: 1\n")
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write(
+            "shop:\n"
+            "  target: dev\n"
+            "  outputs:\n"
+            "    dev:\n"
+            "      type: duckdb\n"
+            "      path: " + repr(db_path) + "\n"
+            "      schema: main\n"
+        )
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    with open(os.path.join(project_dir, "models", "customer.yml"), "w") as f:
+        f.write(model_text(False))
 
 
-def _name_is_nullable(db_path):
-    con = duckdb.connect(database=db_path, read_only=True)
+def name_is_nullable(db_path):
+    con = duckdb.connect(database=db_path)
     try:
         rows = con.execute(
             "SELECT is_nullable FROM information_schema.columns "
@@ -77,45 +64,42 @@ def _name_is_nullable(db_path):
     value = rows[0][0]
     if isinstance(value, bool):
         return value
-    return str(value).upper() == "YES"
+    return str(value).upper() in ("YES", "TRUE")
 
 
-def test_apply_preflight_refuses_on_violating_rows_and_plan_rejects_offline(
-    tmp_path, monkeypatch, capsys
-):
+def test_ac_dtask_022_preflight_refuses_apply_and_offline_conflict(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    project_dir, db_path = _build_project(tmp_path)
+    project_dir = str(tmp_path / "shop")
+    os.makedirs(project_dir)
+    db_path = str(tmp_path / "dev.duckdb")
+    write_project(project_dir, db_path)
 
-    # Given: the project applied once.
+    # Apply once.
     rc = deploy_task.main(["apply", "--project-dir", project_dir])
-    first = capsys.readouterr()
-    assert rc == 0, first.out + first.err
+    out = capsys.readouterr()
+    assert rc == 0, out.out + out.err
+    assert name_is_nullable(db_path)
 
-    # Then row (2, 'b@x', NULL) inserted into main.customer.
+    # Insert a row whose name is NULL.
     con = duckdb.connect(database=db_path)
     try:
         con.execute("INSERT INTO main.customer (id, email, name) VALUES (2, 'b@x', NULL)")
     finally:
         con.close()
-    assert _name_is_nullable(db_path) is True
 
-    # Then name changed to nullable: false.
-    _write(os.path.join(project_dir, "models", "customer.yml"), _model_text(True))
+    # Change name to nullable: false.
+    with open(os.path.join(project_dir, "models", "customer.yml"), "w") as f:
+        f.write(model_text(True))
 
-    # When: apply --preflight.
     rc = deploy_task.main(["apply", "--project-dir", project_dir, "--preflight"])
-    captured = capsys.readouterr()
+    out = capsys.readouterr()
+    assert rc == 2, out.out + out.err
+    assert MESSAGE_REFUSED in out.err
+    assert name_is_nullable(db_path)
 
-    assert rc == 2, captured.out + captured.err
-    assert PREFLIGHT_REFUSAL in captured.err
-    assert _name_is_nullable(db_path) is True
-
-    # And: plan --preflight --offline is a usage error.
-    rc = deploy_task.main(
-        ["plan", "--project-dir", project_dir, "--preflight", "--offline"]
-    )
-    captured = capsys.readouterr()
-    assert rc == 3, captured.out + captured.err
-    assert OFFLINE_CONFLICT in captured.err
+    rc = deploy_task.main(["plan", "--project-dir", project_dir, "--preflight", "--offline"])
+    out = capsys.readouterr()
+    assert rc == 3, out.out + out.err
+    assert MESSAGE_OFFLINE in out.err

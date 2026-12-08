@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:278a0e6a4bd7a086602aa824465bd0b3b412794ccf02046dbe336a9b0df274d7
-"""AC-DTASK-017: `-h`/`--help` after every deploy-task verb prints each
-argument's exact Help text to stdout and makes `main` return 0."""
+# hotdocs-criterion: sha256:0fdeffa111fc60311a4c735e1082173cef0ca4031b29e9f051367be4b194c3ee
+import re
 
 import pytest
 
@@ -39,26 +38,22 @@ CASES = [(v, [v, "--help"]) for v in ["debug", "plan", "apply", "test", "unlock"
 CASES.append(("test", ["test", "-h"]))
 
 
-def _squash(text):
-    return " ".join(text.split())
+def normalize(text):
+    return re.sub(r"\s+", " ", text)
 
 
 @pytest.mark.parametrize("verb,argv", CASES, ids=[" ".join(a) for _, a in CASES])
-def test_help_prints_every_argument_help_and_returns_zero(verb, argv, monkeypatch, capsys, tmp_path):
+def test_ac_dtask_017_help_text_per_verb(verb, argv, monkeypatch, capsys):
     monkeypatch.setenv("COLUMNS", "200")
-    monkeypatch.chdir(tmp_path)
-
     try:
         rc = deploy_task.main(list(argv))
     except SystemExit as exc:  # pragma: no cover - failure path
         pytest.fail("main raised SystemExit(" + repr(exc.code) + ") for " + repr(argv))
-
     out = capsys.readouterr().out
     assert rc == 0, "main returned " + repr(rc) + " for " + repr(argv)
-
-    text = _squash(out)
+    flat = normalize(out)
     expected = [PROJECT_DIR_HELP] + [HELP[a] for a in VERB_ARGS[verb]]
-    missing = [h for h in expected if _squash(h) not in text]
-    assert not missing, (
-        "help for " + repr(argv) + " lacks: " + repr(missing) + "\nstdout was:\n" + out
-    )
+    for text in expected:
+        assert normalize(text) in flat, (
+            "help for " + repr(argv) + " lacks " + repr(text) + "; stdout was:\n" + out
+        )

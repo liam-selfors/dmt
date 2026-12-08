@@ -1,5 +1,4 @@
-# hotdocs-criterion: sha256:84f283c9531f6cfb1db2785c8c79b02b71fe21022c26a4cd8c58f25804d4382c
-import importlib.util
+# hotdocs-criterion: sha256:f8d5d575b51784fc3a7fa374d704ef1efc0037584c03d485e4f9045c5591a18e
 import os
 
 import pytest
@@ -10,44 +9,48 @@ import deploy_task
 SECRET = "s3cr3t-Value-91"
 
 
-def write_project(project_dir, profile_body):
-    os.makedirs(project_dir, exist_ok=True)
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w", encoding="utf-8") as f:
-        f.write("name: shop\n" + "config-version: 1\n")
-    with open(os.path.join(project_dir, "profiles.yml"), "w", encoding="utf-8") as f:
-        f.write(profile_body)
+def _write_project(tmp_path, outputs_text):
+    project_dir = tmp_path / "shop"
+    project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    (project_dir / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n" + outputs_text,
+        encoding="utf-8",
+    )
+    return str(project_dir)
 
 
 @pytest.fixture(autouse=True)
-def isolated_env(monkeypatch, tmp_path):
+def _clean_env(monkeypatch, tmp_path):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.chdir(tmp_path)
 
 
-def test_debug_postgres_unreachable_masks_secret_and_returns_4(tmp_path, capsys):
-    project_dir = str(tmp_path / "shop")
-    profile = (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
+def test_debug_postgres_connection_failure_masks_secret(tmp_path, capfd):
+    outputs = (
         "      type: postgres\n"
         "      host: 127.0.0.1\n"
         "      port: 1\n"
         "      user: u\n"
-        "      password: " + repr(SECRET).replace("'", '"') + "\n"
+        "      password: " + repr(SECRET) + "\n"
         "      dbname: d\n"
         "      schema: public\n"
         "      connect_retries: 0\n"
     )
-    write_project(project_dir, profile)
+    project_dir = _write_project(tmp_path, outputs)
 
-    rc = deploy_task.main(["debug", "--project-dir", project_dir, "--log-format", "json"])
-    captured = capsys.readouterr()
+    rc = deploy_task.main(
+        ["debug", "--project-dir", project_dir, "--log-format", "json"]
+    )
+    captured = capfd.readouterr()
 
     assert rc == 4, (captured.out, captured.err)
     assert "Connection test: FAILED" in captured.out
@@ -57,24 +60,21 @@ def test_debug_postgres_unreachable_masks_secret_and_returns_4(tmp_path, capsys)
     assert SECRET not in captured.err
 
 
-@pytest.mark.skipif(importlib.util.find_spec("duckdb") is None, reason="duckdb driver not installed")
-def test_debug_duckdb_connects_and_returns_0(tmp_path, capsys):
-    project_dir = str(tmp_path / "shop")
-    db_path = str(tmp_path / "dev.duckdb")
-    profile = (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
+def test_debug_duckdb_connection_ok(tmp_path, capfd):
+    pytest.importorskip("duckdb")
+    db_path = os.path.join(str(tmp_path), "dev.duckdb")
+    outputs = (
         "      type: duckdb\n"
-        "      path: " + repr(db_path).replace("'", '"') + "\n"
+        "      path: " + repr(db_path) + "\n"
         "      schema: main\n"
         "      connect_retries: 0\n"
     )
-    write_project(project_dir, profile)
+    project_dir = _write_project(tmp_path, outputs)
 
-    rc = deploy_task.main(["debug", "--project-dir", project_dir, "--log-format", "json"])
-    captured = capsys.readouterr()
+    rc = deploy_task.main(
+        ["debug", "--project-dir", project_dir, "--log-format", "json"]
+    )
+    captured = capfd.readouterr()
 
     assert rc == 0, (captured.out, captured.err)
     assert "Connection test: OK" in captured.out

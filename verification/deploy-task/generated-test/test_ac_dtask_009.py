@@ -1,7 +1,8 @@
-# hotdocs-criterion: sha256:417ea9f783d2a5331b3248df16c78aed1eade840cd4f69220f92d3c75c3acc52
-"""AC-DTASK-009: `plan --select audit_log` plans only the selected entity's steps."""
+# hotdocs-criterion: sha256:93bb418245cbf3e81f5c82479851bb0827dd8e0a29fe608cd56ce4c94e38f4bb
 import json
 import os
+
+import pytest
 
 import deploy_task
 
@@ -51,13 +52,28 @@ def _models(with_note):
     )
 
 
-def _setup_project(tmp_path):
+def _adds_note(step):
+    reasons = step.get("reasons") or []
+    for r in reasons:
+        if isinstance(r, dict) and (r.get("column") or "").lower() == "note":
+            return True
+    sql = (step.get("sql") or "").upper()
+    return "ADD" in sql and "NOTE" in sql
+
+
+def test_ac_dtask_009_select_limits_plan_to_selected_entity(tmp_path, monkeypatch):
+    pytest.importorskip("duckdb")
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+
     project = tmp_path / "shop"
     project.mkdir()
-    _write(str(project / "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
-    db_path = str(tmp_path / "shop.duckdb")
+    d = str(project)
+    db_path = str(tmp_path / "dev.duckdb")
+
+    _write(os.path.join(d, "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
     _write(
-        str(project / "profiles.yml"),
+        os.path.join(d, "profiles.yml"),
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -66,48 +82,28 @@ def _setup_project(tmp_path):
         "      path: " + json.dumps(db_path) + "\n"
         "      schema: main\n",
     )
-    _write(str(project / "models" / "shop.yml"), _models(False))
-    return project
+    model_path = os.path.join(d, "models", "shop.yml")
+    _write(model_path, _models(False))
 
-
-def _step_mentions_note(step):
-    reasons = field(step, "reasons") or []
-    for reason in reasons:
-        column = field(reason, "column")
-        if isinstance(column, str) and column.lower() == "note":
-            return True
-    sql = (field(step, "sql") or "").upper()
-    return "ADD" in sql and "NOTE" in sql
-
-
-def test_plan_with_select_only_plans_selected_entity(tmp_path, monkeypatch):
-    project = _setup_project(tmp_path)
-    monkeypatch.chdir(str(tmp_path))
-    monkeypatch.setenv("DMT_PROFILES_DIR", str(project))
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    common = ["--project-dir", str(project), "--profiles-dir", str(project)]
-
-    rc = deploy_task.main(["apply"] + common)
-    assert rc == 0, "initial apply failed with exit code " + repr(rc)
-
-    _write(str(project / "models" / "shop.yml"), _models(True))
-
-    rc = deploy_task.main(["plan"] + common + ["-s", "audit_log"])
+    rc = deploy_task.main(["apply", "--project-dir", d, "--profiles-dir", d])
     assert rc == 0
 
-    plan_path = project / "target" / "plan.json"
-    assert plan_path.is_file()
-    with open(str(plan_path), encoding="utf-8") as fh:
+    _write(model_path, _models(True))
+
+    rc = deploy_task.main(
+        ["plan", "--project-dir", d, "--profiles-dir", d, "-s", "audit_log"]
+    )
+    assert rc == 0
+
+    plan_path = os.path.join(d, "target", "plan.json")
+    assert os.path.isfile(plan_path)
+    with open(plan_path, encoding="utf-8") as fh:
         plan = json.load(fh)
 
     steps = plan["steps"]
     assert len(steps) >= 1
 
-    non_schema = [s for s in steps if field(s, "phase") != "create_schema"]
-    for step in non_schema:
-        assert field(step, "unique_id") == "entity.shop.audit_log", (
-            "unexpected step for " + repr(field(step, "unique_id"))
-        )
-    assert any(_step_mentions_note(s) for s in non_schema), (
-        "no step adds column note: " + repr(non_schema)
-    )
+    relevant = [s for s in steps if s.get("phase") != "create_schema"]
+    for s in relevant:
+        assert s.get("unique_id") == "entity.shop.audit_log", s
+    assert any(_adds_note(s) for s in relevant), relevant

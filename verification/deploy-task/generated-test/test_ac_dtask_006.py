@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:d011e99695bd3717c68662fa551d577577613fcac255e5fe635f77e9c8c9d8b1
+# hotdocs-criterion: sha256:eb119ed34af514cce0319e1910e40db8f32e880e783c15215195ff9a05a4408c
 import os
 
 import pytest
@@ -6,24 +6,24 @@ import pytest
 import deploy_task
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\nprofile: shop\n"
+pytest.importorskip("duckdb")
 
-MODEL_V1 = (
+
+MODEL_BEFORE = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
-    "    schema: main\n"
     "    columns:\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
-    "      - name: customer_name\n"
-    "        type: string(100)\n"
+    "      - name: full_name\n"
+    "        type: string\n"
 )
 
-MODEL_V2 = MODEL_V1 + (
+MODEL_AFTER = MODEL_BEFORE + (
     "      - name: email\n"
-    "        type: string(200)\n"
+    "        type: string\n"
 )
 
 
@@ -33,59 +33,53 @@ def _write(path, text):
         fh.write(text)
 
 
-def _profiles(db_path):
-    return (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      schema: main\n"
-        "      path: " + repr(db_path) + "\n"
+def _make_project(project_dir):
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
     )
+    db_path = os.path.join(project_dir, "dev.duckdb")
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
+        "shop:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n",
+    )
+    _write(os.path.join(project_dir, "models", "customer.yml"), MODEL_BEFORE)
 
 
-def test_apply_with_stale_saved_plan_is_refused(tmp_path, monkeypatch, capsys):
-    pytest.importorskip("duckdb")
-
-    project = tmp_path / "proj"
-    project.mkdir()
-    proj_dir = str(project)
-    db_path = str(project / "dev.duckdb")
-
-    _write(os.path.join(proj_dir, "dmt_project.yml"), PROJECT_YML)
-    _write(os.path.join(proj_dir, "profiles.yml"), _profiles(db_path))
-    model_path = os.path.join(proj_dir, "models", "shop.yml")
-    _write(model_path, MODEL_V1)
-
-    # Relative "target/plan.json" resolves the same whether read against
-    # the working directory or the project directory.
-    monkeypatch.chdir(proj_dir)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
+def test_ac_dtask_006_stale_saved_plan_is_refused(tmp_path, monkeypatch, capsys):
+    project_dir = str(tmp_path / "proj")
+    os.makedirs(project_dir)
+    _make_project(project_dir)
+    monkeypatch.chdir(project_dir)
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    common = ["--project-dir", proj_dir, "--profiles-dir", proj_dir]
+    common = ["--project-dir", project_dir, "--profiles-dir", project_dir]
 
-    # Given that applied project
+    # Given: an applied project
     rc = deploy_task.main(["apply"] + common)
-    out_err = capsys.readouterr()
-    assert rc == 0, out_err.out + out_err.err
+    out = capsys.readouterr()
+    assert rc == 0, out.out + out.err
 
-    # a plan saved by main(["plan", ...])
+    # and a plan saved by `dmt plan`
     rc = deploy_task.main(["plan"] + common)
-    out_err = capsys.readouterr()
-    assert rc == 0, out_err.out + out_err.err
-    assert os.path.isfile(os.path.join(proj_dir, "target", "plan.json"))
+    out = capsys.readouterr()
+    assert rc == 0, out.out + out.err
+    assert os.path.isfile(os.path.join(project_dir, "target", "plan.json"))
 
     # and then a new column added to the model
-    _write(model_path, MODEL_V2)
+    _write(os.path.join(project_dir, "models", "customer.yml"), MODEL_AFTER)
 
-    # When apply runs with the saved plan
-    rc = deploy_task.main(
-        ["apply"] + common + ["--plan", "target/plan.json"]
-    )
-    captured = capsys.readouterr()
+    # When
+    rc = deploy_task.main(["apply"] + common + ["--plan", "target/plan.json"])
+    out = capsys.readouterr()
 
-    # Then it returns 2 and prints the stale message
-    assert rc == 2, captured.out + captured.err
-    assert "plan is stale: re-run dmt plan" in (captured.out + captured.err)
+    # Then
+    assert rc == 2, out.out + out.err
+    assert "plan is stale: re-run dmt plan" in (out.out + out.err)

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:82dc2a88b4b80dea601cb00edab7de5a3c4515c0fed94f6a0786f54811d84f52",
+  "spec_bundle_hash": "sha256:fa26fd372a78063975209a2996804c081389b881bf03c99ce4511cf830beed96",
   "spec_bundle_parts": {
-    "spec": "sha256:50d734185c8a7c5cbd3ac90acf5b1e575462a3a7a194dc062bceaaa843d237c2",
-    "dependency_code": "sha256:71216908fd7841572a101c1e42263c6e58e5b725191906f9e6c6c74b3259eae4"
+    "spec": "sha256:0816c3d9a04b8e23fb30a7414702b6821a3294ced850de7daf84a056ad612a06",
+    "dependency_code": "sha256:d7bda0e8c497c19492bb6f8f386e4201e6280c335d23365f1d8c2453986959e9"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 10,
+  "attempts": 4,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-01T22:45:58Z",
-  "verification_run_id": "deploy-executor-attempt-10",
+  "generated_at": "2026-12-08T04:25:05Z",
+  "verification_run_id": "deploy-executor-attempt-4",
   "verification_report": {
     "component_id": "comp-deploy-executor",
     "criteria": [
@@ -45,13 +45,7 @@
         "id": "AC-EXEC-001",
         "covers": "R-EXEC-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-EXEC-002",
@@ -93,7 +87,13 @@
         "id": "AC-EXEC-008",
         "covers": "R-EXEC-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-EXEC-009",
@@ -113,7 +113,7 @@
       "R-EXEC-008": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9473684210526315,
+    "mutation_score": 0.9545454545454546,
     "mutation_error": null,
     "assets": [
       {
@@ -123,7 +123,7 @@
         "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
         },
         "lockfile_sha256": null
       }
@@ -184,7 +184,7 @@
       "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
       },
       "lockfile_sha256": null
     }

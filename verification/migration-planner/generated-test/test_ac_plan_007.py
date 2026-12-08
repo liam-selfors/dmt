@@ -1,5 +1,15 @@
-# hotdocs-criterion: sha256:384768e8927750a3e91e40b73dfc178806aded99beff2f898fad7a8d2045feef
+# hotdocs-criterion: sha256:b43e5451bc648796ff5476395cfd01168a59620cab014f2821570c48d005896d
+"""AC-PLAN-007: plan_to_dict of a plan creating one table on duckdb.
+
+Given a plan creating one table on duckdb
+When plan_to_dict is called
+Then it has keys metadata, project_name, target_name, adapter_type, steps,
+summary, has_destructive, enforcement, warnings, unmanaged; enforcement holds
+that entity's modes; steps[0].index is 1
+"""
+
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -24,116 +34,119 @@ def _gen_dir():
     )
 
 
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
 
 
-def _manifest_dict():
+ENTITY_ID = "entity.shop.customer"
+
+
+def _metadata():
     return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
-        },
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "entity.shop.customer": {
-                "unique_id": "entity.shop.customer",
-                "resource_type": "entity",
-                "package": "shop",
-                "name": "customer",
-                "database": None,
-                "schema": "core",
-                "source_name": None,
+        "dmt_schema_version": 1,
+        "dmt_version": "0.1.0",
+        "generated_at": "2026-11-16T10:00:00Z",
+        "invocation_id": "00000000-0000-0000-0000-000000000000",
+    }
+
+
+def _customer_node():
+    return {
+        "unique_id": ENTITY_ID,
+        "resource_type": "entity",
+        "package": "shop",
+        "name": "customer",
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": [
+            {
+                "name": "customer_id",
+                "type": "bigint",
+                "nullable": False,
+                "default": None,
+                "identity": False,
                 "description": "",
-                "subject_area": None,
+                "classification": None,
                 "tags": [],
-                "owner": None,
+                "accepted_values": None,
                 "meta": {},
-                "columns": [
-                    {
-                        "name": "customer_id",
-                        "type": "bigint",
-                        "nullable": False,
-                        "default": None,
-                        "identity": False,
-                        "description": "",
-                        "classification": None,
-                        "tags": [],
-                        "accepted_values": None,
-                        "meta": {},
-                        "renamed_from": None,
-                    },
-                    {
-                        "name": "name",
-                        "type": "string",
-                        "nullable": True,
-                        "default": None,
-                        "identity": False,
-                        "description": "",
-                        "classification": None,
-                        "tags": [],
-                        "accepted_values": None,
-                        "meta": {},
-                        "renamed_from": None,
-                    },
-                ],
-                "primary_key": {
-                    "name": "pk_customer",
-                    "columns": ["customer_id"],
-                    "enforcement": "auto",
-                },
-                "unique_keys": [],
-                "foreign_keys": [],
-                "checks": [],
-                "indexes": [],
-                "physical": {},
-                "grants": [],
                 "renamed_from": None,
-                "original_file_path": "models/customer.yml",
-            }
+            },
+            {
+                "name": "name",
+                "type": "string(100)",
+                "nullable": True,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            },
+        ],
+        "primary_key": {
+            "name": "pk_customer",
+            "columns": ["customer_id"],
+            "enforcement": "auto",
         },
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/customer.yml",
     }
 
 
-def _catalog_dict():
-    return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-catalog",
-        },
-        "project_name": None,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {},
-    }
+def _build():
+    manifest_types = _load_dependency("manifest-types")
+    dialect_core = _load_dependency("dialect-core")
 
-
-def test_ac_plan_007_plan_to_dict_shape():
-    manifest_types = _load_dep("manifest-types")
-    dialect_core = _load_dep("dialect-core")
-
-    manifest = manifest_types.manifest_from_dict(_manifest_dict())
-    catalog = manifest_types.manifest_from_dict(_catalog_dict())
+    manifest = manifest_types.manifest_from_dict(
+        {
+            "metadata": _metadata(),
+            "project_name": "shop",
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {ENTITY_ID: _customer_node()},
+        }
+    )
+    catalog = manifest_types.manifest_from_dict(
+        {
+            "metadata": _metadata(),
+            "project_name": None,
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {},
+        }
+    )
     dialect = dialect_core.BaseDialect()
+    return manifest, catalog, dialect, dialect_core
+
+
+def test_plan_to_dict_keys_enforcement_and_step_numbering():
+    manifest, catalog, dialect, dialect_core = _build()
 
     p = migration_planner.plan(manifest, catalog, dialect)
     d = migration_planner.plan_to_dict(p)
@@ -153,19 +166,25 @@ def test_ac_plan_007_plan_to_dict_shape():
     }
     assert set(d.keys()) == expected_keys
 
-    # enforcement holds that entity's resolved modes
-    node = manifest.nodes["entity.shop.customer"] if isinstance(
-        manifest.nodes, dict
-    ) else field(manifest, "nodes")["entity.shop.customer"]
-    resolved = dialect_core.resolve_enforcement(node, dialect.capabilities)
+    # The dict is the plan.json content: it must be JSON-serializable.
+    json.dumps(d)
+
+    # enforcement holds that entity's resolved modes.
+    enforcement = field(d, "enforcement")
+    assert ENTITY_ID in enforcement
+    node = field(manifest, "nodes")[ENTITY_ID]
+    resolved = dialect_core.resolve_enforcement(node, field(dialect, "capabilities"))
     expected_modes = dict(field(resolved, "modes"))
     assert "pk_customer" in expected_modes
+    assert dict(enforcement[ENTITY_ID]) == expected_modes
 
-    enforcement = field(d, "enforcement")
-    assert "entity.shop.customer" in enforcement
-    assert dict(enforcement["entity.shop.customer"]) == expected_modes
-
-    # steps numbered from 1
+    # Steps are numbered from 1.
     steps = field(d, "steps")
     assert len(steps) >= 1
     assert field(steps[0], "index") == 1
+
+    # The plan creates exactly that table.
+    create_steps = [s for s in steps if field(s, "kind") == "create_table"]
+    assert create_steps
+    assert all(field(s, "unique_id") == ENTITY_ID for s in create_steps)
+    assert field(d, "has_destructive") is False
