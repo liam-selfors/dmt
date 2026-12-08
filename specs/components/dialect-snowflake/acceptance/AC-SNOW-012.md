@@ -1,6 +1,6 @@
 # AC-SNOW-012
 
-Covers: R-SNOW-008, R-SNOW-003
+Covers: R-SNOW-008
 Kind: generated-test
 
 ```gherkin

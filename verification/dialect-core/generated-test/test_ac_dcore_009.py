@@ -1,6 +1,7 @@
-# hotdocs-criterion: sha256:c27e270132f181ade97f92c419d25eb311eecd11e333a5f7a5326584cc2285c8
+# hotdocs-criterion: sha256:960b7272e34e34473e66d2cd1353402a6795f68f95caf9ad87e469359284814a
+"""AC-DCORE-009: integrity_query for primary_key, foreign_key, check and not_null."""
+
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -22,143 +23,135 @@ def field(value, name):
 
 
 def _manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    path = path.resolve()
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path:
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_text, nullable=True):
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": nullable,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
+def _single(query):
+    if isinstance(query, (list, tuple)):
+        assert len(query) == 1, query
+        query = query[0]
+    assert isinstance(query, str), query
+    return query.strip()
 
 
-def _node(unique_id, name, columns, primary_key=None, foreign_keys=None, checks=None):
-    return {
-        "unique_id": unique_id,
-        "resource_type": "entity",
-        "package": "shop",
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": primary_key,
-        "unique_keys": [],
-        "foreign_keys": foreign_keys or [],
-        "checks": checks or [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/" + name + ".yml",
-    }
+def _build():
+    mt = _manifest_types()
 
-
-def _build_manifest(mt):
-    customer = _node(
-        "entity.shop.customer",
-        "customer",
-        [_column("id", "bigint", nullable=False)],
-        primary_key={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
-    )
-    orders = _node(
-        "entity.shop.orders",
-        "orders",
-        [
-            _column("id", "bigint", nullable=False),
-            _column("line", "integer", nullable=False),
-            _column("customer_id", "bigint"),
-            _column("amount", "decimal(10,2)"),
+    customer = mt.Node(
+        unique_id="entity.shop.customer",
+        resource_type="entity",
+        package="shop",
+        name="customer",
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=False),
         ],
-        primary_key={"name": "pk_orders", "columns": ["id", "line"], "enforcement": "auto"},
-        foreign_keys=[
-            {
-                "name": "fk_orders_customer",
-                "columns": ["customer_id"],
-                "ref_unique_id": "entity.shop.customer",
-                "referenced_columns": ["id"],
-                "on_delete": "no_action",
-                "on_update": "no_action",
-                "cardinality": "many_to_one",
-                "optional": False,
-                "enforcement": "auto",
-            }
-        ],
-        checks=[{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
+        primary_key=mt.KeyConstraint(
+            name="pk_customer", columns=["id"], enforcement="auto"
+        ),
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path="models/customer.yml",
     )
-    d = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
-        },
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
+
+    amount = mt.Column(name="amount", type="decimal(10,2)", nullable=True)
+    pk = mt.KeyConstraint(name="pk_orders", columns=["id", "line"], enforcement="auto")
+    fk = mt.ForeignKey(
+        name="fk_orders_customer",
+        columns=["customer_id"],
+        ref_unique_id="entity.shop.customer",
+        referenced_columns=["id"],
+        on_delete="no_action",
+        on_update="no_action",
+        cardinality="many_to_one",
+        optional=False,
+        enforcement="auto",
+    )
+    ck = mt.Check(name="ck_orders_1", expression="amount >= 0", enforcement="auto")
+
+    orders = mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=False),
+            mt.Column(name="line", type="integer", nullable=False),
+            mt.Column(name="customer_id", type="bigint", nullable=False),
+            amount,
+        ],
+        primary_key=pk,
+        unique_keys=[],
+        foreign_keys=[fk],
+        checks=[ck],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path="models/orders.yml",
+    )
+
+    manifest = mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={
             "entity.shop.customer": customer,
             "entity.shop.orders": orders,
         },
-    }
-    return mt.manifest_from_dict(d)
-
-
-def _sql(result):
-    if isinstance(result, (list, tuple)):
-        assert len(result) == 1
-        result = result[0]
-    assert isinstance(result, str)
-    return result
+    )
+    return manifest, orders, pk, fk, ck, amount
 
 
 def test_ac_dcore_009_integrity_queries():
-    mt = _manifest_types()
-    manifest = _build_manifest(mt)
+    manifest, orders, pk, fk, ck, amount = _build()
+
     dialect = dialect_core.BaseDialect()
     bound = dialect.bind(manifest)
     assert bound is dialect
 
-    nodes = field(manifest, "nodes")
-    orders = nodes["entity.shop.orders"]
-
-    pk = field(orders, "primary_key")
-    fk = field(orders, "foreign_keys")[0]
-    ck = field(orders, "checks")[0]
-    amount = next(c for c in field(orders, "columns") if field(c, "name") == "amount")
-
-    pk_q = _sql(dialect.integrity_query(orders, "primary_key", pk))
-    fk_q = _sql(dialect.integrity_query(orders, "foreign_key", fk))
-    ck_q = _sql(dialect.integrity_query(orders, "check", ck))
-    nn_q = _sql(dialect.integrity_query(orders, "not_null", amount))
+    pk_q = _single(dialect.integrity_query(orders, "primary_key", pk))
+    fk_q = _single(dialect.integrity_query(orders, "foreign_key", fk))
+    ck_q = _single(dialect.integrity_query(orders, "check", ck))
+    nn_q = _single(dialect.integrity_query(orders, "not_null", amount))
 
     for q in (pk_q, fk_q, ck_q, nn_q):
         parsed = sqlglot.parse_one(q)
-        assert parsed is not None
+        assert parsed is not None, q
 
     assert "GROUP BY id, line" in pk_q
     assert "HAVING COUNT(*) > 1" in pk_q

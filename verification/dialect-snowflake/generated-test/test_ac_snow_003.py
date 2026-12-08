@@ -1,6 +1,8 @@
-# hotdocs-criterion: sha256:20b8b3d9f3dd743904afd75bce5902472e29bec530a57e061fd92cb14f6bbe57
+# hotdocs-criterion: sha256:44ede6d66aa961f4878352966f7fb17cf3b2b5abeadeec3a45975ac3abb51c52
+"""AC-SNOW-003: Snowflake create_table renders IDENTITY(1,1) and NOT ENFORCED RELY
+constraints for informational modes when physical.snowflake.rely_constraints is true."""
+
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -19,28 +21,25 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
+def _load_manifest_types():
+    gen = next(
         p for p in Path(dialect_snowflake.__file__).resolve().parents if p.name == "gen"
     )
-
-
-def _manifest_types():
-    base = _gen_dir() / "manifest-types"
+    base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_text, *, nullable=True, identity=False):
+def _column(name, type_, *, nullable=True, identity=False):
     return {
         "name": name,
-        "type": type_text,
+        "type": type_,
         "nullable": nullable,
         "default": None,
         "identity": identity,
@@ -53,8 +52,8 @@ def _column(name, type_text, *, nullable=True, identity=False):
     }
 
 
-def _node(unique_id, name, *, database, schema, columns, primary_key=None,
-          foreign_keys=None, description="", physical=None):
+def _node(unique_id, name, *, database, schema, columns, description="",
+          primary_key=None, foreign_keys=None, physical=None):
     return {
         "unique_id": unique_id,
         "resource_type": "entity",
@@ -81,10 +80,7 @@ def _node(unique_id, name, *, database, schema, columns, primary_key=None,
     }
 
 
-def test_ac_snow_003_create_table_informational_rely_constraints():
-    d = dialect_snowflake.dialect()
-    mt = _manifest_types()
-
+def _manifest_dict():
     customer = _node(
         "entity.shop.customer",
         "customer",
@@ -97,11 +93,12 @@ def test_ac_snow_003_create_table_informational_rely_constraints():
         "orders",
         database="dw",
         schema="core",
+        description="Orders",
         columns=[
             _column("id", "bigint", nullable=False, identity=True),
             _column("customer_id", "bigint"),
         ],
-        primary_key={"name": "pk_orders", "columns": ["id"], "enforcement": "informational"},
+        primary_key={"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
         foreign_keys=[
             {
                 "name": "fk_orders_customer",
@@ -112,43 +109,46 @@ def test_ac_snow_003_create_table_informational_rely_constraints():
                 "on_update": "no_action",
                 "cardinality": "many_to_one",
                 "optional": False,
-                "enforcement": "informational",
+                "enforcement": "auto",
             }
         ],
-        description="Orders",
         physical={"snowflake": {"rely_constraints": True}},
     )
+    return {
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
+        },
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "snowflake",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {
+            "entity.shop.customer": customer,
+            "entity.shop.orders": orders,
+        },
+    }
 
-    manifest = mt.manifest_from_dict(
-        {
-            "metadata": {
-                "dmt_schema_version": 1,
-                "dmt_version": "0.1.0",
-                "generated_at": "2026-11-16T10:00:00Z",
-                "invocation_id": "00000000-0000-0000-0000-000000000000",
-            },
-            "project_name": "shop",
-            "target_name": "dev",
-            "adapter_type": "snowflake",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {
-                "entity.shop.customer": customer,
-                "entity.shop.orders": orders,
-            },
-        }
-    )
 
+def test_ac_snow_003_create_table_identity_and_rely_constraints():
+    manifest_types = _load_manifest_types()
+    manifest = manifest_types.manifest_from_dict(_manifest_dict())
+    orders = field(manifest, "nodes")["entity.shop.orders"]
+
+    d = dialect_snowflake.dialect()
     bound = d.bind(manifest)
     assert bound is d
 
-    orders_node = field(manifest, "nodes")["entity.shop.orders"]
-    modes = {"pk_orders": "informational", "fk_orders_customer": "informational"}
+    modes = {
+        "pk_orders": "informational",
+        "fk_orders_customer": "informational",
+    }
+    statements = d.create_table(orders, modes)
 
-    statements = d.create_table(orders_node, modes)
-
-    assert isinstance(statements, list)
-    assert len(statements) >= 2
-    expected_create = (
+    assert len(statements) >= 2, statements
+    assert statements[0] == (
         "CREATE TABLE dw.core.orders (\n"
         "  id NUMBER(38,0) IDENTITY(1,1) NOT NULL,\n"
         "  customer_id NUMBER(38,0),\n"
@@ -157,5 +157,4 @@ def test_ac_snow_003_create_table_informational_rely_constraints():
         "REFERENCES dw.core.customer (id) NOT ENFORCED RELY\n"
         ")"
     )
-    assert statements[0] == expected_create
     assert statements[1] == "COMMENT ON TABLE dw.core.orders IS 'Orders'"
