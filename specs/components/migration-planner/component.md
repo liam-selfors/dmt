@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- Warnings from `dialect.add_constraint_warning` for constraints added to existing tables (R-PLAN-012, issue #11).
