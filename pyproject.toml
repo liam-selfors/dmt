@@ -4,13 +4,34 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dmt-modeling"
-version = "0.1.0"
+version = "0.1.0a1"
 description = "dmt: the data model as code. Compile, plan and deploy warehouse schemas with constraints and referential integrity."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dynamic = ["dependencies"]
+authors = [{ name = "Liam Selfors" }]
+keywords = ["data modeling", "ddl", "schema migration", "referential integrity", "erd", "dbt", "postgresql", "duckdb"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Database",
+  "Topic :: Software Development :: Code Generators",
+]
+
+[project.urls]
+Homepage = "https://github.com/liam-selfors/dmt"
+Source = "https://github.com/liam-selfors/dmt"
+Issues = "https://github.com/liam-selfors/dmt/issues"
+Changelog = "https://github.com/liam-selfors/dmt/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 snowflake = ["snowflake-connector-python>=3.12"]
