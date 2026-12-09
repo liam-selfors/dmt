@@ -1,26 +1,13 @@
-# hotdocs-criterion: sha256:7d191195edede118689743cfccb19ed522685b13e38d083468a882754398b364
-import os
+# hotdocs-criterion: sha256:c3c60b3e6987675d5d33a3454a4a9b9f265e2856077a1235833b39f99d609735
 import re
+from pathlib import Path
 
 import deploy_task
-
-
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
 
 
 MODEL_OK = (
     "version: 1\n"
     "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: customer_name\n"
-    "        type: string\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: order_id\n"
@@ -29,21 +16,43 @@ MODEL_OK = (
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        references: ref('customer')\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
 )
 
-MODEL_MISSING = MODEL_OK + (
-    "      - name: other_id\n"
+MODEL_BROKEN = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: order_id\n"
     "        type: bigint\n"
-    "        references: ref(\"missing_entity\")\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        references: ref('customer')\n"
+    "      - name: missing_id\n"
+    "        type: bigint\n"
+    "        references: ref('missing_entity')\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
 )
 
 
 def _make_project(root):
-    project_dir = str(root / "shop")
-    _write(os.path.join(project_dir, "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
+    project = root / "shop"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    db_path = str(root / "dev.duckdb")
+    (project / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -51,50 +60,49 @@ def _make_project(root):
         "      type: duckdb\n"
         "      path: " + repr(db_path) + "\n"
         "      schema: main\n",
+        encoding="utf-8",
     )
-    _write(os.path.join(project_dir, "models", "shop.yml"), MODEL_OK)
-    return project_dir
+    models = project / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(MODEL_OK, encoding="utf-8")
+    return project
 
 
-def _first_create_index(out, name):
-    m = re.search(r"CREATE TABLE\s+\S*\b" + re.escape(name) + r"\b", out)
-    return m.start() if m else -1
+def _create_table_index(out, name):
+    lines = out.splitlines()
+    pattern = re.compile(r"CREATE TABLE\s+[^\s(]*\b" + re.escape(name) + r"\b", re.IGNORECASE)
+    for i, line in enumerate(lines):
+        if pattern.search(line):
+            return i
+    return None
 
 
-def test_plan_writes_artifacts_and_orders_creates(tmp_path, monkeypatch, capsys):
+def test_ac_dtask_003_plan_writes_artifacts_and_reports(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project_dir = _make_project(tmp_path)
+    project = _make_project(tmp_path)
+    directory = str(project)
 
-    rc = deploy_task.main(["plan", "--project-dir", project_dir])
+    rc = deploy_task.main(["plan", "--project-dir", directory])
     captured = capsys.readouterr()
     out = captured.out
 
     assert rc == 0, out + captured.err
-    assert os.path.isfile(os.path.join(project_dir, "target", "plan.json"))
-    assert os.path.isfile(os.path.join(project_dir, "target", "plan.sql"))
+    assert (project / "target" / "plan.json").is_file()
+    assert (project / "target" / "plan.sql").is_file()
 
     assert "CREATE TABLE" in out
-    i_customer = _first_create_index(out, "customer")
-    i_orders = _first_create_index(out, "orders")
-    assert i_customer >= 0, out
-    assert i_orders >= 0, out
+    i_customer = _create_table_index(out, "customer")
+    i_orders = _create_table_index(out, "orders")
+    assert i_customer is not None, out
+    assert i_orders is not None, out
     assert i_customer < i_orders, out
 
     assert "Plan: " in out
     assert "to add" in out
 
-
-def test_plan_with_missing_ref_returns_1(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    project_dir = _make_project(tmp_path)
-
-    rc = deploy_task.main(["plan", "--project-dir", project_dir])
-    captured = capsys.readouterr()
-    assert rc == 0, captured.out + captured.err
-
-    _write(os.path.join(project_dir, "models", "shop.yml"), MODEL_MISSING)
-    rc2 = deploy_task.main(["plan", "--project-dir", project_dir])
+    # Now add a reference to a missing entity: plan must fail with 1.
+    (project / "models" / "shop.yml").write_text(MODEL_BROKEN, encoding="utf-8")
+    rc2 = deploy_task.main(["plan", "--project-dir", directory])
     capsys.readouterr()
     assert rc2 == 1

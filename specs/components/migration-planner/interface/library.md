@@ -6,6 +6,7 @@ plan_to_dict(p: Plan) -> dict
 write_plan(p: Plan, target_dir: str) -> None
 read_plan(path: str) -> Plan
 render_sql(p: Plan) -> str
+group_steps(steps: list) -> list[StepGroup]
 class PlanError(Exception)
 ```
 

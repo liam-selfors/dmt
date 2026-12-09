@@ -1,10 +1,8 @@
-# hotdocs-criterion: sha256:9d78afb46470e7c545273bd5addc975792b61b4d6593133bba274ad45015a1bb
-"""AC-PLAN-016: add_constraint_warning is consulted for add_constraint changes
-on entities the catalog already holds, and its messages are added to the
-plan's warnings once per change."""
+# hotdocs-criterion: sha256:d09e91d97e9c66556c87400baed605b4f007f5de0674a35a63d23a1b1aac0311
+"""AC-PLAN-016: plan reports add_constraint_warning messages for add_constraint
+changes on tables the catalog already holds, once per change, in step order."""
 
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -25,58 +23,62 @@ def load_module(path, module_name):
 
 def _candidate_gen_dirs():
     seen = []
-    starts = []
-    try:
-        starts.append(Path(migration_planner.__file__).resolve())
-    except Exception:
-        pass
-    starts.append(Path(__file__).resolve())
-    starts.append(Path.cwd().resolve())
-    for start in starts:
+    here = Path(migration_planner.__file__).resolve()
+    for p in here.parents:
+        if p.name == "gen" and p not in seen:
+            seen.append(p)
+    for start in (here, Path(__file__).resolve(), Path.cwd().resolve()):
         for p in [start] + list(start.parents):
-            if p.name == "gen" and p.is_dir() and p not in seen:
-                seen.append(p)
             g = p / "gen"
             if g.is_dir() and g not in seen:
                 seen.append(g)
     return seen
 
 
-def _dep_path(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
+    path = None
     for gen in _candidate_gen_dirs():
         base = gen / slug
         flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
         pkg = base / module_name / "__init__.py"
+        if flat.is_file():
+            path = flat
+            break
         if pkg.is_file():
-            return pkg
-    raise AssertionError("cannot locate dependency " + slug)
-
-
-def _load_dep(slug, required_attr):
-    module_name = slug.replace("-", "_")
+            path = pkg
+            break
+    assert path is not None, "cannot locate dependency " + slug
     existing = sys.modules.get(module_name)
-    if existing is not None and hasattr(existing, required_attr):
-        return existing
-    path = _dep_path(slug)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), module_name)
 
 
+_CACHE = {}
+
+
 def _deps():
-    mt = _load_dep("manifest-types", "manifest_from_dict")
-    dc = _load_dep("dialect-core", "BaseDialect")
-    return mt, dc
+    if not _CACHE:
+        _CACHE["dialect_core"] = _dependency("dialect-core")
+        _CACHE["manifest_types"] = _dependency("manifest-types")
+    return _CACHE["dialect_core"], _CACHE["manifest_types"]
 
 
-def _make_wary(dc):
-    class Wary(dc.BaseDialect):
+def _wary():
+    dialect_core, _ = _deps()
+    base = dialect_core.BaseDialect
+
+    class Wary(base):
         name = "wary"
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.name = "wary"
 
         def add_constraint_warning(self, n, kind, k, m):
             if kind == "check":
@@ -86,27 +88,38 @@ def _make_wary(dc):
     return Wary()
 
 
-def _column(name, physical=None):
+def _metadata():
+    _, mt = _deps()
+    return mt.new_metadata()
+
+
+def _manifest(nodes, project_name="shop"):
+    _, mt = _deps()
+    return mt.manifest_from_dict(
+        {
+            "metadata": _metadata(),
+            "project_name": project_name,
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {n["unique_id"]: n for n in nodes},
+        }
+    )
+
+
+def _column(name, physical=False):
     return {
-        "name": name, "type": "bigint", "nullable": True, "default": None,
-        "identity": False, "description": "", "classification": None,
-        "tags": [], "accepted_values": None,
-        "meta": ({"physical_type": physical} if physical else {}),
+        "name": name,
+        "type": "bigint",
+        "nullable": True,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {"physical_type": "BIGINT"} if physical else {},
         "renamed_from": None,
-    }
-
-
-def _node(unique_id, resource_type, package, name, columns, unique_keys=None,
-          checks=None, original_file_path=None):
-    return {
-        "unique_id": unique_id, "resource_type": resource_type,
-        "package": package, "name": name, "database": None, "schema": "core",
-        "source_name": None, "description": "", "subject_area": None,
-        "tags": [], "owner": None, "meta": {}, "columns": columns,
-        "primary_key": None, "unique_keys": unique_keys or [],
-        "foreign_keys": [], "checks": checks or [], "indexes": [],
-        "physical": {}, "grants": [], "renamed_from": None,
-        "original_file_path": original_file_path,
     }
 
 
@@ -114,76 +127,82 @@ def _check(name, expression):
     return {"name": name, "expression": expression, "enforcement": "auto"}
 
 
-def _manifest(mt, nodes, project_name="shop"):
-    return mt.manifest_from_dict({
-        "metadata": mt.new_metadata(),
-        "project_name": project_name,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in nodes},
-    })
+def _node(unique_id, resource_type, package, name, columns, checks=None,
+          unique_keys=None, original_file_path=None):
+    return {
+        "unique_id": unique_id,
+        "resource_type": resource_type,
+        "package": package,
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": None,
+        "unique_keys": unique_keys or [],
+        "foreign_keys": [],
+        "checks": checks or [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": original_file_path,
+    }
 
 
-def _desired(mt):
-    t = _node(
-        "entity.shop.t", "entity", "shop", "t", [_column("amount")],
-        unique_keys=[{"name": "uq_t", "columns": ["amount"], "enforcement": "auto"}],
+def _entity(name, columns, checks=None, unique_keys=None):
+    return _node("entity.shop." + name, "entity", "shop", name, columns,
+                 checks=checks, unique_keys=unique_keys,
+                 original_file_path="models/" + name + ".yml")
+
+
+def _catalog_t(checks=None):
+    node = _node("table.core.t", "table", None, "t",
+                 [_column("amount", physical=True)], checks=checks)
+    return _manifest([node], project_name=None)
+
+
+def _desired():
+    t = _entity(
+        "t",
+        [_column("amount")],
         checks=[_check("ck_t_amount", "amount >= 0")],
-        original_file_path="models/t.yml",
+        unique_keys=[{"name": "uq_t", "columns": ["amount"], "enforcement": "auto"}],
     )
-    u = _node(
-        "entity.shop.u", "entity", "shop", "u", [_column("n")],
-        checks=[_check("ck_u_n", "n > 0")],
-        original_file_path="models/u.yml",
-    )
-    return _manifest(mt, [t, u])
-
-
-def _catalog(mt, checks):
-    t = _node(
-        "table.core.t", "table", None, "t", [_column("amount", "BIGINT")],
-        checks=checks,
-    )
-    return _manifest(mt, [t], project_name=None)
-
-
-def _previous(mt):
-    t = _node(
-        "entity.shop.t", "entity", "shop", "t", [_column("amount")],
-        checks=[_check("ck_t_amount", "amount > 0")],
-        original_file_path="models/t.yml",
-    )
-    return _manifest(mt, [t])
+    u = _entity("u", [_column("n")], checks=[_check("ck_u_n", "n > 0")])
+    return _manifest([t, u])
 
 
 def _warnings(p):
     return [str(w) for w in (field(p, "warnings") or [])]
 
 
-def test_add_constraint_warning_for_existing_table_only():
-    mt, dc = _deps()
-    p = migration_planner.plan(_desired(mt), _catalog(mt, []), _make_wary(dc))
+def test_warning_only_for_add_constraint_on_existing_table():
+    p = migration_planner.plan(_desired(), _catalog_t(), _wary())
     warnings = _warnings(p)
     assert warnings.count("unchecked ck_t_amount") == 1, warnings
-    for w in warnings:
-        assert "ck_u_n" not in w, warnings
-        assert "uq_t" not in w, warnings
+    assert not any("ck_u_n" in w for w in warnings), warnings
+    assert not any("uq_t" in w for w in warnings), warnings
 
 
-def test_changed_check_drop_then_add_with_one_warning():
-    mt, dc = _deps()
-    catalog = _catalog(mt, [_check("ck_t_amount", "amount > 0")])
-    p = migration_planner.plan(
-        _desired(mt), catalog, _make_wary(dc), previous=_previous(mt)
+def test_warning_for_check_replaced_by_drop_then_add():
+    catalog = _catalog_t(checks=[_check("ck_t_amount", "amount > 0")])
+    previous = _manifest(
+        [_entity("t", [_column("amount")],
+                 checks=[_check("ck_t_amount", "amount > 0")])]
     )
+    p = migration_planner.plan(_desired(), catalog, _wary(), previous=previous)
 
-    ck_steps = []
+    kinds = []
     for step in field(p, "steps"):
         reasons = field(step, "reasons") or []
         if any(field(r, "constraint") == "ck_t_amount" for r in reasons):
-            ck_steps.append(step)
-    kinds = [field(s, "kind") for s in ck_steps]
+            kinds.append(field(step, "kind"))
     assert kinds == ["drop_constraint", "add_constraint"], kinds
 
     warnings = _warnings(p)

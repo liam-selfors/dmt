@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:9702ad50ff57398e323610507ac7c1f3abb1a9d43156c3f4890d5a06ba4818b5
+# hotdocs-criterion: sha256:4030529a951067dcf7ea33a85b9d47a6d238255df9bc1ae02565c8d5da9bc26d
+"""AC-DTASK-013: a failing CREATE TABLE step is reported per change and in run_results.json."""
+
 import json
 import re
 
@@ -7,91 +9,103 @@ import pytest
 import deploy_task
 
 
-pytest.importorskip("duckdb")
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+MODEL_YML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: order_id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        references: ref('customer')\n"
+    "    checks:\n"
+    "      - name: ck_bad\n"
+    "        expression: \"customer_id > no_such_fn(1)\"\n"
+)
 
 
-def build_project(root):
-    project = root / "shop"
+def _build_project(tmp_path):
+    project = tmp_path / "shop"
     project.mkdir()
-    write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    db_path = str(root / "dev.duckdb")
-    write(
-        project / "profiles.yml",
+    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    db_path = str(project / "dev.duckdb")
+    profiles = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
         "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n",
+        "      schema: main\n"
     )
-    write(
-        project / "models" / "shop.yml",
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        references: ref('customer')\n"
-        "    checks:\n"
-        "      - name: ck_bad\n"
-        "        expression: " + json.dumps("customer_id > no_such_fn(1)") + "\n",
-    )
+    (project / "profiles.yml").write_text(profiles)
+    models = project / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(MODEL_YML)
     return project
 
 
-def test_ac_dtask_013_apply_failing_step_reports_error(tmp_path, monkeypatch, capsys):
+def _label_contains(label, i):
+    m = re.fullmatch(r"\[(\d+)(?:-(\d+))?\]", label)
+    if not m:
+        return False
+    first = int(m.group(1))
+    last = int(m.group(2)) if m.group(2) else first
+    return first <= i <= last
+
+
+def test_ac_dtask_013_failed_create_table_reported(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("duckdb")
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project = build_project(tmp_path)
-    monkeypatch.chdir(tmp_path)
+    project = _build_project(tmp_path)
+    monkeypatch.chdir(project)
 
     rc = deploy_task.main(["apply", "--project-dir", str(project)])
-
     captured = capsys.readouterr()
-    output = captured.out + "\n" + captured.err
+    out_lines = captured.out.splitlines()
+    all_lines = out_lines + captured.err.splitlines()
 
-    assert rc == 1, output
-
-    lines = output.splitlines()
-    step_indices = []
-    for line in lines:
-        m = re.match(r"^\s*(\d+) error create table main\.orders\s*$", line)
-        if m:
-            step_indices.append(int(m.group(1)))
-    assert step_indices, "no '<i> error create table main.orders' line in:\n" + output
-    i = step_indices[0]
-
-    prefix = "Apply failed at step " + str(i) + ": "
-    pos = None
-    for idx, line in enumerate(lines):
-        if line.startswith(prefix):
-            pos = idx
-            break
-    assert pos is not None, "no line starting " + repr(prefix) + " in:\n" + output
-    first = lines[pos][len(prefix):]
-    remainder = "\n".join([first] + lines[pos + 1:])
-    assert "no_such_fn" in remainder, output
+    assert rc == 1, captured.out + captured.err
 
     rr_path = project / "target" / "run_results.json"
-    assert rr_path.is_file(), "run_results.json not written"
-    rr = json.loads(rr_path.read_text(encoding="utf-8"))
+    assert rr_path.is_file()
+    rr = json.loads(rr_path.read_text())
     assert rr["command"] == "apply"
     assert rr["status"] == "error"
     elapsed = rr["elapsed_seconds"]
-    assert isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool)
+    assert isinstance(elapsed, (int, float))
     assert 0 <= elapsed <= 600
+
+    failing = [
+        r for r in rr["results"]
+        if field(r, "status") == "error"
+        and str(field(r, "sql")).startswith("CREATE TABLE main.orders")
+    ]
+    assert len(failing) == 1, rr["results"]
+    i = int(field(failing[0], "index"))
+
+    change_lines = [
+        line for line in out_lines
+        if line.startswith("[") and line.endswith("] error create table main.orders")
+    ]
+    assert change_lines, captured.out
+    assert any(
+        _label_contains(line.split(" ", 1)[0], i) for line in change_lines
+    ), (i, change_lines)
+
+    prefix = "Apply failed at step " + str(i) + ": "
+    failed_lines = [line for line in all_lines if line.startswith(prefix)]
+    assert failed_lines, captured.out + captured.err
+    assert any("no_such_fn" in line[len(prefix):] for line in failed_lines), failed_lines

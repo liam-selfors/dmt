@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:ecd031453b35f8cd3efe16020ec31c4405af8189c89557f1c3d464b7839907d3
+# hotdocs-criterion: sha256:d07dc7db3a20d554b1419449043673e96abb43dc28d8c77dbf3429011286d86f
 import importlib.util
+import json
 import os
 import sys
 from pathlib import Path
@@ -20,15 +21,15 @@ def _gen_dir():
 
 
 def _dep_path(slug):
-    module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
+    module_name = slug.replace("-", "_")
     flat = base / (module_name + ".py")
     if flat.is_file():
         return flat
     return base / module_name / "__init__.py"
 
 
-def _shared_module(slug):
+def _shared_module(monkeypatch, slug):
     module_name = slug.replace("-", "_")
     path = _dep_path(slug).resolve()
     existing = sys.modules.get(module_name)
@@ -36,68 +37,66 @@ def _shared_module(slug):
         existing_file = getattr(existing, "__file__", None)
         if existing_file and Path(existing_file).resolve() == path:
             return existing
-    return load_module(str(path), module_name)
+    # Register under monkeypatch so the entry is restored after the test,
+    # and set it before executing the module (dataclasses need it).
+    spec = importlib.util.spec_from_file_location(module_name, str(path))
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, module_name, module)
+    spec.loader.exec_module(module)
+    return module
 
 
-def _write_duckdb_project(root):
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "dmt_project.yml").write_text(
-        "name: shop\n"
-        "config-version: 1\n"
-        "profile: shop\n"
+def _write_duckdb_project(project_dir):
+    project_dir = Path(project_dir)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n" + "profile: shop\n"
     )
-    db_path = str(root / "dev.duckdb")
-    (root / "profiles.yml").write_text(
+    db_path = str(project_dir / "dev.duckdb")
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + json.dumps(db_path) + "\n"
+        + "      schema: main\n"
     )
-    models = root / "models"
+    models = project_dir / "models"
     models.mkdir()
     (models / "customer.yml").write_text(
         "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: name\n"
-        "        type: string\n"
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: name\n"
+        + "        type: string(100)\n"
     )
 
 
-def test_plan_query_error_from_introspection_returns_1(tmp_path, monkeypatch, capsys):
-    project = tmp_path / "proj"
-    _write_duckdb_project(project)
-    monkeypatch.chdir(project)
+def test_ac_dtask_016_query_error_from_introspection_returns_1(tmp_path, monkeypatch, capsys):
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    _write_duckdb_project(project_dir)
 
-    connectors = _shared_module("connectors")
-    catalog_introspector = _shared_module("catalog-introspector")
+    connectors = _shared_module(monkeypatch, "connectors")
+    catalog_introspector = _shared_module(monkeypatch, "catalog-introspector")
 
-    log_path = tmp_path / "introspect_calls.log"
+    QueryError = connectors.QueryError
 
-    def fake_introspect(connection, dialect, schemas, *, database=None, repo_root=None):
-        with open(log_path, "a") as fh:
-            fh.write("introspect\n")
-        raise connectors.QueryError("SELECT 1", "boom")
+    def failing_introspect(connection, dialect, schemas, *, database=None, repo_root=None):
+        raise QueryError("SELECT 1", "boom")
 
-    monkeypatch.setattr(catalog_introspector, "introspect", fake_introspect)
+    monkeypatch.setattr(catalog_introspector, "introspect", failing_introspect)
 
-    d = str(project)
-    try:
-        rc = deploy_task.main(["plan", "--project-dir", d, "--profiles-dir", d])
-    except BaseException as exc:  # pragma: no cover - failure path
-        raise AssertionError("main raised " + repr(exc))
+    d = str(project_dir)
+    result = deploy_task.main(["plan", "--project-dir", d, "--profiles-dir", d])
 
     captured = capsys.readouterr()
-    assert rc == 1, (rc, captured.out, captured.err)
-    assert "error: " in captured.err, captured.err
-    assert "boom" in captured.err, captured.err
-    assert not any(line.startswith("Plan: ") for line in captured.out.splitlines()), captured.out
-    assert "Plan: " not in captured.out, captured.out
-    assert log_path.is_file() and os.path.getsize(log_path) > 0
+    assert result == 1, "expected exit 1, got " + repr(result) + "; stderr=" + repr(captured.err)
+    assert "error: " in captured.err, repr(captured.err)
+    assert "boom" in captured.err, repr(captured.err)
+    for line in captured.out.splitlines():
+        assert not line.startswith("Plan: "), repr(captured.out)

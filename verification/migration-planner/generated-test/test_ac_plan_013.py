@@ -1,5 +1,5 @@
-# hotdocs-criterion: sha256:8d922b1f181d0a867b4163ebda88e829c3a7f3edd6260c32219794b3e1b91b12
-"""AC-PLAN-013: select plans only the selected entity's changes (R-PLAN-006)."""
+# hotdocs-criterion: sha256:7fc64da434241fc7ac839ed53e588d11e2256edc25ebc3e39bf7a0097816f962
+"""AC-PLAN-013: select plans only the selected entities' changes (R-PLAN-006)."""
 
 import importlib.util
 import os
@@ -10,6 +10,9 @@ from pathlib import Path
 import pytest
 
 import migration_planner
+
+
+DROP_TABLE_WARNING = "drop_table changes are skipped when selecting"
 
 
 def load_module(path, module_name):
@@ -24,297 +27,218 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-_MARKERS = {
-    "manifest-types": ("manifest_from_dict", "new_metadata"),
-    "dialect-core": ("BaseDialect", "resolve_enforcement"),
-}
-
-
-def _has_markers(mod, slug):
-    if not isinstance(mod, types.ModuleType):
-        return False
-    try:
-        return all(hasattr(mod, a) for a in _MARKERS[slug])
-    except Exception:
-        return False
-
-
-def _loaded_module(slug):
-    module_name = slug.replace("-", "_")
-    existing = sys.modules.get(module_name)
-    if _has_markers(existing, slug):
-        return existing
-    # A module the planner itself loaded (possibly under another key).
-    try:
-        for value in list(vars(migration_planner).values()):
-            if _has_markers(value, slug):
-                return value
-    except Exception:
-        pass
-    for value in list(sys.modules.values()):
-        if _has_markers(value, slug):
-            return value
-    return None
-
-
-def _dep_path_in(gen_dir, slug):
-    module_name = slug.replace("-", "_")
-    base = Path(gen_dir) / slug
-    flat = base / (module_name + ".py")
-    try:
-        if flat.is_file():
-            return flat
-        pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            return pkg
-    except OSError:
-        return None
-    return None
-
-
-def _start_points():
-    starts = []
-    for f in (getattr(migration_planner, "__file__", None), __file__):
-        if not f:
-            continue
-        try:
-            starts.append(Path(os.path.abspath(f)))
-        except Exception:
-            pass
-        try:
-            starts.append(Path(f).resolve())
-        except Exception:
-            pass
-    try:
-        starts.append(Path(os.getcwd()))
-        starts.append(Path(os.getcwd()).resolve())
-    except Exception:
-        pass
-    for entry in sys.path:
-        if not entry:
-            continue
-        try:
-            starts.append(Path(os.path.abspath(entry)))
-        except Exception:
-            pass
+def _candidate_roots():
+    roots = []
     seen = set()
-    out = []
-    for s in starts:
-        if str(s) not in seen:
-            seen.add(str(s))
-            out.append(s)
-    return out
 
+    def add(p):
+        try:
+            rp = Path(p).resolve()
+        except Exception:
+            return
+        if rp not in seen:
+            seen.add(rp)
+            roots.append(rp)
 
-def _find_dep_path(slug):
-    starts = _start_points()
-    for start in starts:
-        for p in [start] + list(start.parents):
-            if p.name == "gen":
-                found = _dep_path_in(p, slug)
-                if found is not None:
-                    return found
-            candidate = p / "gen"
+    here = Path(migration_planner.__file__).resolve()
+    for p in here.parents:
+        add(p)
+    cwd = Path(os.getcwd()).resolve()
+    add(cwd)
+    for p in cwd.parents:
+        add(p)
+    for entry in sys.path:
+        if entry:
+            add(entry)
             try:
-                if candidate.is_dir():
-                    found = _dep_path_in(candidate, slug)
-                    if found is not None:
-                        return found
-            except OSError:
+                for p in Path(entry).resolve().parents:
+                    add(p)
+            except Exception:
                 pass
-            # A sibling component directory without a "gen" parent name.
-            found = _dep_path_in(p, slug)
-            if found is not None:
-                return found
-    # Bounded search for <something>/gen/<slug> below nearby ancestors.
-    skip = {".git", "node_modules", "__pycache__", ".venv", "venv"}
-    for start in starts:
-        roots = [start] + list(start.parents)[:3]
-        for root in roots:
-            try:
-                if not root.is_dir():
-                    continue
-            except OSError:
-                continue
-            stack = [(root, 0)]
-            while stack:
-                d, depth = stack.pop()
-                try:
-                    children = list(d.iterdir())
-                except OSError:
-                    continue
-                for c in children:
-                    try:
-                        if not c.is_dir() or c.name in skip:
-                            continue
-                    except OSError:
-                        continue
-                    if c.name == "gen":
-                        found = _dep_path_in(c, slug)
-                        if found is not None:
-                            return found
-                    if depth < 3:
-                        stack.append((c, depth + 1))
+    return roots
+
+
+def _find_dependency_file(slug):
+    module_name = slug.replace("-", "_")
+    for root in _candidate_roots():
+        bases = []
+        if root.name == "gen":
+            bases.append(root / slug)
+        bases.append(root / "gen" / slug)
+        bases.append(root / slug)
+        for base in bases:
+            flat = base / (module_name + ".py")
+            if flat.is_file():
+                return flat
+            pkg = base / module_name / "__init__.py"
+            if pkg.is_file():
+                return pkg
     return None
 
 
-def _dep(slug):
-    mod = _loaded_module(slug)
-    if mod is not None:
-        return mod
-    path = _find_dep_path(slug)
+def _dependency(slug):
+    module_name = slug.replace("-", "_")
+    # 1. A module object the planner itself already holds.
+    for value in vars(migration_planner).values():
+        if isinstance(value, types.ModuleType) and getattr(value, "__name__", None) == module_name:
+            return value
+    # 2. A module already loaded under the dependency's name.
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        return existing
+    # 3. Locate the file on disk.
+    path = _find_dependency_file(slug)
     if path is None:
         pytest.fail("could not locate dependency " + repr(slug))
-    return load_module(str(path), slug.replace("-", "_"))
+    return load_module(str(path), module_name)
 
 
-def _column(name, type_text, physical=None):
-    meta = {}
-    if physical is not None:
-        meta["physical_type"] = physical
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": True,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": meta,
-        "renamed_from": None,
-    }
+@pytest.fixture(scope="module")
+def manifest_types():
+    return _dependency("manifest-types")
 
 
-def _node(unique_id, resource_type, package, name, columns, foreign_keys, path):
-    return {
-        "unique_id": unique_id,
-        "resource_type": resource_type,
-        "package": package,
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
+@pytest.fixture(scope="module")
+def dialect_core():
+    return _dependency("dialect-core")
+
+
+def _column(mt, name, type_text):
+    return mt.Column(
+        name=name,
+        type=type_text,
+        nullable=True,
+        default=None,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta={},
+        renamed_from=None,
+    )
+
+
+def _entity(mt, name, columns):
+    return mt.Node(
+        unique_id="entity.shop." + name,
+        resource_type="entity",
+        package="shop",
+        name=name,
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=columns,
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path="models/" + name + ".yml",
+    )
+
+
+def _manifest(mt):
+    nodes = {}
+    for name in ("y", "z"):
+        node = _entity(
+            mt, name, [_column(mt, "id", "integer"), _column(mt, "note", "string")]
+        )
+        nodes[node.unique_id] = node
+    orders = _entity(mt, "orders", [_column(mt, "id", "integer")])
+    nodes[orders.unique_id] = orders
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
+    )
+
+
+def _catalog(dc):
+    tables = []
+    columns = []
+    for name in ("y", "z", "orders"):
+        tables.append({"table_schema": "core", "table_name": name, "comment": None})
+        columns.append(
+            {
+                "table_schema": "core",
+                "table_name": name,
+                "column_name": "id",
+                "ordinal_position": 1,
+                "data_type": "INTEGER",
+                "is_nullable": "YES",
+                "column_default": None,
+                "comment": None,
+                "is_identity": "NO",
+            }
+        )
+    rows = {
+        "tables": tables,
         "columns": columns,
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": foreign_keys,
+        "key_constraints": [],
+        "foreign_keys": [
+            {
+                "table_schema": "core",
+                "table_name": "orders",
+                "constraint_name": "fk_old",
+                "column_name": "id",
+                "ordinal_position": 1,
+                "ref_schema": "core",
+                "ref_table": "y",
+                "ref_column": "id",
+                "on_delete": None,
+                "on_update": None,
+            }
+        ],
         "checks": [],
         "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": path,
     }
+    return dc.BaseDialect().build_catalog(rows)
 
 
-@pytest.fixture
-def setup():
-    manifest_types = _dep("manifest-types")
-    dialect_core = _dep("dialect-core")
-
-    def cat_node(name, fks):
-        return _node(
-            "table.core." + name,
-            "table",
-            None,
-            name,
-            [_column("id", "integer", "INTEGER")],
-            fks,
-            None,
-        )
-
-    fk_old = {
-        "name": "fk_old",
-        "columns": ["id"],
-        "ref_unique_id": "table.core.y",
-        "referenced_columns": ["id"],
-        "on_delete": "no_action",
-        "on_update": "no_action",
-        "cardinality": "many_to_one",
-        "optional": False,
-        "enforcement": "auto",
-    }
-    catalog_dict = {
-        "metadata": manifest_types.new_metadata(),
-        "project_name": None,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "table.core.y": cat_node("y", []),
-            "table.core.z": cat_node("z", []),
-            "table.core.orders": cat_node("orders", [fk_old]),
-        },
-    }
-
-    def ent_node(name, columns):
-        return _node(
-            "entity.shop." + name,
-            "entity",
-            "shop",
-            name,
-            columns,
-            [],
-            "models/" + name + ".yml",
-        )
-
-    manifest_dict = {
-        "metadata": manifest_types.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "entity.shop.y": ent_node(
-                "y", [_column("id", "integer"), _column("note", "string")]
-            ),
-            "entity.shop.z": ent_node(
-                "z", [_column("id", "integer"), _column("note", "string")]
-            ),
-            "entity.shop.orders": ent_node("orders", [_column("id", "integer")]),
-        },
-    }
-
-    manifest = manifest_types.manifest_from_dict(manifest_dict)
-    catalog = manifest_types.manifest_from_dict(catalog_dict)
-    return manifest, catalog, dialect_core
-
-
-def test_select_y_plans_only_add_column(setup):
-    manifest, catalog, dialect_core = setup
-    p = migration_planner.plan(
-        manifest, catalog, dialect_core.BaseDialect(), select=["entity.shop.y"]
+def _plan(manifest_types, dialect_core, select):
+    manifest = _manifest(manifest_types)
+    catalog = _catalog(dialect_core)
+    return migration_planner.plan(
+        manifest, catalog, dialect_core.BaseDialect(), select=select
     )
+
+
+def test_select_y_plans_only_its_add_column(manifest_types, dialect_core):
+    p = _plan(manifest_types, dialect_core, ["entity.shop.y"])
+
     steps = list(field(p, "steps"))
     assert len(steps) == 1, [field(s, "sql") for s in steps]
     step = steps[0]
     assert field(step, "kind") == "add_column"
     assert field(step, "unique_id") == "entity.shop.y"
     assert field(step, "relation_key") == "core.y"
-    assert "ADD COLUMN note" in field(step, "sql")
+    assert "note" in field(step, "sql")
     assert "core.y" in field(step, "sql")
+    reasons = list(field(step, "reasons"))
+    assert any(field(r, "column") == "note" for r in reasons)
 
     warnings = list(field(p, "warnings"))
-    assert not any(
-        "drop_table changes are skipped when selecting" in w for w in warnings
-    ), warnings
+    assert not any(DROP_TABLE_WARNING in w for w in warnings), warnings
 
     enforcement = field(p, "enforcement")
     assert set(enforcement.keys()) == {"entity.shop.y"}
 
 
-def test_select_orders_plans_only_fk_drop(setup):
-    manifest, catalog, dialect_core = setup
-    p = migration_planner.plan(
-        manifest, catalog, dialect_core.BaseDialect(), select=["entity.shop.orders"]
-    )
+def test_select_orders_plans_only_the_fk_drop(manifest_types, dialect_core):
+    p = _plan(manifest_types, dialect_core, ["entity.shop.orders"])
+
     steps = list(field(p, "steps"))
     assert len(steps) == 1, [field(s, "sql") for s in steps]
     step = steps[0]

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:5a0f38a671e6ba87a0ebfc7c6cbb39788e349b35aff05e8d51321415c0318628
+# hotdocs-criterion: sha256:6dc4ce409ca87f19339508926d34c583fe501e44a71adc1a56bf41c62aba6e5f
 import os
 
 import pytest
@@ -7,61 +7,55 @@ import deploy_task
 
 
 def _make_project(tmp_path):
-    project = tmp_path / "shop"
-    project.mkdir()
-    (project / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    project_dir = tmp_path / "shop"
+    project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    (project / "models").mkdir()
+    (project_dir / "models").mkdir()
     db_path = str(tmp_path / "shop.duckdb")
     profiles = (
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n"
     )
-    (project / "profiles.yml").write_text(profiles, encoding="utf-8")
-    return str(project)
+    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
+    return str(project_dir)
 
 
-def _run(argv):
-    try:
-        return deploy_task.main(argv)
-    except SystemExit as exc:  # main must never let an exception escape
-        pytest.fail("main raised SystemExit(" + repr(exc.code) + ") for " + repr(argv))
-
-
-def test_ac_dtask_001_argument_parsing_exit_codes(tmp_path, monkeypatch, capsys):
+@pytest.fixture
+def project(tmp_path, monkeypatch):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
     project_dir = _make_project(tmp_path)
-    workdir = tmp_path / "cwd"
-    workdir.mkdir()
-    monkeypatch.chdir(str(workdir))
+    monkeypatch.chdir(project_dir)
+    return project_dir
 
-    rc1 = _run(["plan", "--project-dir", project_dir, "--offline"])
-    out1 = capsys.readouterr()
-    assert rc1 == 0, "stderr: " + out1.err
 
-    rc2 = _run(["plan", "--project-dir=" + project_dir, "--offline"])
-    out2 = capsys.readouterr()
-    assert rc2 == 0, "stderr: " + out2.err
+def test_ac_dtask_001_argument_parsing_exit_codes(project):
+    d = project
 
-    rc3 = _run(["plan", "--target"])
-    capsys.readouterr()
+    rc1 = deploy_task.main(["plan", "--project-dir", d, "--offline"])
+    assert rc1 == 0
+
+    rc2 = deploy_task.main(["plan", "--project-dir=" + d, "--offline"])
+    assert rc2 == 0
+
+    rc3 = deploy_task.main(["plan", "--target"])
     assert rc3 == 3
 
-    rc4 = _run(["plan", "--nope"])
-    capsys.readouterr()
+    rc4 = deploy_task.main(["plan", "--nope"])
     assert rc4 == 3
 
-    rc5 = _run(["launch"])
-    capsys.readouterr()
+    rc5 = deploy_task.main(["launch"])
     assert rc5 == 3
 
-    rc6 = _run(["test", "--project-dir", project_dir, "--sample-size", "0"])
-    capsys.readouterr()
+    rc6 = deploy_task.main(["test", "--project-dir", d, "--sample-size", "0"])
     assert rc6 == 3
