@@ -59,6 +59,11 @@ Canonical vocabulary for this project's specs: every spec uses these terms as de
 - **Plan** — an ordered list of SQL statements that turns the catalog
   into the manifest on one target, with each step's change class, written
   as `target/plan.json`.
+- **Plan change** — a run of consecutive plan steps that share description,
+  kind, classification and unique id (`migration-planner` `group_steps`).
+  A step is one SQL statement; a change is what `dmt plan` and `dmt apply`
+  label (`[i]` or `[i-j]`), count and report, so one change rendered as
+  several statements is reported once.
 - **Destructive change** — a change that can lose data or break readers:
   dropping a table or column, narrowing a type, or rebuilding a table.
   A plan containing one is applied only with `--allow-destructive`.

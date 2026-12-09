@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:f225ef49eb2f8d701a38c8ee012bea4e10953642de34139059642de65bf4dec6",
+  "spec_bundle_hash": "sha256:10f646d489b30afbb6d51acf79992f4604510acd8e4bb2762e2a4e9f4a3141bf",
   "spec_bundle_parts": {
-    "spec": "sha256:c90154026437b762ba855fb8f00b51fb80f9bc4f03f2339bdd8cc42c1c0b3f44",
+    "spec": "sha256:7b4644e4d998bc8fa1558ec93fe310536ddf283eb248972cbe731461ca88b64e",
     "dependency_code": "sha256:0c7137349e97ec7676567fa9c42f5fb90828d1928356a83f15432898893f180d"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 5,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-08T04:04:00Z",
-  "verification_run_id": "migration-planner-attempt-4",
+  "generated_at": "2026-12-09T01:07:33Z",
+  "verification_run_id": "migration-planner-attempt-5",
   "verification_report": {
     "component_id": "comp-migration-planner",
     "criteria": [
@@ -126,6 +126,12 @@
         "result": "pass"
       },
       {
+        "id": "AC-PLAN-015",
+        "covers": "R-PLAN-011",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
         "id": "AC-PLAN-016",
         "covers": "R-PLAN-012",
         "kind": "generated-test",
@@ -149,10 +155,11 @@
       "R-PLAN-008": "pass",
       "R-PLAN-009": "pass",
       "R-PLAN-010": "pass",
+      "R-PLAN-011": "pass",
       "R-PLAN-012": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9204545454545454,
+    "mutation_score": 0.8777777777777778,
     "mutation_error": null,
     "assets": [
       {
@@ -186,8 +193,15 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
-    "flagged": false,
-    "matches": [],
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "risk_tier": "high",
+        "file": ".github/workflows/ci.yml",
+        "line": 39
+      }
+    ],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",

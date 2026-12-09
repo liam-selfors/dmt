@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:76a442d182549dcf4248ae965698bd487cc1b70cd5725acc1b8928acea164eac
+# hotdocs-criterion: sha256:1a3bad8d36313eb4a14be2f19d9bbc61fc8830189da6101eb7e69e3d72d6ff53
 import os
 import re
 
@@ -7,7 +7,7 @@ import pytest
 import deploy_task
 
 
-BASE_MODEL = (
+ORIGINAL_MODEL = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -38,56 +38,49 @@ CHANGED_MODEL = (
 )
 
 
+def write_project(root, model_text):
+    project_dir = os.path.join(str(root), "shop")
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: shop\nconfig-version: 1\n")
+    db_path = os.path.join(project_dir, "dev.duckdb")
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write(
+            "shop:\n"
+            "  target: dev\n"
+            "  outputs:\n"
+            "    dev:\n"
+            "      type: duckdb\n"
+            "      path: " + repr(db_path) + "\n"
+            "      schema: main\n"
+        )
+    write_model(project_dir, model_text)
+    return project_dir, db_path
+
+
+def write_model(project_dir, model_text):
+    with open(os.path.join(project_dir, "models", "customer.yml"), "w") as f:
+        f.write(model_text)
+
+
+def preflight_lines(out):
+    return [line.rstrip() for line in out.splitlines() if line.startswith("Preflight: ")]
+
+
 @pytest.fixture(autouse=True)
-def _isolated_env(monkeypatch, tmp_path):
+def _clean_env(monkeypatch, tmp_path):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
     monkeypatch.chdir(tmp_path)
 
 
-def make_project(root, model_text):
-    project = root / "shop"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
-    )
-    db_path = str(root / "shop.duckdb")
-    (project / "profiles.yml").write_text(
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
-        encoding="utf-8",
-    )
-    write_model(project, model_text)
-    return project, db_path
-
-
-def write_model(project, model_text):
-    (project / "models" / "shop.yml").write_text(model_text, encoding="utf-8")
-
-
-def preflight_lines(out):
-    return [line.strip() for line in out.splitlines() if line.strip().startswith("Preflight: ")]
-
-
-def run_plan_preflight(project, capsys):
-    capsys.readouterr()
-    rc = deploy_task.main(["plan", "--project-dir", str(project), "--preflight"])
-    out = capsys.readouterr().out
-    return rc, out
-
-
-def test_preflight_counts_existing_violations(tmp_path, capsys):
+def test_preflight_reports_violations_then_passes_after_fix(tmp_path, capsys):
     duckdb = pytest.importorskip("duckdb")
-    project, db_path = make_project(tmp_path / "applied", BASE_MODEL)
+    project_dir, db_path = write_project(tmp_path, ORIGINAL_MODEL)
 
-    rc = deploy_task.main(["apply", "--project-dir", str(project)])
-    captured = capsys.readouterr()
-    assert rc == 0, captured.out + captured.err
+    rc = deploy_task.main(["apply", "--project-dir", project_dir])
+    capsys.readouterr()
+    assert rc == 0
 
     con = duckdb.connect(db_path)
     try:
@@ -98,32 +91,32 @@ def test_preflight_counts_existing_violations(tmp_path, capsys):
     finally:
         con.close()
 
-    write_model(project, CHANGED_MODEL)
+    write_model(project_dir, CHANGED_MODEL)
 
-    # Scenario 1: violations exist
-    rc, out = run_plan_preflight(project, capsys)
+    rc = deploy_task.main(["plan", "--project-dir", project_dir, "--preflight"])
+    out = capsys.readouterr().out
     assert rc == 1, out
     assert "Preflight: 1 existing rows violate name on main.customer" in out, out
+
     lines = preflight_lines(out)
-    assert lines, out
     others = [
-        line
-        for line in lines
+        line for line in lines
         if "existing rows violate" in line
         and "on main.customer" in line
-        and not line.startswith("Preflight: 1 existing rows violate name on main.customer")
+        and "violate name on" not in line
     ]
-    assert len(others) >= 1, out
+    assert others, out
+    assert lines, out
     assert re.fullmatch(r"Preflight: [0-9]+ constraint\(s\) checked, 2 violated", lines[-1]), out
 
-    # Scenario 2: delete the offending row
     con = duckdb.connect(db_path)
     try:
         con.execute("DELETE FROM main.customer WHERE id = 2")
     finally:
         con.close()
 
-    rc, out = run_plan_preflight(project, capsys)
+    rc = deploy_task.main(["plan", "--project-dir", project_dir, "--preflight"])
+    out = capsys.readouterr().out
     assert rc == 0, out
     lines = preflight_lines(out)
     assert lines, out
@@ -132,8 +125,9 @@ def test_preflight_counts_existing_violations(tmp_path, capsys):
 
 def test_preflight_on_unapplied_project_checks_nothing(tmp_path, capsys):
     pytest.importorskip("duckdb")
-    project, _db_path = make_project(tmp_path / "fresh", CHANGED_MODEL)
+    project_dir, _ = write_project(tmp_path, CHANGED_MODEL)
 
-    rc, out = run_plan_preflight(project, capsys)
+    rc = deploy_task.main(["plan", "--project-dir", project_dir, "--preflight"])
+    out = capsys.readouterr().out
     assert rc == 0, out
     assert "Preflight: 0 constraint(s) checked, 0 violated" in out, out

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:a1bdc3b0a893f2f15328410692ccc62b22747983065a198e2ba9faa257896341",
+  "spec_bundle_hash": "sha256:f204328e604d0592ab3d66bbc653323e355f60feb0ca30bb71b36cb444e2ffa8",
   "spec_bundle_parts": {
-    "spec": "sha256:9c69b11802892a41ed609266174a23b680d03c2594e701254fdaff0622cce648",
-    "dependency_code": "sha256:dbbf10d695309312fefa13bdb1137b9df21999fdcaebab8e14390ca086867217"
+    "spec": "sha256:96755dc6f0ea026d5ba6e6c75b23e2417f539ab3d1feeea76f8ebdc1479f89a0",
+    "dependency_code": "sha256:850678c191c34fe043c63259d1f01402f3ff69f2544a8290fc1f5c8633257b14"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-08T03:53:42Z",
-  "verification_run_id": "deploy-task-attempt-1",
+  "generated_at": "2026-12-09T01:14:56Z",
+  "verification_run_id": "deploy-task-attempt-2",
   "verification_report": {
     "component_id": "comp-deploy-task",
     "criteria": [
@@ -180,6 +180,12 @@
         "result": "pass"
       },
       {
+        "id": "AC-DTASK-024",
+        "covers": "R-DTASK-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
         "id": "AC-DTASK-025",
         "covers": "R-DTASK-014",
         "kind": "generated-test",
@@ -209,7 +215,7 @@
       "R-DTASK-014": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.847457627118644,
+    "mutation_score": 0.8375,
     "mutation_error": null,
     "assets": [
       {
@@ -243,8 +249,15 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
-    "flagged": false,
-    "matches": [],
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "risk_tier": "high",
+        "file": ".github/workflows/ci.yml",
+        "line": 39
+      }
+    ],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
