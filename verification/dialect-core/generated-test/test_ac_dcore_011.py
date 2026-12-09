@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:2ddfba5b0a6214fa83d9a9f5944952fc6bfaf7f001380aa7504fe7868105de97
+# hotdocs-criterion: sha256:e518d8cfab19d4c5a0031214722e4fb6b9bc00dbaea9524ef804f96e228a6dd8
 import dataclasses
 import importlib.util
 import os
@@ -10,86 +10,7 @@ import pytest
 import dialect_core
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def load_module(path, module_name):
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-def _is_mt(module):
-    return module is not None and all(
-        hasattr(module, n) for n in ("Node", "Column", "ForeignKey", "Manifest")
-    )
-
-
-def _candidate_gen_dirs():
-    dirs = []
-    here = Path(__file__).resolve()
-    for p in here.parents:
-        g = p / "gen"
-        if g.is_dir():
-            dirs.append(g)
-    try:
-        dc = Path(dialect_core.__file__).resolve()
-        for p in dc.parents:
-            if p.name == "gen":
-                dirs.append(p)
-            g = p / "gen"
-            if g.is_dir():
-                dirs.append(g)
-    except Exception:
-        pass
-    cwd_gen = Path(os.getcwd()) / "gen"
-    if cwd_gen.is_dir():
-        dirs.append(cwd_gen)
-    seen = []
-    for d in dirs:
-        if d not in seen:
-            seen.append(d)
-    return seen
-
-
-_MT = None
-
-
-def _manifest_types():
-    global _MT
-    if _MT is not None:
-        return _MT
-    existing = sys.modules.get("manifest_types")
-    if _is_mt(existing):
-        _MT = existing
-        return _MT
-    for value in vars(dialect_core).values():
-        if isinstance(value, type(sys)) and _is_mt(value):
-            _MT = value
-            return _MT
-    for g in _candidate_gen_dirs():
-        base = g / "manifest-types"
-        flat = base / "manifest_types.py"
-        pkg = base / "manifest_types" / "__init__.py"
-        path = flat if flat.is_file() else pkg
-        if path.is_file():
-            _MT = load_module(str(path), "manifest_types")
-            return _MT
-    pytest.fail("manifest_types could not be located")
-
-
-def _norm(value):
-    if isinstance(value, dict):
-        return {k: _norm(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_norm(v) for v in value]
-    return value
-
-
-EXPECTED_CAPS = {
+EXPECTED_CAPABILITIES = {
     "dialect": "ansi",
     "modes": {"primary_key": ["native"], "unique": ["native"],
               "foreign_key": ["native"], "check": ["native"]},
@@ -104,137 +25,200 @@ EXPECTED_CAPS = {
     "max_identifier_length": 63,
 }
 
+PLAIN = "FOREIGN KEY (customer_id) REFERENCES core.customer (id)"
 
-def _fk(name="fk_o_c", on_delete="set_null", on_update="cascade", enforcement="auto"):
-    mt = _manifest_types()
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def norm(value):
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        value = dataclasses.asdict(value)
+    if isinstance(value, dict):
+        return {k: norm(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [norm(v) for v in value]
+    return value
+
+
+def load_module(path, module_name):
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _candidate_gen_dirs():
+    seen = []
+    starts = []
+    try:
+        starts.append(Path(dialect_core.__file__).resolve())
+    except Exception:
+        pass
+    starts.append(Path.cwd().resolve())
+    for start in starts:
+        for p in [start] + list(start.parents):
+            if p.name == "gen" and p not in seen:
+                seen.append(p)
+            g = p / "gen"
+            if g.is_dir() and g not in seen:
+                seen.append(g)
+    return seen
+
+
+def _find_manifest_types_path():
+    for gen in _candidate_gen_dirs():
+        base = gen / "manifest-types"
+        flat = base / "manifest_types.py"
+        if flat.is_file():
+            return flat
+        pkg = base / "manifest_types" / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    return None
+
+
+_MT_CACHE = {}
+
+
+def get_mt():
+    if "mt" in _MT_CACHE:
+        return _MT_CACHE["mt"]
+    path = _find_manifest_types_path()
+    if path is None:
+        pytest.fail("manifest-types module not found under any gen directory")
+    existing = sys.modules.get("manifest_types")
+    mod = None
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            mod = existing
+    if mod is None:
+        mod = load_module(str(path), "manifest_types")
+    _MT_CACHE["mt"] = mod
+    return mod
+
+
+def make_column(name, type_text, description=""):
+    mt = get_mt()
+    return mt.Column(name=name, type=type_text, nullable=True, default=None,
+                     identity=False, description=description, classification=None,
+                     tags=[], accepted_values=None, meta={}, renamed_from=None)
+
+
+def make_node(name, columns, foreign_keys=None, description=""):
+    mt = get_mt()
+    return mt.Node(
+        unique_id="entity.shop." + name, resource_type="entity", package="shop",
+        name=name, database=None, schema="core", source_name=None,
+        description=description, subject_area=None, tags=[], owner=None, meta={},
+        columns=columns, primary_key=None, unique_keys=[],
+        foreign_keys=list(foreign_keys or []), checks=[], indexes=[], physical={},
+        grants=[], renamed_from=None, original_file_path="models/" + name + ".yml",
+    )
+
+
+def make_fk(name, on_delete, on_update, enforcement="auto"):
+    mt = get_mt()
     return mt.ForeignKey(
-        name=name,
-        columns=["customer_id"],
-        ref_unique_id="entity.shop.customer",
-        referenced_columns=["id"],
-        on_delete=on_delete,
-        on_update=on_update,
-        enforcement=enforcement,
+        name=name, columns=["customer_id"], ref_unique_id="entity.shop.customer",
+        referenced_columns=["id"], on_delete=on_delete, on_update=on_update,
+        cardinality="many_to_one", optional=False, enforcement=enforcement,
     )
 
 
-def _customer():
-    mt = _manifest_types()
-    return mt.Node(
-        unique_id="entity.shop.customer",
-        resource_type="entity",
-        package="shop",
-        name="customer",
-        schema="core",
-        columns=[mt.Column(name="id", type="bigint", nullable=False)],
-    )
-
-
-def _orders(columns=None, foreign_keys=None, description=""):
-    mt = _manifest_types()
-    if columns is None:
-        columns = [mt.Column(name="customer_id", type="bigint")]
-    return mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        schema="core",
-        description=description,
-        columns=columns,
-        foreign_keys=foreign_keys if foreign_keys is not None else [],
-    )
-
-
-def _manifest():
-    mt = _manifest_types()
-    customer = _customer()
-    orders = _orders()
+def make_manifest():
+    mt = get_mt()
+    customer = make_node("customer", [make_column("id", "bigint")])
+    orders = make_node("orders", [make_column("customer_id", "bigint")])
     return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
+        metadata=mt.new_metadata(), project_name="shop", target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
         nodes={customer.unique_id: customer, orders.unique_id: orders},
     )
 
 
-def _dialect():
-    d = dialect_core.BaseDialect()
-    bound = d.bind(_manifest())
-    assert bound is d
+def bound_dialect(cls=None):
+    cls = cls or dialect_core.BaseDialect
+    d = cls()
+    result = d.bind(make_manifest())
+    assert result is d
     return d
 
 
-def test_capabilities_defaults():
+def test_capabilities_defaults_match_document():
     caps = dialect_core.Capabilities()
-    for key, expected in EXPECTED_CAPS.items():
-        actual = field(caps, key)
-        if isinstance(expected, dict):
-            assert _norm(dict(actual)) == expected, key
-        else:
-            assert actual == expected, key
-    d = _dialect()
+    for key, expected in EXPECTED_CAPABILITIES.items():
+        assert norm(field(caps, key)) == expected, key
+    assert field(caps, "dialect") == "ansi"
+    assert field(caps, "index_blocks_alter") is False
+    assert field(caps, "max_identifier_length") == 63
+    for key in ("fk_actions", "transactional_ddl", "indexes", "identity", "comments",
+                "grants", "rename_column", "rename_table", "alter_type",
+                "constraint_names", "drop_constraint"):
+        assert field(caps, key) is True, key
+    d = bound_dialect()
     assert d.capabilities == dialect_core.Capabilities()
 
 
-def test_constraint_body_foreign_key():
-    d = _dialect()
-    fk = _fk()
-    fk0 = _fk(on_delete="no_action", on_update="no_action")
-    plain = "FOREIGN KEY (customer_id) REFERENCES core.customer (id)"
+def test_foreign_key_body_actions_only_native():
+    d = bound_dialect()
+    fk = make_fk("fk_o_c", "set_null", "cascade")
+    fk0 = make_fk("fk_o_c", "no_action", "no_action")
     assert d.constraint_body("foreign_key", fk, mode="native") == (
-        plain + " ON DELETE SET NULL ON UPDATE CASCADE"
+        "FOREIGN KEY (customer_id) REFERENCES core.customer (id) "
+        "ON DELETE SET NULL ON UPDATE CASCADE"
     )
-    assert d.constraint_body("foreign_key", fk, mode="informational") == plain
-    assert d.constraint_body("foreign_key", fk0) == plain
+    assert d.constraint_body("foreign_key", fk, mode="informational") == PLAIN
+    assert d.constraint_body("foreign_key", fk0) == PLAIN
 
 
-def test_constraint_body_without_fk_actions():
-    no_actions_caps = dataclasses.replace(dialect_core.Capabilities(), fk_actions=False)
+def test_foreign_key_body_without_fk_actions_capability():
+    no_actions = dataclasses.replace(dialect_core.Capabilities(), fk_actions=False)
 
-    class NoActions(dialect_core.BaseDialect):
+    class NoActionsDialect(dialect_core.BaseDialect):
         @property
         def capabilities(self):
-            return no_actions_caps
+            return no_actions
 
         @capabilities.setter
         def capabilities(self, value):
             pass
 
-    d = NoActions()
-    d.bind(_manifest())
+    d = bound_dialect(NoActionsDialect)
     assert field(d.capabilities, "fk_actions") is False
-    assert d.constraint_body("foreign_key", _fk(), mode="native") == (
-        "FOREIGN KEY (customer_id) REFERENCES core.customer (id)"
-    )
+    fk = make_fk("fk_o_c", "set_null", "cascade")
+    assert d.constraint_body("foreign_key", fk, mode="native") == PLAIN
 
 
-def test_comment_column():
-    mt = _manifest_types()
-    d = _dialect()
-    empty_col = mt.Column(name="amount", type="decimal(18,2)", description="")
-    node = _orders(columns=[mt.Column(name="customer_id", type="bigint"), empty_col])
+def test_comment_column_empty_and_described():
+    d = bound_dialect()
+    empty_col = make_column("amount", "decimal(18,2)", description="")
+    node = make_node("orders", [make_column("customer_id", "bigint"), empty_col])
     assert list(d.comment_column(node, empty_col)) == []
 
-    net_col = mt.Column(name="amount", type="decimal(18,2)", description="Net")
-    node2 = _orders(columns=[mt.Column(name="customer_id", type="bigint"), net_col])
+    net_col = make_column("amount", "decimal(18,2)", description="Net")
+    node2 = make_node("orders", [make_column("customer_id", "bigint"), net_col])
     assert list(d.comment_column(node2, net_col)) == [
         "COMMENT ON COLUMN core.orders.amount IS 'Net'"
     ]
 
 
-def test_resolve_enforcement_default_not_strict():
+def test_resolve_enforcement_strict_defaults_false():
     base = dialect_core.Capabilities()
-    modes = {k: list(v) for k, v in dict(field(base, "modes")).items()}
+    modes = dict(norm(field(base, "modes")))
     modes["foreign_key"] = ["informational"]
-    defaults = dict(field(base, "defaults"))
-    defaults["foreign_key"] = "informational"
-    caps = dataclasses.replace(base, modes=modes, defaults=defaults)
-
-    node = _orders(foreign_keys=[_fk(name="fk_b", enforcement="native")])
+    caps = dataclasses.replace(base, modes=modes)
+    mt = get_mt()
+    fk_b = mt.ForeignKey(
+        name="fk_b", columns=["customer_id"], ref_unique_id="entity.shop.customer",
+        referenced_columns=["id"], on_delete="no_action", on_update="no_action",
+        cardinality="many_to_one", optional=False, enforcement="native",
+    )
+    node = make_node("orders", [make_column("customer_id", "bigint")], foreign_keys=[fk_b])
     result = dialect_core.resolve_enforcement(node, caps)
     errors = list(field(result, "errors"))
     assert len(errors) == 1, errors
-    assert "strict_constraints" not in errors[0]

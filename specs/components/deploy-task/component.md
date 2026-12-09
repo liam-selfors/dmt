@@ -51,4 +51,5 @@ None.
 ## Change log
 
 - Initial draft.
+- `dmt plan` prints the plan warnings (R-DTASK-014), so the Snowflake `ENABLE NOVALIDATE` warning of issue #11 is visible.
 - apply prints one line per change with the plan's [i] / [i-j] label and reports `Apply complete: <n> change(s)`, matching the plan summary; the non-convergence message counts changes too; run_results.json stays per statement (issue #10).

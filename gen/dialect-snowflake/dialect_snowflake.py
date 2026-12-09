@@ -1,9 +1,51 @@
-"""Snowflake dialect for dmt."""
+"""Snowflake dialect for dmt.
+
+Renders dmt models as Snowflake DDL: primary, unique and foreign keys are
+declared as informational (optionally RELY) constraints, CHECK constraints
+as enforced ones.  Maps logical types to Snowflake types and back, and
+reads a Snowflake schema through INFORMATION_SCHEMA and SHOW commands.
+"""
 
 import importlib.util
 import os
 import re
 import sys
+
+
+# ---------------------------------------------------------------------------
+# Dependency loading
+# ---------------------------------------------------------------------------
+
+def _tool_root():
+    here = os.path.dirname(os.path.abspath(__file__))
+    while os.path.basename(here) != "gen":
+        parent = os.path.dirname(here)
+        if parent == here:
+            raise ImportError("no gen directory above " + os.path.abspath(__file__))
+        here = parent
+    return os.path.dirname(here)
+
+
+def _load_dep(repo_root, slug, module_name):
+    base = os.path.join(repo_root, "gen", slug) if repo_root is not None else None
+    if base is None or not os.path.isdir(base):
+        base = os.path.join(_tool_root(), "gen", slug)
+    path = os.path.join(base, module_name + ".py")
+    search = None
+    if not os.path.exists(path):
+        path = os.path.join(base, module_name, "__init__.py")
+        search = [os.path.dirname(path)]
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
+            return existing
+    spec = importlib.util.spec_from_file_location(
+        module_name, path, submodule_search_locations=search)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _get(obj, key, default=None):
@@ -12,47 +54,33 @@ def _get(obj, key, default=None):
     return getattr(obj, key, default)
 
 
-def _tool_root():
-    here = os.path.dirname(os.path.abspath(__file__))
-    while True:
-        if os.path.basename(here) == "gen":
-            return os.path.dirname(here)
-        parent = os.path.dirname(here)
-        if parent == here:
-            return None
-        here = parent
+def _snow(node):
+    physical = _get(node, "physical") or {}
+    return _get(physical, "snowflake") or {}
 
 
-def _load(repo_root, slug, modname):
-    base = None
-    if repo_root is not None:
-        candidate = os.path.join(repo_root, "gen", slug)
-        if os.path.isdir(candidate):
-            base = candidate
-    if base is None:
-        base = os.path.join(_tool_root(), "gen", slug)
-    flat = os.path.join(base, modname + ".py")
-    if os.path.isfile(flat):
-        path, search = flat, None
-    else:
-        path = os.path.join(base, modname, "__init__.py")
-        search = [os.path.dirname(path)]
-    existing = sys.modules.get(modname)
-    existing_file = getattr(existing, "__file__", None) if existing is not None else None
-    if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
-        return existing
-    spec = importlib.util.spec_from_file_location(
-        modname, path, submodule_search_locations=search
-    )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[modname] = module
-    spec.loader.exec_module(module)
-    return module
+# ---------------------------------------------------------------------------
+# Type mapping tables
+# ---------------------------------------------------------------------------
 
+_RENDER = [
+    (r"smallint|integer|bigint", "NUMBER(38,0)"),
+    (r"decimal\((\d+),(\d+)\)", r"NUMBER(\1,\2)"),
+    (r"float32|float64", "FLOAT"),
+    (r"timestamp", "TIMESTAMP_NTZ"),
+    (r"timestamp_tz", "TIMESTAMP_TZ"),
+    (r"binary", "BINARY"),
+    (r"binary\((\d+)\)", r"BINARY(\1)"),
+    (r"json", "VARIANT"),
+    (r"uuid", "VARCHAR(36)"),
+    (r"array<.*>", "ARRAY"),
+    (r"struct<.*>", "OBJECT"),
+    (r"geography", "GEOGRAPHY"),
+]
 
-_NORMALIZE_RULES = [
+_NORMALIZE = [
     (r"VARCHAR|STRING|TEXT", "VARCHAR(16777216)"),
-    (r"(?:STRING|TEXT)\((\d+)\)", r"VARCHAR(\1)"),
+    (r"(?:TEXT|STRING)\((\d+)\)", r"VARCHAR(\1)"),
     (r"NUMBER|INT|INTEGER|BIGINT|SMALLINT|TINYINT|BYTEINT", "NUMBER(38,0)"),
     (r"(?:DECIMAL|NUMERIC)\((\d+),(\d+)\)", r"NUMBER(\1,\2)"),
     (r"DOUBLE|DOUBLE PRECISION|REAL|FLOAT4|FLOAT8", "FLOAT"),
@@ -62,7 +90,7 @@ _NORMALIZE_RULES = [
     (r"BINARY\(8388608\)", "BINARY"),
 ]
 
-_LOGICAL_RULES = [
+_LOGICAL = [
     (r"NUMBER\(38,0\)", "bigint"),
     (r"NUMBER\((\d+),(\d+)\)", r"decimal(\1,\2)"),
     (r"VARCHAR\(16777216\)", "string"),
@@ -75,262 +103,263 @@ _LOGICAL_RULES = [
     (r"GEOGRAPHY", "geography"),
 ]
 
-_SIMPLE_TYPES = {
-    "string": "VARCHAR",
-    "smallint": "NUMBER(38,0)",
-    "integer": "NUMBER(38,0)",
-    "bigint": "NUMBER(38,0)",
-    "float32": "FLOAT",
-    "float64": "FLOAT",
-    "boolean": "BOOLEAN",
-    "date": "DATE",
-    "time": "TIME",
-    "timestamp": "TIMESTAMP_NTZ",
-    "timestamp_tz": "TIMESTAMP_TZ",
-    "binary": "BINARY",
-    "json": "VARIANT",
-    "uuid": "VARCHAR(36)",
-    "geography": "GEOGRAPHY",
+
+def _map(table, text):
+    for pattern, template in table:
+        m = re.fullmatch(pattern, text)
+        if m:
+            return m.expand(template)
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Physical options
+# ---------------------------------------------------------------------------
+
+def _is_bool(v):
+    return isinstance(v, bool)
+
+
+def _is_cluster_by(v):
+    return isinstance(v, list) and len(v) > 0 and all(isinstance(x, str) for x in v)
+
+
+def _is_retention(v):
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 90
+
+
+_OPTIONS = {
+    "transient": (_is_bool, "a boolean"),
+    "cluster_by": (_is_cluster_by, "a non-empty list of column names"),
+    "data_retention_time_in_days": (_is_retention, "an integer between 0 and 90"),
+    "change_tracking": (_is_bool, "a boolean"),
+    "rely_constraints": (_is_bool, "a boolean"),
+    "pipe_loaded": (_is_bool, "a boolean"),
 }
 
-_PARAM_TYPES = {
-    "string": "VARCHAR",
-    "char": "CHAR",
-    "decimal": "NUMBER",
-    "binary": "BINARY",
-}
 
-_BOOL_OPTIONS = ("transient", "change_tracking", "rely_constraints")
+_PIPE_MESSAGE = (
+    "{rel} is loaded by a Snowpipe pipe (physical.snowflake.pipe_loaded): "
+    "Snowflake cannot add or drop its checks and dmt does not rebuild it; "
+    "give its checks enforcement: test or change them with the pipe dropped"
+)
+
+_CHECK_WARNING = (
+    "check {name} on {rel} is added with ENABLE NOVALIDATE: Snowflake does not "
+    "check rows already in the table; run dmt plan --preflight to find them"
+)
+
+
+# ---------------------------------------------------------------------------
+# Dialect class (built over the loaded dialect-core BaseDialect)
+# ---------------------------------------------------------------------------
 
 _CLASSES = {}
 
 
-def _build_class(core):
-    base = core.BaseDialect
+def _make_class(core):
+    Base = core.BaseDialect
+    UnsupportedOperation = core.UnsupportedOperation
 
-    class SnowflakeDialect(base):
-        name = "snowflake"
-        variant = None
+    class SnowflakeDialect(Base):
+        _suffix_node = None
 
         def __init__(self, *, quoting=False):
             super().__init__(quoting=quoting)
             self.name = "snowflake"
             self.variant = None
-            self._node = None
             self.capabilities = core.Capabilities(
                 dialect="snowflake",
-                modes={
-                    "primary_key": ["informational"],
-                    "unique": ["informational"],
-                    "foreign_key": ["informational"],
-                    "check": [],
-                },
-                defaults={
-                    "primary_key": "informational",
-                    "unique": "informational",
-                    "foreign_key": "informational",
-                    "check": "test",
-                },
-                inline={
-                    "primary_key": True,
-                    "unique": True,
-                    "foreign_key": True,
-                    "check": False,
-                },
-                alter_add={
-                    "primary_key": True,
-                    "unique": True,
-                    "foreign_key": True,
-                    "check": False,
-                },
+                modes={"primary_key": ["informational"],
+                       "unique": ["informational"],
+                       "foreign_key": ["informational"],
+                       "check": ["native"]},
+                defaults={"primary_key": "informational",
+                          "unique": "informational",
+                          "foreign_key": "informational",
+                          "check": "test"},
                 fk_actions=False,
                 transactional_ddl=False,
                 indexes=False,
                 max_identifier_length=255,
             )
 
-        # -- options -------------------------------------------------------
+        # -- helpers --------------------------------------------------------
 
-        @staticmethod
-        def _options(n):
-            physical = _get(n, "physical") or {}
-            return physical.get("snowflake") or {}
+        def _enter(self, node):
+            prev = self._suffix_node
+            self._suffix_node = node
+            return prev
 
-        # -- types ---------------------------------------------------------
+        def _refuse_pipe(self, node):
+            if _snow(node).get("pipe_loaded"):
+                raise UnsupportedOperation(_PIPE_MESSAGE.format(rel=self.relation(node)))
+
+        # -- types ----------------------------------------------------------
 
         def render_type(self, type_text):
-            text = type_text.strip().lower()
-            if text.startswith("array<"):
-                return "ARRAY"
-            if text.startswith("struct<"):
-                return "OBJECT"
-            m = re.fullmatch(r"([a-z0-9_]+)(?:\((.*)\))?", text)
-            if m:
-                kind, args = m.group(1), m.group(2)
-                if args is None and kind in _SIMPLE_TYPES:
-                    return _SIMPLE_TYPES[kind]
-                if args is not None and kind in _PARAM_TYPES:
-                    return "%s(%s)" % (_PARAM_TYPES[kind], re.sub(r"\s+", "", args))
+            mapped = _map(_RENDER, type_text)
+            if mapped is not None:
+                return mapped
             return super().render_type(type_text)
 
         def normalize_physical(self, text):
-            normalized = super().normalize_physical(text)
-            for pattern, replacement in _NORMALIZE_RULES:
-                m = re.fullmatch(pattern, normalized)
-                if m:
-                    return m.expand(replacement)
-            return normalized
+            text = super().normalize_physical(text)
+            mapped = _map(_NORMALIZE, text)
+            if mapped is not None:
+                return mapped
+            return text
 
         def logical_type(self, physical):
-            normalized = self.normalize_physical(physical)
-            for pattern, replacement in _LOGICAL_RULES:
-                m = re.fullmatch(pattern, normalized)
-                if m:
-                    return m.expand(replacement)
-            return super().logical_type(normalized)
+            text = self.normalize_physical(physical)
+            mapped = _map(_LOGICAL, text)
+            if mapped is not None:
+                return mapped
+            return super().logical_type(text)
 
-        # -- renderers -----------------------------------------------------
+        # -- hooks ----------------------------------------------------------
 
         def identity_clause(self, column):
             return "IDENTITY(1,1)"
 
         def mode_suffix(self, kind, mode):
             if mode == "informational":
-                if self._node is not None and self._options(self._node).get("rely_constraints"):
+                if self._suffix_node is not None and _snow(self._suffix_node).get("rely_constraints"):
                     return " NOT ENFORCED RELY"
                 return " NOT ENFORCED"
             return super().mode_suffix(kind, mode)
 
         def table_options(self, node):
-            opts = self._options(node)
-            text = ""
+            opts = _snow(node)
+            out = ""
             if "cluster_by" in opts:
                 cols = ", ".join(self.quote_identifier(c) for c in opts["cluster_by"])
-                text += " CLUSTER BY (%s)" % cols
+                out += " CLUSTER BY (" + cols + ")"
             if "data_retention_time_in_days" in opts:
-                text += " DATA_RETENTION_TIME_IN_DAYS = %d" % opts["data_retention_time_in_days"]
+                out += " DATA_RETENTION_TIME_IN_DAYS = " + str(opts["data_retention_time_in_days"])
             if "change_tracking" in opts:
-                text += " CHANGE_TRACKING = %s" % ("TRUE" if opts["change_tracking"] else "FALSE")
-            return text
+                out += " CHANGE_TRACKING = " + ("TRUE" if opts["change_tracking"] else "FALSE")
+            return out
 
         def validate_physical(self, options):
             errors = []
             for key, value in options.items():
-                if key in _BOOL_OPTIONS:
-                    if not isinstance(value, bool):
-                        errors.append("%s must be a boolean" % key)
-                elif key == "cluster_by":
-                    if not (
-                        isinstance(value, list)
-                        and value
-                        and all(isinstance(c, str) for c in value)
-                    ):
-                        errors.append("cluster_by must be a non-empty list of column names")
-                elif key == "data_retention_time_in_days":
-                    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 90:
-                        errors.append(
-                            "data_retention_time_in_days must be an integer between 0 and 90"
-                        )
-                else:
-                    errors.append("unknown physical option %s" % key)
+                if key not in _OPTIONS:
+                    errors.append("unknown physical option " + key)
+                    continue
+                check, expected = _OPTIONS[key]
+                if not check(value):
+                    errors.append(key + " must be " + expected)
             return errors
 
-        def create_table(self, n, modes, *, foreign_keys=True, indexes=True):
-            previous = self._node
-            self._node = n
-            try:
-                statements = super().create_table(
-                    n, modes, foreign_keys=foreign_keys, indexes=indexes
-                )
-            finally:
-                self._node = previous
-            if self._options(n).get("transient"):
-                statements = list(statements)
-                statements[0] = "CREATE TRANSIENT TABLE " + statements[0][len("CREATE TABLE "):]
-            return statements
+        # -- renderers ------------------------------------------------------
 
-        def add_constraint(self, n, kind, k, m):
-            previous = self._node
-            self._node = n
+        def create_table(self, n, modes, *, foreign_keys=True, indexes=True):
+            prev = self._enter(n)
             try:
-                return super().add_constraint(n, kind, k, m)
+                stmts = list(super().create_table(
+                    n, modes, foreign_keys=foreign_keys, indexes=indexes))
             finally:
-                self._node = previous
+                self._suffix_node = prev
+            if _snow(n).get("transient"):
+                stmts[0] = "CREATE TRANSIENT TABLE " + stmts[0][len("CREATE TABLE "):]
+            return stmts
 
         def alter_column_default(self, n, c):
             if _get(c, "default") is not None:
-                raise core.UnsupportedOperation(
-                    "snowflake cannot set a default on an existing column %s" % _get(c, "name")
-                )
+                raise UnsupportedOperation(
+                    "snowflake cannot set a default on existing column "
+                    + str(_get(c, "name")) + " of " + self.relation(n))
             return super().alter_column_default(n, c)
 
+        def _grants(self, verb, prep, n, g):
+            priv = _get(g, "privilege")
+            priv = "ALL PRIVILEGES" if priv.lower() == "all" else priv.upper()
+            rel = self.relation(n)
+            return ["%s %s ON TABLE %s %s ROLE %s"
+                    % (verb, priv, rel, prep, self.quote_identifier(role))
+                    for role in _get(g, "to")]
+
         def grant(self, n, g):
-            return [" TO ROLE ".join(s.rsplit(" TO ", 1)) for s in super().grant(n, g)]
+            return self._grants("GRANT", "TO", n, g)
 
         def revoke(self, n, g):
-            return [" FROM ROLE ".join(s.rsplit(" FROM ", 1)) for s in super().revoke(n, g)]
+            return self._grants("REVOKE", "FROM", n, g)
 
-        # -- introspection -------------------------------------------------
+        def add_constraint(self, n, kind, k, m):
+            if kind == "check":
+                self._refuse_pipe(n)
+            prev = self._enter(n)
+            try:
+                stmts = list(super().add_constraint(n, kind, k, m))
+            finally:
+                self._suffix_node = prev
+            if kind == "check" and m == "native":
+                stmts = [s + " ENABLE NOVALIDATE" for s in stmts]
+            return stmts
+
+        def drop_constraint(self, n, kind, name):
+            if kind == "check":
+                self._refuse_pipe(n)
+            return super().drop_constraint(n, kind, name)
+
+        def rebuild_table(self, old, new, modes):
+            self._refuse_pipe(new)
+            return super().rebuild_table(old, new, modes)
+
+        def add_constraint_warning(self, n, kind, k, m):
+            if kind == "check" and m == "native":
+                return _CHECK_WARNING.format(name=_get(k, "name"), rel=self.relation(n))
+            return None
+
+        # -- introspection --------------------------------------------------
 
         def introspection_queries(self, schemas, database=None):
             if database is None:
                 raise ValueError("snowflake introspection requires a database")
             db = self.quote_identifier(database)
-            lit = self.string_literal
-            schema_list = ", ".join(lit(s.upper()) for s in schemas)
+            in_list = ", ".join(self.string_literal(s.upper()) for s in schemas)
 
             tables = (
-                'SELECT table_schema AS "table_schema", table_name AS "table_name", '
-                'comment AS "comment" '
+                'SELECT TABLE_SCHEMA AS "table_schema", TABLE_NAME AS "table_name", '
+                'COMMENT AS "comment" '
                 "FROM %s.INFORMATION_SCHEMA.TABLES "
-                "WHERE table_type = %s AND UPPER(table_schema) IN (%s) "
-                "ORDER BY table_schema, table_name"
-            ) % (db, lit("BASE TABLE"), schema_list)
-
+                "WHERE TABLE_TYPE = 'BASE TABLE' AND UPPER(TABLE_SCHEMA) IN (%s) "
+                "ORDER BY TABLE_SCHEMA, TABLE_NAME" % (db, in_list)
+            )
             columns = (
-                'SELECT c.table_schema AS "table_schema", c.table_name AS "table_name", '
-                'c.column_name AS "column_name", c.ordinal_position AS "ordinal_position", '
+                'SELECT c.TABLE_SCHEMA AS "table_schema", c.TABLE_NAME AS "table_name", '
+                'c.COLUMN_NAME AS "column_name", c.ORDINAL_POSITION AS "ordinal_position", '
                 "CASE "
-                "WHEN c.data_type = %(number)s THEN %(number)s || %(open)s || c.numeric_precision || %(comma)s || c.numeric_scale || %(close)s "
-                "WHEN c.data_type = %(text)s THEN %(varchar)s || %(open)s || c.character_maximum_length || %(close)s "
-                "WHEN c.data_type = %(binary)s THEN %(binary)s || %(open)s || c.character_maximum_length || %(close)s "
-                'ELSE c.data_type END AS "data_type", '
-                'c.is_nullable AS "is_nullable", c.column_default AS "column_default", '
-                'c.comment AS "comment", c.is_identity AS "is_identity" '
-                "FROM %(db)s.INFORMATION_SCHEMA.COLUMNS c "
-                "JOIN %(db)s.INFORMATION_SCHEMA.TABLES t "
-                "ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
-                "WHERE t.table_type = %(base)s AND UPPER(c.table_schema) IN (%(schemas)s) "
-                "ORDER BY c.table_schema, c.table_name, c.ordinal_position"
-            ) % {
-                "number": lit("NUMBER"),
-                "text": lit("TEXT"),
-                "varchar": lit("VARCHAR"),
-                "binary": lit("BINARY"),
-                "open": lit("("),
-                "comma": lit(","),
-                "close": lit(")"),
-                "db": db,
-                "base": lit("BASE TABLE"),
-                "schemas": schema_list,
-            }
-
-            key_select = (
-                'SELECT "schema_name" AS "table_schema", "table_name" AS "table_name", '
-                '"constraint_name" AS "constraint_name", %s AS "constraint_type", '
-                '"column_name" AS "column_name", "key_sequence" AS "ordinal_position" '
-                'FROM %s WHERE UPPER("schema_name") IN (%s)'
+                "WHEN c.DATA_TYPE = 'TEXT' THEN 'VARCHAR(' || c.CHARACTER_MAXIMUM_LENGTH || ')' "
+                "WHEN c.DATA_TYPE = 'BINARY' THEN 'BINARY(' || c.CHARACTER_MAXIMUM_LENGTH || ')' "
+                "WHEN c.DATA_TYPE = 'NUMBER' THEN 'NUMBER(' || c.NUMERIC_PRECISION || ',' || c.NUMERIC_SCALE || ')' "
+                'ELSE c.DATA_TYPE END AS "data_type", '
+                'c.IS_NULLABLE AS "is_nullable", c.COLUMN_DEFAULT AS "column_default", '
+                'c.COMMENT AS "comment", c.IS_IDENTITY AS "is_identity" '
+                "FROM %s.INFORMATION_SCHEMA.COLUMNS c "
+                "JOIN %s.INFORMATION_SCHEMA.TABLES t "
+                "ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME "
+                "AND t.TABLE_TYPE = 'BASE TABLE' "
+                "WHERE UPPER(c.TABLE_SCHEMA) IN (%s) "
+                "ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION" % (db, db, in_list)
             )
+
+            def key_select(ctype, ref):
+                return (
+                    'SELECT "schema_name" AS "table_schema", "table_name" AS "table_name", '
+                    '"constraint_name" AS "constraint_name", '
+                    "'%s' AS \"constraint_type\", "
+                    '"column_name" AS "column_name", "key_sequence" AS "ordinal_position" '
+                    'FROM %s WHERE UPPER("schema_name") IN (%s)' % (ctype, ref, in_list)
+                )
+
             key_constraints = (
-                "SHOW PRIMARY KEYS IN DATABASE %s ->> SHOW UNIQUE KEYS IN DATABASE %s ->> "
+                "SHOW PRIMARY KEYS IN DATABASE %s ->> "
+                "SHOW UNIQUE KEYS IN DATABASE %s ->> "
                 "%s UNION ALL %s"
-            ) % (
-                db,
-                db,
-                key_select % (lit("PRIMARY KEY"), "$2", schema_list),
-                key_select % (lit("UNIQUE"), "$1", schema_list),
+                % (db, db, key_select("PRIMARY KEY", "$2"), key_select("UNIQUE", "$1"))
             )
-
             foreign_keys = (
                 "SHOW IMPORTED KEYS IN DATABASE %s ->> "
                 'SELECT "fk_schema_name" AS "table_schema", "fk_table_name" AS "table_name", '
@@ -338,22 +367,23 @@ def _build_class(core):
                 '"key_sequence" AS "ordinal_position", "pk_schema_name" AS "ref_schema", '
                 '"pk_table_name" AS "ref_table", "pk_column_name" AS "ref_column", '
                 '"delete_rule" AS "on_delete", "update_rule" AS "on_update" '
-                'FROM $1 WHERE UPPER("fk_schema_name") IN (%s)'
-            ) % (db, schema_list)
-
+                'FROM $1 WHERE UPPER("fk_schema_name") IN (%s)' % (db, in_list)
+            )
             checks = (
-                'SELECT table_schema AS "table_schema", table_name AS "table_name", '
-                'NULL AS "constraint_name", NULL AS "check_clause" '
-                "FROM %s.INFORMATION_SCHEMA.TABLES WHERE 1 = 0"
-            ) % db
-
+                'SELECT CONSTRAINT_SCHEMA AS "table_schema", CONSTRAINT_TABLE AS "table_name", '
+                'CONSTRAINT_NAME AS "constraint_name", CHECK_CLAUSE AS "check_clause" '
+                "FROM %s.INFORMATION_SCHEMA.CHECK_CONSTRAINTS "
+                "WHERE UPPER(CONSTRAINT_SCHEMA) IN (%s)" % (db, in_list)
+            )
             indexes = (
-                'SELECT table_schema AS "table_schema", table_name AS "table_name", '
-                'NULL AS "index_name", NULL AS "is_unique", NULL AS "column_name", '
-                'NULL AS "ordinal_position" '
-                "FROM %s.INFORMATION_SCHEMA.TABLES WHERE 1 = 0"
-            ) % db
-
+                'SELECT CAST(NULL AS VARCHAR) AS "table_schema", '
+                'CAST(NULL AS VARCHAR) AS "table_name", '
+                'CAST(NULL AS VARCHAR) AS "index_name", '
+                'CAST(NULL AS BOOLEAN) AS "is_unique", '
+                'CAST(NULL AS VARCHAR) AS "column_name", '
+                'CAST(NULL AS NUMBER) AS "ordinal_position" '
+                "WHERE 1 = 0"
+            )
             return {
                 "tables": tables,
                 "columns": columns,
@@ -366,23 +396,22 @@ def _build_class(core):
     return SnowflakeDialect
 
 
-def _class_for(core):
-    key = id(core)
-    entry = _CLASSES.get(key)
-    if entry is None or entry[0] is not core:
-        entry = (core, _build_class(core))
-        _CLASSES[key] = entry
-    return entry[1]
+def _dialect_class(repo_root):
+    core = _load_dep(repo_root, "dialect-core", "dialect_core")
+    cls = _CLASSES.get(core.BaseDialect)
+    if cls is None:
+        cls = _make_class(core)
+        _CLASSES[core.BaseDialect] = cls
+    return cls
 
 
 def dialect(variant=None, *, quoting=False, repo_root=None):
     if variant is not None:
-        raise ValueError("unknown snowflake variant %s" % variant)
-    core = _load(repo_root, "dialect-core", "dialect_core")
-    return _class_for(core)(quoting=quoting)
+        raise ValueError("unknown snowflake dialect variant " + str(variant))
+    return _dialect_class(repo_root)(quoting=quoting)
 
 
 def __getattr__(name):
     if name == "SnowflakeDialect":
-        return _class_for(_load(None, "dialect-core", "dialect_core"))
+        return _dialect_class(None)
     raise AttributeError(name)

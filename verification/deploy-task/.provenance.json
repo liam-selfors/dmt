@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:42d1628d987c970d3987167544a049506ad0dd41f98554dd1ec174e6db7b6b7f",
+  "spec_bundle_hash": "sha256:f204328e604d0592ab3d66bbc653323e355f60feb0ca30bb71b36cb444e2ffa8",
   "spec_bundle_parts": {
-    "spec": "sha256:b29186513d50364631f89a6ebe9e3d033074fa61f1bbd5b0e731093758f2da5c",
-    "dependency_code": "sha256:f76788ddb4e82c4fd99fe536021703c96d95bafca77d8e8388fc180e687691fd"
+    "spec": "sha256:96755dc6f0ea026d5ba6e6c75b23e2417f539ab3d1feeea76f8ebdc1479f89a0",
+    "dependency_code": "sha256:850678c191c34fe043c63259d1f01402f3ff69f2544a8290fc1f5c8633257b14"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-08T04:52:13Z",
-  "verification_run_id": "deploy-task-attempt-1",
+  "generated_at": "2026-12-09T01:14:56Z",
+  "verification_run_id": "deploy-task-attempt-2",
   "verification_report": {
     "component_id": "comp-deploy-task",
     "criteria": [
@@ -184,6 +184,18 @@
         "covers": "R-DTASK-005",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-025",
+        "covers": "R-DTASK-014",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -199,10 +211,11 @@
       "R-DTASK-010": "pass",
       "R-DTASK-011": "pass",
       "R-DTASK-012": "pass",
-      "R-DTASK-013": "pass"
+      "R-DTASK-013": "pass",
+      "R-DTASK-014": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8623188405797102,
+    "mutation_score": 0.8375,
     "mutation_error": null,
     "assets": [
       {
@@ -231,39 +244,46 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
-    "flagged": false,
-    "matches": [],
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "risk_tier": "high",
+        "file": ".github/workflows/ci.yml",
+        "line": 39
+      }
+    ],
     "allowed": [
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76,
-        "rule_id": "Basic Auth Credentials"
+        "line": 76
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37,
-        "rule_id": "Basic Auth Credentials"
+        "line": 37
       }
     ],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "assets": [
     {

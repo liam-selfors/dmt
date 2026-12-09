@@ -1,0 +1,83 @@
+# Hand-authored CI (hotdocs `tools/`-style repo config, not generated).
+# Runs dmt's acceptance tests outside hotdocs on every PR and push to main,
+# with a live PostgreSQL so DMT_TEST_POSTGRES_DSN tests run, and checks
+# that a built wheel installs and runs the README quick start.
+# Mutation, license and secret gates still run under `hotdocs verify`.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  acceptance:
+    name: Acceptance tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DMT_TEST_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+          python -m pip install -e .
+      - name: Run acceptance tests
+        run: >-
+          PYTHONPATH=tools python -m pytest -q -rs -p no:cacheprovider
+          -p ci_pytest_plugin --import-mode=importlib verification
+
+  package:
+    name: Build and smoke-test the wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          python -m twine check --strict dist/*
+      - name: Install the wheel in a clean venv and run the quick start
+        run: |
+          python -m venv /tmp/smoke
+          /tmp/smoke/bin/pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          /tmp/smoke/bin/dmt --version
+          /tmp/smoke/bin/dmt init shop
+          cd shop
+          for verb in debug compile plan apply test; do
+            echo "::group::dmt $verb"
+            /tmp/smoke/bin/dmt $verb
+            echo "::endgroup::"
+          done
+          /tmp/smoke/bin/dmt plan --detailed-exitcode

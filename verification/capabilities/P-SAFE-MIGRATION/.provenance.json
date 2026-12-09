@@ -2,7 +2,7 @@
   "capability_id": "P-SAFE-MIGRATION",
   "capability_scenario_report": {
     "P-SAFE-MIGRATION": {
-      "overall": "pass",
+      "overall": "fail",
       "scenarios": [
         {
           "id": "CS-SAFE-001",
@@ -22,17 +22,19 @@
         {
           "id": "CS-SAFE-004",
           "kind": "generated-test",
-          "result": "pass"
+          "reason": "1 skipped in 0.06s",
+          "result": "fail"
         },
         {
           "id": "CS-SAFE-005",
           "kind": "generated-test",
-          "result": "pass"
+          "reason": "1 skipped in 0.01s",
+          "result": "fail"
         }
       ]
     }
   },
-  "content_hash": "sha256:4b1b1e9e256a3e9c42e6d5966b389d3d08ce8f9694f4f33f26b31e9f1d7a09f9",
+  "content_hash": "sha256:977f492cfb767e810d24490596aa732270a288a13269a408d0694b6c4bb05efa",
   "gate_version": "capability_scenario_verifier@4.0.0",
   "model": "claude-cli:claude-opus-5-5",
   "realizing_components": [

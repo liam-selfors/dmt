@@ -1,0 +1,6 @@
+# sdist contents (issue #8): the components under gen/ are data the build
+# copies into the wheel (setup.py), so the sdist must carry them.
+include requirements.txt
+graft gen
+graft tools
+global-exclude __pycache__ *.py[cod] .pytest_cache
