@@ -84,6 +84,14 @@ pip install -e '.[snowflake]'        # plus a cloud driver: snowflake, bigquery,
                                      # redshift, databricks, sqlserver, oracle, all
 ```
 
+For a reproducible install, with every dependency (transitive ones
+included) pinned by hash, install from the lockfile first:
+
+```
+pip install --require-hashes -r requirements.lock
+pip install --no-deps -e .
+```
+
 DuckDB and PostgreSQL drivers are always installed. Every build ships
 the generated components, so `python -m build` (or
 `python tools/build_wheel.py`) gives a self-contained wheel. A tool built
