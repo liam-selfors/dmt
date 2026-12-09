@@ -1,66 +1,49 @@
-# hotdocs-criterion: sha256:b02dd51522b0078dc1c31469a3fd75f0d521a1398d8ab4f5db4b35c85c16a77c
+# hotdocs-criterion: sha256:211a0bb6059e58cd82b1b91c279f00862e41fd89141271d18311644a5c41db52
+import re
+
 import pytest
 
 import dialect_snowflake
 
 
-EXPECTED_QUERY_NAMES = {
-    "tables",
-    "columns",
-    "key_constraints",
-    "foreign_keys",
-    "checks",
-    "indexes",
-}
+EXPECTED_NAMES = {"tables", "columns", "key_constraints", "foreign_keys", "checks", "indexes"}
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _queries():
+    d = dialect_snowflake.dialect()
+    return d.introspection_queries(["core", "Sales"], database="DW")
 
 
-def _as_mapping(queries):
-    if isinstance(queries, dict):
-        return queries
-    return {name: getattr(queries, name) for name in EXPECTED_QUERY_NAMES}
+def test_returns_six_query_names():
+    queries = _queries()
+    assert isinstance(queries, dict)
+    assert set(queries.keys()) == EXPECTED_NAMES
+    for name in EXPECTED_NAMES:
+        assert isinstance(queries[name], str)
 
 
-def _query_names(queries):
-    if isinstance(queries, dict):
-        return set(queries.keys())
-    return {n for n in EXPECTED_QUERY_NAMES if hasattr(queries, n)}
+def test_key_constraints_uses_show_keys_and_pipe():
+    sql = _queries()["key_constraints"]
+    assert "SHOW PRIMARY KEYS IN DATABASE DW" in sql
+    assert "SHOW UNIQUE KEYS IN DATABASE DW" in sql
+    assert "->>" in sql
 
 
-@pytest.fixture
-def snow():
-    return dialect_snowflake.dialect()
+def test_foreign_keys_uses_show_imported_keys():
+    sql = _queries()["foreign_keys"]
+    assert "SHOW IMPORTED KEYS IN DATABASE DW" in sql
 
 
-def test_introspection_queries_with_database(snow):
-    queries = snow.introspection_queries(["core", "Sales"], database="DW")
-
-    assert _query_names(queries) == EXPECTED_QUERY_NAMES
-    q = _as_mapping(queries)
-    for name in EXPECTED_QUERY_NAMES:
-        assert isinstance(field(q, name), str)
-
-    key_constraints = field(q, "key_constraints")
-    assert "SHOW PRIMARY KEYS IN DATABASE DW" in key_constraints
-    assert "SHOW UNIQUE KEYS IN DATABASE DW" in key_constraints
-    assert "->>" in key_constraints
-
-    foreign_keys = field(q, "foreign_keys")
-    assert "SHOW IMPORTED KEYS IN DATABASE DW" in foreign_keys
-
-    columns = field(q, "columns")
-    columns_upper = columns.upper().replace('"', "")
-    assert "DW.INFORMATION_SCHEMA.COLUMNS" in columns_upper
-
-    columns_lower = columns.lower()
-    assert "'core'" in columns_lower
-    assert "'sales'" in columns_lower
-    assert "upper(" in columns_lower or "lower(" in columns_lower
+def test_columns_references_information_schema_and_filters_case_insensitively():
+    sql = _queries()["columns"]
+    assert "DW.INFORMATION_SCHEMA.COLUMNS" in sql.upper()
+    lowered = sql.lower()
+    assert "'core'" in lowered
+    assert "'sales'" in lowered
+    assert re.search(r"\b(upper|lower)\s*\(", lowered) is not None
 
 
-def test_introspection_queries_without_database_raises(snow):
+def test_database_none_raises_value_error():
+    d = dialect_snowflake.dialect()
     with pytest.raises(ValueError):
-        snow.introspection_queries(["core", "Sales"], database=None)
+        d.introspection_queries(["core", "Sales"], database=None)

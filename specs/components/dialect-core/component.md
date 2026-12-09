@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- `add_constraint_warning` hook, `None` in the base (issue #11).

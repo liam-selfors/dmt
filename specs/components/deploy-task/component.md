@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- `dmt plan` prints the plan warnings (R-DTASK-014), so the Snowflake `ENABLE NOVALIDATE` warning of issue #11 is visible.
