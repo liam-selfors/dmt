@@ -1,6 +1,6 @@
 # AC-PLAN-011
 
-Covers: R-PLAN-010, R-PLAN-003
+Covers: R-PLAN-010
 Kind: generated-test
 
 `Dx` is a subclass of `dialect-core`'s `BaseDialect` whose capabilities equal the base's except `index_blocks_alter` true. The catalog has `core.orders` (columns `id`, `note`, `legacy`; indexes `ix_note` [`note`] and `ix_old` [`legacy`]) and `core.items` (columns `id`, `sku`; index `ix_sku` [`sku`]). The manifest's `orders` renames `note` to `memo` (`renamed_from: note`), drops `legacy`, and has indexes `ix_note` [`memo`] and `ix_new` [`id`]; its `items` adds a column `qty integer` and keeps `ix_sku`, with no other change.
