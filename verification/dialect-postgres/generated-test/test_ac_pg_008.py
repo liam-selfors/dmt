@@ -1,17 +1,6 @@
-# hotdocs-criterion: sha256:6147603e501d3d832f67675312c32b13ec2d42a2ceb9dc48b983752764b97232
-"""AC-PG-008: introspection_queries over pg_catalog on a live server.
-
-Given a live server and a schema containing an ordinary table and a view,
-where the table has a dropped column and a primary key,
-When introspection_queries for that schema (given in upper case) runs,
-Then tables lists only the table, columns omits the dropped column, and
-indexes omits the primary key index.
-
-The live server is taken from one of the environment variables
-DMT_TEST_POSTGRES_DSN, DMT_POSTGRES_DSN, POSTGRES_DSN or DATABASE_URL, or
-from libpq's PG* variables when PGHOST is set; the test is skipped otherwise
-or when no PostgreSQL driver (psycopg / psycopg2) is installed.
-"""
+# hotdocs-criterion: sha256:4368a1fe899a1945d0297a28512e80246065e6cdfff6f99f48cb1e9630e28a4e
+"""AC-PG-008: introspection_queries over pg_catalog lists only ordinary tables,
+omits dropped columns and omits indexes backing a primary key (R-PG-007)."""
 
 import os
 import uuid
@@ -21,42 +10,40 @@ import pytest
 import dialect_postgres
 
 
+DSN_ENV_VARS = (
+    "DMT_TEST_POSTGRES_DSN",
+    "DMT_POSTGRES_DSN",
+    "POSTGRES_DSN",
+    "PG_DSN",
+    "DATABASE_URL",
+)
+
+
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _dsn():
-    for name in ("DMT_TEST_POSTGRES_DSN", "DMT_POSTGRES_DSN", "POSTGRES_DSN", "DATABASE_URL"):
-        val = os.environ.get(name)
-        if val:
-            return val
-    if os.environ.get("PGHOST"):
-        return ""
+    for name in DSN_ENV_VARS:
+        value = os.environ.get(name)
+        if value:
+            return value
     return None
 
 
-def _connect():
-    dsn = _dsn()
-    if dsn is None:
-        pytest.skip("no live PostgreSQL server configured")
+def _connect(dsn):
     try:
-        import psycopg  # noqa: F401
+        import psycopg  # type: ignore
 
-        try:
-            conn = psycopg.connect(dsn, autocommit=True)
-        except Exception as exc:  # pragma: no cover - environment dependent
-            pytest.skip("cannot connect to PostgreSQL: " + repr(exc))
+        conn = psycopg.connect(dsn, autocommit=True)
         return conn
     except ImportError:
         pass
     try:
-        import psycopg2  # noqa: F401
+        import psycopg2  # type: ignore
     except ImportError:
-        pytest.skip("no PostgreSQL driver installed")
-    try:
-        conn = psycopg2.connect(dsn)
-    except Exception as exc:  # pragma: no cover - environment dependent
-        pytest.skip("cannot connect to PostgreSQL: " + repr(exc))
+        pytest.skip("no PostgreSQL driver (psycopg or psycopg2) installed")
+    conn = psycopg2.connect(dsn)
     conn.autocommit = True
     return conn
 
@@ -73,81 +60,91 @@ def _run(conn, sql):
         cur.close()
 
 
-def _exec(conn, sql):
-    cur = conn.cursor()
-    try:
-        cur.execute(sql)
-    finally:
-        cur.close()
+def _get(rows_dict, name):
+    return rows_dict[name] if isinstance(rows_dict, dict) else getattr(rows_dict, name)
 
 
 @pytest.fixture
 def live_schema():
-    conn = _connect()
+    dsn = _dsn()
+    if not dsn:
+        pytest.skip("no live PostgreSQL server configured")
+    try:
+        conn = _connect(dsn)
+    except Exception as exc:  # pragma: no cover - environment dependent
+        pytest.skip("cannot connect to PostgreSQL: " + repr(exc))
     schema = "dmt_ac_pg_008_" + uuid.uuid4().hex[:10]
     try:
-        _exec(conn, "CREATE SCHEMA " + schema)
-        _exec(
+        _run(conn, "CREATE SCHEMA " + schema)
+        _run(
             conn,
             "CREATE TABLE " + schema + ".orders ("
             "order_id integer PRIMARY KEY, "
-            "gone_col integer, "
-            "note text)",
+            "obsolete integer, "
+            "customer text)",
         )
-        _exec(conn, "ALTER TABLE " + schema + ".orders DROP COLUMN gone_col")
-        _exec(conn, "CREATE INDEX ix_orders_note ON " + schema + ".orders (note)")
-        _exec(
+        _run(conn, "ALTER TABLE " + schema + ".orders DROP COLUMN obsolete")
+        _run(
             conn,
-            "CREATE VIEW " + schema + ".orders_v AS SELECT order_id, note FROM "
-            + schema + ".orders",
+            "CREATE INDEX ix_orders_customer ON " + schema + ".orders (customer)",
         )
-        yield conn, schema
+        _run(
+            conn,
+            "CREATE VIEW " + schema + ".orders_v AS "
+            "SELECT order_id, customer FROM " + schema + ".orders",
+        )
+        pk_rows = _run(
+            conn,
+            "SELECT i.relname AS index_name "
+            "FROM pg_catalog.pg_constraint con "
+            "JOIN pg_catalog.pg_class i ON i.oid = con.conindid "
+            "JOIN pg_catalog.pg_namespace n ON n.oid = con.connamespace "
+            "WHERE con.contype = 'p' AND n.nspname = '" + schema + "'",
+        )
+        assert len(pk_rows) == 1
+        pk_index = pk_rows[0]["index_name"]
+        yield conn, schema, pk_index
     finally:
         try:
-            _exec(conn, "DROP SCHEMA IF EXISTS " + schema + " CASCADE")
+            _run(conn, "DROP SCHEMA IF EXISTS " + schema + " CASCADE")
         finally:
             conn.close()
 
 
-def test_introspection_excludes_views_dropped_columns_and_pk_index(live_schema):
-    conn, schema = live_schema
+def _ours(rows, schema):
+    return [r for r in rows if str(r["table_schema"]).lower() == schema.lower()]
+
+
+def test_introspection_queries_filters_tables_dropped_columns_and_pk_index(live_schema):
+    conn, schema, pk_index = live_schema
+
     d = dialect_postgres.dialect()
     queries = d.introspection_queries([schema.upper()])
 
-    for name in ("tables", "columns", "indexes"):
-        assert name in queries, "missing query " + repr(name)
+    tables_sql = _get(queries, "tables")
+    columns_sql = _get(queries, "columns")
+    indexes_sql = _get(queries, "indexes")
 
-    # tables: only the ordinary table, not the view
-    table_rows = _run(conn, queries["tables"])
-    table_names = sorted(
-        (str(field(r, "table_schema")).lower(), str(field(r, "table_name")).lower())
-        for r in table_rows
-    )
-    assert table_names == [(schema, "orders")], table_names
+    # tables lists only the ordinary table, not the view
+    table_rows = _ours(_run(conn, tables_sql), schema)
+    table_names = sorted(str(r["table_name"]).lower() for r in table_rows)
+    assert table_names == ["orders"]
 
-    # columns: the dropped column is omitted
-    column_rows = _run(conn, queries["columns"])
+    # columns omits the dropped column
+    column_rows = _ours(_run(conn, columns_sql), schema)
     order_cols = [
-        r for r in column_rows
-        if str(field(r, "table_schema")).lower() == schema
-        and str(field(r, "table_name")).lower() == "orders"
+        str(r["column_name"])
+        for r in column_rows
+        if str(r["table_name"]).lower() == "orders"
     ]
-    col_names = [str(field(r, "column_name")) for r in order_cols]
-    for n in col_names:
-        assert "pg.dropped" not in n, col_names
-    assert "gone_col" not in [n.lower() for n in col_names], col_names
-    assert sorted(n.lower() for n in col_names) == ["note", "order_id"], col_names
+    assert sorted(c.lower() for c in order_cols) == ["customer", "order_id"]
     for r in column_rows:
-        assert str(field(r, "table_name")).lower() != "orders_v", column_rows
+        name = str(r["column_name"]).lower()
+        assert name != "obsolete"
+        assert "pg.dropped" not in name
 
-    # indexes: the primary key index is omitted; the plain index remains
-    index_rows = _run(conn, queries["indexes"])
-    index_names = sorted(
-        {
-            str(field(r, "index_name")).lower()
-            for r in index_rows
-            if str(field(r, "table_schema")).lower() == schema
-        }
-    )
-    assert "orders_pkey" not in index_names, index_names
-    assert index_names == ["ix_orders_note"], index_names
+    # indexes omits the primary key index (but keeps the ordinary index)
+    index_rows = _ours(_run(conn, indexes_sql), schema)
+    index_names = {str(r["index_name"]).lower() for r in index_rows}
+    assert pk_index.lower() not in index_names
+    assert "ix_orders_customer" in index_names

@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:eb8cd6f2933fd8f888d3e6802d2e475a1699681ebef69f6cbfb6ed3b31f650fb
+# hotdocs-criterion: sha256:c19049e051abae49b8928dcaae42f8041b4b686e4526a4da534322248cc9a6f6
 import dataclasses
-import importlib.machinery
 import json
 import sys
 import types
@@ -10,8 +9,12 @@ import pytest
 import connectors
 
 
-SQL_IN = "INSERT INTO t VALUES (?, ?, 'a?b')"
-PARAMS_IN = ["x", 2]
+SQL = "INSERT INTO t VALUES (?, ?, 'a?b')"
+PARAMS = ["x", 2]
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 @dataclasses.dataclass
@@ -24,143 +27,112 @@ class TargetConfig:
     threads: int
     credentials: dict
 
+    def __getitem__(self, key):
+        return getattr(self, key)
 
-def _record(log_path, entry):
+    def get(self, key, default=None):
+        return getattr(self, key, default)
+
+
+def _jsonable(value):
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return repr(value)
+
+
+def _append(log_path, record):
     with open(log_path, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(entry, default=repr) + "\n")
+        fh.write(json.dumps(record) + "\n")
 
 
-def _read_log(log_path):
+def _read(log_path, driver):
+    out = []
     try:
-        with open(log_path, "r", encoding="utf-8") as fh:
-            return [json.loads(line) for line in fh if line.strip()]
+        with open(log_path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    rec = json.loads(line)
+                    if rec.get("driver") == driver:
+                        out.append(rec)
     except FileNotFoundError:
-        return []
+        pass
+    return out
 
 
-def _module(name, package=False):
+def _make_dbapi_module(name, driver, log_path):
+    class FakeCursor:
+        def __init__(self):
+            self.description = None
+            self.rowcount = -1
+
+        def execute(self, sql, *args, **kwargs):
+            if args:
+                params = args[0]
+            elif "parameters" in kwargs:
+                params = kwargs["parameters"]
+            elif "params" in kwargs:
+                params = kwargs["params"]
+            else:
+                params = None
+            _append(log_path, {"driver": driver, "kind": "execute",
+                               "sql": sql, "params": _jsonable(params)})
+            return self
+
+        def fetchall(self):
+            return []
+
+        def fetchone(self):
+            return None
+
+        def close(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.close()
+            return False
+
+    class FakeConnection:
+        def __init__(self):
+            self.autocommit = False
+            self.call_timeout = 0
+
+        def cursor(self, *args, **kwargs):
+            return FakeCursor()
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    def connect(*args, **kwargs):
+        _append(log_path, {"driver": driver, "kind": "connect"})
+        return FakeConnection()
+
     mod = types.ModuleType(name)
-    mod.__spec__ = importlib.machinery.ModuleSpec(name, None, is_package=package)
-    if package:
-        mod.__path__ = []
+    mod.connect = connect
+    mod.FakeCursor = FakeCursor
+    mod.FakeConnection = FakeConnection
     return mod
 
 
-def _plain(value):
-    if isinstance(value, tuple):
-        return list(value)
-    return value
-
-
-class _FakeCursor:
-    def __init__(self, log_path, driver):
-        self._log_path = log_path
-        self._driver = driver
-        self.description = None
-        self.rowcount = -1
-
-    def execute(self, sql, *args, **kwargs):
-        if args:
-            params = args[0]
-        elif "parameters" in kwargs:
-            params = kwargs["parameters"]
-        elif "params" in kwargs:
-            params = kwargs["params"]
-        else:
-            params = None
-        if isinstance(params, dict):
-            params = dict(params)
-        elif params is not None:
-            params = list(params)
-        _record(self._log_path, {"driver": self._driver, "sql": sql, "params": params})
-        self.description = None
-        return self
-
-    def fetchall(self):
-        return []
-
-    def fetchone(self):
-        return None
-
-    def close(self):
-        pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        self.close()
-        return False
-
-
-class _FakeDbapiConnection:
-    def __init__(self, log_path, driver):
-        self._log_path = log_path
-        self._driver = driver
-        self.autocommit = False
-
-    def cursor(self, *args, **kwargs):
-        return _FakeCursor(self._log_path, self._driver)
-
-    def commit(self):
-        pass
-
-    def rollback(self):
-        pass
-
-    def close(self):
-        pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        self.close()
-        return False
-
-
-def _install_oracledb(monkeypatch, log_path):
-    mod = _module("oracledb")
-
-    def connect(*args, **kwargs):
-        return _FakeDbapiConnection(log_path, "oracledb")
-
-    mod.connect = connect
-    mod.DatabaseError = type("DatabaseError", (Exception,), {})
-    mod.Error = mod.DatabaseError
-    monkeypatch.setitem(sys.modules, "oracledb", mod)
-
-
-def _install_databricks(monkeypatch, log_path):
-    pkg = _module("databricks", package=True)
-    sql = _module("databricks.sql", package=True)
-
-    def connect(*args, **kwargs):
-        return _FakeDbapiConnection(log_path, "databricks")
-
-    sql.connect = connect
-    sql.Error = type("Error", (Exception,), {})
-    sql.DatabaseError = sql.Error
-    pkg.sql = sql
-    monkeypatch.setitem(sys.modules, "databricks", pkg)
-    monkeypatch.setitem(sys.modules, "databricks.sql", sql)
-
-
-def _install_bigquery(monkeypatch, log_path):
-    google = _module("google", package=True)
-    cloud = _module("google.cloud", package=True)
-    bq = _module("google.cloud.bigquery", package=True)
-
+def _make_bigquery_module(log_path):
     class ScalarQueryParameter:
         def __init__(self, *args, **kwargs):
-            names = ["name", "type_", "value"]
-            data = dict(zip(names, args))
-            data.update(kwargs)
-            if "type" in data and "type_" not in data:
-                data["type_"] = data["type"]
-            self.name = data.get("name")
-            self.type_ = data.get("type_")
-            self.value = data.get("value")
+            self.name = args[0] if len(args) > 0 else kwargs.get("name")
+            self.type_ = args[1] if len(args) > 1 else kwargs.get("type_")
+            self.value = args[2] if len(args) > 2 else kwargs.get("value")
 
     class ArrayQueryParameter(ScalarQueryParameter):
         pass
@@ -168,35 +140,23 @@ def _install_bigquery(monkeypatch, log_path):
     class QueryJobConfig:
         def __init__(self, *args, **kwargs):
             self.query_parameters = []
-            for key, value in kwargs.items():
-                setattr(self, key, value)
+            for k, v in kwargs.items():
+                setattr(self, k, v)
 
-    class _Rows:
-        def __init__(self):
-            self.schema = []
-            self.total_rows = 0
+    class RowIterator:
+        schema = []
+        total_rows = 0
 
         def __iter__(self):
             return iter([])
 
-    class _Job:
-        def __init__(self):
-            self.schema = []
-
+    class QueryJob:
         def result(self, *args, **kwargs):
-            return _Rows()
-
-    def _params_of(job_config):
-        params = getattr(job_config, "query_parameters", None) if job_config is not None else None
-        out = []
-        for p in list(params or []):
-            out.append({"name": getattr(p, "name", None), "value": getattr(p, "value", None)})
-        return out
+            return RowIterator()
 
     class Client:
         def __init__(self, *args, **kwargs):
-            self.project = kwargs.get("project")
-            self.location = kwargs.get("location")
+            _append(log_path, {"driver": "bigquery", "kind": "connect"})
 
         @classmethod
         def from_service_account_json(cls, *args, **kwargs):
@@ -207,91 +167,98 @@ def _install_bigquery(monkeypatch, log_path):
             return cls(**kwargs)
 
         def query(self, sql, *args, **kwargs):
-            job_config = kwargs.get("job_config", args[0] if args else None)
-            _record(log_path, {"driver": "bigquery", "sql": sql, "params": _params_of(job_config)})
-            return _Job()
-
-        def query_and_wait(self, sql, *args, **kwargs):
-            job_config = kwargs.get("job_config", args[0] if args else None)
-            _record(log_path, {"driver": "bigquery", "sql": sql, "params": _params_of(job_config)})
-            return _Rows()
+            config = kwargs.get("job_config")
+            if config is None and args:
+                config = args[0]
+            qps = list(getattr(config, "query_parameters", None) or []) if config is not None else []
+            _append(log_path, {
+                "driver": "bigquery", "kind": "execute", "sql": sql,
+                "params": [[getattr(p, "name", None), _jsonable(getattr(p, "value", None))]
+                           for p in qps],
+            })
+            return QueryJob()
 
         def close(self):
             pass
 
-    bq.Client = Client
-    bq.QueryJobConfig = QueryJobConfig
-    bq.ScalarQueryParameter = ScalarQueryParameter
-    bq.ArrayQueryParameter = ArrayQueryParameter
-    cloud.bigquery = bq
+    mod = types.ModuleType("google.cloud.bigquery")
+    mod.Client = Client
+    mod.QueryJobConfig = QueryJobConfig
+    mod.ScalarQueryParameter = ScalarQueryParameter
+    mod.ArrayQueryParameter = ArrayQueryParameter
+    return mod
+
+
+@pytest.fixture
+def fake_drivers(tmp_path, monkeypatch):
+    log_path = str(tmp_path / "driver_calls.log")
+
+    oracledb = _make_dbapi_module("oracledb", "oracledb", log_path)
+    monkeypatch.setitem(sys.modules, "oracledb", oracledb)
+
+    databricks = types.ModuleType("databricks")
+    databricks.__path__ = []
+    dbsql = _make_dbapi_module("databricks.sql", "databricks", log_path)
+    databricks.sql = dbsql
+    monkeypatch.setitem(sys.modules, "databricks", databricks)
+    monkeypatch.setitem(sys.modules, "databricks.sql", dbsql)
+
+    google = types.ModuleType("google")
+    google.__path__ = []
+    cloud = types.ModuleType("google.cloud")
+    cloud.__path__ = []
+    bigquery = _make_bigquery_module(log_path)
     google.cloud = cloud
+    cloud.bigquery = bigquery
     monkeypatch.setitem(sys.modules, "google", google)
     monkeypatch.setitem(sys.modules, "google.cloud", cloud)
-    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", bq)
+    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", bigquery)
+
+    return log_path
 
 
-def _target(adapter, database, credentials):
-    return TargetConfig(
-        profile_name="p",
-        target_name="dev",
-        type=adapter,
-        schema="s",
-        database=database,
-        threads=4,
-        credentials=credentials,
-    )
+def _insert_calls(log_path, driver):
+    return [r for r in _read(log_path, driver)
+            if r.get("kind") == "execute" and str(r.get("sql", "")).lstrip().upper().startswith("INSERT")]
 
 
-def _run(target, repo_root):
-    conn = connectors.connect(target, repo_root=str(repo_root))
+def _run(target):
+    conn = connectors.connect(target)
     try:
-        conn.execute(SQL_IN, list(PARAMS_IN))
+        conn.execute(SQL, list(PARAMS))
     finally:
         conn.close()
 
 
-def test_oracledb_numbered_placeholders(tmp_path, monkeypatch):
-    log_path = tmp_path / "driver.log"
-    repo_root = tmp_path / "repo"
-    repo_root.mkdir()
-    _install_oracledb(monkeypatch, str(log_path))
-    target = _target("oracle", None, {"user": "u", "password": "pw", "dsn": "h:1521/svc"})
-    _run(target, repo_root)
-
-    entries = [e for e in _read_log(str(log_path)) if e["driver"] == "oracledb"]
-    matching = [e for e in entries if e["sql"] == "INSERT INTO t VALUES (:1, :2, 'a?b')"]
-    assert matching, entries
-    assert _plain(matching[-1]["params"]) == ["x", 2]
+def test_oracledb_numbered_placeholders(fake_drivers):
+    target = TargetConfig("p", "dev", "oracle", "s", None, 4,
+                          {"user": "u", "password": "pw", "dsn": "db:1521/svc"})
+    _run(target)
+    calls = _insert_calls(fake_drivers, "oracledb")
+    assert len(calls) == 1
+    assert calls[0]["sql"] == "INSERT INTO t VALUES (:1, :2, 'a?b')"
+    assert calls[0]["params"] == ["x", 2]
 
 
-def test_bigquery_named_query_parameters(tmp_path, monkeypatch):
-    log_path = tmp_path / "driver.log"
-    repo_root = tmp_path / "repo"
-    repo_root.mkdir()
-    _install_bigquery(monkeypatch, str(log_path))
-    target = _target("bigquery", "proj", {"project": "proj", "method": "oauth"})
-    _run(target, repo_root)
-
-    entries = [e for e in _read_log(str(log_path)) if e["driver"] == "bigquery"]
-    matching = [e for e in entries if e["sql"] == "INSERT INTO t VALUES (@p0, @p1, 'a?b')"]
-    assert matching, entries
-    params = matching[-1]["params"]
+def test_bigquery_named_query_parameters(fake_drivers):
+    target = TargetConfig("p", "dev", "bigquery", "s", "proj", 4,
+                          {"project": "proj", "location": "US", "method": "oauth"})
+    _run(target)
+    calls = _insert_calls(fake_drivers, "bigquery")
+    assert len(calls) == 1
+    assert calls[0]["sql"] == "INSERT INTO t VALUES (@p0, @p1, 'a?b')"
+    params = calls[0]["params"]
     assert len(params) == 2
-    assert [p["name"] for p in params] == ["p0", "p1"]
-    assert [p["value"] for p in params] == ["x", 2]
+    assert params[0] == ["p0", "x"]
+    assert params[1] == ["p1", 2]
 
 
-def test_databricks_named_markers(tmp_path, monkeypatch):
-    log_path = tmp_path / "driver.log"
-    repo_root = tmp_path / "repo"
-    repo_root.mkdir()
-    _install_databricks(monkeypatch, str(log_path))
-    target = _target(
-        "databricks", None, {"host": "h.example", "http_path": "/sql/1", "token": "tok"}
-    )
-    _run(target, repo_root)
-
-    entries = [e for e in _read_log(str(log_path)) if e["driver"] == "databricks"]
-    matching = [e for e in entries if e["sql"] == "INSERT INTO t VALUES (:p0, :p1, 'a?b')"]
-    assert matching, entries
-    assert matching[-1]["params"] == {"p0": "x", "p1": 2}
+def test_databricks_named_markers(fake_drivers):
+    target = TargetConfig("p", "dev", "databricks", "s", "cat", 4,
+                          {"host": "h.example", "http_path": "/sql/1.0/x",
+                           "token": "tok", "catalog": "cat"})
+    _run(target)
+    calls = _insert_calls(fake_drivers, "databricks")
+    assert len(calls) == 1
+    assert calls[0]["sql"] == "INSERT INTO t VALUES (:p0, :p1, 'a?b')"
+    assert calls[0]["params"] == {"p0": "x", "p1": 2}

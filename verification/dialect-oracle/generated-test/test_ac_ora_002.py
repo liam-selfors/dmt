@@ -1,11 +1,14 @@
-# hotdocs-criterion: sha256:c8f5bdcdef74531609a5531dda41ddb72563f7baa07dd89723abfcf8b6ad7c4e
+# hotdocs-criterion: sha256:562faad04372fafa34019529b935cd1cb64d6704235f0e6b78172a7f5c4dce45
+"""AC-ORA-002: Oracle render_type and logical_type follow OracleMapping.md."""
+
 import pytest
 
 import dialect_oracle
 
 
-def _mro_names(exc):
-    return [cls.__name__ for cls in type(exc).__mro__]
+def _norm_logical(text):
+    # Canonical logical text; tolerate incidental whitespace only.
+    return "".join(str(text).split())
 
 
 @pytest.fixture
@@ -14,7 +17,7 @@ def d():
 
 
 @pytest.mark.parametrize(
-    "logical, physical",
+    "logical, expected",
     [
         ("string", "CLOB"),
         ("string(20)", "VARCHAR2(20 CHAR)"),
@@ -25,20 +28,19 @@ def d():
         ("uuid", "CHAR(36 CHAR)"),
     ],
 )
-def test_render_type(d, logical, physical):
-    assert d.render_type(logical) == physical
+def test_render_type(d, logical, expected):
+    assert d.render_type(logical) == expected
 
 
 def test_render_type_time_unsupported(d):
-    with pytest.raises(Exception) as info:
+    with pytest.raises(ValueError) as excinfo:
         d.render_type("time")
-    names = _mro_names(info.value)
+    names = [cls.__name__ for cls in type(excinfo.value).__mro__]
     assert "UnsupportedOperation" in names
-    assert isinstance(info.value, ValueError)
 
 
 @pytest.mark.parametrize(
-    "physical, logical",
+    "physical, expected",
     [
         ("NUMBER(19)", "bigint"),
         ("NUMBER(8)", "decimal(8,0)"),
@@ -47,5 +49,5 @@ def test_render_type_time_unsupported(d):
         ("NUMBER", "decimal(38,10)"),
     ],
 )
-def test_logical_type(d, physical, logical):
-    assert d.logical_type(physical) == logical
+def test_logical_type(d, physical, expected):
+    assert _norm_logical(d.logical_type(physical)) == expected

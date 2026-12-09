@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:aad3e3fb17417d05cbed137b6d400e0a5734575035e5e95e4c663011b739b671
+# hotdocs-criterion: sha256:3f406843d9750793d5542ff5aec945b45ea6820233182080f8fdd5f32481a297
+"""AC-DBX-002: Databricks render_type / logical_type mapping (R-DBX-002)."""
+
 import pytest
 
 import dialect_databricks
@@ -14,7 +16,7 @@ def d():
 
 
 @pytest.mark.parametrize(
-    "logical, expected",
+    "logical, physical",
     [
         ("string(20)", "STRING"),
         ("integer", "INT"),
@@ -25,21 +27,21 @@ def d():
         ("struct<a:integer>", "STRUCT<a: INT>"),
     ],
 )
-def test_render_type(d, logical, expected):
-    assert d.render_type(logical) == expected
+def test_render_type(d, logical, physical):
+    assert d.render_type(logical) == physical
 
 
 def test_render_type_time_unsupported(d):
-    with pytest.raises(Exception) as excinfo:
+    with pytest.raises(Exception) as info:
         d.render_type("time")
-    assert _is_unsupported_operation(excinfo.value), (
-        "expected UnsupportedOperation, got " + repr(type(excinfo.value))
+    assert _is_unsupported_operation(info.value), (
+        "expected UnsupportedOperation, got " + repr(type(info.value))
     )
-    assert isinstance(excinfo.value, ValueError)
+    assert isinstance(info.value, ValueError)
 
 
 @pytest.mark.parametrize(
-    "physical, expected",
+    "physical, logical",
     [
         ("INT", "integer"),
         ("TIMESTAMP", "timestamp_tz"),
@@ -47,5 +49,5 @@ def test_render_type_time_unsupported(d):
         ("VARCHAR(10)", "string"),
     ],
 )
-def test_logical_type(d, physical, expected):
-    assert d.logical_type(physical) == expected
+def test_logical_type(d, physical, logical):
+    assert d.logical_type(physical) == logical

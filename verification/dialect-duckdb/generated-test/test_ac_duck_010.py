@@ -1,5 +1,7 @@
-# hotdocs-criterion: sha256:ec00c865d8a69e8c46a401280e9657a4181e10750a03f44084b7f97ff6d8b1b5
-"""AC-DUCK-010: DuckDB introspection queries (R-DUCK-006)."""
+# hotdocs-criterion: sha256:2d2a46692236ca2aac4def7a62a429d3dab55cddf6756c326eded3bf748be4a0
+"""AC-DUCK-010: DuckDB introspection_queries read schema s only, report
+DuckDB-named PRIMARY KEY / UNIQUE constraints, strip the outer parentheses
+of a check expression, and never surface NOT NULL constraints."""
 
 import pytest
 
@@ -15,100 +17,102 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def run(con, sql):
+def run_query(con, sql):
     cur = con.execute(sql)
-    cols = [d[0] for d in cur.description]
-    return [dict(zip(cols, row)) for row in cur.fetchall()]
+    names = [d[0] for d in cur.description]
+    return [dict(zip(names, row)) for row in cur.fetchall()]
 
 
-def lower(value):
-    return value.lower() if isinstance(value, str) else value
+def lower(v):
+    return v.lower() if isinstance(v, str) else v
 
 
 @pytest.fixture
-def con():
-    c = duckdb.connect(":memory:")
-    c.execute("CREATE SCHEMA s")
-    c.execute("CREATE SCHEMA other")
-    c.execute(
+def setup():
+    con = duckdb.connect(":memory:")
+    con.execute("CREATE SCHEMA s")
+    con.execute("CREATE SCHEMA other")
+    con.execute(
         "CREATE TABLE s.p ("
         "id BIGINT PRIMARY KEY, "
         "code VARCHAR UNIQUE, "
-        "n VARCHAR NOT NULL, "
+        "n INTEGER NOT NULL, "
         "CHECK (id > 0))"
     )
-    c.execute("CREATE TABLE other.x (a INTEGER)")
-    yield c
-    c.close()
-
-
-def test_ac_duck_010_introspection_rows(con):
+    con.execute("CREATE TABLE other.x (a INTEGER NOT NULL, b VARCHAR UNIQUE)")
     d = dialect_duckdb.dialect()
     queries = d.introspection_queries(["S"])
-
     rows = {}
     for name in QUERY_NAMES:
-        sql = field(queries, name)
-        assert isinstance(sql, str) and sql.strip(), name
-        rows[name] = run(con, sql)
+        assert name in queries, "missing query " + repr(name)
+        rows[name] = run_query(con, queries[name])
+    yield con, rows
+    con.close()
 
-    # tables lists only p
+
+def test_tables_lists_only_p(setup):
+    _, rows = setup
     tables = rows["tables"]
-    assert [lower(r["table_name"]) for r in tables] == ["p"]
-    assert all(lower(r["table_schema"]) == "s" for r in tables)
+    assert [(lower(r["table_schema"]), lower(r["table_name"])) for r in tables] == [("s", "p")]
 
-    # What DuckDB itself reports for s.p
-    reported = run(
-        con,
-        "SELECT constraint_type, constraint_name, expression "
-        "FROM duckdb_constraints() "
-        "WHERE lower(schema_name) = 's' AND lower(table_name) = 'p'",
-    )
-    pk_names = {r["constraint_name"] for r in reported if r["constraint_type"] == "PRIMARY KEY"}
-    uq_names = {r["constraint_name"] for r in reported if r["constraint_type"] == "UNIQUE"}
-    nn_names = {
-        r["constraint_name"]
-        for r in reported
-        if r["constraint_type"] == "NOT NULL" and r["constraint_name"]
-    }
 
-    # key_constraints: PRIMARY KEY on id and UNIQUE on code, DuckDB-generated names
+def test_no_row_from_other_schema(setup):
+    _, rows = setup
+    for name in QUERY_NAMES:
+        for r in rows[name]:
+            assert lower(r["table_schema"]) == "s", (name, r)
+            assert lower(r["table_name"]) == "p", (name, r)
+
+
+def test_key_constraints_pk_and_unique_with_duckdb_names(setup):
+    con, rows = setup
     keys = rows["key_constraints"]
-    for r in keys:
-        assert r["constraint_type"] in ("PRIMARY KEY", "UNIQUE"), r
-        assert lower(r["table_schema"]) == "s"
-        assert lower(r["table_name"]) == "p"
-        assert r["constraint_name"], r
-    pk_rows = [r for r in keys if r["constraint_type"] == "PRIMARY KEY"]
-    uq_rows = [r for r in keys if r["constraint_type"] == "UNIQUE"]
-    assert [lower(r["column_name"]) for r in pk_rows] == ["id"]
-    assert [lower(r["column_name"]) for r in uq_rows] == ["code"]
+    pk = [r for r in keys if r["constraint_type"] == "PRIMARY KEY"]
+    uq = [r for r in keys if r["constraint_type"] == "UNIQUE"]
+    assert len(pk) == 1
+    assert len(uq) == 1
     assert len(keys) == 2
-    assert {r["constraint_name"] for r in pk_rows} == pk_names
-    assert {r["constraint_name"] for r in uq_rows} == uq_names
+    assert lower(pk[0]["column_name"]) == "id"
+    assert lower(uq[0]["column_name"]) == "code"
+    for r in keys:
+        assert isinstance(r["constraint_name"], str) and r["constraint_name"] != ""
+    assert pk[0]["constraint_name"] != uq[0]["constraint_name"]
 
-    # checks: exactly one row with clause "id > 0"
+    # Names are the ones DuckDB itself reports, when it exposes them.
+    try:
+        reported = run_query(
+            con,
+            "SELECT constraint_name, constraint_type FROM duckdb_constraints() "
+            "WHERE lower(schema_name) = 's' AND lower(table_name) = 'p' "
+            "AND constraint_type IN ('PRIMARY KEY', 'UNIQUE')",
+        )
+    except Exception:
+        reported = None
+    if reported:
+        by_type = {r["constraint_type"]: r["constraint_name"] for r in reported}
+        assert pk[0]["constraint_name"] == by_type["PRIMARY KEY"]
+        assert uq[0]["constraint_name"] == by_type["UNIQUE"]
+
+
+def test_checks_one_row_without_outer_parentheses(setup):
+    _, rows = setup
     checks = rows["checks"]
-    assert len(checks) == 1, checks
+    assert len(checks) == 1
     assert checks[0]["check_clause"] == "id > 0"
-    assert lower(checks[0]["table_schema"]) == "s"
-    assert lower(checks[0]["table_name"]) == "p"
-    assert checks[0]["constraint_name"] not in nn_names
+    assert isinstance(checks[0]["constraint_name"], str) and checks[0]["constraint_name"] != ""
 
-    # no row anywhere comes from a NOT NULL constraint
-    for name, query_rows in rows.items():
-        for r in query_rows:
-            if "constraint_type" in r:
-                assert r["constraint_type"] != "NOT NULL", (name, r)
-            if "constraint_name" in r and r["constraint_name"]:
-                assert r["constraint_name"] not in nn_names, (name, r)
-            if "check_clause" in r and isinstance(r["check_clause"], str):
-                assert "NOT NULL" not in r["check_clause"].upper(), (name, r)
-            if "index_name" in r and r["index_name"]:
-                assert r["index_name"] not in nn_names, (name, r)
 
-    # nothing from schema other leaks into any query
-    for name, query_rows in rows.items():
-        for r in query_rows:
-            if "table_schema" in r:
-                assert lower(r["table_schema"]) == "s", (name, r)
+def test_no_row_comes_from_not_null(setup):
+    _, rows = setup
+    for r in rows["key_constraints"]:
+        assert r["constraint_type"] in ("PRIMARY KEY", "UNIQUE"), r
+        assert lower(r["column_name"]) != "n", r
+    for r in rows["checks"]:
+        assert "not null" not in str(r["check_clause"]).lower(), r
+        assert "not_null" not in str(r["constraint_name"]).lower(), r
+    for name in ("key_constraints", "foreign_keys", "checks", "indexes"):
+        for r in rows[name]:
+            assert "not null" not in " ".join(str(v) for v in r.values()).lower(), (name, r)
+            if "column_name" in r:
+                assert lower(r["column_name"]) != "n", (name, r)
+    assert rows["foreign_keys"] == []

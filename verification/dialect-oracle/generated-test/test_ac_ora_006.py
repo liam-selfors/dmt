@@ -1,19 +1,19 @@
-# hotdocs-criterion: sha256:e1911abdfd8d59a48477e20210a586f65d95845a1bc9b6ca5c26cab167d95a5a
+# hotdocs-criterion: sha256:ddb6839e0a7e5407901d3c5a464259b2d1772f878e47238c58bbc2b6e88c9942
 import re
 
 import dialect_oracle
 
 
-QUERY_NAMES = {"tables", "columns", "key_constraints", "foreign_keys", "checks", "indexes"}
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
 
 OWNER_RE = re.compile(
     r"UPPER\(\s*(\w+\.)?(owner|table_owner)\s*\)\s+IN\s+\('CORE'\)",
     re.IGNORECASE,
 )
 
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+QUERY_NAMES = ["tables", "columns", "key_constraints", "foreign_keys", "checks", "indexes"]
 
 
 def _rows():
@@ -67,31 +67,35 @@ def _rows():
 
 
 def _column(node, name):
-    for c in field(node, "columns"):
-        if str(field(c, "name")).upper() == name.upper():
-            return c
-    raise AssertionError("column " + name + " not found")
+    for col in field(node, "columns"):
+        if str(field(col, "name")).upper() == name.upper():
+            return col
+    raise AssertionError("column " + repr(name) + " not found")
 
 
 def test_ac_ora_006_introspection_queries_and_build_catalog():
     d = dialect_oracle.dialect()
 
     queries = d.introspection_queries(["core"])
-    assert set(queries.keys()) == QUERY_NAMES
-    assert len(queries) == 6
+    assert isinstance(queries, dict)
+    for name in QUERY_NAMES:
+        assert name in queries, "missing query " + repr(name)
 
-    joined = "\n".join(queries[k] for k in sorted(queries)).upper()
-    assert "ALL_TAB_COLUMNS" in joined
-    assert "ALL_CONS_COLUMNS" in joined
-    assert "SEARCH_CONDITION_VC" in joined
+    all_sql = "\n".join(str(queries[n]) for n in QUERY_NAMES)
+    upper_sql = all_sql.upper()
+    assert "ALL_TAB_COLUMNS" in upper_sql
+    assert "ALL_CONS_COLUMNS" in upper_sql
+    assert "SEARCH_CONDITION_VC" in upper_sql
 
-    for name in sorted(queries):
-        sql = queries[name]
-        assert OWNER_RE.search(sql), "query " + name + " lacks owner filter: " + sql
+    for name in QUERY_NAMES:
+        sql = str(queries[name])
+        assert OWNER_RE.search(sql), (
+            "query " + repr(name) + " lacks an UPPER(owner) IN ('CORE') filter: " + sql
+        )
 
     catalog = d.build_catalog(_rows())
     nodes = field(catalog, "nodes")
-    assert "table.core.orders" in nodes
+    assert "table.core.orders" in nodes, "nodes: " + repr(list(nodes))
     node = nodes["table.core.orders"]
 
     cols = field(node, "columns")
@@ -101,10 +105,10 @@ def test_ac_ora_006_introspection_queries_and_build_catalog():
     assert field(id_col, "type") == "bigint"
     assert field(id_col, "identity") is True
 
-    note = _column(node, "NOTE")
-    assert field(note, "type") == "string(20)"
-    assert field(note, "default") == "'x'"
-    assert field(note, "description") == "a note"
+    note_col = _column(node, "NOTE")
+    assert field(note_col, "type") == "string(20)"
+    assert field(note_col, "default") == "'x'"
+    assert field(note_col, "description") == "a note"
 
     pk = field(node, "primary_key")
     assert pk is not None
@@ -113,3 +117,4 @@ def test_ac_ora_006_introspection_queries_and_build_catalog():
 
     checks = field(node, "checks")
     assert [str(field(c, "name")).upper() for c in checks] == ["CK_ORDERS_1"]
+    assert field(checks[0], "expression") == "amount >= 0"

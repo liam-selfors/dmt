@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:ccf8ac1245cffb28c6b2be3a8da15a774004360493193f351d29d6644a62ae91
+# hotdocs-criterion: sha256:8bb3b8e981ed10eb23f1a62bef465046318e3323d94e947e61b389004bce4a97
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -26,101 +25,53 @@ def _gen_dir():
 
 
 def _load_dependency(slug):
+    gen = _gen_dir()
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), module_name)
 
 
-def _build_node():
-    manifest_types = _load_dependency("manifest-types")
-    node = {
-        "unique_id": "entity.shop.t",
-        "resource_type": "entity",
-        "package": "shop",
-        "name": "t",
-        "database": None,
-        "schema": "main",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": [
-            {
-                "name": "id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": True,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            },
-            {
-                "name": "name",
-                "type": "string",
-                "nullable": True,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            },
-        ],
-        "primary_key": {"name": "pk_t", "columns": ["id"], "enforcement": "native"},
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/t.yml",
-    }
-    manifest_dict = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
-        },
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.t": node},
-    }
-    manifest = manifest_types.manifest_from_dict(manifest_dict)
-    nodes = field(manifest, "nodes")
-    return manifest, nodes["entity.shop.t"]
+def _build_node(mt):
+    id_col = mt.Column(name="id", type="bigint", nullable=False, identity=True)
+    name_col = mt.Column(name="name", type="string")
+    pk = mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="native")
+    return mt.Node(
+        unique_id="entity.p.t",
+        resource_type="entity",
+        package="p",
+        name="t",
+        database=None,
+        schema="main",
+        columns=[id_col, name_col],
+        primary_key=pk,
+        original_file_path="models/t.yml",
+    )
 
 
-def _rows(con, sql):
+def _run_query(con, sql):
     cur = con.execute(sql)
-    names = [d[0] for d in cur.description]
-    return [dict(zip(names, r)) for r in cur.fetchall()]
+    cols = [d[0] for d in cur.description]
+    return [dict(zip(cols, row)) for row in cur.fetchall()]
 
 
 def test_ac_duck_004_identity_via_sequence():
-    manifest, node = _build_node()
-    d = dialect_duckdb.dialect()
-    d.bind(manifest)
+    gen = _gen_dir()
+    repo_root = str(gen.parent)
+    mt = _load_dependency("manifest-types")
+    d = dialect_duckdb.dialect(repo_root=repo_root)
 
+    node = _build_node(mt)
     modes = {"pk_t": "native"}
+
     statements = d.create_table(node, modes)
     assert statements[0] == "CREATE SEQUENCE IF NOT EXISTS main.t_id_seq"
 
@@ -134,26 +85,23 @@ def test_ac_duck_004_identity_via_sequence():
         assert ids == [1, 2]
 
         queries = d.introspection_queries(["main"])
-        rows = {}
-        for qname, sql in queries.items():
-            rows[qname] = _rows(con, sql)
-        catalog = d.build_catalog(rows)
+        rows = {qname: _run_query(con, sql) for qname, sql in queries.items()}
     finally:
         con.close()
 
-    cat_nodes = field(catalog, "nodes")
-    cat_values = list(cat_nodes.values()) if isinstance(cat_nodes, dict) else list(cat_nodes)
+    catalog = d.build_catalog(rows)
+    nodes = field(catalog, "nodes")
     matches = [
-        n for n in cat_values
+        n for n in nodes.values()
         if str(field(n, "name")).lower() == "t" and str(field(n, "schema")).lower() == "main"
     ]
     assert len(matches) == 1
-    columns = field(matches[0], "columns")
-    id_cols = [c for c in columns if str(field(c, "name")).lower() == "id"]
+    cat_node = matches[0]
+    id_cols = [c for c in field(cat_node, "columns") if str(field(c, "name")).lower() == "id"]
     assert len(id_cols) == 1
     id_col = id_cols[0]
     assert field(id_col, "identity") is True
     assert field(id_col, "default") is None
 
-    drop_statements = d.drop_table(node)
-    assert drop_statements[-1] == "DROP SEQUENCE IF EXISTS main.t_id_seq"
+    drops = d.drop_table(node)
+    assert drops[-1] == "DROP SEQUENCE IF EXISTS main.t_id_seq"

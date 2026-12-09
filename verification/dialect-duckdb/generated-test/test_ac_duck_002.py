@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:d55863157e28e84535084651cf21b07dfab192fe2d8cac20ad246ca2b23f1324
+# hotdocs-criterion: sha256:860c88c08670c4384282f45be1dfd8a1ded6f626fe51cf27de38a06e42de0c69
 import pytest
 
 import dialect_duckdb
@@ -25,7 +25,7 @@ def d():
         ("struct<a:integer,Order:string>", 'STRUCT(a INTEGER, "Order" VARCHAR)'),
     ],
 )
-def test_render_type_overrides(d, logical, expected):
+def test_render_type_duckdb_overrides(d, logical, expected):
     assert d.render_type(logical) == expected
 
 

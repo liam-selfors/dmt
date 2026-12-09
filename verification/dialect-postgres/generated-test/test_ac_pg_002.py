@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:442ef958a9d23d5c57da4ba5583b734652bb03d5de19c88a2cfaae02cee02f15
+# hotdocs-criterion: sha256:9c909e4e6dc34dc3420c5c0540cbdfc827d08c901f125abdea976ef8ed10d003
+"""AC-PG-002: PostgreSQL render_type overrides (R-PG-002)."""
+
 import pytest
 
 import dialect_postgres
@@ -14,7 +16,7 @@ def d():
 
 
 @pytest.mark.parametrize(
-    "logical, expected",
+    "type_text, expected",
     [
         ("binary(16)", "BYTEA"),
         ("json", "JSONB"),
@@ -23,30 +25,8 @@ def d():
         ("array<array<integer>>", "INTEGER[][]"),
     ],
 )
-def test_render_type_postgres_overrides(d, logical, expected):
-    result = d.render_type(logical)
-    assert isinstance(result, str)
-    assert result.strip() == expected
-
-
-def test_render_type_all_in_order(d):
-    results = [
-        d.render_type(t)
-        for t in [
-            "binary(16)",
-            "json",
-            "timestamp_tz",
-            "array<string(5)>",
-            "array<array<integer>>",
-        ]
-    ]
-    assert [r.strip() for r in results] == [
-        "BYTEA",
-        "JSONB",
-        "TIMESTAMPTZ",
-        "VARCHAR(5)[]",
-        "INTEGER[][]",
-    ]
+def test_render_type_postgres_overrides(d, type_text, expected):
+    assert d.render_type(type_text) == expected
 
 
 def test_render_type_struct_raises_unsupported_operation(d):

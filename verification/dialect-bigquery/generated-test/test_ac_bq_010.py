@@ -1,48 +1,49 @@
-# hotdocs-criterion: sha256:d9c098d6a12b1ed9413a6d720c59b856f7f7fa1d9ec79a6d33d3a233608da8e3
+# hotdocs-criterion: sha256:08e9f245a3583ef065d4c11d4fe5c1a711c7697b1c333cb3f16fc555f4b60977
 import pytest
 
 import dialect_bigquery
+
+
+KINDS = ("primary_key", "unique", "foreign_key", "check")
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-KINDS = ["primary_key", "unique", "foreign_key", "check"]
+def per_kind(value):
+    return {k: field(value, k) for k in KINDS}
 
 
 def test_ac_bq_010_capabilities_and_unknown_variant():
     d = dialect_bigquery.dialect()
     caps = field(d, "capabilities")
 
-    modes = field(caps, "modes")
-    assert {k: list(field(modes, k)) for k in KINDS} == {
+    modes = per_kind(field(caps, "modes"))
+    assert {k: list(v) for k, v in modes.items()} == {
         "primary_key": ["informational"],
         "unique": [],
         "foreign_key": ["informational"],
         "check": [],
     }
 
-    defaults = field(caps, "defaults")
-    assert {k: field(defaults, k) for k in KINDS} == {
+    assert per_kind(field(caps, "defaults")) == {
         "primary_key": "informational",
         "unique": "test",
         "foreign_key": "informational",
         "check": "test",
     }
 
-    expected_flags = {
+    expected_placement = {
         "primary_key": True,
         "unique": False,
         "foreign_key": True,
         "check": False,
     }
-    inline = field(caps, "inline")
-    assert {k: field(inline, k) for k in KINDS} == expected_flags
-    alter_add = field(caps, "alter_add")
-    assert {k: field(alter_add, k) for k in KINDS} == expected_flags
+    assert per_kind(field(caps, "inline")) == expected_placement
+    assert per_kind(field(caps, "alter_add")) == expected_placement
 
-    expected_scalars = {
+    expected_flags = {
         "fk_actions": False,
         "transactional_ddl": False,
         "indexes": False,
@@ -55,14 +56,14 @@ def test_ac_bq_010_capabilities_and_unknown_variant():
         "constraint_names": False,
         "drop_constraint": True,
         "index_blocks_alter": False,
-        "max_identifier_length": 300,
     }
-    for name, expected in expected_scalars.items():
+    for name, expected in expected_flags.items():
         actual = field(caps, name)
-        if isinstance(expected, bool):
-            assert actual is expected, name
-        else:
-            assert actual == expected, name
+        assert actual is expected, (name, actual)
+
+    max_len = field(caps, "max_identifier_length")
+    assert not isinstance(max_len, bool)
+    assert max_len == 300
 
     with pytest.raises(ValueError) as excinfo:
         dialect_bigquery.dialect("x")
