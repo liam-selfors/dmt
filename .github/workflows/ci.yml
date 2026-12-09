@@ -95,7 +95,13 @@ jobs:
           python -m venv /tmp/smoke
           /tmp/smoke/bin/pip install dist/*.whl
           cd "$RUNNER_TEMP"
-          /tmp/smoke/bin/dmt --version
+          expected="dmt $(python -c 'import os, tomllib; print(tomllib.load(open(os.environ["GITHUB_WORKSPACE"] + "/pyproject.toml", "rb"))["project"]["version"])')"
+          actual="$(/tmp/smoke/bin/dmt --version)"
+          echo "pyproject: $expected / installed: $actual"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error file=pyproject.toml::dmt --version ($actual) does not match pyproject.toml ($expected); update R-CLI-002 and manifest-types dmt_version() and regenerate"
+            exit 1
+          fi
           /tmp/smoke/bin/dmt init shop
           cd shop
           for verb in debug compile plan apply test; do
