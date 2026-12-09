@@ -6,6 +6,13 @@ in YAML, compile them into a manifest, and dmt plans and applies the
 DDL that makes a warehouse match, safely and repeatably, on every major
 platform.
 
+> **Alpha (0.1.0a1).** dmt is usable today on PostgreSQL and DuckDB, and
+> experimental on six cloud platforms (see [Platform status](#platform-status)).
+> Command-line options, the model file format and `plan.json` may still
+> change between alpha releases; each change is listed in
+> [CHANGELOG.md](CHANGELOG.md). Please report bugs and rough edges at
+> https://github.com/liam-selfors/dmt/issues.
+
 ```
 models/*.yml ──compile──▶ target/manifest.json
                      │
@@ -77,11 +84,17 @@ models/*.yml ──compile──▶ target/manifest.json
 
 ```
 python -m venv .venv && . .venv/bin/activate
+pip install dmt-modeling                # from PyPI
+pip install 'dmt-modeling[snowflake]'   # plus a cloud driver: snowflake, bigquery,
+                                        # redshift, databricks, sqlserver, oracle, all
+```
+
+From a checkout or git:
+
+```
 pip install -e .                     # from a checkout, editable
 pip install .                        # from a checkout, copied
 pip install "git+https://github.com/liam-selfors/dmt"   # from git
-pip install -e '.[snowflake]'        # plus a cloud driver: snowflake, bigquery,
-                                     # redshift, databricks, sqlserver, oracle, all
 ```
 
 For a reproducible install, with every dependency (transitive ones
@@ -168,13 +181,25 @@ because dmt has no transaction to roll back there.
 
 ## Platform status
 
-Golden DDL tests (parsed with sqlglot) cover all eight dialects, and
-their introspection runs against fake driver result sets. PostgreSQL and
-DuckDB are also verified end to end against live databases. Before you
-rely on a cloud platform in production, run `dmt conformance --target
-<cloud target>` against a scratch account. It deploys a reference model,
-introspects it, checks that a second plan is empty, inserts valid and
-orphan rows, runs the integrity tests and cleans up.
+| Platform | Status | What is verified |
+| --- | --- | --- |
+| PostgreSQL | **Supported** | Golden DDL tests, and end to end against a live database in CI |
+| DuckDB | **Supported** | Golden DDL tests, and end to end against a live database in CI |
+| Snowflake | Experimental | Golden DDL tests; introspection against fake driver results |
+| BigQuery | Experimental | Golden DDL tests; introspection against fake driver results |
+| Redshift | Experimental | Golden DDL tests; introspection against fake driver results |
+| Databricks (Unity Catalog) | Experimental | Golden DDL tests; introspection against fake driver results |
+| SQL Server / Azure Synapse / Microsoft Fabric | Experimental | Golden DDL tests; introspection against fake driver results |
+| Oracle | Experimental | Golden DDL tests; introspection against fake driver results |
+
+Golden DDL tests are parsed with sqlglot. An experimental platform has
+never been run against a live account by the dmt project. Before you
+rely on one, run `dmt conformance --target <cloud target>` against a
+scratch account. It deploys a reference model, introspects it, checks
+that a second plan is empty, inserts valid and orphan rows, runs the
+integrity tests and cleans up. A platform becomes Supported once that
+run passes against a live account; reports of a passing (or failing)
+run are very welcome as issues.
 
 ## Known limitations
 
