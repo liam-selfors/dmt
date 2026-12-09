@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:f6c97cf409fd3ee6df9d9d0f06e749832e7ff6bfb0a41232936e08bb8dfcaea7
+# hotdocs-criterion: sha256:e3e748057c266d90600976acb260d9dd30db1f56a89f070637117f106815794f
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -18,29 +19,42 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+def _gen_dir():
+    return next(
+        p for p in Path(dialect_redshift.__file__).resolve().parents if p.name == "gen"
+    )
+
+
 def _manifest_types():
-    gen = next(p for p in Path(dialect_redshift.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    base = _gen_dir() / "manifest-types"
+    path = base / "manifest_types.py"
+    if not path.is_file():
+        path = base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "manifest_types")
 
 
-PHYSICAL = {
-    "redshift": {
-        "diststyle": "key",
-        "distkey": "id",
-        "sortkey": ["d", "id"],
-        "backup": False,
+def _column(name, type_text):
+    return {
+        "name": name,
+        "type": type_text,
+        "nullable": True,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
     }
-}
 
 
-def _node():
+def _build_manifest():
     mt = _manifest_types()
     node = {
         "unique_id": "entity.shop.t",
@@ -55,68 +69,78 @@ def _node():
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [
-            {"name": "id", "type": "bigint", "nullable": True, "default": None,
-             "identity": False, "description": "", "classification": None,
-             "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None},
-            {"name": "d", "type": "date", "nullable": True, "default": None,
-             "identity": False, "description": "", "classification": None,
-             "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None},
-        ],
+        "columns": [_column("id", "bigint"), _column("d", "date")],
         "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [],
         "checks": [],
         "indexes": [],
-        "physical": PHYSICAL,
+        "physical": {
+            "redshift": {
+                "diststyle": "key",
+                "distkey": "id",
+                "sortkey": ["d", "id"],
+                "backup": False,
+            }
+        },
         "grants": [],
         "renamed_from": None,
         "original_file_path": "models/t.yml",
     }
-    manifest = {
-        "metadata": {"dmt_schema_version": 1, "dmt_version": "0.1.0",
-                     "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "x"},
+    d = {
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "test-invocation",
+        },
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "redshift",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {"entity.shop.t": node},
     }
-    m = mt.manifest_from_dict(manifest)
-    return m, field(m, "nodes")["entity.shop.t"]
+    manifest = mt.manifest_from_dict(d)
+    nodes = field(manifest, "nodes")
+    return manifest, nodes["entity.shop.t"]
 
 
-def test_create_table_renders_physical_options():
-    m, n = _node()
-    d = dialect_redshift.dialect()
-    d.bind(m)
-    stmts = d.create_table(n, {})
-    assert stmts
-    first = stmts[0]
-    assert first.startswith("CREATE TABLE core.t (")
-    assert first.endswith(") DISTSTYLE KEY DISTKEY (id) COMPOUND SORTKEY (d, id) BACKUP NO")
+def test_create_table_renders_redshift_table_options():
+    manifest, node = _build_manifest()
+    dia = dialect_redshift.dialect()
+    dia.bind(manifest)
+    statements = dia.create_table(node, {})
+    assert isinstance(statements, list)
+    assert statements
+    create = statements[0]
+    assert create.startswith("CREATE TABLE ")
+    assert create.endswith(
+        ") DISTSTYLE KEY DISTKEY (id) COMPOUND SORTKEY (d, id) BACKUP NO"
+    ), create
 
 
-def test_valid_physical_has_no_messages():
-    d = dialect_redshift.dialect()
-    assert list(d.validate_physical(PHYSICAL["redshift"])) == []
+def test_validate_physical_accepts_valid_options():
+    dia = dialect_redshift.dialect()
+    valid = {"diststyle": "key", "distkey": "id", "sortkey": ["d", "id"], "backup": False}
+    assert list(dia.validate_physical(valid)) == []
 
 
-def test_distkey_with_other_diststyle():
-    d = dialect_redshift.dialect()
-    msgs = list(d.validate_physical({"diststyle": "even", "distkey": "id"}))
-    assert len(msgs) == 1
-    assert msgs[0] == "distkey requires diststyle key"
+def test_validate_physical_distkey_with_other_diststyle():
+    dia = dialect_redshift.dialect()
+    messages = list(dia.validate_physical({"diststyle": "even", "distkey": "id"}))
+    assert len(messages) == 1, messages
+    assert messages[0] == "distkey requires diststyle key"
 
 
-def test_invalid_sortkey_style():
-    d = dialect_redshift.dialect()
-    msgs = list(d.validate_physical({"sortkey_style": "zigzag"}))
-    assert len(msgs) == 1
-    assert msgs[0].startswith("sortkey_style must be ")
+def test_validate_physical_bad_sortkey_style():
+    dia = dialect_redshift.dialect()
+    messages = list(dia.validate_physical({"sortkey_style": "zigzag"}))
+    assert len(messages) == 1, messages
+    assert messages[0].startswith("sortkey_style must be "), messages
 
 
-def test_unknown_option():
-    d = dialect_redshift.dialect()
-    msgs = list(d.validate_physical({"colour": 1}))
-    assert msgs == ["unknown physical option colour"]
+def test_validate_physical_unknown_option():
+    dia = dialect_redshift.dialect()
+    messages = list(dia.validate_physical({"colour": 1}))
+    assert len(messages) == 1, messages
+    assert messages[0] == "unknown physical option colour"

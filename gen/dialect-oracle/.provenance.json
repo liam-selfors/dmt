@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:0993a73aade4de1b17b6c5f723164b639ba051d7ffe90f52e22581e10f2499e5",
+  "spec_bundle_hash": "sha256:79f998571ba45631e476a20caadaf8b9f82f78146405524dbfb1fd1a4b3377bb",
   "spec_bundle_parts": {
-    "spec": "sha256:c0b3e4eb86c918cf5090ca78a94135a0657654e4844c7ed6f2c62175bbc802a9",
-    "dependency_code": "sha256:28acfb08491a4901c385c3f0eb4f1c0111a61b33088c891c5b6ef9e316dee6be"
+    "spec": "sha256:4b6d87da09252d1157e752a7bd86336a7b560a5bfbc6bd7ee633bc3874165986",
+    "dependency_code": "sha256:e7939b3fc71d535e74feea251fee4436c1a9955081b0d120237ff1ffee0c4546"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:52:57Z",
-  "verification_run_id": "dialect-oracle-attempt-4",
+  "generated_at": "2026-12-09T03:58:15Z",
+  "verification_run_id": "dialect-oracle-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-oracle",
     "criteria": [
@@ -45,55 +45,109 @@
         "id": "AC-ORA-001",
         "covers": "R-ORA-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ORA-002",
         "covers": "R-ORA-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ORA-003",
         "covers": "R-ORA-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ORA-004",
         "covers": "R-ORA-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ORA-005",
         "covers": "R-ORA-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ORA-006",
         "covers": "R-ORA-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ORA-007",
         "covers": "R-ORA-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ORA-008",
         "covers": "R-ORA-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-ORA-009",
         "covers": "R-ORA-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -106,7 +160,7 @@
       "R-ORA-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8409090909090909,
+    "mutation_score": 0.8285714285714286,
     "mutation_error": null,
     "assets": [
       {
@@ -116,7 +170,7 @@
         "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
         },
         "lockfile_sha256": null
       }
@@ -177,7 +231,7 @@
       "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
       },
       "lockfile_sha256": null
     }

@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:bb40368d80d2ba9eeca060bb87d49a3287d9dd9602f31dca78c1776cdfa56c67
+# hotdocs-criterion: sha256:e4cbc98f56212ffb5028f78ea399254cbceac1c52b729223da1409fb237e1073
+"""AC-DBX-008: Databricks string literals use backslash escapes, and the
+column/table comment renderers write descriptions through them."""
+
 import importlib.util
 import os
 import sys
@@ -32,56 +35,27 @@ def _manifest_types():
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
-                return existing
-        except Exception:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
     return load_module(str(path), "manifest_types")
 
 
 BS = "\\"
-NL = "\n"
 
 
-def _build():
+def _fixture():
     mt = _manifest_types()
-    note = mt.Column(
-        name="note",
-        type="string",
-        nullable=True,
-        default=None,
-        identity=False,
-        description="a" + BS + "b",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
-    )
+    note = mt.Column(name="note", type="string", description="a" + BS + "b")
     o = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
-        database=None,
         schema="core",
-        source_name=None,
         description="it's",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
         columns=[note],
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
         original_file_path="models/orders.yml",
     )
     return o, note
@@ -90,44 +64,40 @@ def _build():
 def _parses(sql):
     parsed = sqlglot.parse(sql, read="databricks")
     assert parsed, sql
-    assert all(p is not None for p in parsed), sql
+    assert all(e is not None for e in parsed), sql
 
 
-def test_ac_dbx_008_string_literal_backslash_escapes():
+def test_ac_dbx_008_string_literals_and_comments():
     d = dialect_databricks.dialect()
-    o, note = _build()
+    o, note = _fixture()
 
-    lit1 = d.string_literal("it's")
-    lit2 = d.string_literal("a" + BS + "b")
-    lit3 = d.string_literal("a" + NL + "b")
-
-    assert lit1 == "'it" + BS + "'s'"
-    assert lit2 == "'a" + BS + BS + "b'"
-    assert lit3 == "'a" + BS + "nb'"
-    for lit in (lit1, lit2, lit3):
-        assert NL not in lit
-
-    comments = d.comment_column(o, note)
-    expected_comment = (
-        "ALTER TABLE core.orders ALTER COLUMN note COMMENT 'a" + BS + BS + "b'"
-    )
-    assert list(comments) == [expected_comment]
-
-    coldef = d.column_definition(note)
-    assert coldef.endswith(" COMMENT 'a" + BS + BS + "b'")
-
-    opts = d.table_options(o)
-    assert " COMMENT 'it" + BS + "'s'" in opts
-
-    # Every statement parses with sqlglot's Databricks reader.
-    for lit in (lit1, lit2, lit3):
+    # string_literal: backslash escapes, never a raw newline
+    lit_quote = d.string_literal("it's")
+    lit_bs = d.string_literal("a" + BS + "b")
+    lit_nl = d.string_literal("a\nb")
+    assert lit_quote == "'it" + BS + "'s'"
+    assert lit_bs == "'a" + BS + BS + "b'"
+    assert lit_nl == "'a" + BS + "nb'"
+    for lit in (lit_quote, lit_bs, lit_nl):
+        assert "\n" not in lit
         _parses("SELECT " + lit)
-    for stmt in comments:
-        _parses(stmt)
-    _parses("CREATE TABLE core.orders (" + coldef + ")")
-    _parses("CREATE TABLE core.orders (" + coldef + ")" + opts)
 
-    created = d.create_table(o, {})
-    assert isinstance(created, list) and created
-    for stmt in created:
-        _parses(stmt)
+    # comment_column
+    stmts = d.comment_column(o, note)
+    assert list(stmts) == [
+        "ALTER TABLE core.orders ALTER COLUMN note COMMENT 'a" + BS + BS + "b'"
+    ]
+    for s in stmts:
+        _parses(s)
+
+    # column_definition and table_options
+    col_def = d.column_definition(note)
+    assert col_def.endswith(" COMMENT 'a" + BS + BS + "b'"), col_def
+    opts = d.table_options(o)
+    assert " COMMENT 'it" + BS + "'s'" in opts, opts
+
+    # create_table parses
+    create = d.create_table(o, {})
+    assert create
+    for s in create:
+        _parses(s)

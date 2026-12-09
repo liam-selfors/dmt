@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8d60ed31c891e09fa1b83cd2156d4e1705c463aeeed97049bd3973da8d823590
+# hotdocs-criterion: sha256:67e7390b18786cb05f407fd1ce8e75b4a3fa1b65ddc659de25b91cf343cc3062
 import pytest
 
 import dialect_bigquery
@@ -40,11 +40,11 @@ def d():
     return dialect_bigquery.dialect()
 
 
-@pytest.mark.parametrize("logical, physical", RENDER_CASES)
-def test_render_type(d, logical, physical):
-    assert d.render_type(logical) == physical
+@pytest.mark.parametrize("logical, expected", RENDER_CASES)
+def test_render_type(d, logical, expected):
+    assert d.render_type(logical) == expected
 
 
-@pytest.mark.parametrize("physical, logical", LOGICAL_CASES)
-def test_logical_type(d, physical, logical):
-    assert d.logical_type(physical) == logical
+@pytest.mark.parametrize("physical, expected", LOGICAL_CASES)
+def test_logical_type(d, physical, expected):
+    assert d.logical_type(physical) == expected

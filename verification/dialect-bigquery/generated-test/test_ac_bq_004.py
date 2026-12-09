@@ -1,5 +1,7 @@
-# hotdocs-criterion: sha256:dfa78713db5d159a3103921981847a1b2d02aa90be036d4e272aa205287cf9d6
+# hotdocs-criterion: sha256:8ba3c1080e9d1c03f9669f4f194e64baeb60a9c9e6fb56fa5b847790be2e7e83
+import copy
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -8,16 +10,16 @@ import pytest
 import dialect_bigquery
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _gen_dir():
@@ -34,85 +36,127 @@ def _load_dependency(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-def _column(mt, name, type_text, nullable, description=""):
-    return mt.Column(
-        name=name,
-        type=type_text,
-        nullable=nullable,
-        default=None,
-        identity=False,
-        description=description,
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
-    )
+def _node_dict():
+    return {
+        "unique_id": "entity.shop.orders",
+        "resource_type": "entity",
+        "package": "shop",
+        "name": "orders",
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": [
+            {
+                "name": "a",
+                "type": "string",
+                "nullable": True,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            },
+            {
+                "name": "b",
+                "type": "bigint",
+                "nullable": False,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            },
+        ],
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [
+            {"privilege": "select", "to": ["group:analysts@x.com"]},
+            {"privilege": "all", "to": ["user:etl@x.com"]},
+        ],
+        "renamed_from": None,
+        "original_file_path": "models/orders.yml",
+    }
 
 
-def _build_node(mt):
-    col_a = _column(mt, "a", "string", True)
-    col_b = _column(mt, "b", "bigint", False)
-    grants = [
-        mt.Grant(privilege="select", to=["group:analysts@x.com"]),
-        mt.Grant(privilege="all", to=["user:etl@x.com"]),
-    ]
-    node = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=[col_a, col_b],
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=grants,
-        renamed_from=None,
-        original_file_path="models/orders.yml",
+def _build_node():
+    manifest_types = _load_dependency("manifest-types")
+    manifest = manifest_types.manifest_from_dict(
+        {
+            "metadata": {
+                "dmt_schema_version": 1,
+                "dmt_version": "0.1.0",
+                "generated_at": "2026-11-16T10:00:00Z",
+                "invocation_id": "inv-1",
+            },
+            "project_name": "shop",
+            "target_name": "dev",
+            "adapter_type": "bigquery",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {"entity.shop.orders": _node_dict()},
+        }
     )
-    return node, col_a, col_b, grants
+    nodes = field(manifest, "nodes")
+    return nodes["entity.shop.orders"]
+
+
+def _set(value, name, new):
+    value = copy.copy(value)
+    if isinstance(value, dict):
+        value[name] = new
+    else:
+        setattr(value, name, new)
+    return value
 
 
 def _is_unsupported(exc):
-    return any(cls.__name__ == "UnsupportedOperation" for cls in type(exc).__mro__)
+    return isinstance(exc, ValueError) and any(
+        cls.__name__ == "UnsupportedOperation" for cls in type(exc).__mro__
+    )
 
 
-def test_ac_bq_004_renderer_overrides():
-    mt = _load_dependency("manifest-types")
+def test_ac_bq_004_bigquery_renderer_overrides():
+    node = _build_node()
+    columns = list(field(node, "columns"))
+    col_a = next(c for c in columns if field(c, "name") == "a")
+    col_b = next(c for c in columns if field(c, "name") == "b")
+
     d = dialect_bigquery.dialect()
-    node, col_a, col_b, grants = _build_node(mt)
 
     # add_column(b): non-nullable column is unsupported
-    with pytest.raises(ValueError) as exc_info:
+    with pytest.raises(Exception) as excinfo_b:
         d.add_column(node, col_b)
-    assert _is_unsupported(exc_info.value)
+    assert _is_unsupported(excinfo_b.value), repr(excinfo_b.value)
 
     # add_column(a)
     assert list(d.add_column(node, col_a)) == [
         "ALTER TABLE core.orders ADD COLUMN a STRING"
     ]
 
-    # alter_column_nullable for a made non-nullable
-    a_not_null = _column(mt, "a", "string", False)
-    with pytest.raises(ValueError) as exc_info2:
+    # alter_column_nullable making a non-nullable is unsupported
+    a_not_null = _set(col_a, "nullable", False)
+    with pytest.raises(Exception) as excinfo_n:
         d.alter_column_nullable(node, a_not_null)
-    assert _is_unsupported(exc_info2.value)
+    assert _is_unsupported(excinfo_n.value), repr(excinfo_n.value)
 
     # drop_constraint(primary_key)
     assert list(d.drop_constraint(node, "primary_key", "pk_orders")) == [
@@ -120,15 +164,15 @@ def test_ac_bq_004_renderer_overrides():
     ]
 
     # comment_column(a with description "x")
-    a_described = _column(mt, "a", "string", True, description="x")
+    a_described = _set(col_a, "description", "x")
     assert list(d.comment_column(node, a_described)) == [
         "ALTER TABLE core.orders ALTER COLUMN a SET OPTIONS (description='x')"
     ]
 
-    # grant
+    # grant: one statement per grant entry, in declared order
     statements = []
-    for g in grants:
-        statements.extend(d.grant(node, g))
+    for g in field(node, "grants"):
+        statements.extend(list(d.grant(node, g)))
     assert statements == [
         'GRANT `roles/bigquery.dataViewer` ON TABLE core.orders TO "group:analysts@x.com"',
         'GRANT `roles/bigquery.dataEditor` ON TABLE core.orders TO "user:etl@x.com"',

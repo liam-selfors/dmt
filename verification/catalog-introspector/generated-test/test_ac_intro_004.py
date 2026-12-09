@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:e320cf991f2e57836076d54e1e2f3258c30508b1b8bbe7fd91f23de942c7c4f5
+# hotdocs-criterion: sha256:11026990ddef49c7ce6fea19e692b6722c6dcdca9b3adaca61f8465388a2ce14
 import importlib.util
 import json
 import sys
@@ -22,19 +22,23 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _mtfile():
+_MISSING = object()
+
+
+def _tool_root():
     gen = next(
         p for p in Path(catalog_introspector.__file__).resolve().parents
         if p.name == "gen"
     )
-    base = gen / "manifest-types"
+    return gen.parent
+
+
+def _mtfile():
+    base = _tool_root() / "gen" / "manifest-types"
     flat = base / "manifest_types.py"
     if flat.is_file():
         return flat
     return base / "manifest_types" / "__init__.py"
-
-
-_MISSING = object()
 
 
 @pytest.fixture
@@ -50,7 +54,19 @@ def restore_manifest_types():
 
 
 def _build_catalog(mt):
-    column = mt.Column(name="id", type="integer", nullable=False)
+    column = mt.Column(
+        name="order_id",
+        type="bigint",
+        nullable=False,
+        default=None,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta={"physical_type": "BIGINT"},
+        renamed_from=None,
+    )
     node = mt.Node(
         unique_id="table.core.orders",
         resource_type="table",
@@ -79,7 +95,7 @@ def _build_catalog(mt):
         metadata=mt.new_metadata(),
         project_name=None,
         target_name=None,
-        adapter_type="duckdb",
+        adapter_type=None,
         defaults={"enforcement": "auto", "strict_constraints": False},
         nodes={"table.core.orders": node},
     )
@@ -97,7 +113,7 @@ def test_write_catalog_reuses_loaded_manifest_types(tmp_path, restore_manifest_t
     out = target / "catalog.json"
     assert out.is_file()
     data = json.loads(out.read_text())
-    assert "table.core.orders" in field(data, "nodes")
+    assert "table.core.orders" in data["nodes"]
     assert sys.modules["manifest_types"] is mt
 
 
@@ -115,21 +131,21 @@ class FakeConnection:
         return []
 
     def begin(self):
-        return None
+        pass
 
     def commit(self):
-        return None
+        pass
 
     def rollback(self):
-        return None
+        pass
 
     def close(self):
-        return None
+        pass
 
     def __enter__(self):
         return self
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(self, *exc):
         self.close()
         return False
 
@@ -137,12 +153,14 @@ class FakeConnection:
 class FakeDialect:
     name = "ansi"
     variant = None
-    capabilities = None
     quote_open = '"'
     quote_close = '"'
 
-    def __init__(self):
-        self.result = types.SimpleNamespace(metadata=None)
+    def __init__(self, result):
+        self.result = result
+
+    def bind(self, manifest):
+        return self
 
     def introspection_queries(self, schemas, database=None):
         return {"tables": "q"}
@@ -155,26 +173,27 @@ def test_introspect_replaces_foreign_manifest_types(tmp_path, restore_manifest_t
     mtfile = _mtfile()
     assert mtfile.is_file()
 
-    other = tmp_path / "other"
-    other.mkdir()
-    other_file = other / "manifest_types.py"
-    other_file.write_text(
+    other_dir = tmp_path / "other"
+    other_dir.mkdir()
+    other_path = other_dir / "manifest_types.py"
+    other_path.write_text(
         "def new_metadata():\n"
-        "    raise RuntimeError(" + repr("fake new_metadata") + ")\n"
+        "    raise RuntimeError(" + repr("other new_metadata") + ")\n"
         "\n"
         "def write_manifest(m, path):\n"
-        "    raise RuntimeError(" + repr("fake write_manifest") + ")\n"
+        "    raise RuntimeError(" + repr("other write_manifest") + ")\n"
     )
-    load_module(str(other_file), "manifest_types")
+    load_module(str(other_path), "manifest_types")
 
+    result = types.SimpleNamespace(metadata=None)
     connection = FakeConnection()
-    dialect = FakeDialect()
-    result = catalog_introspector.introspect(connection, dialect, ["core"])
+    dialect = FakeDialect(result)
 
-    assert result is dialect.result
-    metadata = field(result, "metadata")
+    returned = catalog_introspector.introspect(connection, dialect, ["core"])
+
+    assert returned is result
+    metadata = field(returned, "metadata")
     assert isinstance(metadata, dict)
     assert "dmt_schema_version" in metadata
-
-    current = sys.modules["manifest_types"]
-    assert Path(current.__file__).resolve() == mtfile.resolve()
+    loaded = sys.modules["manifest_types"]
+    assert Path(loaded.__file__).resolve() == mtfile.resolve()

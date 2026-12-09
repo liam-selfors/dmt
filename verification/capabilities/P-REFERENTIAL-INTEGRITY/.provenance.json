@@ -2,7 +2,7 @@
   "capability_id": "P-REFERENTIAL-INTEGRITY",
   "capability_scenario_report": {
     "P-REFERENTIAL-INTEGRITY": {
-      "overall": "fail",
+      "overall": "pass",
       "scenarios": [
         {
           "id": "CS-RI-001",
@@ -12,8 +12,7 @@
         {
           "id": "CS-RI-002",
           "kind": "generated-test",
-          "reason": "1 skipped in 0.04s",
-          "result": "fail"
+          "result": "pass"
         },
         {
           "id": "CS-RI-003",
@@ -23,7 +22,7 @@
       ]
     }
   },
-  "content_hash": "sha256:a1240f8f9b60c084347d53f43ded96255152b83d4497a88ffbdd62ef3e063996",
+  "content_hash": "sha256:812ecdc83a7f134cea3fd091527aacaf953ef7dc389caf1adbc1674317e431ac",
   "gate_version": "capability_scenario_verifier@4.0.0",
   "model": "claude-cli:claude-opus-5-5",
   "realizing_components": [

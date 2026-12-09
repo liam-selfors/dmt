@@ -1,6 +1,17 @@
-# hotdocs-criterion: sha256:4f324d510ec51fa36c9013c8671916200529b117694727d4a5a447f221598e54
+# hotdocs-criterion: sha256:79baffbd59338033d06c4ffd61a9e187df24a2c1d279a581ef480211b8c0a09e
+"""CS-MAC-001: "dmt compile" resolves ref('customer') into a foreign key in
+target/manifest.json.
+
+Given a project whose model files declare an entity "customer" with
+  primary key customer_id and an entity "orders" whose customer_id
+  column references ref('customer')
+When "dmt compile" runs in that project
+Then it exits 0 and target/manifest.json contains both entities and a
+  foreign key from orders.customer_id to customer.customer_id
+"""
+
 import json
-import os
+from pathlib import Path
 
 import compile_task
 
@@ -40,71 +51,71 @@ MODEL_YML = (
     "        type: bigint\n"
     "        nullable: false\n"
     "        references: \"ref('customer')\"\n"
+    "      - name: amount\n"
+    "        type: decimal(12,2)\n"
 )
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def _make_project(root):
+    project = Path(root) / "shop"
+    (project / "models").mkdir(parents=True)
+    (project / "dmt_project.yml").write_text(PROJECT_YML, encoding="utf-8")
+    (project / "profiles.yml").write_text(PROFILES_YML, encoding="utf-8")
+    (project / "models" / "shop.yml").write_text(MODEL_YML, encoding="utf-8")
+    return project
 
 
-def test_cs_mac_001_compile_writes_manifest_with_entities_and_fk(tmp_path, monkeypatch):
-    project = tmp_path / "shop"
-    profiles = tmp_path / "profiles"
-    _write(str(project / "dmt_project.yml"), PROJECT_YML)
-    _write(str(project / "models" / "shop.yml"), MODEL_YML)
-    _write(str(profiles / "profiles.yml"), PROFILES_YML)
+def _find_node(nodes, name):
+    uid = "entity.shop." + name
+    if uid in nodes:
+        return uid, nodes[uid]
+    for key, node in nodes.items():
+        if field(node, "name") == name and field(node, "resource_type") == "entity":
+            return key, node
+    return None, None
 
+
+def test_cs_mac_001_compile_resolves_ref_into_foreign_key(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(str(project))
+    project = _make_project(tmp_path)
+    monkeypatch.chdir(project)
 
-    rc = compile_task.main(
-        [
-            "compile",
-            "--project-dir",
-            str(project),
-            "--profiles-dir",
-            str(profiles),
-        ]
+    code = compile_task.main(
+        ["compile", "--project-dir", str(project), "--profiles-dir", str(project)]
     )
-    assert rc == 0
+    captured = capsys.readouterr()
+    assert code == 0, "dmt compile exited " + repr(code) + "\nstdout:\n" + captured.out + "\nstderr:\n" + captured.err
 
     manifest_path = project / "target" / "manifest.json"
     assert manifest_path.is_file(), "target/manifest.json was not written"
-    with open(str(manifest_path), encoding="utf-8") as fh:
-        manifest = json.load(fh)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     nodes = manifest["nodes"]
     assert isinstance(nodes, dict)
 
-    by_name = {}
-    for uid, node in nodes.items():
-        if node.get("resource_type") == "entity":
-            by_name[node["name"].lower()] = (uid, node)
-
-    assert "customer" in by_name, "manifest lacks entity customer"
-    assert "orders" in by_name, "manifest lacks entity orders"
-
-    customer_uid, customer = by_name["customer"]
-    orders_uid, orders = by_name["orders"]
-    assert customer["unique_id"] == customer_uid
-    assert orders["unique_id"] == orders_uid
+    customer_id, customer = _find_node(nodes, "customer")
+    orders_id, orders = _find_node(nodes, "orders")
+    assert customer is not None, "entity customer missing from manifest: " + repr(sorted(nodes))
+    assert orders is not None, "entity orders missing from manifest: " + repr(sorted(nodes))
+    assert customer_id == "entity.shop.customer"
+    assert orders_id == "entity.shop.orders"
+    assert customer["resource_type"] == "entity"
+    assert orders["resource_type"] == "entity"
 
     pk = customer["primary_key"]
     assert pk is not None
-    assert [c.lower() for c in pk["columns"]] == ["customer_id"]
+    assert pk["columns"] == ["customer_id"]
+
+    order_columns = [c["name"] for c in orders["columns"]]
+    assert "customer_id" in order_columns
 
     fks = orders["foreign_keys"]
     matching = [
         fk
         for fk in fks
-        if [c.lower() for c in fk["columns"]] == ["customer_id"]
-        and fk["ref_unique_id"] == customer_uid
-        and [c.lower() for c in fk["referenced_columns"]] == ["customer_id"]
+        if fk["columns"] == ["customer_id"]
+        and fk["ref_unique_id"] == customer_id
+        and fk["referenced_columns"] == ["customer_id"]
     ]
-    assert len(matching) == 1, (
-        "expected one foreign key orders.customer_id -> customer.customer_id, got "
-        + repr(fks)
-    )
+    assert len(matching) == 1, "expected one FK orders.customer_id -> customer.customer_id, got " + repr(fks)
