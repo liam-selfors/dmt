@@ -188,6 +188,16 @@ tests) are generated from it and never edited by hand. Each component
 must pass its acceptance tests, a mutation score of at least 0.8, and
 license and secret scans. `tools/` and `examples/` are hand-written.
 
+CI (`.github/workflows/ci.yml`) runs the acceptance tests with plain
+pytest on Python 3.11 to 3.13 against a live PostgreSQL, and installs a
+freshly built wheel to run the quick start. Tests that need the hotdocs
+browser or asset driver are skipped there and run under `hotdocs verify`.
+To run the same suite locally:
+
+```
+PYTHONPATH=tools python -m pytest -p ci_pytest_plugin --import-mode=importlib verification
+```
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
