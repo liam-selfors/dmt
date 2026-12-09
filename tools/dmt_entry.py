@@ -7,10 +7,14 @@ SPEC_GUIDELINES.md section 1, `tools/`). It does one thing: find the
 it argv together with the tool root every component falls back to when
 loading its dependencies (glossary "Dependency loading", decision D1).
 
-Two layouts are supported:
+Three layouts are supported:
 - a checkout installed with `pip install -e .`: this file is
   `<repo>/tools/dmt_entry.py` and the components are `<repo>/gen/`;
-- a built wheel (tools/build_wheel.py): this file is
+- any standard build (`pip install .`, `pip install git+...`,
+  `python -m build`, tools/build_wheel.py): this file is
+  `<site-packages>/dmt_entry.py` and setup.py has copied the components
+  to `<site-packages>/dmt/gen/`;
+- a wheel from the old tools/build_wheel.py: this file is
   `<site-packages>/dmt/dmt_entry.py` and the components are
   `<site-packages>/dmt/gen/`.
 """
@@ -25,7 +29,7 @@ _HERE = Path(__file__).resolve().parent
 
 
 def _tool_root() -> Path | None:
-    for candidate in (_HERE, _HERE.parent):
+    for candidate in (_HERE / "dmt", _HERE, _HERE.parent):
         if (candidate / "gen" / "dmt-cli" / "dmt_cli.py").is_file():
             return candidate
     return None
@@ -36,7 +40,10 @@ def main(argv: list[str] | None = None) -> int:
     if root is None:
         print(
             "dmt: the dmt-cli component is missing from this installation "
-            f"(looked for gen/dmt-cli next to {_HERE}). Reinstall dmt.",
+            f"(looked for gen/dmt-cli and dmt/gen/dmt-cli next to {_HERE}). "
+            "Install dmt from a checkout with `pip install .` or "
+            "`pip install -e .`, or from git with "
+            "`pip install git+https://github.com/liam-selfors/dmt`.",
             file=sys.stderr,
         )
         return 3

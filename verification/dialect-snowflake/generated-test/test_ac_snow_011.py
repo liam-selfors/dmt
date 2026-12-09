@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:556ac48445558b021dd0f59db3e86a16d48eaf0e49de1d2f725325514982c087
+# hotdocs-criterion: sha256:3e6e263c2485b10a4f24f72ea4a9c0d5d564f681a7f5165041d02dc7ba8c116f
 import shutil
 import sys
 from pathlib import Path
@@ -8,83 +8,76 @@ import pytest
 import dialect_snowflake
 
 
+_MISSING = object()
+
+
 def _real_gen():
     return next(
         p for p in Path(dialect_snowflake.__file__).resolve().parents if p.name == "gen"
     )
 
 
-def _real_core_file(real):
-    base = real / "dialect-core"
-    flat = base / "dialect_core.py"
-    if flat.is_file():
-        return flat
-    return base / "dialect_core" / "__init__.py"
-
-
-def _build_root(root, package_shape):
+def _build_root(base, package_shape):
     real = _real_gen()
+    root = base
     gen = root / "gen"
     gen.mkdir(parents=True)
-    for entry in real.iterdir():
+    for entry in sorted(real.iterdir()):
         if not entry.is_dir():
             continue
         if entry.name == "dialect-core":
             continue
-        (gen / entry.name).symlink_to(entry, target_is_directory=True)
+        (gen / entry.name).symlink_to(entry.resolve(), target_is_directory=True)
+    real_core = real / "dialect-core"
+    flat_src = real_core / "dialect_core.py"
+    if not flat_src.is_file():
+        flat_src = real_core / "dialect_core" / "__init__.py"
+    assert flat_src.is_file(), "real dialect_core module not found"
     core_dir = gen / "dialect-core"
     core_dir.mkdir()
-    src = _real_core_file(real)
     if package_shape:
         pkg = core_dir / "dialect_core"
         pkg.mkdir()
-        dest = pkg / "__init__.py"
+        target = pkg / "__init__.py"
     else:
-        dest = core_dir / "dialect_core.py"
-    dest.write_bytes(src.read_bytes())
-    return dest
+        target = core_dir / "dialect_core.py"
+    shutil.copyfile(str(flat_src), str(target))
+    return root, target
 
 
 @pytest.fixture
 def isolated_dialect_core():
-    sentinel = object()
-    saved = sys.modules.pop("dialect_core", sentinel)
+    saved = sys.modules.pop("dialect_core", _MISSING)
     try:
         yield
     finally:
         sys.modules.pop("dialect_core", None)
-        if saved is not sentinel:
+        if saved is not _MISSING:
             sys.modules["dialect_core"] = saved
 
 
-def test_flat_copy_is_loaded_and_reused(tmp_path, isolated_dialect_core):
-    R = tmp_path / "R"
-    dest = _build_root(R, package_shape=False)
+def test_flat_copy_is_loaded_once_and_shared(tmp_path, isolated_dialect_core):
+    root, module_file = _build_root(tmp_path / "R", package_shape=False)
 
-    d1 = dialect_snowflake.dialect(repo_root=str(R))
-    mod1 = sys.modules["dialect_core"]
-    assert isinstance(d1, mod1.BaseDialect)
-    assert Path(mod1.__file__).resolve() == dest.resolve()
-    assert Path(mod1.__file__).resolve() == (
-        R / "gen" / "dialect-core" / "dialect_core.py"
-    ).resolve()
+    first = dialect_snowflake.dialect(repo_root=str(root))
+    assert "dialect_core" in sys.modules
+    core_after_first = sys.modules["dialect_core"]
 
-    d2 = dialect_snowflake.dialect(repo_root=str(R))
-    mod2 = sys.modules["dialect_core"]
-    assert mod2 is mod1
-    assert isinstance(d2, mod2.BaseDialect)
-    assert isinstance(d1, mod2.BaseDialect)
-    assert Path(mod2.__file__).resolve() == dest.resolve()
+    second = dialect_snowflake.dialect(repo_root=str(root))
+    core_after_second = sys.modules["dialect_core"]
+
+    assert core_after_second is core_after_first
+    assert Path(core_after_second.__file__).resolve() == module_file.resolve()
+    assert isinstance(first, core_after_second.BaseDialect)
+    assert isinstance(second, core_after_second.BaseDialect)
 
 
 def test_package_copy_is_loaded(tmp_path, isolated_dialect_core):
-    P = tmp_path / "P"
-    dest = _build_root(P, package_shape=True)
+    root, module_file = _build_root(tmp_path / "P", package_shape=True)
 
-    d = dialect_snowflake.dialect(repo_root=str(P))
-    mod = sys.modules["dialect_core"]
-    assert isinstance(d, mod.BaseDialect)
-    assert Path(mod.__file__).resolve() == dest.resolve()
-    assert Path(mod.__file__).resolve() == (
-        P / "gen" / "dialect-core" / "dialect_core" / "__init__.py"
-    ).resolve()
+    result = dialect_snowflake.dialect(repo_root=str(root))
+    assert "dialect_core" in sys.modules
+    core = sys.modules["dialect_core"]
+
+    assert Path(core.__file__).resolve() == module_file.resolve()
+    assert isinstance(result, core.BaseDialect)

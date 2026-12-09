@@ -51,4 +51,5 @@ None.
 ## Change log
 
 - Initial draft.
+- Warnings from `dialect.add_constraint_warning` for constraints added to existing tables (R-PLAN-012, issue #11).
 - group_steps (R-PLAN-011) makes a change, a run of consecutive steps sharing description, kind, classification and unique id, the one unit that render_sql, the plan summary and dmt apply count; summary now counts groups, create_schema included (issue #10).

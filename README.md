@@ -77,13 +77,18 @@ models/*.yml ──compile──▶ target/manifest.json
 
 ```
 python -m venv .venv && . .venv/bin/activate
-pip install -e .                     # from a checkout
+pip install -e .                     # from a checkout, editable
+pip install .                        # from a checkout, copied
+pip install "git+https://github.com/liam-selfors/dmt"   # from git
 pip install -e '.[snowflake]'        # plus a cloud driver: snowflake, bigquery,
                                      # redshift, databricks, sqlserver, oracle, all
 ```
 
-DuckDB and PostgreSQL drivers are always installed. To build a
-self-contained wheel, run `python tools/build_wheel.py`.
+DuckDB and PostgreSQL drivers are always installed. Every build ships
+the generated components, so `python -m build` (or
+`python tools/build_wheel.py`) gives a self-contained wheel. A tool built
+on dmt can depend on it as
+`dmt-modeling @ git+https://github.com/liam-selfors/dmt`.
 
 ## Quick start
 
@@ -182,6 +187,16 @@ source of truth. `gen/` (the components) and `verification/` (their
 tests) are generated from it and never edited by hand. Each component
 must pass its acceptance tests, a mutation score of at least 0.8, and
 license and secret scans. `tools/` and `examples/` are hand-written.
+
+CI (`.github/workflows/ci.yml`) runs the acceptance tests with plain
+pytest on Python 3.11 to 3.13 against a live PostgreSQL, and installs a
+freshly built wheel to run the quick start. Tests that need the hotdocs
+browser or asset driver are skipped there and run under `hotdocs verify`.
+To run the same suite locally:
+
+```
+PYTHONPATH=tools python -m pytest -p ci_pytest_plugin --import-mode=importlib verification
+```
 
 ## License
 
