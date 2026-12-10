@@ -6,7 +6,7 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
-## 0.1.0a1 (unreleased)
+## 0.1.0a1 (2026-12-10)
 
 First public alpha.
 
