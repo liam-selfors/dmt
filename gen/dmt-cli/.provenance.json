@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:3a0f736cd7a7dbe70c5d56be49c53031aad7c8c045d654ecd4aac231921d367c",
+  "spec_bundle_hash": "sha256:66233825663320a3d6c3a72c092176356be5b6c2a162e20f504eb075357ece4e",
   "spec_bundle_parts": {
-    "spec": "sha256:3a0f736cd7a7dbe70c5d56be49c53031aad7c8c045d654ecd4aac231921d367c",
+    "spec": "sha256:66233825663320a3d6c3a72c092176356be5b6c2a162e20f504eb075357ece4e",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 10,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T19:01:35Z",
-  "verification_run_id": "dmt-cli-attempt-10",
+  "generated_at": "2026-12-10T00:34:26Z",
+  "verification_run_id": "dmt-cli-attempt-1",
   "verification_report": {
     "component_id": "comp-dmt-cli",
     "criteria": [
@@ -45,25 +45,49 @@
         "id": "AC-CLI-001",
         "covers": "R-CLI-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CLI-002",
         "covers": "R-CLI-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CLI-003",
         "covers": "R-CLI-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CLI-004",
         "covers": "R-CLI-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-cli:claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v1",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -72,7 +96,7 @@
       "R-CLI-003": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9583333333333334,
+    "mutation_score": 1.0,
     "mutation_error": null,
     "assets": [
       {
@@ -82,7 +106,7 @@
         "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
         },
         "lockfile_sha256": null
       }
@@ -143,7 +167,7 @@
       "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
       },
       "lockfile_sha256": null
     }
