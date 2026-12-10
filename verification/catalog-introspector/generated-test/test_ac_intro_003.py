@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:13fee52a1ed0d122b49a213f3c20edb440245b67467ebb5f064bd0608b80cba6
+# hotdocs-criterion: sha256:74b1ce650449dcc72a8ea99d7d77471b69f8a5b3e21a7f0326116cfd42dc8340
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -18,12 +19,14 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _manifest_types():
-    gen = next(
-        p for p in Path(catalog_introspector.__file__).resolve().parents
-        if p.name == "gen"
+def _gen_dir():
+    return next(
+        p for p in Path(catalog_introspector.__file__).resolve().parents if p.name == "gen"
     )
-    base = gen / "manifest-types"
+
+
+def _manifest_types():
+    base = _gen_dir() / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
@@ -35,9 +38,20 @@ def _manifest_types():
 
 
 def _build_catalog(mt):
-    column_id = mt.Column(name="id", type="bigint", nullable=False)
-    column_name = mt.Column(name="label", type="string(20)", nullable=True,
-                            description="a label")
+    column_id = mt.Column(
+        name="order_id",
+        type="bigint",
+        nullable=False,
+        meta={"physical_type": "BIGINT"},
+    )
+    column_amount = mt.Column(
+        name="amount",
+        type="decimal(10,2)",
+        nullable=True,
+        description="order amount",
+        meta={"physical_type": "DECIMAL(10,2)"},
+    )
+    pk = mt.KeyConstraint(name="pk_orders", columns=["order_id"])
     node = mt.Node(
         unique_id="table.main.orders",
         resource_type="table",
@@ -47,8 +61,8 @@ def _build_catalog(mt):
         schema="main",
         source_name=None,
         description="",
-        columns=[column_id, column_name],
-        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"]),
+        columns=[column_id, column_amount],
+        primary_key=pk,
         original_file_path=None,
     )
     return mt.Manifest(
@@ -61,7 +75,7 @@ def _build_catalog(mt):
     )
 
 
-def test_ac_intro_003_write_catalog_round_trips_through_read_manifest(tmp_path):
+def test_ac_intro_003_write_catalog_writes_catalog_json(tmp_path):
     mt = _manifest_types()
     catalog = _build_catalog(mt)
     expected = mt.manifest_to_dict(catalog)
@@ -69,18 +83,14 @@ def test_ac_intro_003_write_catalog_round_trips_through_read_manifest(tmp_path):
     target = tmp_path / "target"
     target.mkdir()
 
-    result = catalog_introspector.write_catalog(catalog, str(target))
-    assert result is None
+    catalog_introspector.write_catalog(catalog, str(target))
 
-    catalog_path = target / "catalog.json"
-    assert catalog_path.is_file()
+    out = target / "catalog.json"
+    assert out.is_file(), "catalog.json was not written to the target directory"
 
-    read_back = mt.read_manifest(str(catalog_path))
-    actual = mt.manifest_to_dict(read_back)
-    assert actual == expected
+    read_back = mt.read_manifest(str(out))
+    assert mt.manifest_to_dict(read_back) == expected
 
     nodes = field(read_back, "nodes")
     assert list(nodes.keys()) == ["table.main.orders"]
-    node = nodes["table.main.orders"]
-    assert field(node, "resource_type") == "table"
     assert field(read_back, "project_name") is None

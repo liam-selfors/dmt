@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:92a892fd81ad0aa2aefd0862d52661e06677126db4e74617d9a22db83fec48aa
+# hotdocs-criterion: sha256:c6375a5805172ab93c03952608882bb93227ff9fb7efb2dc180831a8fc7422e6
+"""AC-DUCK-009: DuckDB logical_type maps normalized physical text (R-DUCK-004)."""
+
 import pytest
 
 import dialect_duckdb
@@ -26,11 +28,12 @@ def duck():
     return dialect_duckdb.dialect()
 
 
-@pytest.mark.parametrize("physical, expected", CASES)
+@pytest.mark.parametrize("physical,expected", CASES, ids=[c[0] for c in CASES])
 def test_logical_type_mapping(duck, physical, expected):
     assert duck.logical_type(physical) == expected
 
 
 def test_logical_type_all_results_in_order(duck):
-    results = [duck.logical_type(physical) for physical, _ in CASES]
-    assert results == [expected for _, expected in CASES]
+    inputs = [c[0] for c in CASES]
+    expected = [c[1] for c in CASES]
+    assert [duck.logical_type(t) for t in inputs] == expected

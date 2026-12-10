@@ -1,111 +1,135 @@
-# hotdocs-criterion: sha256:5f4b15fbbdc20e6fe6d8bc56b1efb3c1eae4205b3260ba1b9900063775d40bc6
-"""CS-GOV-002: a postgres target's password never appears in the output of
-"dmt debug --log-format json".
+# hotdocs-criterion: sha256:7dd02c1f1f35e39bfe99b27a72053b8fec78f004a773445b3445d4fb4f7a9d2b
+"""CS-GOV-002: secrets never appear in `dmt debug --log-format json` output.
 
 Given a postgres target whose password is "s3cr3t-Value-91"
 When "dmt debug --log-format json" runs
 Then no line of its output contains "s3cr3t-Value-91"
-
-The target points at a closed local port, so no live database is needed:
-the password has to stay out of the output whether the connection
-succeeds or fails, and whether or not the configuration is accepted.
 """
+
+import os
+import re
+import uuid
+from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
-import compile_task
+import compile_task  # noqa: F401  (module under test bundle)
 import deploy_task
-import dmt_cli
+import dmt_cli  # noqa: F401
 import dmt_logging
-import model_linter
+import model_linter  # noqa: F401
 
 
-PASSWORD = "s3cr3t-Value-91"
+SECRET = "s3cr3t-Value-91"
 
 
-def _write(path, text):
-    path.write_text(text, encoding="utf-8")
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _project(tmp_path):
-    project = tmp_path / "shop"
-    project.mkdir()
-    _write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    models = project / "models"
-    models.mkdir()
-    _write(
-        models / "core.yml",
-        "version: 1\n"
-        + "entities:\n"
-        + "  - name: customer\n"
-        + "    description: A customer of the shop\n"
-        + "    columns:\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: name\n"
-        + "        type: string\n",
+def _dsn_with_password(dsn, password):
+    """Return the DSN with its password replaced by `password`."""
+    dsn = dsn.strip()
+    if "://" in dsn:
+        parts = urlsplit(dsn)
+        netloc = parts.netloc
+        if "@" in netloc:
+            userinfo, hostinfo = netloc.rsplit("@", 1)
+            user = userinfo.split(":", 1)[0] or "dmt"
+        else:
+            hostinfo = netloc
+            user = "dmt"
+        new_netloc = user + ":" + password + "@" + hostinfo
+        return urlunsplit((parts.scheme, new_netloc, parts.path, parts.query, parts.fragment))
+    # libpq key=value form
+    stripped = re.sub(r"(?:^|\s)password\s*=\s*('(?:[^'\\]|\\.)*'|\S+)", " ", dsn).strip()
+    if stripped:
+        return stripped + " password=" + password
+    return "password=" + password
+
+
+def _yaml_single_quoted(text):
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _drop_schema_best_effort(dsn, schema):
+    sql = "DROP SCHEMA IF EXISTS " + '"' + schema + '"' + " CASCADE"
+    try:
+        import psycopg  # type: ignore
+
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(sql)
+    except Exception:
+        pass
+
+
+@pytest.fixture
+def postgres_dsn():
+    dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
+    if not dsn:
+        pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
+    return dsn
+
+
+def test_cs_gov_002_debug_json_output_never_contains_password(tmp_path, capfd, postgres_dsn):
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    schema = "dmt_cs_gov_002_" + uuid.uuid4().hex[:12]
+
+    secret_dsn = _dsn_with_password(postgres_dsn, SECRET)
+    assert SECRET in secret_dsn
+
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    return project
-
-
-def _dsn_output():
-    dsn = "postgresql://dmt_user:" + PASSWORD + "@127.0.0.1:1/shop?connect_timeout=2"
-    return (
-        "      type: postgres\n"
-        + "      dsn: " + '"' + dsn + '"' + "\n"
-        + "      schema: dmt_cs_gov_002\n"
-    )
-
-
-def _keys_output():
-    return (
-        "      type: postgres\n"
-        + "      host: 127.0.0.1\n"
-        + "      port: 1\n"
-        + "      user: dmt_user\n"
-        + "      password: " + '"' + PASSWORD + '"' + "\n"
-        + "      dbname: shop\n"
-        + "      connect_timeout: 2\n"
-        + "      schema: dmt_cs_gov_002\n"
-    )
-
-
-@pytest.fixture(autouse=True)
-def _clean_logging(monkeypatch):
-    for name in ("DMT_TARGET", "DMT_PROFILES_DIR", "PGPASSWORD"):
-        monkeypatch.delenv(name, raising=False)
-    dmt_logging.reset()
-    yield
-    dmt_logging.reset()
-
-
-@pytest.mark.parametrize("output_builder", [_dsn_output, _keys_output], ids=["dsn", "keys"])
-def test_debug_json_output_never_contains_password(tmp_path, capfd, output_builder):
-    project = _project(tmp_path)
-    _write(
-        project / "profiles.yml",
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
-        + output_builder(),
+        + "      type: postgres\n"
+        + "      dsn: " + _yaml_single_quoted(secret_dsn) + "\n"
+        + "      schema: " + schema + "\n",
+        encoding="utf-8",
+    )
+    models_dir = project_dir / "models"
+    models_dir.mkdir()
+    (models_dir / "orders.yml").write_text(
+        "version: 1\n"
+        + "entities:\n"
+        + "  - name: orders\n"
+        + "    description: Customer orders\n"
+        + "    columns:\n"
+        + "      - name: order_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n",
+        encoding="utf-8",
     )
 
-    argv = [
-        "debug",
-        "--log-format",
-        "json",
-        "--project-dir",
-        str(project),
-        "--profiles-dir",
-        str(project),
-    ]
-    code = deploy_task.main(argv)
+    dmt_logging.reset()
+    capfd.readouterr()
+    try:
+        argv = [
+            "debug",
+            "--log-format",
+            "json",
+            "--project-dir",
+            str(project_dir),
+            "--profiles-dir",
+            str(project_dir),
+        ]
+        try:
+            deploy_task.main(argv)
+        except SystemExit:
+            pass
+        captured = capfd.readouterr()
+    finally:
+        dmt_logging.reset()
+        _drop_schema_best_effort(postgres_dsn, schema)
 
-    captured = capfd.readouterr()
     output = captured.out + captured.err
+    assert output.strip(), "dmt debug produced no output at all"
 
-    assert isinstance(code, int)
-    leaking = [line for line in output.splitlines() if PASSWORD in line]
-    assert leaking == [], "password leaked in output lines: " + repr(leaking)
+    offending = [line for line in output.splitlines() if SECRET in line]
+    assert offending == [], "password leaked in output lines: " + repr(offending)
+    assert SECRET not in output

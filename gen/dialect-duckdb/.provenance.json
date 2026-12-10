@@ -1,15 +1,13 @@
 {
-  "spec_bundle_hash": "sha256:fff2dcc2832e5bcbb5961ba6189f07c4cc9ba408cf27363f805ec7e39857be8b",
+  "spec_bundle_hash": "sha256:0f659d32e636eded04deacabf39dc3375f70d94e26fb920d56abdca502b5affd",
   "spec_bundle_parts": {
-    "spec": "sha256:7d373db5a77164e0dbfbf250d4ef9f594d87cecc55b9fa3aa634206d10fecde9",
-    "dependency_code": "sha256:28acfb08491a4901c385c3f0eb4f1c0111a61b33088c891c5b6ef9e316dee6be"
+    "spec": "sha256:a2fed4b15fa6f87d4b524f2bed123ec0c185e7bcd077754d24f3fae8e3613232",
+    "dependency_code": "sha256:e7939b3fc71d535e74feea251fee4436c1a9955081b0d120237ff1ffee0c4546"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": [
-    "R-DUCK-002",
-    "R-DUCK-004",
-    "R-DUCK-005"
+    "R-DUCK-004"
   ],
   "generation": {
     "mode": "single",
@@ -19,7 +17,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 5,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
@@ -27,9 +25,7 @@
       "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [
-        "R-DUCK-002",
-        "R-DUCK-004",
-        "R-DUCK-005"
+        "R-DUCK-004"
       ],
       "transcript_sha256": null
     },
@@ -37,9 +33,7 @@
       "number": 2,
       "outcome": "passed",
       "retry_feedback": [
-        "R-DUCK-002",
-        "R-DUCK-004",
-        "R-DUCK-005"
+        "R-DUCK-004"
       ],
       "error_category": null,
       "failed_requirements": [],
@@ -56,8 +50,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:47:52Z",
-  "verification_run_id": "dialect-duckdb-attempt-5",
+  "generated_at": "2026-12-09T03:35:25Z",
+  "verification_run_id": "dialect-duckdb-attempt-2",
   "verification_report": {
     "component_id": "comp-dialect-duckdb",
     "criteria": [
@@ -135,7 +129,7 @@
       "R-DUCK-010": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8651685393258427,
+    "mutation_score": 0.89,
     "mutation_error": null,
     "assets": [
       {
@@ -145,7 +139,7 @@
         "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
         },
         "lockfile_sha256": null
       }
@@ -206,7 +200,7 @@
       "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
       },
       "lockfile_sha256": null
     }

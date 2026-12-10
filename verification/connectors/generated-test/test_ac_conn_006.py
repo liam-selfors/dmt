@@ -1,10 +1,8 @@
-# hotdocs-criterion: sha256:e22209902d234c3146a59284f3ca88413841d3c020280bd059bdc4fca87d2408
+# hotdocs-criterion: sha256:faba374d19edd661043f06a33a2a3a87dd645965b995f1af694eb1c9f03717af
 import importlib.util
 import io
 import json
-import os
 import sys
-import types
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,83 +23,33 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _candidate_gen_dirs():
-    seen = []
-    starts = []
-    try:
-        starts.append(Path(os.path.abspath(connectors.__file__)))
-    except Exception:
-        pass
-    try:
-        starts.append(Path(connectors.__file__).resolve())
-    except Exception:
-        pass
-    starts.append(Path(os.getcwd()))
-    for start in starts:
-        for p in [start] + list(start.parents):
-            if p.name == "gen" and p.is_dir() and p not in seen:
-                seen.append(p)
-            g = p / "gen"
-            if g.is_dir() and g not in seen:
-                seen.append(g)
-    return seen
+def _gen_dir():
+    return next(p for p in Path(connectors.__file__).resolve().parents if p.name == "gen")
 
 
 def _dep_path(slug):
+    base = _gen_dir() / slug
     module_name = slug.replace("-", "_")
-    for gen in _candidate_gen_dirs():
-        base = gen / slug
-        flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
-        pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            return pkg
-    return None
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat
+    return base / module_name / "__init__.py"
 
 
-def _load_dep_by_path(slug):
+def _load_shared(slug):
+    """Load a dependency from the same file connectors loads it from,
+    reusing an already-loaded copy of that same file so state is shared."""
     module_name = slug.replace("-", "_")
     path = _dep_path(slug)
-    if path is None:
-        return None
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _is_logging_module(obj):
-    return (
-        isinstance(obj, types.ModuleType)
-        and callable(getattr(obj, "configure", None))
-        and callable(getattr(obj, "log", None))
-        and callable(getattr(obj, "reset", None))
-        and callable(getattr(obj, "invocation_id", None))
-    )
-
-
-def _duckdb_target():
-    creds = {"path": ":memory:"}
-    cls = None
-    try:
-        project_config = None
-        for value in list(vars(connectors).values()):
-            if isinstance(value, types.ModuleType) and hasattr(value, "TargetConfig") and hasattr(value, "load_target"):
-                project_config = value
-                break
-        if project_config is None:
-            mod = sys.modules.get("project_config")
-            if mod is not None and hasattr(mod, "TargetConfig"):
-                project_config = mod
-        if project_config is None:
-            project_config = _load_dep_by_path("project-config")
-        if project_config is not None:
-            cls = getattr(project_config, "TargetConfig", None)
-    except Exception:
-        cls = None
+def _make_target():
     kwargs = dict(
         profile_name="p",
         target_name="dev",
@@ -109,45 +57,13 @@ def _duckdb_target():
         schema="main",
         database=None,
         threads=4,
-        credentials=creds,
+        credentials={"path": ":memory:"},
     )
-    if cls is not None:
-        try:
-            return cls(**kwargs)
-        except Exception:
-            pass
-    return SimpleNamespace(**kwargs)
-
-
-def _find_logging_module():
-    # Warm up: let connectors load its own dependencies.
     try:
-        conn = connectors.connect(_duckdb_target())
-        try:
-            conn.query("SELECT 1")
-        finally:
-            conn.close()
+        project_config = _load_shared("project-config")
+        return project_config.TargetConfig(**kwargs)
     except Exception:
-        pass
-    for value in list(vars(connectors).values()):
-        if _is_logging_module(value):
-            return value
-    mod = sys.modules.get("dmt_logging")
-    if _is_logging_module(mod):
-        return mod
-    mod = _load_dep_by_path("dmt-logging")
-    if _is_logging_module(mod):
-        return mod
-    pytest.fail("could not locate the dmt-logging module used by connectors")
-
-
-@pytest.fixture
-def dmt_logging():
-    pytest.importorskip("duckdb")
-    module = _find_logging_module()
-    module.reset()
-    yield module
-    module.reset()
+        return SimpleNamespace(**kwargs)
 
 
 def _records(buf):
@@ -159,21 +75,31 @@ def _records(buf):
     return out
 
 
-def test_ac_conn_006_sql_events_logged_at_debug(dmt_logging):
-    buf = io.StringIO()
-    dmt_logging.configure(fmt="json", level="debug", stream=buf)
+def test_ac_conn_006_sql_events_logged_at_debug_only():
+    pytest.importorskip("duckdb")
+    dmt_logging = _load_shared("dmt-logging")
+    repo_root = str(_gen_dir().parent)
 
-    conn = connectors.connect(_duckdb_target())
+    # Part 1: json at debug level
+    dmt_logging.reset()
+    buf = io.StringIO()
+    conn = None
     try:
+        dmt_logging.configure(fmt="json", level="debug", stream=buf)
+        conn = connectors.connect(_make_target(), repo_root=repo_root)
         rows = conn.query("SELECT 42")
         assert len(rows) == 1
         with pytest.raises(connectors.QueryError):
             conn.execute("BROKEN")
     finally:
-        conn.close()
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        dmt_logging.reset()
 
     records = _records(buf)
-
     runs = [
         r for r in records
         if r.get("event") == "sql.run"
@@ -182,29 +108,34 @@ def test_ac_conn_006_sql_events_logged_at_debug(dmt_logging):
     ]
     assert runs, records
     run = runs[0]
-    assert run.get("level") == "debug"
-    assert isinstance(run.get("duration_ms"), int)
-    assert not isinstance(run.get("duration_ms"), bool)
+    assert run["level"] == "debug"
+    assert isinstance(run["duration_ms"], int)
+    assert not isinstance(run["duration_ms"], bool)
+    assert run["duration_ms"] >= 0
 
     errors = [
         r for r in records
         if r.get("event") == "sql.error" and r.get("sql") == "BROKEN"
     ]
     assert errors, records
-    for err in errors:
-        assert err.get("level") == "debug"
+    assert all(r["level"] == "debug" for r in errors)
 
-
-def test_ac_conn_006_failure_not_logged_at_info(dmt_logging):
-    buf = io.StringIO()
-    dmt_logging.configure(fmt="json", level="info", stream=buf)
-
-    conn = connectors.connect(_duckdb_target())
+    # Part 2: level info -> nothing logged, error still raised
+    dmt_logging.reset()
+    buf2 = io.StringIO()
+    conn2 = None
     try:
+        conn2 = connectors.connect(_make_target(), repo_root=repo_root)
+        dmt_logging.configure(fmt="json", level="info", stream=buf2)
         with pytest.raises(connectors.QueryError) as excinfo:
-            conn.execute("BROKEN")
+            conn2.execute("BROKEN")
+        assert field(excinfo.value, "sql") == "BROKEN"
     finally:
-        conn.close()
+        if conn2 is not None:
+            try:
+                conn2.close()
+            except Exception:
+                pass
+        dmt_logging.reset()
 
-    assert field(excinfo.value, "sql") == "BROKEN"
-    assert buf.getvalue() == ""
+    assert buf2.getvalue() == ""

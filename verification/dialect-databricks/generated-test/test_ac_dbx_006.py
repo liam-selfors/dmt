@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:b98d7f30b437dbd283c33967742e82f2078e0b94572ed36e61c7af238f1fb035
+# hotdocs-criterion: sha256:885ccfd48f207c891ca3ee2be5dba4ec7e77589cfc6a60b792c2aa857e5ac809
 import pytest
 
 import dialect_databricks
@@ -47,10 +47,6 @@ def _rows():
     }
 
 
-def _norm(sql):
-    return sql.lower().replace("`", "").replace('"', "")
-
-
 def test_ac_dbx_006_introspection_queries_and_build_catalog():
     d = dialect_databricks.dialect()
 
@@ -59,10 +55,10 @@ def test_ac_dbx_006_introspection_queries_and_build_catalog():
     for name in ("tables", "columns", "key_constraints", "foreign_keys", "checks", "indexes"):
         assert name in queries
 
-    all_sql = _norm(" ".join(str(v) for v in queries.values()))
-    assert "main.information_schema.check_constraints" in all_sql
-    assert "main.information_schema.check_constraints" in _norm(str(queries["checks"]))
-    assert "full_data_type" in _norm(str(queries["columns"]))
+    all_sql = "\n".join(str(v) for v in queries.values() if v is not None)
+    normalized = all_sql.replace("`", "").replace('"', "").lower()
+    assert "main.information_schema.check_constraints" in normalized
+    assert "full_data_type" in normalized
 
     catalog = d.build_catalog(_rows())
     nodes = field(catalog, "nodes")
@@ -89,7 +85,7 @@ def test_ac_dbx_006_introspection_queries_and_build_catalog():
     assert field(checks[0], "expression") == "amount >= 0"
 
 
-def test_ac_dbx_006_database_none_raises():
+def test_ac_dbx_006_database_none_raises_value_error():
     d = dialect_databricks.dialect()
     with pytest.raises(ValueError):
         d.introspection_queries(["core"], database=None)

@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:4f5c7be922f740652a217bd08550926a24d7b752d2adf22f72204851d8443654
+# hotdocs-criterion: sha256:af78c5fa00eb526ac0806b8865b99e98e577c268076402767ccf489ec6cd172e
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -29,43 +30,46 @@ def _manifest_types():
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+    if existing is not None and getattr(existing, "__file__", None):
+        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "manifest_types")
 
 
+class _Modes(dict):
+    """An empty constraint-mode mapping, also readable as a ResolvedEnforcement."""
+
+    def __init__(self):
+        super().__init__()
+        self.modes = {}
+        self.kinds = {}
+        self.errors = []
+
+
 def _messages(result):
-    return [str(m) for m in result]
+    return [str(m) for m in list(result)]
 
 
-def test_invalid_partitioned_and_clustered_combination():
+def test_ac_dbx_005_validate_physical_and_create_table():
     d = dialect_databricks.dialect()
-    msgs = _messages(d.validate_physical({"partitioned_by": ["d"], "cluster_by": ["d"]}))
-    assert any("partitioned_by and cluster_by cannot be combined" in m for m in msgs), msgs
 
+    combined = _messages(
+        d.validate_physical({"partitioned_by": ["d"], "cluster_by": ["d"]})
+    )
+    assert any(
+        "partitioned_by and cluster_by cannot be combined" in m for m in combined
+    ), combined
 
-def test_invalid_table_properties_value():
-    d = dialect_databricks.dialect()
-    msgs = _messages(d.validate_physical({"table_properties": {"a": 1}}))
-    assert msgs, msgs
-    assert any("table_properties" in m and "must be" in m for m in msgs), msgs
+    bad_props = _messages(d.validate_physical({"table_properties": {"a": 1}}))
+    assert any(m.startswith("table_properties must be") for m in bad_props), bad_props
 
+    unknown = _messages(d.validate_physical({"zorder": ["x"]}))
+    assert "unknown physical option zorder" in unknown, unknown
 
-def test_unknown_zorder_option():
-    d = dialect_databricks.dialect()
-    msgs = _messages(d.validate_physical({"zorder": ["x"]}))
-    assert any("unknown physical option zorder" in m for m in msgs), msgs
-
-
-def test_valid_node_validates_and_renders_without_tblproperties():
-    mt = _manifest_types()
     options = {"partitioned_by": ["d"], "column_mapping": False, "location": "s3://b/p"}
-    d = dialect_databricks.dialect()
-    assert _messages(d.validate_physical(options)) == []
+    assert _messages(d.validate_physical(dict(options))) == []
 
-    column = mt.Column(name="d", type="date", nullable=True)
+    mt = _manifest_types()
     node = mt.Node(
         unique_id="entity.shop.events",
         resource_type="entity",
@@ -73,23 +77,18 @@ def test_valid_node_validates_and_renders_without_tblproperties():
         name="events",
         database=None,
         schema="core",
-        columns=[column],
+        description="",
+        columns=[mt.Column(name="d", type="date", nullable=True, description="")],
         physical={"databricks": dict(options)},
         original_file_path="models/events.yml",
     )
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="databricks",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.events": node},
-    )
-    d.bind(manifest)
-    statements = d.create_table(node, {})
+
+    statements = list(d.create_table(node, _Modes()))
     assert statements, statements
     create = statements[0]
     assert create.startswith("CREATE TABLE"), create
-    assert create.endswith(") USING DELTA PARTITIONED BY (d) LOCATION 's3://b/p'"), create
+    assert create.endswith(
+        ") USING DELTA PARTITIONED BY (d) LOCATION 's3://b/p'"
+    ), create
     for stmt in statements:
-        assert "TBLPROPERTIES" not in stmt, stmt
+        assert "TBLPROPERTIES" not in stmt, statements

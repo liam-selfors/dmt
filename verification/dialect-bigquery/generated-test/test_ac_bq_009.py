@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:bd504e564689e16c93f1f19bb4cb72c7ee59d3b00410067b51af4c8de8bf1366
+# hotdocs-criterion: sha256:cd7d0f2ac74c1315d8891129fb0c73efbbe4d7861b476c14b73c8cb90d805849
 import importlib.util
 import os
 import sys
@@ -27,22 +27,23 @@ def _gen_dir():
     )
 
 
-def _load_dependency(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
+def _manifest_types():
+    base = _gen_dir() / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
         if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
-    return load_module(str(path), module_name)
+    return load_module(str(path), "manifest_types")
 
 
-def _node_and_grant():
-    mt = _load_dependency("manifest-types")
-    node = mt.Node(
+def _fixture():
+    d = dialect_bigquery.dialect()
+    mt = _manifest_types()
+    g = mt.Grant(privilege="select", to=['user:a"b@x.com'])
+    o = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
@@ -62,54 +63,47 @@ def _node_and_grant():
         checks=[],
         indexes=[],
         physical={"bigquery": {"labels": {'k"': "v"}}},
-        grants=[],
+        grants=[g],
         renamed_from=None,
         original_file_path="models/orders.yml",
     )
-    grant = mt.Grant(privilege="select", to=['user:a"b@x.com'])
-    node.grants = [grant]
-    return node, grant
+    return d, o, g
 
 
 def _parses(sql):
-    parsed = sqlglot.parse_one(sql, read="bigquery")
-    assert parsed is not None, sql
+    parsed = sqlglot.parse(sql, read="bigquery")
+    assert parsed and all(p is not None for p in parsed), sql
 
 
-def test_ac_bq_009_backslash_escaped_string_literals_and_renderers():
-    d = dialect_bigquery.dialect()
-    o, g = _node_and_grant()
+def test_string_literal_uses_backslash_escapes():
+    d, _, _ = _fixture()
+    results = [d.string_literal("it's"), d.string_literal("a\\b"), d.string_literal("a\nb")]
+    assert results == ["'it\\'s'", "'a\\\\b'", "'a\\nb'"]
+    for r in results:
+        assert "\n" not in r
+        _parses("SELECT " + r)
 
-    # string_literal: backslash escapes, never a doubled quote, no raw newline
-    lit1 = d.string_literal("it's")
-    lit2 = d.string_literal("a\\b")
-    lit3 = d.string_literal("a\nb")
-    assert lit1 == "'it\\'s'"
-    assert lit2 == "'a\\\\b'"
-    assert lit3 == "'a\\nb'"
-    for lit in (lit1, lit2, lit3):
-        assert "\n" not in lit
-    assert "''" not in lit1
 
-    # comment_table
-    comment = d.comment_table(o)
-    assert list(comment) == ["ALTER TABLE core.orders SET OPTIONS (description='it\\'s')"]
+def test_comment_table_uses_set_options_with_escaped_description():
+    d, o, _ = _fixture()
+    stmts = list(d.comment_table(o))
+    assert stmts == ["ALTER TABLE core.orders SET OPTIONS (description='it\\'s')"]
+    for s in stmts:
+        _parses(s)
 
-    # table_options
-    opts = d.table_options(o)
-    assert 'labels=[("k\\"", "v")]' in opts
 
-    # grant
-    grants = d.grant(o, g)
-    assert list(grants) == [
+def test_table_options_contains_double_quoted_labels():
+    d, o, _ = _fixture()
+    text = d.table_options(o)
+    assert 'labels=[("k\\"", "v")]' in text
+    _parses("CREATE TABLE core.orders (id INT64)" + text)
+
+
+def test_grant_uses_role_and_double_quoted_principal():
+    d, o, g = _fixture()
+    stmts = list(d.grant(o, g))
+    assert stmts == [
         'GRANT `roles/bigquery.dataViewer` ON TABLE core.orders TO "user:a\\"b@x.com"'
     ]
-
-    # every statement parses with sqlglot read="bigquery"
-    for lit in (lit1, lit2, lit3):
-        _parses("SELECT " + lit)
-    for stmt in comment:
-        _parses(stmt)
-    _parses("CREATE TABLE core.orders (id INT64)" + opts)
-    for stmt in grants:
-        _parses(stmt)
+    for s in stmts:
+        _parses(s)

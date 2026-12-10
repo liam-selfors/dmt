@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:2280050ce3387f03b328eb7e8ffc419bfd2c9df30cd67d2e30c8a1f07a5c7509
+# hotdocs-criterion: sha256:c3a9031b6223e17091a902ae58a87f4568d28e10e5f856241d99a30e9cd07459
+"""AC-DBX-004: Databricks comment_column, grant and alter_column_type overrides (R-DBX-003)."""
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -17,10 +17,6 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
     return next(
         p for p in Path(dialect_databricks.__file__).resolve().parents if p.name == "gen"
@@ -34,53 +30,57 @@ def _manifest_types():
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _build():
-    d = dialect_databricks.dialect()
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _build_node():
     mt = _manifest_types()
     note = mt.Column(name="note", type="string", description="n")
+    grants = [
+        mt.Grant(privilege="select", to=["analysts"]),
+        mt.Grant(privilege="update", to=["etl"]),
+    ]
     node = mt.Node(
-        unique_id="entity.main.orders",
+        unique_id="entity.shop.orders",
         resource_type="entity",
-        package="main",
+        package="shop",
         name="orders",
         database="main",
         schema="core",
         columns=[note],
-        grants=[
-            mt.Grant(privilege="select", to=["analysts"]),
-            mt.Grant(privilege="update", to=["etl"]),
-        ],
+        grants=grants,
         original_file_path="models/orders.yml",
     )
-    return d, node, note
+    return node, note, grants
 
 
-def test_ac_dbx_004_comment_column():
-    d, node, note = _build()
+def _is_unsupported(exc):
+    return any(cls.__name__ == "UnsupportedOperation" for cls in type(exc).__mro__)
+
+
+def test_ac_dbx_004_comment_grant_and_alter_type():
+    d = dialect_databricks.dialect()
+    node, note, grants = _build_node()
+
     assert list(d.comment_column(node, note)) == [
         "ALTER TABLE main.core.orders ALTER COLUMN note COMMENT 'n'"
     ]
 
-
-def test_ac_dbx_004_grant():
-    d, node, note = _build()
-    select_grant, update_grant = node.grants
-    assert list(d.grant(node, select_grant)) == [
+    assert list(d.grant(node, grants[0])) == [
         "GRANT SELECT ON TABLE main.core.orders TO `analysts`"
     ]
-    assert list(d.grant(node, update_grant)) == [
+    assert list(d.grant(node, grants[1])) == [
         "GRANT MODIFY ON TABLE main.core.orders TO `etl`"
     ]
 
-
-def test_ac_dbx_004_alter_column_type_unsupported():
-    d, node, note = _build()
     with pytest.raises(ValueError) as excinfo:
         d.alter_column_type(node, note)
-    names = [cls.__name__ for cls in type(excinfo.value).__mro__]
-    assert "UnsupportedOperation" in names
+    assert _is_unsupported(excinfo.value), (
+        "expected UnsupportedOperation, got " + type(excinfo.value).__name__
+    )

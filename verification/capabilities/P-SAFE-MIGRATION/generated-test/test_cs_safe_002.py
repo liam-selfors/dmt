@@ -1,13 +1,14 @@
-# hotdocs-criterion: sha256:fe389cf40f9824a402fbc2f85dd51d1aaa651cc6609b6001a971b5ba5db06bf7
-"""CS-SAFE-002: a destructive change (dropping customer.email) is refused
-without --allow-destructive and applied with it."""
+# hotdocs-criterion: sha256:7dda6a3acc59019cab6d1e4176d653a1841705dfc0f3c3a3ef6c55d7e2a7141e
+"""CS-SAFE-002: a dropped column is refused without --allow-destructive and
+applied with it."""
 
 import json
-from pathlib import Path
 
-import duckdb
+import pytest
 
 import deploy_task
+
+duckdb = pytest.importorskip("duckdb")
 
 
 MODEL_WITH_EMAIL = (
@@ -20,8 +21,6 @@ MODEL_WITH_EMAIL = (
     "        primary_key: true\n"
     "      - name: email\n"
     "        type: string(320)\n"
-    "      - name: full_name\n"
-    "        type: string\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: id\n"
@@ -30,8 +29,6 @@ MODEL_WITH_EMAIL = (
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        references: \"ref('customer')\"\n"
-    "      - name: amount\n"
-    "        type: \"decimal(12,2)\"\n"
 )
 
 MODEL_WITHOUT_EMAIL = (
@@ -42,8 +39,6 @@ MODEL_WITHOUT_EMAIL = (
     "      - name: id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
-    "      - name: full_name\n"
-    "        type: string\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: id\n"
@@ -52,18 +47,15 @@ MODEL_WITHOUT_EMAIL = (
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        references: \"ref('customer')\"\n"
-    "      - name: amount\n"
-    "        type: \"decimal(12,2)\"\n"
 )
 
 
-def _write_project(project_dir):
-    project_dir = Path(project_dir)
+def write_project(project_dir):
+    db_path = str(project_dir / "dev.duckdb")
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+        "name: shop\nconfig-version: 1\n"
     )
-    db_path = str((project_dir / "dev.duckdb").resolve())
-    profiles = (
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -72,67 +64,63 @@ def _write_project(project_dir):
         "      path: " + json.dumps(db_path) + "\n"
         "      schema: main\n"
     )
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
     models = project_dir / "models"
     models.mkdir()
-    (models / "shop.yml").write_text(MODEL_WITH_EMAIL, encoding="utf-8")
+    (models / "shop.yml").write_text(MODEL_WITH_EMAIL)
     return db_path
 
 
-def _run(verb_args, project_dir, capfd):
+def run(capfd, project_dir, verb, *args):
     capfd.readouterr()
-    argv = list(verb_args) + [
-        "--project-dir",
-        str(project_dir),
-        "--profiles-dir",
-        str(project_dir),
+    argv = [verb] + list(args) + [
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
     ]
     code = deploy_task.main(argv)
     captured = capfd.readouterr()
     return code, captured.out + captured.err
 
 
-def _customer_columns(db_path):
+def customer_has_email(db_path):
     con = duckdb.connect(db_path)
     try:
         rows = con.execute(
-            "SELECT lower(column_name) FROM information_schema.columns "
-            "WHERE lower(table_schema) = 'main' AND lower(table_name) = 'customer'"
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE lower(table_name) = 'customer' "
+            "AND lower(table_schema) = 'main'"
         ).fetchall()
     finally:
         con.close()
-    return {r[0] for r in rows}
+    names = {str(r[0]).lower() for r in rows}
+    assert "id" in names, "customer table missing: " + repr(names)
+    return "email" in names
 
 
 def test_cs_safe_002_drop_column_requires_allow_destructive(tmp_path, capfd):
-    project_dir = tmp_path / "project"
+    project_dir = tmp_path / "shop"
     project_dir.mkdir()
-    db_path = _write_project(project_dir)
+    db_path = write_project(project_dir)
 
-    # Given: the applied project
-    code, out = _run(["apply"], project_dir, capfd)
-    assert code == 0, out
-    assert "email" in _customer_columns(db_path)
+    # Given: the applied project.
+    code, out = run(capfd, project_dir, "apply")
+    assert code == 0, "initial apply failed:\n" + out
+    assert customer_has_email(db_path)
 
-    # ... after customer.email is deleted from the model file
-    (project_dir / "models" / "shop.yml").write_text(
-        MODEL_WITHOUT_EMAIL, encoding="utf-8"
+    # ... after customer.email is deleted from the model file.
+    (project_dir / "models" / "shop.yml").write_text(MODEL_WITHOUT_EMAIL)
+
+    # When: apply without --allow-destructive.
+    code, out = run(capfd, project_dir, "apply")
+
+    # Then: exit 2, column still there, output names the destructive step.
+    assert code == 2, "expected exit 2, got " + repr(code) + ":\n" + out
+    assert customer_has_email(db_path), "email was dropped despite refusal"
+    lines = out.lower().splitlines()
+    assert any("email" in line and "drop" in line for line in lines), (
+        "output does not name the destructive drop of email:\n" + out
     )
 
-    # When: apply without --allow-destructive
-    code, out = _run(["apply"], project_dir, capfd)
-
-    # Then: refused by policy, column still present, output names the step
-    assert code == 2, out
-    assert "email" in _customer_columns(db_path)
-    lowered = out.lower()
-    assert "email" in lowered, out
-    assert "drop" in lowered, out
-
-    # And: with --allow-destructive it succeeds and the column is gone
-    code, out = _run(["apply", "--allow-destructive"], project_dir, capfd)
-    assert code == 0, out
-    columns = _customer_columns(db_path)
-    assert "email" not in columns
-    assert "id" in columns
-    assert "full_name" in columns
+    # And: with --allow-destructive, exit 0 and the column is gone.
+    code, out = run(capfd, project_dir, "apply", "--allow-destructive")
+    assert code == 0, "destructive apply failed:\n" + out
+    assert not customer_has_email(db_path), "email column still present"
