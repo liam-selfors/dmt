@@ -1,13 +1,68 @@
-"""BigQuery dialect for dmt: datasets as schemas, projects as databases."""
+"""BigQuery dialect: renders dmt models as BigQuery DDL and reads catalogs
+from INFORMATION_SCHEMA."""
 
 import importlib.util
 import os
 import re
 import sys
 
-_GRANULARITIES = ("day", "hour", "month", "year")
+_CORE_SLUG = "dialect-core"
+_CORE_MODULE = "dialect_core"
 
-_PLAIN_TYPES = {
+
+# ---------------------------------------------------------------------------
+# Dependency loading
+# ---------------------------------------------------------------------------
+
+def _tool_root():
+    here = os.path.dirname(os.path.abspath(__file__))
+    current = here
+    while True:
+        if os.path.basename(current) == "gen":
+            return os.path.dirname(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            raise ImportError("no 'gen' directory above " + here)
+        current = parent
+
+
+def _load(slug, module_name, repo_root):
+    base = None
+    if repo_root is not None:
+        candidate = os.path.join(repo_root, "gen", slug)
+        if os.path.isdir(candidate):
+            base = candidate
+    if base is None:
+        base = os.path.join(_tool_root(), "gen", slug)
+    path = os.path.join(base, module_name + ".py")
+    search = None
+    if not os.path.isfile(path):
+        path = os.path.join(base, module_name, "__init__.py")
+        search = [os.path.dirname(path)]
+    real = os.path.realpath(path)
+    existing = sys.modules.get(module_name)
+    existing_file = getattr(existing, "__file__", None) if existing is not None else None
+    if existing_file and os.path.realpath(existing_file) == real:
+        return existing
+    spec = importlib.util.spec_from_file_location(
+        module_name, path, submodule_search_locations=search)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _g(obj, key, default=None):
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+# ---------------------------------------------------------------------------
+# Type tables
+# ---------------------------------------------------------------------------
+
+_SIMPLE_TYPES = {
     "string": "STRING",
     "smallint": "INT64",
     "integer": "INT64",
@@ -25,7 +80,22 @@ _PLAIN_TYPES = {
     "geography": "GEOGRAPHY",
 }
 
-_SIZED_TYPES = {"string": "STRING", "char": "STRING", "binary": "BYTES"}
+_PARAM_TYPE_RE = re.compile(r"(\w+)\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)")
+
+_PHYSICAL_ALIASES = {
+    "INTEGER": "INT64",
+    "INT": "INT64",
+    "SMALLINT": "INT64",
+    "BIGINT": "INT64",
+    "TINYINT": "INT64",
+    "BYTEINT": "INT64",
+    "FLOAT": "FLOAT64",
+    "BOOLEAN": "BOOL",
+    "DECIMAL": "NUMERIC",
+    "BIGDECIMAL": "BIGNUMERIC",
+}
+_PHYSICAL_ALIAS_RE = re.compile(
+    r"\b(" + "|".join(sorted(_PHYSICAL_ALIASES, key=len, reverse=True)) + r")\b")
 
 _LOGICAL_TYPES = {
     "INT64": "bigint",
@@ -36,24 +106,75 @@ _LOGICAL_TYPES = {
     "DATETIME": "timestamp",
     "TIMESTAMP": "timestamp_tz",
     "BYTES": "binary",
-    "DATE": "date",
-    "TIME": "time",
-    "JSON": "json",
-    "GEOGRAPHY": "geography",
 }
 
-_PHYSICAL_ALIASES = (
-    (re.compile(r"\b(?:INTEGER|INT|SMALLINT|BIGINT|TINYINT|BYTEINT)\b"), "INT64"),
-    (re.compile(r"\bFLOAT\b"), "FLOAT64"),
-    (re.compile(r"\bBOOLEAN\b"), "BOOL"),
-    (re.compile(r"\bDECIMAL\b"), "NUMERIC"),
-    (re.compile(r"\bBIGDECIMAL\b"), "BIGNUMERIC"),
-)
+_NUMERIC_RE = re.compile(r"(?:BIG)?NUMERIC\((\d+),(\d+)\)")
+_STRING_N_RE = re.compile(r"STRING\((\d+)\)")
+
+
+def _split_top(text):
+    parts = []
+    depth = 0
+    start = 0
+    for i, ch in enumerate(text):
+        if ch in "<(":
+            depth += 1
+        elif ch in ">)":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(text[start:i].strip())
+            start = i + 1
+    parts.append(text[start:].strip())
+    return parts
+
+
+# ---------------------------------------------------------------------------
+# Physical options
+# ---------------------------------------------------------------------------
+
+_GRANULARITIES = ("day", "hour", "month", "year")
 
 _TRUNC_FUNCTIONS = {
     "timestamp_tz": "TIMESTAMP_TRUNC",
     "timestamp": "DATETIME_TRUNC",
     "date": "DATE_TRUNC",
+}
+
+
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _valid_partition_by(v):
+    if not isinstance(v, dict) or not isinstance(v.get("field"), str):
+        return False
+    if "range" in v:
+        r = v["range"]
+        return isinstance(r, dict) and all(
+            _is_int(r.get(key)) for key in ("start", "end", "interval"))
+    return v.get("granularity", "day") in _GRANULARITIES
+
+
+def _valid_cluster_by(v):
+    return (isinstance(v, list) and 1 <= len(v) <= 4
+            and all(isinstance(x, str) for x in v))
+
+
+def _valid_labels(v):
+    return isinstance(v, dict) and all(
+        isinstance(k, str) and isinstance(x, str) for k, x in v.items())
+
+
+_PHYSICAL_OPTIONS = {
+    "partition_by": (
+        _valid_partition_by,
+        "a mapping with a field and a granularity of day, hour, month or year, "
+        "or a range of integer start, end and interval"),
+    "cluster_by": (_valid_cluster_by, "a list of 1 to 4 column names"),
+    "require_partition_filter": (lambda v: isinstance(v, bool), "a boolean"),
+    "partition_expiration_days": (lambda v: _is_int(v) and v > 0,
+                                  "a positive integer"),
+    "labels": (_valid_labels, "a mapping of string to string"),
 }
 
 _ROLES = {
@@ -64,385 +185,303 @@ _ROLES = {
     "all": "roles/bigquery.dataEditor",
 }
 
+_PK_ITEM_RE = re.compile(r"^  CONSTRAINT .+? (?=PRIMARY KEY \()", re.M)
+
 _UNESCAPES = {"n": "\n", "r": "\r", "t": "\t"}
-
-
-def _tool_root():
-    d = os.path.dirname(os.path.abspath(__file__))
-    while True:
-        if os.path.basename(d) == "gen":
-            return os.path.dirname(d)
-        parent = os.path.dirname(d)
-        if parent == d:
-            return None
-        d = parent
-
-
-def _load(repo_root, slug, mod_name):
-    base = os.path.join(repo_root, "gen", slug) if repo_root else None
-    if base is None or not os.path.isdir(base):
-        base = os.path.join(_tool_root(), "gen", slug)
-    path = os.path.join(base, mod_name + ".py")
-    locations = None
-    if not os.path.isfile(path):
-        path = os.path.join(base, mod_name, "__init__.py")
-        locations = [os.path.dirname(path)]
-    path = os.path.realpath(path)
-    existing = sys.modules.get(mod_name)
-    if existing is not None and os.path.realpath(getattr(existing, "__file__", None) or "") == path:
-        return existing
-    spec = importlib.util.spec_from_file_location(
-        mod_name, path, submodule_search_locations=locations)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[mod_name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-def _split_top(text):
-    parts, depth, cur = [], 0, ""
-    for ch in text:
-        if ch in "<(":
-            depth += 1
-        elif ch in ">)":
-            depth -= 1
-        if ch == "," and depth == 0:
-            parts.append(cur)
-            cur = ""
-        else:
-            cur += ch
-    parts.append(cur)
-    return parts
-
-
-def _escape(value, quote):
-    return (str(value).replace("\\", "\\\\").replace(quote, "\\" + quote)
-            .replace("\n", "\\n").replace("\r", "\\r"))
-
-
-def _single_quoted(value):
-    return "'" + _escape(value, "'") + "'"
-
-
-def _double_quoted(value):
-    return '"' + _escape(value, '"') + '"'
 
 
 def _unquote(value):
     if isinstance(value, str) and len(value) >= 2 and value[0] == '"' and value[-1] == '"':
         return re.sub(r"\\(.)", lambda m: _UNESCAPES.get(m.group(1), m.group(1)),
-                      value[1:-1])
+                      value[1:-1], flags=re.S)
     return value
 
 
-def _valid_partition(v):
-    if not isinstance(v, dict) or not isinstance(v.get("field"), str):
-        return False
-    if "range" in v:
-        r = v["range"]
-        return isinstance(r, dict) and all(
-            type(r.get(key)) is int for key in ("start", "end", "interval"))
-    return v.get("granularity", "day") in _GRANULARITIES
-
-
-_OPTION_CHECKS = {
-    "partition_by": (
-        _valid_partition,
-        "a mapping with a field and a granularity of day, hour, month or year, "
-        "or a field and a range of integer start, end and interval"),
-    "cluster_by": (
-        lambda v: isinstance(v, list) and 1 <= len(v) <= 4
-        and all(isinstance(x, str) for x in v),
-        "a list of 1 to 4 column names"),
-    "require_partition_filter": (lambda v: isinstance(v, bool), "a boolean"),
-    "partition_expiration_days": (
-        lambda v: type(v) is int and v > 0, "a positive integer"),
-    "labels": (
-        lambda v: isinstance(v, dict) and all(
-            isinstance(k, str) and isinstance(x, str) for k, x in v.items()),
-        "a mapping of string to string"),
-}
-
-
-def _capabilities(core):
-    return core.Capabilities(
-        dialect="bigquery",
-        modes={"primary_key": ["informational"], "unique": [],
-               "foreign_key": ["informational"], "check": []},
-        defaults={"primary_key": "informational", "unique": "test",
-                  "foreign_key": "informational", "check": "test"},
-        inline={"primary_key": True, "unique": False,
-                "foreign_key": True, "check": False},
-        alter_add={"primary_key": True, "unique": False,
-                   "foreign_key": True, "check": False},
-        fk_actions=False,
-        transactional_ddl=False,
-        indexes=False,
-        identity=False,
-        comments=True,
-        grants=True,
-        rename_column=True,
-        rename_table=True,
-        alter_type=True,
-        constraint_names=False,
-        drop_constraint=True,
-        index_blocks_alter=False,
-        max_identifier_length=300,
-    )
-
+# ---------------------------------------------------------------------------
+# Dialect class
+# ---------------------------------------------------------------------------
 
 _CLASSES = {}
 
 
 def _dialect_class(core):
-    cls = _CLASSES.get(core.BaseDialect)
-    if cls is None:
-        cls = _build_class(core)
-        _CLASSES[core.BaseDialect] = cls
-    return cls
+    base = core.BaseDialect
+    if base in _CLASSES:
+        return _CLASSES[base]
 
+    class BigQueryDialect(base):
+        name = "bigquery"
+        variant = None
+        quote_open = "`"
+        quote_close = "`"
 
-def _build_class(core):
-    Base = core.BaseDialect
-    Unsupported = core.UnsupportedOperation
-
-    class BigQueryDialect(Base):
         def __init__(self, *, quoting=False):
             super().__init__(quoting=quoting)
             self.name = "bigquery"
             self.variant = None
-            self.capabilities = _capabilities(core)
             self.quote_open = "`"
             self.quote_close = "`"
+            self.capabilities = core.Capabilities(
+                dialect="bigquery",
+                modes={"primary_key": ["informational"], "unique": [],
+                       "foreign_key": ["informational"], "check": []},
+                defaults={"primary_key": "informational", "unique": "test",
+                          "foreign_key": "informational", "check": "test"},
+                inline={"primary_key": True, "unique": False,
+                        "foreign_key": True, "check": False},
+                alter_add={"primary_key": True, "unique": False,
+                           "foreign_key": True, "check": False},
+                fk_actions=False,
+                transactional_ddl=False,
+                indexes=False,
+                identity=False,
+                constraint_names=False,
+                max_identifier_length=300,
+            )
 
-        # ---- literals and types -------------------------------------------
+        # -- literals -------------------------------------------------------
 
         def string_literal(self, value):
-            return _single_quoted(value)
+            return "'" + (value.replace("\\", "\\\\").replace("'", "\\'")
+                          .replace("\n", "\\n").replace("\r", "\\r")) + "'"
+
+        def _double_quoted(self, value):
+            return '"' + (value.replace("\\", "\\\\").replace('"', '\\"')
+                          .replace("\n", "\\n").replace("\r", "\\r")) + '"'
+
+        # -- types ----------------------------------------------------------
 
         def render_type(self, type_text):
-            t = type_text.strip()
-            low = t.lower()
-            if low.startswith("array<"):
-                return "ARRAY<" + self.render_type(t[6:-1]) + ">"
-            if low.startswith("struct<"):
+            text = type_text.strip()
+            low = text.lower()
+            if low.startswith("array<") and low.endswith(">"):
+                return "ARRAY<" + self.render_type(text[6:-1]) + ">"
+            if low.startswith("struct<") and low.endswith(">"):
                 fields = []
-                for field in _split_top(t[7:-1]):
-                    name, _, ftype = field.partition(":")
-                    fields.append(name.strip() + " " + self.render_type(ftype))
+                for field in _split_top(text[7:-1]):
+                    fname, _, ftype = field.partition(":")
+                    fields.append(fname.strip() + " " + self.render_type(ftype))
                 return "STRUCT<" + ", ".join(fields) + ">"
-            name, _, args = low.partition("(")
-            name = name.strip()
-            nums = [a.strip() for a in args.rstrip(")").split(",")] if args else []
-            if name == "decimal":
-                p, s = int(nums[0]), int(nums[1])
-                kind = "NUMERIC" if p - s <= 29 and s <= 9 else "BIGNUMERIC"
-                return f"{kind}({p},{s})"
-            if name in _SIZED_TYPES and nums:
-                return f"{_SIZED_TYPES[name]}({nums[0]})"
-            if name in _PLAIN_TYPES:
-                return _PLAIN_TYPES[name]
+            m = _PARAM_TYPE_RE.fullmatch(low)
+            if m:
+                tname, a, b = m.group(1), m.group(2), m.group(3)
+                if tname in ("string", "char"):
+                    return "STRING(%s)" % a
+                if tname == "binary":
+                    return "BYTES(%s)" % a
+                if tname == "decimal":
+                    p, s = int(a), int(b)
+                    kind = "NUMERIC" if p - s <= 29 and s <= 9 else "BIGNUMERIC"
+                    return "%s(%d,%d)" % (kind, p, s)
+            if low in _SIMPLE_TYPES:
+                return _SIMPLE_TYPES[low]
             return super().render_type(type_text)
 
         def normalize_physical(self, text):
-            out = super().normalize_physical(text)
-            for pattern, replacement in _PHYSICAL_ALIASES:
-                out = pattern.sub(replacement, out)
-            return re.sub(r",\s+", ",", out)
+            norm = super().normalize_physical(text)
+            norm = re.sub(r",\s+", ",", norm)
+            return _PHYSICAL_ALIAS_RE.sub(lambda m: _PHYSICAL_ALIASES[m.group(1)], norm)
 
         def logical_type(self, physical):
-            p = self.normalize_physical(physical)
-            if p.startswith("ARRAY<") and p.endswith(">"):
-                return "array<" + self.logical_type(p[6:-1]) + ">"
-            if p.startswith("STRUCT<") and p.endswith(">"):
+            norm = self.normalize_physical(physical)
+            if norm.startswith("ARRAY<") and norm.endswith(">"):
+                return "array<" + self.logical_type(norm[6:-1]) + ">"
+            if norm.startswith("STRUCT<") and norm.endswith(">"):
                 fields = []
-                for field in _split_top(p[7:-1]):
-                    name, _, ftype = field.strip().partition(" ")
-                    fields.append(name.lower() + ":" + self.logical_type(ftype))
+                for field in _split_top(norm[7:-1]):
+                    fname, _, ftype = field.partition(" ")
+                    fields.append(fname.lower() + ":" + self.logical_type(ftype))
                 return "struct<" + ",".join(fields) + ">"
-            m = re.fullmatch(r"(?:BIG)?NUMERIC\((\d+),(\d+)\)", p)
+            m = _NUMERIC_RE.fullmatch(norm)
             if m:
-                return f"decimal({m.group(1)},{m.group(2)})"
-            m = re.fullmatch(r"STRING\((\d+)\)", p)
+                return "decimal(%s,%s)" % (m.group(1), m.group(2))
+            m = _STRING_N_RE.fullmatch(norm)
             if m:
-                return f"string({m.group(1)})"
-            if p in _LOGICAL_TYPES:
-                return _LOGICAL_TYPES[p]
-            return super().logical_type(p)
+                return "string(%s)" % m.group(1)
+            if norm in _LOGICAL_TYPES:
+                return _LOGICAL_TYPES[norm]
+            return super().logical_type(norm)
 
-        # ---- physical options ---------------------------------------------
+        # -- physical options -----------------------------------------------
 
         def validate_physical(self, options):
             errors = []
             for key, value in options.items():
-                if key not in _OPTION_CHECKS:
-                    errors.append(f"unknown physical option {key}")
-                elif not _OPTION_CHECKS[key][0](value):
-                    errors.append(f"{key} must be {_OPTION_CHECKS[key][1]}")
+                if key not in _PHYSICAL_OPTIONS:
+                    errors.append("unknown physical option %s" % key)
+                    continue
+                check, expected = _PHYSICAL_OPTIONS[key]
+                if not check(value):
+                    errors.append("%s must be %s" % (key, expected))
             return errors
 
         def table_options(self, node):
-            opts = node.physical.get("bigquery", {})
+            physical = _g(node, "physical") or {}
+            opts = _g(physical, "bigquery") or {}
             text = ""
             partition = opts.get("partition_by")
-            if partition:
-                field = self.quote_identifier(partition["field"])
+            if partition is not None:
+                field = partition["field"]
+                qfield = self.quote_identifier(field)
                 if "range" in partition:
                     r = partition["range"]
-                    text += (f" PARTITION BY RANGE_BUCKET({field}, GENERATE_ARRAY("
-                             f"{r['start']}, {r['end']}, {r['interval']}))")
+                    text += " PARTITION BY RANGE_BUCKET(%s, GENERATE_ARRAY(%d, %d, %d))" % (
+                        qfield, r["start"], r["end"], r["interval"])
                 else:
                     granularity = partition.get("granularity", "day")
-                    ltype = next(c.type for c in node.columns
-                                 if c.name == partition["field"])
-                    if ltype == "date" and granularity == "day":
-                        text += f" PARTITION BY {field}"
+                    ctype = None
+                    for column in _g(node, "columns") or []:
+                        if _g(column, "name") == field:
+                            ctype = _g(column, "type")
+                    if ctype == "date" and granularity == "day":
+                        text += " PARTITION BY %s" % qfield
                     else:
-                        text += (f" PARTITION BY {_TRUNC_FUNCTIONS[ltype]}"
-                                 f"({field}, {granularity.upper()})")
+                        text += " PARTITION BY %s(%s, %s)" % (
+                            _TRUNC_FUNCTIONS[ctype], qfield, granularity.upper())
             cluster = opts.get("cluster_by")
-            if cluster:
+            if cluster is not None:
                 text += " CLUSTER BY " + ", ".join(
                     self.quote_identifier(c) for c in cluster)
             items = []
-            if node.description:
-                items.append("description=" + self.string_literal(node.description))
+            description = _g(node, "description")
+            if description:
+                items.append("description=" + self.string_literal(description))
             if "require_partition_filter" in opts:
-                items.append("require_partition_filter="
-                             + ("TRUE" if opts["require_partition_filter"] else "FALSE"))
+                items.append("require_partition_filter=" + (
+                    "TRUE" if opts["require_partition_filter"] else "FALSE"))
             if "partition_expiration_days" in opts:
-                items.append(f"partition_expiration_days={opts['partition_expiration_days']}")
+                items.append("partition_expiration_days=%d" % opts["partition_expiration_days"])
             if "labels" in opts:
                 items.append("labels=[" + ", ".join(
-                    f"({_double_quoted(k)}, {_double_quoted(v)})"
+                    "(%s, %s)" % (self._double_quoted(k), self._double_quoted(v))
                     for k, v in opts["labels"].items()) + "]")
             if items:
                 text += " OPTIONS(" + ", ".join(items) + ")"
             return text
 
-        # ---- renderers ----------------------------------------------------
+        # -- renderers ------------------------------------------------------
 
         def column_definition(self, c):
             text = super().column_definition(c)
-            if c.description:
-                text += " OPTIONS(description=" + self.string_literal(c.description) + ")"
+            description = _g(c, "description")
+            if description:
+                text += " OPTIONS(description=%s)" % self.string_literal(description)
             return text
 
         def create_table(self, n, modes, *, foreign_keys=True, indexes=True):
-            stmts = list(super().create_table(
-                n, modes, foreign_keys=foreign_keys, indexes=indexes))
-            pk = n.primary_key
-            if pk is not None:
-                stmts[0] = stmts[0].replace(
-                    "\n  CONSTRAINT " + self.quote_identifier(pk.name) + " PRIMARY KEY (",
-                    "\n  PRIMARY KEY (")
-            comments = list(self.comment_table(n))
-            for c in n.columns:
-                comments.extend(self.comment_column(n, c))
-            return [s for s in stmts if s not in comments]
-
-        def _columns(self, names):
-            return ", ".join(self.quote_identifier(c) for c in names)
+            statements = super().create_table(
+                n, modes, foreign_keys=foreign_keys, indexes=indexes)
+            comments = set(self.comment_table(n))
+            for column in _g(n, "columns") or []:
+                comments.update(self.comment_column(n, column))
+            return [_PK_ITEM_RE.sub("  ", s) for s in statements if s not in comments]
 
         def add_constraint(self, n, kind, k, m):
             if kind == "primary_key":
-                return [f"ALTER TABLE {self.relation(n)} ADD PRIMARY KEY "
-                        f"({self._columns(k.columns)}) NOT ENFORCED"]
+                return ["ALTER TABLE %s ADD %s%s" % (
+                    self.relation(n), self.constraint_body(kind, k, m),
+                    self.mode_suffix(kind, m))]
             return super().add_constraint(n, kind, k, m)
 
         def drop_constraint(self, n, kind, name):
             if kind == "primary_key":
-                return [f"ALTER TABLE {self.relation(n)} DROP PRIMARY KEY"]
+                return ["ALTER TABLE %s DROP PRIMARY KEY" % self.relation(n)]
             return super().drop_constraint(n, kind, name)
 
         def comment_table(self, n):
-            if not n.description:
+            description = _g(n, "description")
+            if not description:
                 return []
-            return [f"ALTER TABLE {self.relation(n)} SET OPTIONS "
-                    f"(description={self.string_literal(n.description)})"]
+            return ["ALTER TABLE %s SET OPTIONS (description=%s)" % (
+                self.relation(n), self.string_literal(description))]
 
         def comment_column(self, n, c):
-            if not c.description:
+            description = _g(c, "description")
+            if not description:
                 return []
-            return [f"ALTER TABLE {self.relation(n)} ALTER COLUMN "
-                    f"{self.quote_identifier(c.name)} SET OPTIONS "
-                    f"(description={self.string_literal(c.description)})"]
+            return ["ALTER TABLE %s ALTER COLUMN %s SET OPTIONS (description=%s)" % (
+                self.relation(n), self.quote_identifier(_g(c, "name")),
+                self.string_literal(description))]
 
         def add_column(self, n, c):
-            if not c.nullable:
-                raise Unsupported(
-                    f"bigquery cannot add non-nullable column {c.name}")
+            if not _g(c, "nullable"):
+                raise core.UnsupportedOperation(
+                    "bigquery cannot add non-nullable column %s" % _g(c, "name"))
             return super().add_column(n, c)
 
         def alter_column_nullable(self, n, c):
-            if not c.nullable:
-                raise Unsupported(
-                    f"bigquery cannot make column {c.name} non-nullable")
-            return super().alter_column_nullable(n, c)
+            if not _g(c, "nullable"):
+                raise core.UnsupportedOperation(
+                    "bigquery cannot make column %s non-nullable" % _g(c, "name"))
+            return ["ALTER TABLE %s ALTER COLUMN %s DROP NOT NULL" % (
+                self.relation(n), self.quote_identifier(_g(c, "name")))]
 
         def grant(self, n, g):
-            role = _ROLES[g.privilege]
+            role = _ROLES[_g(g, "privilege")]
             rel = self.relation(n)
-            return [f"GRANT `{role}` ON TABLE {rel} TO {_double_quoted(p)}"
-                    for p in g.to]
+            return ["GRANT `%s` ON TABLE %s TO %s" % (role, rel, self._double_quoted(p))
+                    for p in _g(g, "to") or []]
 
         def revoke(self, n, g):
-            role = _ROLES[g.privilege]
+            role = _ROLES[_g(g, "privilege")]
             rel = self.relation(n)
-            return [f"REVOKE `{role}` ON TABLE {rel} FROM {_double_quoted(p)}"
-                    for p in g.to]
+            return ["REVOKE `%s` ON TABLE %s FROM %s" % (role, rel, self._double_quoted(p))
+                    for p in _g(g, "to") or []]
 
-        # ---- introspection ------------------------------------------------
+        # -- introspection --------------------------------------------------
 
         def introspection_queries(self, schemas, database=None):
             if database is None:
-                raise ValueError("bigquery introspection requires a database (project)")
+                raise ValueError("bigquery introspection requires a database (project id)")
+            description = self.string_literal("description")
             base_table = self.string_literal("BASE TABLE")
-            primary = self.string_literal("PRIMARY KEY")
-            foreign = self.string_literal("FOREIGN KEY")
-            null_text = self.string_literal("NULL")
+            primary_key = self.string_literal("PRIMARY KEY")
+            foreign_key = self.string_literal("FOREIGN KEY")
             no = self.string_literal("NO")
-            parts = {"tables": [], "columns": [], "key_constraints": [],
-                     "foreign_keys": []}
+            parts = {"tables": [], "columns": [], "key_constraints": [], "foreign_keys": []}
             for schema in schemas:
-                v = f"`{database}`.{self.quote_identifier(schema)}.INFORMATION_SCHEMA."
+                v = "`%s`.%s.INFORMATION_SCHEMA" % (database, self.quote_identifier(schema))
                 parts["tables"].append(
                     "SELECT t.table_schema AS table_schema, t.table_name AS table_name, "
                     "o.option_value AS comment "
-                    f"FROM {v}TABLES t "
-                    f"LEFT JOIN {v}TABLE_OPTIONS o ON o.table_name = t.table_name "
-                    'AND o.option_name = "description" '
-                    f"WHERE t.table_type = {base_table}")
+                    "FROM %s.TABLES t "
+                    "LEFT JOIN %s.TABLE_OPTIONS o ON o.table_name = t.table_name "
+                    "AND o.option_name = %s "
+                    "WHERE t.table_type = %s" % (v, v, description, base_table))
                 parts["columns"].append(
                     "SELECT c.table_schema AS table_schema, c.table_name AS table_name, "
                     "c.column_name AS column_name, c.ordinal_position AS ordinal_position, "
                     "c.data_type AS data_type, c.is_nullable AS is_nullable, "
-                    f"NULLIF(c.column_default, {null_text}) AS column_default, "
-                    f"f.description AS comment, {no} AS is_identity "
-                    f"FROM {v}COLUMNS c "
-                    f"LEFT JOIN {v}COLUMN_FIELD_PATHS f ON f.table_name = c.table_name "
-                    "AND f.column_name = c.column_name AND f.field_path = c.column_name")
+                    "c.column_default AS column_default, p.description AS comment, "
+                    "%s AS is_identity "
+                    "FROM %s.COLUMNS c "
+                    "LEFT JOIN %s.COLUMN_FIELD_PATHS p ON p.table_name = c.table_name "
+                    "AND p.column_name = c.column_name AND p.field_path = c.column_name"
+                    % (no, v, v))
                 parts["key_constraints"].append(
                     "SELECT tc.table_schema AS table_schema, tc.table_name AS table_name, "
                     "tc.constraint_name AS constraint_name, "
                     "tc.constraint_type AS constraint_type, k.column_name AS column_name, "
                     "k.ordinal_position AS ordinal_position "
-                    f"FROM {v}TABLE_CONSTRAINTS tc "
-                    f"JOIN {v}KEY_COLUMN_USAGE k ON k.constraint_name = tc.constraint_name "
+                    "FROM %s.TABLE_CONSTRAINTS tc "
+                    "JOIN %s.KEY_COLUMN_USAGE k ON k.constraint_name = tc.constraint_name "
                     "AND k.table_name = tc.table_name "
-                    f"WHERE tc.constraint_type = {primary}")
+                    "WHERE tc.constraint_type = %s" % (v, v, primary_key))
                 parts["foreign_keys"].append(
                     "SELECT tc.table_schema AS table_schema, tc.table_name AS table_name, "
                     "tc.constraint_name AS constraint_name, k.column_name AS column_name, "
                     "k.ordinal_position AS ordinal_position, u.table_schema AS ref_schema, "
                     "u.table_name AS ref_table, u.column_name AS ref_column, "
                     "CAST(NULL AS STRING) AS on_delete, CAST(NULL AS STRING) AS on_update "
-                    f"FROM {v}TABLE_CONSTRAINTS tc "
-                    f"JOIN {v}KEY_COLUMN_USAGE k ON k.constraint_name = tc.constraint_name "
+                    "FROM %s.TABLE_CONSTRAINTS tc "
+                    "JOIN %s.KEY_COLUMN_USAGE k ON k.constraint_name = tc.constraint_name "
                     "AND k.table_name = tc.table_name "
-                    f"JOIN {v}CONSTRAINT_COLUMN_USAGE u "
-                    "ON u.constraint_name = tc.constraint_name "
-                    f"WHERE tc.constraint_type = {foreign}")
+                    "JOIN %s.CONSTRAINT_COLUMN_USAGE u ON u.constraint_name = tc.constraint_name "
+                    "JOIN %s.KEY_COLUMN_USAGE r ON r.table_name = u.table_name "
+                    "AND r.column_name = u.column_name "
+                    "AND r.position_in_unique_constraint IS NULL "
+                    "AND r.ordinal_position = k.position_in_unique_constraint "
+                    "WHERE tc.constraint_type = %s" % (v, v, v, v, foreign_key))
             queries = {name: " UNION ALL ".join(sqls) for name, sqls in parts.items()}
             queries["checks"] = (
                 "SELECT CAST(NULL AS STRING) AS table_schema, "
@@ -459,28 +498,27 @@ def _build_class(core):
             return queries
 
         def build_catalog(self, rows):
-            fixed = dict(rows)
-            fixed["tables"] = [dict(r, comment=_unquote(r.get("comment")))
-                               for r in rows.get("tables", [])]
-            return super().build_catalog(fixed)
+            rows = dict(rows)
+            if "tables" in rows:
+                rows["tables"] = [dict(r, comment=_unquote(r.get("comment")))
+                                  for r in rows["tables"]]
+            return super().build_catalog(rows)
 
     BigQueryDialect.__module__ = __name__
-    BigQueryDialect.__qualname__ = "BigQueryDialect"
+    _CLASSES[base] = BigQueryDialect
+    globals()["BigQueryDialect"] = BigQueryDialect
     return BigQueryDialect
-
-
-def dialect(variant=None, *, quoting=False, repo_root=None):
-    global BigQueryDialect
-    if variant is not None:
-        raise ValueError(f"unknown bigquery variant {variant!r}")
-    core = _load(repo_root, "dialect-core", "dialect_core")
-    cls = _dialect_class(core)
-    BigQueryDialect = cls
-    return cls(quoting=quoting)
 
 
 def __getattr__(name):
     if name == "BigQueryDialect":
-        core = _load(None, "dialect-core", "dialect_core")
-        return _dialect_class(core)
+        return _dialect_class(_load(_CORE_SLUG, _CORE_MODULE, None))
     raise AttributeError(name)
+
+
+def dialect(variant=None, *, quoting=False, repo_root=None):
+    if variant is not None:
+        raise ValueError("bigquery has no variant %r" % (variant,))
+    core = _load(_CORE_SLUG, _CORE_MODULE, repo_root)
+    cls = _dialect_class(core)
+    return cls(quoting=quoting)

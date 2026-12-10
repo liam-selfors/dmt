@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:48bd3d3cf2dfa2aff2fc2f3c24463de2d39bfeacbee831b2d748578a13ae3e2f
+# hotdocs-criterion: sha256:178f648e6c7fbc5f015ef061051623abd06678d015c61fc798155322c13ebe43
 import dialect_oracle
 
 

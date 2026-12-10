@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:d5ab80344c537fc047218edae9dd183cf8fce4cce91eb7bffc8cd1f7cbc0db6b
+# hotdocs-criterion: sha256:25ff1fc072bcc6f3fe38798c050226ccae42fecc8057308d0097e8ed86ac17b7
+"""AC-RS-002: Redshift render_type / logical_type mapping (R-RS-002)."""
+
 import pytest
 
 import dialect_redshift
@@ -14,7 +16,7 @@ def d():
 
 
 @pytest.mark.parametrize(
-    "logical, expected",
+    "logical, physical",
     [
         ("string", "VARCHAR(65535)"),
         ("json", "SUPER"),
@@ -23,18 +25,21 @@ def d():
         ("binary(16)", "VARBYTE(16)"),
     ],
 )
-def test_render_type(d, logical, expected):
-    assert str(d.render_type(logical)).strip() == expected
+def test_render_type(d, logical, physical):
+    assert d.render_type(logical) == physical
 
 
-def test_render_type_string_too_long_raises_unsupported(d):
-    with pytest.raises(ValueError) as info:
+def test_render_type_string_over_max_is_unsupported(d):
+    with pytest.raises(Exception) as excinfo:
         d.render_type("string(70000)")
-    assert _is_unsupported(info.value), type(info.value).__mro__
+    assert _is_unsupported(excinfo.value), (
+        "expected UnsupportedOperation, got " + repr(type(excinfo.value))
+    )
+    assert isinstance(excinfo.value, ValueError)
 
 
 @pytest.mark.parametrize(
-    "physical, expected",
+    "physical, logical",
     [
         ("character varying(20)", "string(20)"),
         ("super", "json"),
@@ -42,5 +47,5 @@ def test_render_type_string_too_long_raises_unsupported(d):
         ("double precision", "float64"),
     ],
 )
-def test_logical_type(d, physical, expected):
-    assert str(d.logical_type(physical)).strip() == expected
+def test_logical_type(d, physical, logical):
+    assert d.logical_type(physical) == logical

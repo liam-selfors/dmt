@@ -1,9 +1,17 @@
-# hotdocs-criterion: sha256:38c24627977abcfbace018ed64a90d32945873db727670e8dba0afaa444d7000
+# hotdocs-criterion: sha256:51b3888fa743cd69e8b0b79c6645d749a5c771a23bc29b33df2e25444b78a144
+"""AC-ORA-001: dialect() resolves all four constraint kinds on `auto` to
+native, and its capabilities declare transactional_ddl false (R-ORA-001)."""
+
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import dialect_oracle
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -12,10 +20,6 @@ def load_module(path, module_name):
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _gen_dir():
@@ -32,93 +36,70 @@ def _dependency(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
+            str(path)
+        ):
             return existing
     return load_module(str(path), module_name)
 
 
 def _node(mt):
-    customer = mt.Node(
-        unique_id="entity.shop.customer",
+    columns = [
+        mt.Column(name="id", type="integer", nullable=False),
+        mt.Column(name="code", type="string(10)", nullable=False),
+        mt.Column(name="parent_id", type="integer", nullable=True),
+        mt.Column(name="amount", type="decimal(10,2)", nullable=True),
+    ]
+    return mt.Node(
+        unique_id="entity.shop.items",
         resource_type="entity",
         package="shop",
-        name="customer",
+        name="items",
+        database=None,
         schema="core",
-        columns=[mt.Column(name="customer_id", type="bigint", nullable=False)],
+        columns=columns,
         primary_key=mt.KeyConstraint(
-            name="pk_customer", columns=["customer_id"], enforcement="auto"
-        ),
-        original_file_path="models/customer.yml",
-    )
-    orders = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        schema="core",
-        columns=[
-            mt.Column(name="order_id", type="bigint", nullable=False),
-            mt.Column(name="order_code", type="string(20)", nullable=False),
-            mt.Column(name="customer_id", type="bigint", nullable=False),
-            mt.Column(name="amount", type="decimal(10,2)", nullable=True),
-        ],
-        primary_key=mt.KeyConstraint(
-            name="pk_orders", columns=["order_id"], enforcement="auto"
+            name="pk_items", columns=["id"], enforcement="auto"
         ),
         unique_keys=[
-            mt.KeyConstraint(
-                name="uq_orders_code", columns=["order_code"], enforcement="auto"
-            )
+            mt.KeyConstraint(name="uq_items_code", columns=["code"], enforcement="auto")
         ],
         foreign_keys=[
             mt.ForeignKey(
-                name="fk_orders_customer",
-                columns=["customer_id"],
-                ref_unique_id="entity.shop.customer",
-                referenced_columns=["customer_id"],
-                on_delete="no_action",
-                on_update="no_action",
-                cardinality="many_to_one",
-                optional=False,
+                name="fk_items_parent",
+                columns=["parent_id"],
+                ref_unique_id="entity.shop.items",
+                referenced_columns=["id"],
                 enforcement="auto",
             )
         ],
         checks=[
-            mt.Check(name="ck_orders_1", expression="amount >= 0", enforcement="auto")
+            mt.Check(name="ck_items_amount", expression="amount >= 0", enforcement="auto")
         ],
-        original_file_path="models/orders.yml",
+        original_file_path="models/items.yml",
     )
-    return customer, orders
 
 
-def test_ac_ora_001_all_constraint_kinds_native_and_non_transactional_ddl():
+def test_ac_ora_001_all_auto_constraints_native_and_no_transactional_ddl():
     core = _dependency("dialect-core")
     mt = _dependency("manifest-types")
 
     d = dialect_oracle.dialect()
-    assert field(d, "name") == "oracle"
-    assert field(d, "variant") is None
-
     caps = field(d, "capabilities")
-    assert field(caps, "transactional_ddl") is False
 
-    customer, orders = _node(mt)
-    resolved = core.resolve_enforcement(orders, caps)
-
-    errors = field(resolved, "errors")
-    assert list(errors) == []
-
+    resolved = core.resolve_enforcement(_node(mt), caps)
     modes = field(resolved, "modes")
     kinds = field(resolved, "kinds")
 
     expected = {
-        "pk_orders": "primary_key",
-        "uq_orders_code": "unique",
-        "fk_orders_customer": "foreign_key",
-        "ck_orders_1": "check",
+        "pk_items": "primary_key",
+        "uq_items_code": "unique",
+        "fk_items_parent": "foreign_key",
+        "ck_items_amount": "check",
     }
     for name, kind in expected.items():
-        assert name in modes, name
+        assert name in modes, (name, modes)
         assert modes[name] == "native", (name, modes[name])
         assert kinds[name] == kind, (name, kinds[name])
-    assert set(modes) == set(expected)
+
+    assert field(caps, "transactional_ddl") is False

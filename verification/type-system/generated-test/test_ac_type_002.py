@@ -1,11 +1,12 @@
-# hotdocs-criterion: sha256:051f552fe1609f773595e3ba727fb7067606193c44e7979a6bd52799f538d461
+# hotdocs-criterion: sha256:d8507f753fec3c2112f3e45f2ce464cd0088172fd4fa92404625876f01b1cb3f
+"""AC-TYPE-002: parse_type accepts aliases and format_type renders canonical text.
+
+Covers: R-TYPE-002
+"""
+
 import pytest
 
 import type_system
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 CASES = [
@@ -20,31 +21,50 @@ CASES = [
 ]
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 @pytest.mark.parametrize("text,expected", CASES)
-def test_alias_parses_to_canonical_and_formats(text, expected):
+def test_alias_round_trips_to_canonical_text(text, expected):
     parsed = type_system.parse_type(text)
     assert type_system.format_type(parsed) == expected
 
 
-def test_all_aliases_in_order():
-    outputs = [type_system.format_type(type_system.parse_type(t)) for t, _ in CASES]
-    assert outputs == [e for _, e in CASES]
+def test_all_outputs_in_order():
+    outputs = [
+        type_system.format_type(type_system.parse_type(text)) for text, _ in CASES
+    ]
+    assert outputs == [
+        "string(20)",
+        "decimal(12,4)",
+        "bigint",
+        "float64",
+        "timestamp_tz",
+        "json",
+        "binary(16)",
+        "char(3)",
+    ]
 
 
-def test_parsed_fields_for_parameterised_aliases():
-    s = type_system.parse_type("varchar(20)")
-    assert field(s, "name") == "string"
-    assert field(s, "length") == 20
-
-    d = type_system.parse_type("NUMBER(12,4)")
-    assert field(d, "name") == "decimal"
-    assert field(d, "precision") == 12
-    assert field(d, "scale") == 4
-
-    b = type_system.parse_type("varbinary(16)")
-    assert field(b, "name") == "binary"
-    assert field(b, "length") == 16
-
-    c = type_system.parse_type("nchar(3)")
-    assert field(c, "name") == "char"
-    assert field(c, "length") == 3
+@pytest.mark.parametrize(
+    "text,name,length,precision,scale",
+    [
+        ("varchar(20)", "string", 20, None, None),
+        ("NUMBER(12,4)", "decimal", None, 12, 4),
+        ("int64", "bigint", None, None, None),
+        ("double", "float64", None, None, None),
+        ("timestamptz", "timestamp_tz", None, None, None),
+        ("jsonb", "json", None, None, None),
+        ("varbinary(16)", "binary", 16, None, None),
+        ("nchar(3)", "char", 3, None, None),
+    ],
+)
+def test_parsed_fields_are_canonical(text, name, length, precision, scale):
+    parsed = type_system.parse_type(text)
+    assert field(parsed, "name") == name
+    assert field(parsed, "length") == length
+    assert field(parsed, "precision") == precision
+    assert field(parsed, "scale") == scale
+    assert field(parsed, "element") is None
+    assert field(parsed, "fields") is None

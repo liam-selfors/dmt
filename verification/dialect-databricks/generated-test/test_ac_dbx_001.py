@@ -1,10 +1,21 @@
-# hotdocs-criterion: sha256:1d00f79e0bc23a11017b8d2c5f3c933aa7f719071ab03068eaa19e9e870417c8
+# hotdocs-criterion: sha256:80058c8b42d8a12a503ab47cddd73d4b628880d73fa1f1386721c9b3a5a2a9b9
+"""AC-DBX-001: Databricks enforcement resolution for auto constraints.
+
+Given dialect()
+When resolve_enforcement runs on a node with primary key, unique key,
+foreign key and check, all auto
+Then the modes are informational, test, informational, native; and
+inline.check is false
+"""
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
 import dialect_databricks
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,17 +26,14 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
     return next(
-        p for p in Path(dialect_databricks.__file__).resolve().parents if p.name == "gen"
+        p for p in Path(dialect_databricks.__file__).resolve().parents
+        if p.name == "gen"
     )
 
 
-def _dep(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -33,18 +41,16 @@ def _dep(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
-    return load_module(str(path), module_name)
+    return load_module(path, module_name)
 
 
 def _build_node(mt):
-    columns = [
-        mt.Column(name="order_id", type="bigint", nullable=False),
-        mt.Column(name="order_code", type="string", nullable=False),
-        mt.Column(name="customer_id", type="bigint", nullable=False),
-        mt.Column(name="amount", type="decimal(10,2)", nullable=True),
-    ]
+    customer = mt.Column(name="customer_id", type="bigint", nullable=False)
+    order_id = mt.Column(name="order_id", type="bigint", nullable=False)
+    code = mt.Column(name="order_code", type="string", nullable=False)
+    amount = mt.Column(name="amount", type="decimal(10,2)", nullable=True)
     return mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
@@ -52,9 +58,7 @@ def _build_node(mt):
         name="orders",
         database=None,
         schema="core",
-        source_name=None,
-        description="",
-        columns=columns,
+        columns=[order_id, code, customer, amount],
         primary_key=mt.KeyConstraint(
             name="pk_orders", columns=["order_id"], enforcement="auto"
         ),
@@ -69,35 +73,43 @@ def _build_node(mt):
                 columns=["customer_id"],
                 ref_unique_id="entity.shop.customer",
                 referenced_columns=["customer_id"],
-                on_delete="no_action",
-                on_update="no_action",
-                cardinality="many_to_one",
-                optional=False,
                 enforcement="auto",
             )
         ],
         checks=[
-            mt.Check(name="ck_orders_1", expression="amount >= 0", enforcement="auto")
+            mt.Check(
+                name="ck_orders_amount",
+                expression="amount >= 0",
+                enforcement="auto",
+            )
         ],
         original_file_path="models/orders.yml",
     )
 
 
-def test_ac_dbx_001_resolve_enforcement_auto_modes():
+def test_ac_dbx_001_auto_modes_and_inline_check():
     d = dialect_databricks.dialect()
-    dialect_core = _dep("dialect-core")
-    manifest_types = _dep("manifest-types")
+    assert field(d, "name") == "databricks"
 
-    node = _build_node(manifest_types)
+    dialect_core = _load_dep("dialect-core")
+    mt = _load_dep("manifest-types")
+
+    node = _build_node(mt)
     caps = field(d, "capabilities")
-    resolved = dialect_core.resolve_enforcement(node, caps)
 
+    resolved = dialect_core.resolve_enforcement(node, caps)
     modes = field(resolved, "modes")
+
     assert modes["pk_orders"] == "informational"
     assert modes["uq_orders_code"] == "test"
     assert modes["fk_orders_customer"] == "informational"
-    assert modes["ck_orders_1"] == "native"
+    assert modes["ck_orders_amount"] == "native"
+
+    kinds = field(resolved, "kinds")
+    assert kinds["pk_orders"] == "primary_key"
+    assert kinds["uq_orders_code"] == "unique"
+    assert kinds["fk_orders_customer"] == "foreign_key"
+    assert kinds["ck_orders_amount"] == "check"
 
     inline = field(caps, "inline")
-    check_inline = inline["check"] if isinstance(inline, dict) else getattr(inline, "check")
-    assert check_inline is False
+    assert field(inline, "check") is False

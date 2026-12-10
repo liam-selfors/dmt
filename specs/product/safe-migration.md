@@ -47,7 +47,9 @@ this file, the glossary and the interfaces of the realizing components:
   the comma) and optionally `primary_key: true`, `nullable: false`,
   `unique: true`, `default`, `description`, `accepted_values: [...]` and
   `references: "ref('<entity>')"`, which declares a single-column
-  foreign key to that entity's primary key. No other keys are valid.
+  foreign key to that entity's primary key. An entity may also have
+  `indexes` (a list of `{name: <index name>, columns: [<column>, ...]}`
+  mappings). No other keys are valid.
 - A command written `dmt <verb> <args>` is run by calling the `main` of
   the realizing component that owns the verb with
   `["<verb>", <args>..., "--project-dir", <dir>, "--profiles-dir", <dir>]`;
@@ -127,4 +129,20 @@ When a nullable column "note" (string) is added to time_entry and
   "dmt apply" runs
 Then it exits 1 within 30 seconds and its output contains "lock timeout";
   after the second session rolls back, "dmt apply" exits 0
+```
+
+### CS-SAFE-006
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  entity "orders" (columns id bigint primary key, amount integer,
+  customer_id bigint) and the index ix_amt on [amount]
+When "dmt apply" runs, then ix_amt is changed to [amount, customer_id]
+  and "dmt apply" runs again, then "dmt plan --detailed-exitcode"
+Then both applies exit 0, the plan exits 0, and the target's catalog
+  shows ix_amt on orders over the columns amount and customer_id, in
+  that order (issue #14: the old ix_amt is dropped before the new one is
+  created)
 ```

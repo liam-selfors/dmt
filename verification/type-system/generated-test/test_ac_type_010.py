@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:47a1a42bfab8dead302728c1b469cc3066c0fd7356654300e36a97040a556087
+# hotdocs-criterion: sha256:75db32cee54867417765239d0dbbeb7d59c9d841e3dc6e64407f3ed01b8ac41e
 import dataclasses
 
 import pytest
@@ -14,17 +14,13 @@ def test_ac_type_010_equal_hashable_immutable():
     a = type_system.parse_type("VARCHAR( 20 )")
     b = type_system.parse_type("string(20)")
 
-    # Same canonical form
-    assert field(a, "name") == "string"
-    assert field(a, "length") == 20
-    assert field(b, "name") == "string"
-    assert field(b, "length") == 20
-
-    # Equal and hash equally
+    # They compare equal and hash equally.
     assert a == b
     assert hash(a) == hash(b)
+    assert field(a, "name") == "string"
+    assert field(a, "length") == 20
 
-    # Usable as dict keys: one key
+    # Used as keys of one dict, the dict has one key.
     d = {}
     d[a] = "first"
     d[b] = "second"
@@ -32,20 +28,19 @@ def test_ac_type_010_equal_hashable_immutable():
     assert d[a] == "second"
     assert d[b] == "second"
 
-    # Immutable: assigning a field raises
+    # Assigning a field of one raises an exception.
     with pytest.raises(Exception):
         a.length = 30
     with pytest.raises(Exception):
-        b.name = "char"
+        b.name = "integer"
 
-    # Values unchanged after failed assignments
+    # The values are unchanged after the attempted assignments.
     assert field(a, "length") == 20
     assert field(b, "name") == "string"
     assert a == b
 
 
-def test_ac_type_010_frozen_dataclass_error_type():
+def test_ac_type_010_frozen_dataclass_assignment_error():
     a = type_system.parse_type("VARCHAR( 20 )")
-    if dataclasses.is_dataclass(a):
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            a.length = 99
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        a.length = 21

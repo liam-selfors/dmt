@@ -1,81 +1,84 @@
-"""Catalog Introspector: reads the actual state of a target into a catalog."""
+"""Catalog introspector: reads the actual state of a target into a catalog."""
 
 import importlib.util
 import os
 import sys
 
 
-def _get(obj, key, default=None):
+def _get(obj, key):
     if isinstance(obj, dict):
-        return obj.get(key, default)
-    return getattr(obj, key, default)
+        return obj.get(key)
+    return getattr(obj, key, None)
+
+
+def _set(obj, key, value):
+    if isinstance(obj, dict):
+        obj[key] = value
+    else:
+        setattr(obj, key, value)
 
 
 def _tool_root():
-    d = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.abspath(__file__))
     while True:
-        if os.path.basename(d) == "gen":
-            return os.path.dirname(d)
-        parent = os.path.dirname(d)
-        if parent == d:
+        if os.path.basename(here) == "gen":
+            return os.path.dirname(here)
+        parent = os.path.dirname(here)
+        if parent == here:
             return None
-        d = parent
+        here = parent
 
 
-def _load(slug, modname, repo_root):
-    bases = []
+def _module_file(base):
+    flat = os.path.join(base, "manifest_types.py")
+    if os.path.isfile(flat):
+        return flat
+    return os.path.join(base, "manifest_types", "__init__.py")
+
+
+def _manifest_types(repo_root):
+    name = "manifest_types"
+    rel = os.path.join("gen", "manifest-types")
+    base = None
     if repo_root is not None:
-        bases.append(repo_root)
-    tool_root = _tool_root()
-    if tool_root is not None:
-        bases.append(tool_root)
-    dep_dir = None
-    for base in bases:
-        candidate = os.path.join(base, "gen", slug)
+        candidate = os.path.join(repo_root, rel)
         if os.path.isdir(candidate):
-            dep_dir = candidate
-            break
-    if dep_dir is None:
-        raise ImportError("cannot locate dependency gen/%s" % slug)
-    pkg_init = os.path.join(dep_dir, modname, "__init__.py")
-    if os.path.isfile(pkg_init):
-        path = pkg_init
-        search = [os.path.dirname(pkg_init)]
+            base = candidate
+    if base is None:
+        base = os.path.join(_tool_root() or "", rel)
+    path = _module_file(base)
+    real = os.path.realpath(path)
+    existing = sys.modules.get(name)
+    existing_file = getattr(existing, "__file__", None)
+    if existing_file and os.path.realpath(existing_file) == real:
+        return existing
+    if path.endswith("__init__.py"):
+        spec = importlib.util.spec_from_file_location(
+            name, path, submodule_search_locations=[os.path.dirname(path)])
     else:
-        path = os.path.join(dep_dir, modname + ".py")
-        search = None
-    existing = sys.modules.get(modname)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
-            return existing
-    spec = importlib.util.spec_from_file_location(
-        modname, path, submodule_search_locations=search
-    )
+        spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
-    sys.modules[modname] = module
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
-def _manifest_types(repo_root):
-    return _load("manifest-types", "manifest_types", repo_root)
-
-
 def schemas_for(manifest, *, extra=None):
+    nodes = _get(manifest, "nodes")
     names = []
-    nodes = _get(manifest, "nodes") or {}
-    for uid in sorted(nodes):
-        node = nodes[uid]
+    for unique_id in sorted(nodes):
+        node = nodes[unique_id]
         if _get(node, "resource_type") == "entity":
             names.append(_get(node, "schema"))
     names.extend(extra or [])
-    seen = {}
+    seen = set()
+    result = []
     for name in names:
         key = name.lower()
         if key not in seen:
-            seen[key] = name
-    return sorted(seen.values(), key=lambda n: (n.lower(), n))
+            seen.add(key)
+            result.append(name)
+    return sorted(result, key=lambda n: (n.lower(), n))
 
 
 def introspect(connection, dialect, schemas, *, database=None, repo_root=None):
@@ -85,11 +88,7 @@ def introspect(connection, dialect, schemas, *, database=None, repo_root=None):
     for name, sql in queries.items():
         rows[name] = connection.query(sql)
     catalog = dialect.build_catalog(rows)
-    metadata = mt.new_metadata()
-    if isinstance(catalog, dict):
-        catalog["metadata"] = metadata
-    else:
-        catalog.metadata = metadata
+    _set(catalog, "metadata", mt.new_metadata())
     return catalog
 
 

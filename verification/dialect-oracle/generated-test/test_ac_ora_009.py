@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:82fe5748965a0f9414a822626e0bc9d555ec76c8fdb6010f0efe3f78d001e9d0
+# hotdocs-criterion: sha256:2202008de7bf47b1231465f4418194509265e94b2acd58a8f914497608779db9
 import importlib.util
 import sys
 from pathlib import Path
@@ -26,8 +26,8 @@ def _manifest_types():
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and Path(f).resolve() == path.resolve():
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), "manifest_types")
 
@@ -60,26 +60,40 @@ def _orders_node():
     )
 
 
-def test_ac_ora_009_renderers():
+def test_limit_query():
     d = dialect_oracle.dialect()
-    o = _orders_node()
-
     assert (
         d.limit_query("SELECT 1", 5)
         == "SELECT * FROM (SELECT 1) dmt_s FETCH FIRST 5 ROWS ONLY"
     )
 
+
+def test_render_default():
+    d = dialect_oracle.dialect()
     assert d.render_default("true") == "1"
     assert d.render_default("false") == "0"
     assert d.render_default("CURRENT_DATE") == "CURRENT_DATE"
 
-    assert list(d.grant(o, {"privilege": "all", "to": ["analyst"]})) == [
-        "GRANT ALL PRIVILEGES ON core.orders TO analyst"
-    ]
-    assert list(d.grant(o, {"privilege": "select", "to": ["analyst", "bi"]})) == [
+
+def test_grant_all():
+    d = dialect_oracle.dialect()
+    o = _orders_node()
+    result = d.grant(o, {"privilege": "all", "to": ["analyst"]})
+    assert list(result) == ["GRANT ALL PRIVILEGES ON core.orders TO analyst"]
+
+
+def test_grant_select_multiple_roles():
+    d = dialect_oracle.dialect()
+    o = _orders_node()
+    result = d.grant(o, {"privilege": "select", "to": ["analyst", "bi"]})
+    assert list(result) == [
         "GRANT SELECT ON core.orders TO analyst",
         "GRANT SELECT ON core.orders TO bi",
     ]
-    assert list(d.revoke(o, {"privilege": "select", "to": ["bi"]})) == [
-        "REVOKE SELECT ON core.orders FROM bi"
-    ]
+
+
+def test_revoke_select():
+    d = dialect_oracle.dialect()
+    o = _orders_node()
+    result = d.revoke(o, {"privilege": "select", "to": ["bi"]})
+    assert list(result) == ["REVOKE SELECT ON core.orders FROM bi"]

@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:c56275d54b0e73844a883524c40a668718247c566c38919f666ba03eb0cd7209
+# hotdocs-criterion: sha256:306eee907fee33bbd1b30506563c57dd8a76366cfa9f0acc07083cb4cedfb423
+import dataclasses
 import importlib.util
 import sys
 from pathlib import Path
@@ -20,26 +21,47 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _project_config_module():
-    gen = next(
-        p for p in Path(connectors.__file__).resolve().parents if p.name == "gen"
-    )
+@dataclasses.dataclass
+class _LocalTargetConfig:
+    profile_name: str
+    target_name: str
+    type: str
+    schema: str
+    database: object
+    threads: int
+    credentials: dict
+
+
+def _target_config_class():
+    try:
+        gen = next(
+            p for p in Path(connectors.__file__).resolve().parents if p.name == "gen"
+        )
+    except StopIteration:
+        return _LocalTargetConfig
     base = gen / "project-config"
     flat = base / "project_config.py"
-    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
+    pkg = base / "project_config" / "__init__.py"
+    path = flat if flat.is_file() else pkg
+    if not path.is_file():
+        return _LocalTargetConfig
     existing = sys.modules.get("project_config")
     if existing is not None and getattr(existing, "__file__", None):
         try:
             if Path(existing.__file__).resolve() == path.resolve():
-                return existing
+                return getattr(existing, "TargetConfig", _LocalTargetConfig)
         except OSError:
             pass
-    return load_module(str(path), "project_config")
+    try:
+        module = load_module(str(path), "project_config")
+    except Exception:
+        return _LocalTargetConfig
+    return getattr(module, "TargetConfig", _LocalTargetConfig)
 
 
 def _duckdb_target():
-    pc = _project_config_module()
-    return pc.TargetConfig(
+    cls = _target_config_class()
+    return cls(
         profile_name="p",
         target_name="dev",
         type="duckdb",
@@ -50,23 +72,19 @@ def _duckdb_target():
     )
 
 
-def test_ac_conn_004_query_returns_lowercased_dicts_and_execute_raises_query_error():
+def test_ac_conn_004_query_lowercases_keys_and_execute_raises_query_error(tmp_path):
     pytest.importorskip("duckdb")
     target = _duckdb_target()
-
-    conn = connectors.connect(target)
+    conn = connectors.connect(target, repo_root=str(tmp_path))
     try:
         rows = conn.query("SELECT 1 AS A, 'x' AS b")
         assert isinstance(rows, list)
-        assert len(rows) == 1
-        assert dict(rows[0]) == {"a": 1, "b": "x"}
-        assert rows == [{"a": 1, "b": "x"}]
+        assert [dict(r) for r in rows] == [{"a": 1, "b": "x"}]
 
         with pytest.raises(connectors.QueryError) as excinfo:
             conn.execute("SELEC 1")
-        err = excinfo.value
-        assert field(err, "sql") == "SELEC 1"
-        message = field(err, "message")
+        assert field(excinfo.value, "sql") == "SELEC 1"
+        message = field(excinfo.value, "message")
         assert isinstance(message, str)
         assert message != ""
     finally:

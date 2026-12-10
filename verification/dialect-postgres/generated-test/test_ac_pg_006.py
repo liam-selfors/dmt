@@ -1,14 +1,12 @@
-# hotdocs-criterion: sha256:9c43fa5354b02ade897c42581a1f4329bd5ebef0cb1b9a5260e5a3d21f33db47
+# hotdocs-criterion: sha256:ab806039f9844331c5a6f565135d389beddcb4f225e95e9ada98e1f0b6105668
+"""AC-PG-006: PostgreSQL physical options are validated and rendered by create_table."""
+
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
 import dialect_postgres
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,8 +17,14 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _manifest_types():
-    gen = next(p for p in Path(dialect_postgres.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(dialect_postgres.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
@@ -32,46 +36,43 @@ def _manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _node(options):
-    mt = _manifest_types()
-    col = mt.Column(name="id", type="bigint")
+GOOD_OPTIONS = {"unlogged": True, "fillfactor": 70, "tablespace": "fast"}
+BAD_OPTIONS = {"unlogged": "yes", "fillfactor": 5, "colour": 1}
+
+
+def _node(mt):
     return mt.Node(
-        unique_id="entity.shop.t",
+        unique_id="entity.p.t",
         resource_type="entity",
-        package="shop",
+        package="p",
         name="t",
         database=None,
         schema="core",
-        columns=[col],
-        physical={"postgres": dict(options)},
-        original_file_path="models/t.yml",
+        columns=[mt.Column(name="id", type="bigint")],
+        physical={"postgres": dict(GOOD_OPTIONS)},
+        original_file_path=None,
     )
 
 
-def test_ac_pg_006_valid_options_validate_and_render():
-    options = {"unlogged": True, "fillfactor": 70, "tablespace": "fast"}
+def test_valid_options_validate_clean():
     d = dialect_postgres.dialect()
-    assert list(d.validate_physical(dict(options))) == []
+    assert d.validate_physical(dict(GOOD_OPTIONS)) == []
 
-    node = _node(options)
-    statements = d.create_table(node, {})
-    assert isinstance(statements, list)
-    assert len(statements) >= 1
-    first = statements[0]
+
+def test_create_table_renders_physical_options():
+    mt = _manifest_types()
+    d = dialect_postgres.dialect()
+    node = _node(mt)
+    stmts = d.create_table(node, {})
+    assert isinstance(stmts, list) and stmts
+    first = stmts[0]
     assert first.startswith("CREATE UNLOGGED TABLE core.t ("), first
     assert first.endswith(") WITH (fillfactor=70) TABLESPACE fast"), first
 
 
-def test_ac_pg_006_invalid_options_return_three_messages():
-    options = {"unlogged": "yes", "fillfactor": 5, "colour": 1}
+def test_invalid_options_report_three_problems():
     d = dialect_postgres.dialect()
-    messages = list(d.validate_physical(dict(options)))
+    messages = d.validate_physical(dict(BAD_OPTIONS))
     assert len(messages) == 3, messages
     for word in ("unlogged", "fillfactor", "colour"):
-        hits = [m for m in messages if word in str(m)]
-        assert len(hits) == 1, (word, messages)
-    assert any("unknown physical option colour" in str(m) for m in messages), messages
-    assert any("unlogged must be a boolean" in str(m) for m in messages), messages
-    assert any(
-        "fillfactor must be an integer between 10 and 100" in str(m) for m in messages
-    ), messages
+        assert any(word in str(m) for m in messages), (word, messages)

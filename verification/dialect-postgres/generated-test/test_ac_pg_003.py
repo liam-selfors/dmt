@@ -1,11 +1,6 @@
-# hotdocs-criterion: sha256:3da481318f74848a5f10757c7cc3d9ed490541bba70f41c0d80124279bee10f6
-"""AC-PG-003: normalize_physical / logical_type round-trip against a live PostgreSQL.
-
-Given a live server at VAR-DMT-TEST-POSTGRES-DSN and a table created with one
-column per supported type, when each column's format_type text is read from
-pg_catalog, then normalize_physical(format_type) == normalize_physical(render_type(t))
-and logical_type(format_type) == t.
-"""
+# hotdocs-criterion: sha256:8fc8e6ee77ce530829aab474af1726343645f1f3c94acf9857f86ac1005e6a63
+"""AC-PG-003: format_type text read back from pg_catalog normalizes to the
+same physical spelling as render_type(t), and maps back to logical type t."""
 
 import os
 import uuid
@@ -38,11 +33,7 @@ TYPES = [
 
 
 def _dsn():
-    for name in (
-        "DMT_TEST_POSTGRES_DSN",
-        "VAR_DMT_TEST_POSTGRES_DSN",
-        "VAR-DMT-TEST-POSTGRES-DSN",
-    ):
+    for name in ("DMT_TEST_POSTGRES_DSN", "VAR_DMT_TEST_POSTGRES_DSN", "VAR-DMT-TEST-POSTGRES-DSN"):
         value = os.environ.get(name)
         if value:
             return value
@@ -52,84 +43,95 @@ def _dsn():
 def _connect(dsn):
     try:
         import psycopg  # type: ignore
-
-        conn = psycopg.connect(dsn, autocommit=True)
-        return conn
     except ImportError:
-        pass
+        psycopg = None
+    if psycopg is not None:
+        return psycopg.connect(dsn, autocommit=True)
     try:
         import psycopg2  # type: ignore
-
-        conn = psycopg2.connect(dsn)
-        conn.autocommit = True
-        return conn
     except ImportError:
         pytest.skip("no PostgreSQL driver (psycopg or psycopg2) installed")
+    conn = psycopg2.connect(dsn)
+    conn.autocommit = True
+    return conn
 
 
-@pytest.fixture(scope="module")
-def observed():
+def _q(name):
+    return '"' + name.replace('"', '""') + '"'
+
+
+@pytest.fixture
+def pg_conn():
     dsn = _dsn()
     if not dsn:
-        pytest.skip("VAR-DMT-TEST-POSTGRES-DSN (DMT_TEST_POSTGRES_DSN) is not set")
-
-    d = dialect_postgres.dialect()
-    rendered = {t: d.render_type(t) for t in TYPES}
-
-    schema = "dmt_ac_pg_003_" + uuid.uuid4().hex[:10]
-    table = "type_probe"
-    column_names = {t: "c" + str(i) for i, t in enumerate(TYPES)}
-
+        pytest.skip("VAR-DMT-TEST-POSTGRES-DSN (DMT_TEST_POSTGRES_DSN) not set")
     conn = _connect(dsn)
-    cur = conn.cursor()
     try:
-        cur.execute("CREATE SCHEMA " + schema)
-        items = [column_names[t] + " " + rendered[t] for t in TYPES]
-        cur.execute(
-            "CREATE TABLE " + schema + "." + table + " (\n  "
-            + ",\n  ".join(items) + "\n)"
-        )
-        cur.execute(
-            "SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod) "
-            "FROM pg_catalog.pg_attribute a "
-            "JOIN pg_catalog.pg_class c ON c.oid = a.attrelid "
-            "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-            "WHERE n.nspname = %s AND c.relname = %s "
-            "AND a.attnum > 0 AND NOT a.attisdropped "
-            "ORDER BY a.attnum",
-            (schema, table),
-        )
-        rows = cur.fetchall()
-        by_name = {r[0]: r[1] for r in rows}
-        formatted = {t: by_name.get(column_names[t]) for t in TYPES}
-        yield {"dialect": d, "rendered": rendered, "formatted": formatted}
+        yield conn
     finally:
+        conn.close()
+
+
+def test_ac_pg_003_format_type_round_trip(pg_conn):
+    d = dialect_postgres.dialect()
+
+    schema = "dmt_ac_pg_003_" + uuid.uuid4().hex[:12]
+    table = "types_probe"
+    rel = _q(schema) + "." + _q(table)
+
+    columns = []
+    for i, t in enumerate(TYPES):
+        columns.append(("c" + str(i), t, d.render_type(t)))
+
+    ddl = (
+        "CREATE TABLE " + rel + " (\n  "
+        + ",\n  ".join(_q(name) + " " + physical for name, _, physical in columns)
+        + "\n)"
+    )
+
+    cur = pg_conn.cursor()
+    try:
+        cur.execute("CREATE SCHEMA " + _q(schema))
         try:
-            cur.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
+            cur.execute(ddl)
+            cur.execute(
+                "SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod) "
+                "FROM pg_catalog.pg_attribute a "
+                "JOIN pg_catalog.pg_class c ON c.oid = a.attrelid "
+                "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = %s AND c.relname = %s "
+                "AND a.attnum > 0 AND NOT a.attisdropped "
+                "ORDER BY a.attnum",
+                (schema, table),
+            )
+            rows = cur.fetchall()
         finally:
-            try:
-                cur.close()
-            finally:
-                conn.close()
+            cur.execute("DROP SCHEMA " + _q(schema) + " CASCADE")
+    finally:
+        cur.close()
 
+    reported = {row[0]: row[1] for row in rows}
+    assert sorted(reported) == sorted(name for name, _, _ in columns)
 
-@pytest.mark.parametrize("t", TYPES)
-def test_normalize_physical_matches_format_type(observed, t):
-    d = observed["dialect"]
-    fmt = observed["formatted"][t]
-    assert fmt is not None, "column for " + repr(t) + " not found in pg_catalog"
-    assert d.normalize_physical(fmt) == d.normalize_physical(observed["rendered"][t]), (
-        "type " + repr(t) + ": format_type " + repr(fmt)
-        + " vs render_type " + repr(observed["rendered"][t])
-    )
+    failures = []
+    for name, t, physical in columns:
+        fmt = reported[name]
+        got_phys = d.normalize_physical(fmt)
+        want_phys = d.normalize_physical(physical)
+        if got_phys != want_phys:
+            failures.append(
+                t + ": normalize_physical(" + repr(fmt) + ") = " + repr(got_phys)
+                + " != normalize_physical(" + repr(physical) + ") = " + repr(want_phys)
+            )
+        try:
+            got_logical = d.logical_type(fmt)
+        except Exception as exc:  # report, don't abort the sweep
+            failures.append(t + ": logical_type(" + repr(fmt) + ") raised " + repr(exc))
+            continue
+        if got_logical != t:
+            failures.append(
+                t + ": logical_type(" + repr(fmt) + ") = " + repr(got_logical)
+                + " != " + repr(t)
+            )
 
-
-@pytest.mark.parametrize("t", TYPES)
-def test_logical_type_of_format_type_is_original(observed, t):
-    d = observed["dialect"]
-    fmt = observed["formatted"][t]
-    assert fmt is not None, "column for " + repr(t) + " not found in pg_catalog"
-    assert d.logical_type(fmt) == t, (
-        "type " + repr(t) + ": format_type " + repr(fmt)
-        + " gave logical " + repr(d.logical_type(fmt))
-    )
+    assert not failures, "\n".join(failures)

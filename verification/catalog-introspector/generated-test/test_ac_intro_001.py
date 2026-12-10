@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:93340620da5248ac924691a3b965a2bb9166b0b3ece416954fe2767f7700d6d6
+# hotdocs-criterion: sha256:1279df2295114c816f55fe1b8417946cef2a4e2a288e4e9c635bfb52d4e490e1
 import importlib.util
 import os
 import sys
@@ -13,10 +13,6 @@ def load_module(path, module_name):
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _manifest_types():
@@ -35,73 +31,76 @@ def _manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _node(unique_id, resource_type, package, name, schema, source_name=None):
-    return {
-        "unique_id": unique_id,
-        "resource_type": resource_type,
-        "package": package,
-        "name": name,
-        "database": None,
-        "schema": schema,
-        "source_name": source_name,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": [],
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/" + name + ".yml",
-    }
+def _node(mt, unique_id, resource_type, name, schema, source_name=None):
+    return mt.Node(
+        unique_id=unique_id,
+        resource_type=resource_type,
+        package="p",
+        name=name,
+        database=None,
+        schema=schema,
+        source_name=source_name,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=[],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path="models/" + name + ".yml",
+    )
 
 
-def _manifest(nodes):
-    mt = _manifest_types()
-    d = {
-        "metadata": {
+def _manifest(mt, nodes):
+    return mt.Manifest(
+        metadata={
             "dmt_schema_version": 1,
             "dmt_version": "0.1.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
+            "invocation_id": "test-invocation",
         },
-        "project_name": "p",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in nodes},
-    }
-    return mt.manifest_from_dict(d)
+        project_name="p",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={n.unique_id: n for n in nodes},
+    )
 
 
-def _sample_manifest():
-    return _manifest([
-        _node("entity.p.a", "entity", "p", "a", "Core"),
-        _node("entity.p.b", "entity", "p", "b", "core"),
-        _node("entity.p.c", "entity", "p", "c", "sales"),
-        _node("source.p.erp.x", "source", "p", "x", "erp", source_name="erp"),
-    ])
+def _populated_manifest(mt):
+    # Insert in non-sorted order so the implementation must sort by unique id.
+    nodes = [
+        _node(mt, "source.p.erp.x", "source", "x", "erp", source_name="erp"),
+        _node(mt, "entity.p.c", "entity", "c", "sales"),
+        _node(mt, "entity.p.b", "entity", "b", "core"),
+        _node(mt, "entity.p.a", "entity", "a", "Core"),
+    ]
+    return _manifest(mt, nodes)
 
 
-def test_schemas_for_with_extra_dedupes_case_insensitively_and_sorts():
-    manifest = _sample_manifest()
+def test_schemas_for_with_extra_dedups_case_insensitively_and_sorts():
+    mt = _manifest_types()
+    manifest = _populated_manifest(mt)
     result = catalog_introspector.schemas_for(manifest, extra=["audit", "SALES"])
     assert list(result) == ["audit", "Core", "sales"]
 
 
 def test_schemas_for_with_extra_none_excludes_sources():
-    manifest = _sample_manifest()
+    mt = _manifest_types()
+    manifest = _populated_manifest(mt)
     result = catalog_introspector.schemas_for(manifest, extra=None)
     assert list(result) == ["Core", "sales"]
 
 
-def test_schemas_for_empty_manifest_sorts_extra():
-    manifest = _manifest([])
+def test_schemas_for_empty_manifest_sorts_extra_case_insensitively():
+    mt = _manifest_types()
+    manifest = _manifest(mt, [])
     result = catalog_introspector.schemas_for(manifest, extra=["z", "A"])
     assert list(result) == ["A", "z"]

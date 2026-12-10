@@ -1,9 +1,14 @@
-# hotdocs-criterion: sha256:9c43ac2cd2deddf644286bcbe4665f1e1bc5c708b0ecc3ceea3c988ab0c05819
+# hotdocs-criterion: sha256:7f28698d9fad504df5622f2e96d237d5687f40f0efc0ad3182ec10b42655dbbc
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import dialect_bigquery
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,10 +19,6 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _manifest_types():
     gen = next(p for p in Path(dialect_bigquery.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
@@ -25,78 +26,94 @@ def _manifest_types():
     if not path.is_file():
         path = base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and Path(f).resolve() == path.resolve():
+    if existing is not None and getattr(existing, "__file__", None):
+        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _node(mt, bigquery_options):
-    return mt.Node(
-        unique_id="entity.shop.events",
-        resource_type="entity",
-        package="shop",
-        name="events",
-        database=None,
-        schema="core",
-        source_name=None,
-        description="",
-        columns=[
-            mt.Column(name="k", type="integer", nullable=True),
-            mt.Column(name="d", type="date", nullable=True),
-        ],
-        primary_key=None,
-        physical={"bigquery": bigquery_options},
-        original_file_path="models/events.yml",
-    )
+def _column(name, type_text):
+    return {
+        "name": name, "type": type_text, "nullable": True, "default": None,
+        "identity": False, "description": "", "classification": None,
+        "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None,
+    }
 
 
-def _render(d, node):
-    stmts = d.create_table(node, {})
-    assert isinstance(stmts, list) and stmts
-    create = next(s for s in stmts if s.startswith("CREATE TABLE"))
-    return create, "\n".join(stmts)
-
-
-def test_ac_bq_005_physical_options_render_and_validate():
+def _node(options):
     mt = _manifest_types()
+    uid = "entity.shop.events"
+    manifest = mt.manifest_from_dict({
+        "metadata": {"dmt_schema_version": 1, "dmt_version": "0.1.0",
+                     "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "x"},
+        "project_name": "shop", "target_name": "dev", "adapter_type": "bigquery",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {uid: {
+            "unique_id": uid, "resource_type": "entity", "package": "shop",
+            "name": "events", "database": None, "schema": "core",
+            "source_name": None, "description": "", "subject_area": None,
+            "tags": [], "owner": None, "meta": {},
+            "columns": [_column("k", "integer"), _column("d", "date")],
+            "primary_key": None, "unique_keys": [], "foreign_keys": [],
+            "checks": [], "indexes": [], "physical": {"bigquery": options},
+            "grants": [], "renamed_from": None,
+            "original_file_path": "models/events.yml",
+        }},
+    })
+    return field(manifest, "nodes")[uid]
+
+
+def _create_table_sql(options):
     d = dialect_bigquery.dialect()
+    node = _node(options)
+    d.bind(field(_manifest_holder(node), "manifest")) if False else None
+    statements = d.create_table(node, {})
+    assert isinstance(statements, list) and statements
+    create = [s for s in statements if s.startswith("CREATE TABLE")]
+    assert len(create) == 1, statements
+    return create[0]
 
-    first_opts = {
-        "partition_by": {"field": "k", "range": {"start": 0, "end": 100, "interval": 10}},
-        "labels": {"team": "fin"},
-    }
-    second_opts = {"partition_by": {"field": "d"}}
-    invalid_opts = {
-        "partition_by": {"field": "d", "granularity": "week"},
-        "cluster_by": ["a", "b", "c", "d", "e"],
-        "colour": 1,
-    }
 
-    assert list(d.validate_physical(first_opts)) == []
-    assert list(d.validate_physical(second_opts)) == []
+def _manifest_holder(node):  # pragma: no cover - unused helper
+    return {"manifest": None}
 
-    create1, _ = _render(d, _node(mt, first_opts))
-    assert " PARTITION BY RANGE_BUCKET(k, GENERATE_ARRAY(0, 100, 10))" in create1
-    assert 'labels=[("team", "fin")]' in create1
 
-    create2, _ = _render(d, _node(mt, second_opts))
-    assert " PARTITION BY d" in create2
-    assert "TRUNC" not in create2
+FIRST = {"partition_by": {"field": "k", "range": {"start": 0, "end": 100, "interval": 10}},
+         "labels": {"team": "fin"}}
+SECOND = {"partition_by": {"field": "d"}}
+INVALID = {"partition_by": {"field": "d", "granularity": "week"},
+           "cluster_by": ["a", "b", "c", "d", "e"], "colour": 1}
 
-    messages = list(d.validate_physical(invalid_opts))
+
+def test_range_partition_and_labels_render():
+    sql = _create_table_sql(FIRST)
+    assert " PARTITION BY RANGE_BUCKET(k, GENERATE_ARRAY(0, 100, 10))" in sql
+    assert 'labels=[("team", "fin")]' in sql
+
+
+def test_date_partition_default_day_renders_bare_field():
+    sql = _create_table_sql(SECOND)
+    assert " PARTITION BY d" in sql
+    assert "DATE_TRUNC" not in sql
+    assert "RANGE_BUCKET" not in sql
+
+
+def test_valid_options_validate_cleanly():
+    d = dialect_bigquery.dialect()
+    assert list(d.validate_physical(FIRST)) == []
+    assert list(d.validate_physical(SECOND)) == []
+
+
+def test_invalid_options_give_three_messages():
+    d = dialect_bigquery.dialect()
+    messages = list(d.validate_physical(INVALID))
     assert len(messages) == 3, messages
-    assert any("granularity" in m for m in messages), messages
-    assert any("cluster_by" in m for m in messages), messages
-    assert any("colour" in m for m in messages), messages
-    assert "unknown physical option colour" in messages
-    for name in ("granularity", "cluster_by", "colour"):
-        assert sum(1 for m in messages if name in m) >= 1
-    # each message names a distinct problem
-    gran = [m for m in messages if "granularity" in m]
-    clus = [m for m in messages if "cluster_by" in m]
-    col = [m for m in messages if "colour" in m]
-    assert set(gran).isdisjoint(col)
-    assert set(clus).isdisjoint(col)
-    assert set(gran).isdisjoint(clus)
+    assert all(isinstance(m, str) for m in messages)
+    assert sum(1 for m in messages if "granularity" in m) == 1, messages
+    assert sum(1 for m in messages if "cluster_by" in m) == 1, messages
+    colour = [m for m in messages if "colour" in m]
+    assert colour == ["unknown physical option colour"], messages
+    cluster = [m for m in messages if "cluster_by" in m][0]
+    assert "must be" in cluster
+    gran = [m for m in messages if "granularity" in m][0]
+    assert "must be" in gran

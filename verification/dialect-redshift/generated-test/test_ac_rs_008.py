@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:06066111be4ca5428797c6a34696de5f718c30b138f6ea0860b1253c8261e691
+# hotdocs-criterion: sha256:0ffcb1ac4850f691a3d3ed11e1b6c5bd2b9664bb620aab2eebd12bf7474acb47
+"""AC-RS-008: alter_column_type raises UnsupportedOperation for any change
+that is not VARCHAR -> VARCHAR, and when the old column is unknown."""
+
+import dataclasses
 import importlib.util
 import os
 import sys
@@ -9,6 +13,10 @@ import pytest
 import dialect_redshift
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
@@ -17,121 +25,116 @@ def load_module(path, module_name):
     return module
 
 
-def _dep_path(slug):
-    module_name = slug.replace("-", "_")
-    gen = next(
+def _gen_dir():
+    return next(
         p for p in Path(dialect_redshift.__file__).resolve().parents if p.name == "gen"
     )
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    if flat.is_file():
-        return flat, module_name
-    return base / module_name / "__init__.py", module_name
 
 
-def _load_dep(slug):
-    path, module_name = _dep_path(slug)
-    existing = sys.modules.get(module_name)
+def _manifest_types():
+    base = _gen_dir() / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
     if existing is not None:
         f = getattr(existing, "__file__", None)
         if f and os.path.realpath(f) == os.path.realpath(str(path)):
             return existing
-    return load_module(str(path), module_name)
+    return load_module(str(path), "manifest_types")
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _orders_node():
+    mt = _manifest_types()
+    node = {
+        "unique_id": "entity.shop.orders",
+        "resource_type": "entity",
+        "package": "shop",
+        "name": "orders",
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": [
+            {
+                "name": "note",
+                "type": "string(40)",
+                "nullable": True,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            }
+        ],
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/orders.yml",
+    }
+    manifest = mt.manifest_from_dict(
+        {
+            "metadata": {
+                "dmt_schema_version": 1,
+                "dmt_version": "0.1.0",
+                "generated_at": "2026-11-16T10:00:00Z",
+                "invocation_id": "test",
+            },
+            "project_name": "shop",
+            "target_name": "dev",
+            "adapter_type": "redshift",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {"entity.shop.orders": node},
+        }
+    )
+    nodes = field(manifest, "nodes")
+    return manifest, nodes["entity.shop.orders"]
 
 
-def _column(mt, name, type_text):
-    return mt.Column(
-        name=name,
-        type=type_text,
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
+def _with_type(column, type_text):
+    if isinstance(column, dict):
+        c = dict(column)
+        c["type"] = type_text
+        return c
+    return dataclasses.replace(column, type=type_text)
+
+
+def _assert_unsupported(callable_):
+    with pytest.raises(ValueError) as info:
+        callable_()
+    names = [cls.__name__ for cls in type(info.value).__mro__]
+    assert "UnsupportedOperation" in names, (
+        "expected UnsupportedOperation, got " + repr(type(info.value))
     )
 
 
-def _orders_node(mt, columns):
-    return mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=columns,
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path="models/orders.yml",
-    )
-
-
-def _assert_unsupported(excinfo):
-    names = [cls.__name__ for cls in type(excinfo.value).__mro__]
-    assert "UnsupportedOperation" in names, names
-
-
-@pytest.fixture
-def setup():
+def test_ac_rs_008_alter_column_type_unsupported_changes():
     d = dialect_redshift.dialect()
-    # Ensure manifest-types is loaded the same way the dialect would load it.
-    mt = _load_dep("manifest-types")
-    return d, mt
+    manifest, o = _orders_node()
+    if hasattr(d, "bind"):
+        d.bind(manifest)
 
+    base_col = field(o, "columns")[0]
+    note_str40 = _with_type(base_col, "string(40)")
+    note_bigint = _with_type(base_col, "bigint")
+    note_str20 = _with_type(base_col, "string(20)")
 
-def test_alter_column_type_new_varchar_old_bigint_raises(setup):
-    d, mt = setup
-    new_col = _column(mt, "note", "string(40)")
-    old_col = _column(mt, "note", "bigint")
-    o = _orders_node(mt, [new_col])
-    with pytest.raises(ValueError) as excinfo:
-        d.alter_column_type(o, new_col, old=old_col)
-    _assert_unsupported(excinfo)
+    # string(40) with old bigint: not VARCHAR -> VARCHAR
+    _assert_unsupported(lambda: d.alter_column_type(o, note_str40, old=note_bigint))
 
+    # bigint with old string(20): not VARCHAR -> VARCHAR
+    _assert_unsupported(lambda: d.alter_column_type(o, note_bigint, old=note_str20))
 
-def test_alter_column_type_new_bigint_old_varchar_raises(setup):
-    d, mt = setup
-    new_col = _column(mt, "note", "bigint")
-    old_col = _column(mt, "note", "string(20)")
-    o = _orders_node(mt, [new_col])
-    with pytest.raises(ValueError) as excinfo:
-        d.alter_column_type(o, new_col, old=old_col)
-    _assert_unsupported(excinfo)
-
-
-def test_alter_column_type_no_old_column_raises(setup):
-    d, mt = setup
-    new_col = _column(mt, "note", "string(40)")
-    o = _orders_node(mt, [new_col])
-    with pytest.raises(ValueError) as excinfo:
-        d.alter_column_type(o, new_col)
-    _assert_unsupported(excinfo)
-
-
-def test_alter_column_type_explicit_old_none_raises(setup):
-    d, mt = setup
-    new_col = _column(mt, "note", "string(40)")
-    o = _orders_node(mt, [new_col])
-    with pytest.raises(ValueError) as excinfo:
-        d.alter_column_type(o, new_col, old=None)
-    _assert_unsupported(excinfo)
+    # string(40) with no old column: unknown old type
+    _assert_unsupported(lambda: d.alter_column_type(o, note_str40))

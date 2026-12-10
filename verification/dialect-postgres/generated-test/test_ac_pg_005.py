@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:2d8d3758eb1c0e12bbace17f2f810ff49e2dbf1bcd0b1ca8add6f872cbafe833
+# hotdocs-criterion: sha256:23e9ec9995f13555efce69b141fe82d198a17440847c0f870960f2f8e4f3c31a
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -20,65 +21,82 @@ def _gen_dir():
     )
 
 
-def _load_dependency(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+def _load_manifest_types():
+    base = _gen_dir() / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
             return existing
-    return load_module(str(path), module_name)
+    return load_module(str(path), "manifest_types")
 
 
-def _make_node_and_column():
-    mt = _load_dependency("manifest-types")
-    column = mt.Column(
-        name="amount",
-        type="decimal(12,2)",
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
+def _build_node_and_column():
+    mt = _load_manifest_types()
+    column = {
+        "name": "amount",
+        "type": "decimal(12,2)",
+        "nullable": True,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+    node = {
+        "unique_id": "entity.shop.t",
+        "resource_type": "entity",
+        "package": "shop",
+        "name": "t",
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": [column],
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/t.yml",
+    }
+    manifest = mt.manifest_from_dict(
+        {
+            "metadata": {
+                "dmt_schema_version": 1,
+                "dmt_version": "0.1.0",
+                "generated_at": "2026-11-16T10:00:00Z",
+                "invocation_id": "test-invocation",
+            },
+            "project_name": "shop",
+            "target_name": "dev",
+            "adapter_type": "postgres",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {"entity.shop.t": node},
+        }
     )
-    node = mt.Node(
-        unique_id="entity.shop.t",
-        resource_type="entity",
-        package="shop",
-        name="t",
-        database=None,
-        schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=[column],
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path="models/t.yml",
-    )
-    return node, column
+    nodes = manifest["nodes"] if isinstance(manifest, dict) else getattr(manifest, "nodes")
+    n = nodes["entity.shop.t"]
+    cols = n["columns"] if isinstance(n, dict) else getattr(n, "columns")
+    return manifest, n, cols[0]
 
 
-def test_alter_column_type_uses_type_and_using_cast():
-    node, column = _make_node_and_column()
+def test_ac_pg_005_alter_column_type_uses_using_cast():
+    manifest, n, c = _build_node_and_column()
     d = dialect_postgres.dialect()
-    result = d.alter_column_type(node, column)
+    d.bind(manifest)
+    result = d.alter_column_type(n, c)
     assert list(result) == [
         "ALTER TABLE core.t ALTER COLUMN amount TYPE DECIMAL(12,2) USING amount::DECIMAL(12,2)"
     ]
