@@ -1,7 +1,7 @@
 # `Manifest`
 
 ```json
-{"metadata": {"dmt_schema_version": 1, "dmt_version": "0.1.0",
+{"metadata": {"dmt_schema_version": 1, "dmt_version": "0.1.0a1",
               "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "…"},
  "project_name": "shop", "target_name": "dev", "adapter_type": "duckdb",
  "defaults": {"enforcement": "auto", "strict_constraints": false},

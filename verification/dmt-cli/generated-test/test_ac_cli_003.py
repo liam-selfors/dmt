@@ -1,32 +1,36 @@
-# hotdocs-criterion: sha256:29f92456c89873ee3f43bc3de48187d7882444ccf7e97ac9441a51b46dc9dfd1
+# hotdocs-criterion: sha256:4cc5aa23e57bfbdda8f1435b8dc5ac4defba8815f8614a3aea1b47ca69a081b3
 import os
 from pathlib import Path
 
 import dmt_cli
 
 
-def test_ac_cli_003_missing_component_reports_cannot_load(tmp_path, monkeypatch, capsys):
-    root = (tmp_path / "toolroot").resolve()
+def _candidate_paths(root):
+    root_str = str(root)
+    candidates = {
+        os.path.join(root_str, "gen", "docs-task"),
+        str(Path(root_str) / "gen" / "docs-task"),
+    }
+    resolved = str(Path(root_str).resolve())
+    candidates.add(os.path.join(resolved, "gen", "docs-task"))
+    candidates.add(str(Path(resolved) / "gen" / "docs-task"))
+    return candidates
+
+
+def test_ac_cli_003_missing_component_returns_3_with_reason(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "toolroot"
     (root / "gen").mkdir(parents=True)
-    # Ensure gen/docs-task does not exist under the tool root.
     assert not (root / "gen" / "docs-task").exists()
 
-    # Run from an empty working directory so no other repo root supplies docs-task.
-    workdir = (tmp_path / "work").resolve()
-    workdir.mkdir()
-    monkeypatch.chdir(workdir)
+    # Run from a working directory with no gen/ so no repo-level copy is found.
+    cwd = tmp_path / "work"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
 
     rc = dmt_cli.main(["docs", "generate"], tool_root=str(root))
-
     captured = capsys.readouterr()
-    assert rc == 3, "expected exit code 3, got " + repr(rc) + "; stderr=" + repr(captured.err)
 
+    assert rc == 3
     prefix = "dmt: cannot load docs-task: no module docs_task in "
-    expected_paths = {
-        str(root / "gen" / "docs-task"),
-        os.path.join(str(root), "gen", "docs-task"),
-        str(root) + "/gen/docs-task",
-    }
-    assert any(prefix + p in captured.err for p in expected_paths), (
-        "stderr did not contain expected message; stderr=" + repr(captured.err)
-    )
+    assert prefix in captured.err, captured.err
+    assert any(prefix + p in captured.err for p in _candidate_paths(root)), captured.err

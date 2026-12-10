@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- Version 0.1.0a1 for the first alpha release (issue #15, A4).
