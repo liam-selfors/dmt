@@ -12,7 +12,7 @@ sealed: false
 
 ## Purpose
 
-Checks a compiled manifest against an organization's modelling standards with a fixed set of configurable rules (keys, documentation, naming, reserved words, classification of personal data, foreign key hygiene, width) and reports each violation with its rule, severity and location.
+Checks a compiled manifest against an organization's modelling standards with a fixed set of configurable rules (keys, documentation, naming, reserved words, classification of personal data, foreign key hygiene, width, constraints with no fixture) and reports each violation with its rule, severity and location.
 
 ## Scope
 
@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- `require-fixture` rule (default `off`) and the `fixtures` argument of `lint`: warns about constraints that no constraint fixture names (R-LINT-005, AC-LINT-006, liam-selfors/dmt#5).

@@ -48,7 +48,7 @@ Components are a flat namespace; the layers below are for reading only.
 | erd | `erd-viewer-interact` | Viewer JS: search, focus, filters, overlays, export. | `erd-graph`, `erd-layout`, `erd-viewer-render` |
 | erd | `docs-site` | Static docs site with embedded graph, catalog pages and viewer. | `erd-graph`, `erd-layout`, `erd-viewer-render`, `erd-viewer-interact`, `manifest-types` |
 | erd | `docs-server` | Local HTTP server for the docs site. | — |
-| tasks | `compile-task` | `parse`, `compile`, `ls`, `lint`, `deps` verbs. | `project-config`, `model-file-loader`, `model-schema`, `model-compiler`, `selector-engine`, `state-compare`, `model-linter`, `package-manager`, `manifest-types`, `dialect-registry`, `dialect-core`, `dmt-logging` |
+| tasks | `compile-task` | `parse`, `compile`, `ls`, `lint`, `deps` verbs. | `project-config`, `model-file-loader`, `model-schema`, `model-compiler`, `selector-engine`, `state-compare`, `model-linter`, `constraint-fixtures`, `package-manager`, `manifest-types`, `dialect-registry`, `dialect-core`, `dmt-logging` |
 | tasks | `deploy-task` | `debug`, `plan`, `apply`, `test` verbs. | `compile-task`, `connectors`, `catalog-introspector`, `migration-planner`, `deploy-executor`, `integrity-tests`, `selector-engine`, `state-compare`, `dialect-core`, `manifest-types` |
 | tasks | `interop-task` | `import`, `dbt` verbs. | `compile-task`, `connectors`, `catalog-introspector`, `reverse-engineer`, `ddl-importer`, `dbt-exporter`, `dbt-importer`, `dialect-registry` |
 | tasks | `docs-task` | `docs`, `erd` verbs. | `compile-task`, `connectors`, `catalog-introspector`, `docs-site`, `docs-server`, `erd-graph`, `erd-exporters`, `dbt-importer`, `selector-engine`, `migration-planner` |
