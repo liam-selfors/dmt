@@ -11,8 +11,8 @@ requested schemas.
 | `tables` | `table_schema`, `table_name`, `comment` |
 | `columns` | `table_schema`, `table_name`, `column_name`, `ordinal_position`, `data_type` (full physical text, e.g. `VARCHAR(20)`), `is_nullable` (`YES`/`NO` or bool), `column_default`, `comment`, `is_identity` (`YES`/`NO` or bool) |
 | `key_constraints` | `table_schema`, `table_name`, `constraint_name`, `constraint_type` (`PRIMARY KEY` or `UNIQUE`), `column_name`, `ordinal_position` |
-| `foreign_keys` | `table_schema`, `table_name`, `constraint_name`, `column_name`, `ordinal_position`, `ref_schema`, `ref_table`, `ref_column`, `on_delete`, `on_update` |
-| `checks` | `table_schema`, `table_name`, `constraint_name`, `check_clause` |
+| `foreign_keys` | `table_schema`, `table_name`, `constraint_name`, `column_name`, `ordinal_position`, `ref_schema`, `ref_table`, `ref_column`, `on_delete`, `on_update`, and optionally `is_validated` |
+| `checks` | `table_schema`, `table_name`, `constraint_name`, `check_clause`, and optionally `is_validated` |
 | `indexes` | `table_schema`, `table_name`, `index_name`, `is_unique`, `column_name`, `ordinal_position` |
 
 `build_catalog` returns a `Manifest` with `project_name` `null` and one
@@ -25,4 +25,9 @@ in `ordinal_position` order with `type` = `logical_type(data_type)`
 `table.<ref relation key>`, actions lower-cased with spaces as `_`,
 `no_action` for null), checks and indexes grouped by name and ordered
 by `ordinal_position`. A query name missing from `rows` contributes
-nothing.
+nothing. `is_validated` (bool, or `YES`/`NO`) is false for a constraint
+that exists but has not been checked against the table's existing rows;
+a missing or null value means validated. A table node with at least
+one such check or foreign key gets `meta.unvalidated_constraints`: their
+names, foreign keys first, each kind sorted by name; other table nodes
+have no such key.

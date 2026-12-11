@@ -52,3 +52,4 @@ None.
 
 - Initial draft.
 - `add_constraint_warning` hook, `None` in the base (issue #11).
+- `not_valid` capability, `add_constraint(..., not_valid=True)`, `validate_constraint`, and `is_validated` in the catalog rows recorded as `meta.unvalidated_constraints` (R-DCORE-010, AC-DCORE-016, liam-selfors/dmt#7).

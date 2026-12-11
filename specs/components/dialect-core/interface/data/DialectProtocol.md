@@ -50,7 +50,8 @@ Renderers (`n` a node, `c` a column, `k` a constraint, `m` a mode):
 | `alter_column_type(n, c, *, old=None)` (`old` the previous column, when known) | `ALTER TABLE <rel> ALTER COLUMN <c> SET DATA TYPE <type>` |
 | `alter_column_nullable(n, c)` | `... ALTER COLUMN <c> SET NOT NULL` or `DROP NOT NULL` |
 | `alter_column_default(n, c)` | `... ALTER COLUMN <c> SET DEFAULT <d>` or `DROP DEFAULT` |
-| `add_constraint(n, kind, k, m)` | `ALTER TABLE <rel> ADD CONSTRAINT <name> <body><suffix>` |
+| `add_constraint(n, kind, k, m, *, not_valid=False)` | `ALTER TABLE <rel> ADD CONSTRAINT <name> <body><suffix>`, followed by ` NOT VALID` when `not_valid` is true |
+| `validate_constraint(n, kind, name)` | `ALTER TABLE <rel> VALIDATE CONSTRAINT <name>` |
 | `drop_constraint(n, kind, name)` | `ALTER TABLE <rel> DROP CONSTRAINT <name>` |
 | `add_constraint_warning(n, kind, k, m)` | `None`. A dialect returns a message when `add_constraint` on an existing table leaves something unenforced that a reader of the plan must know about (e.g. rows already in the table are not checked); `migration-planner` adds it to the plan's warnings |
 | `create_index(n, i)` / `drop_index(n, name)` | `CREATE [UNIQUE ]INDEX <name> ON <rel> (<cols>)` / `DROP INDEX <schema>.<name>` |

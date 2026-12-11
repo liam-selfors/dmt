@@ -27,7 +27,10 @@ the files a real dmt user would write; the model-file format is
 `comp-model-schema`'s, summarized here because a scenario test sees only
 this file, the glossary and the interfaces of the realizing components:
 
-- `dmt_project.yml`: `name: shop`, `config-version: 1`.
+- `dmt_project.yml`: `name: shop`, `config-version: 1`, and optionally
+  `defaults: {constraint_validation: deferred}`, which on postgres adds a
+  check or foreign key to an existing table without checking its existing
+  rows and checks them after the rest of the apply has committed.
 - `profiles.yml`: profile `shop` with `target: dev` and the output
   `dev: {type: duckdb, path: <absolute project dir>/dev.duckdb, schema: main}`.
   An offline plan for another adapter needs only an output
@@ -145,4 +148,26 @@ Then both applies exit 0, the plan exits 0, and the target's catalog
   shows ix_amt on orders over the columns amount and customer_id, in
   that order (issue #14: the old ix_amt is dropped before the new one is
   created)
+```
+
+### CS-SAFE-007
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given a postgres target and a project whose dmt_project.yml sets
+  defaults constraint_validation: deferred, with entities "customer"
+  (id bigint primary key) and "orders" (id bigint primary key,
+  customer_id bigint), applied; then a row (1) inserted into customer
+  and a row (1, 99) into orders, and orders.customer_id given
+  references: "ref('customer')"
+When "dmt plan" runs, then "dmt apply", then inserting the orders row
+  (2, 98) is tried, then "dmt plan --detailed-exitcode" runs, then the
+  orders row (1, 99) is deleted and "dmt apply" runs again
+Then the plan's output contains "NOT VALID" and "VALIDATE CONSTRAINT";
+  the first apply exits 1 and its output contains "Apply partly
+  complete"; the insert of (2, 98) fails with a foreign key violation,
+  because the constraint is in place; the plan exits 2 and its output
+  contains "VALIDATE CONSTRAINT"; and the second apply exits 0 and its
+  output contains "Converged"
 ```

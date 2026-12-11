@@ -52,3 +52,4 @@ None.
 ## Change log
 
 - Initial draft.
+- `defaults.constraint_validation` (`immediate` or `deferred`) (R-CFG-002, AC-CFG-001, AC-CFG-002, liam-selfors/dmt#7).

@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- `validate_constraint` for a check or foreign key that exists in the catalog but is not validated (R-DIFF-014, AC-DIFF-018, liam-selfors/dmt#7).

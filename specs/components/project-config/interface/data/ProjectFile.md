@@ -23,7 +23,12 @@ The normative format of a project's `dmt_project.yml`.
 `defaults` keys: `schema` (default: the target's `schema`), `enforcement`
 (default `auto`), `strict_constraints` (default `false`; when `true`, a
 constraint whose resolved enforcement mode on the target is `test` fails
-compile instead), `audit_schema` (default: the target's `schema`).
+compile instead), `audit_schema` (default: the target's `schema`),
+`constraint_validation` (`immediate`, the default, or `deferred`; with
+`deferred`, a check or foreign key added to an existing table on a
+platform that supports it is added unvalidated and validated after the
+apply's transaction commits, see `migration-planner` and
+`deploy-executor`).
 
 `models` mirrors dbt's folder-scoped configuration: nested mappings keyed
 first by package name, then by sub-directory names under a model path;

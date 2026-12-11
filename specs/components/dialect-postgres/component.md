@@ -52,3 +52,4 @@ None.
 ## Change log
 
 - Initial draft.
+- `NOT VALID` and `VALIDATE CONSTRAINT` for `constraint_validation: deferred`: `not_valid` capability, `validate_constraint` without a statement timeout, `is_validated` in introspection (R-PG-001, R-PG-007, R-PG-011, AC-PG-001, AC-PG-011, AC-PG-012, liam-selfors/dmt#7).

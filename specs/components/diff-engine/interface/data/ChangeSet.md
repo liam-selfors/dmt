@@ -28,5 +28,6 @@ Dataclasses, fields in this order:
 | `alter_table_comment`, `alter_column_comment` | safe | `{"from", "to"}` |
 | `add_constraint` | additive | `{"mode": <mode>}`, plus `"expression"` (the desired expression) for a check |
 | `drop_constraint` | safe | `{"name": <catalog name>}`, plus `"expression"` (the catalog expression) for a check |
+| `validate_constraint` | safe | `{"name": <catalog name>}` |
 | `add_index` / `drop_index` | safe | `{}` / `{"name"}` |
 | `grant` / `revoke` | safe | `{"privilege", "role"}` |

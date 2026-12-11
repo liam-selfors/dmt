@@ -7,11 +7,11 @@ A dataclass, fields in this order:
  "model_paths": ["models"], "fixture_paths": ["fixtures"], "target_path": "target",
  "packages_install_path": "dmt_packages", "vars": {}, "cli_vars": {},
  "defaults": {"schema": null, "enforcement": "auto", "strict_constraints": false,
-              "audit_schema": null},
+              "audit_schema": null, "constraint_validation": "immediate"},
  "models": {}, "lint": {}, "quoting": {"identifier": false},
  "on_apply_start": [], "on_apply_end": []}
 ```
 
 `project_dir` is absolute. Path fields are as written (relative to
-`project_dir`). `defaults` always has all four keys; `schema` and
+`project_dir`). `defaults` always has all five keys; `schema` and
 `audit_schema` stay `null` here and are filled from the target by callers.

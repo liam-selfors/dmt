@@ -5,7 +5,7 @@
 
 `dmt_audit`: `invocation_id` string(36) not null (primary key
 `pk_dmt_audit`), `project_name` string(256), `target_name` string(256),
-`status` string(16) (`running`, `success`, `error`), `started_at`
+`status` string(16) (`running`, `success`, `partial`, `error`), `started_at`
 timestamp_tz, `finished_at` timestamp_tz, `dmt_version` string(32),
 `steps_total` integer, `steps_succeeded` integer, `manifest_json`
 string.

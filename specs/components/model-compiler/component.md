@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- The manifest's `defaults` carry `constraint_validation` (R-COMP-019, liam-selfors/dmt#7).

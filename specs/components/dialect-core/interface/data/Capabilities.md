@@ -11,7 +11,7 @@
  "fk_actions": true, "transactional_ddl": true, "indexes": true,
  "identity": true, "comments": true, "grants": true, "rename_column": true,
  "rename_table": true, "alter_type": true, "constraint_names": true,
- "drop_constraint": true, "index_blocks_alter": false,
+ "drop_constraint": true, "index_blocks_alter": false, "not_valid": false,
  "max_identifier_length": 63}
 ```
 
@@ -21,4 +21,4 @@ listed). `defaults[kind]` is the mode `auto` resolves to and is one of
 `modes[kind]` or `test`. `inline[kind]`: the constraint may appear inside
 `CREATE TABLE`. `alter_add[kind]`: it may be added to an existing table.
 `fk_actions`: `ON DELETE`/`ON UPDATE` actions are supported (natively
-enforced foreign keys only). `constraint_names`: the platform keeps the constraint names dmt gives (false means introspected names are platform-generated). `drop_constraint`: `ALTER TABLE ... DROP CONSTRAINT` is supported. `index_blocks_alter`: the platform refuses `rename_table`, `rename_column`, `drop_column`, `alter_column_type` and `alter_column_nullable` on a table that has an index, so a migration drops the table's indexes first and recreates them afterwards (`migration-planner`). The `BaseDialect` value is the one shown.
+enforced foreign keys only). `constraint_names`: the platform keeps the constraint names dmt gives (false means introspected names are platform-generated). `drop_constraint`: `ALTER TABLE ... DROP CONSTRAINT` is supported. `index_blocks_alter`: the platform refuses `rename_table`, `rename_column`, `drop_column`, `alter_column_type` and `alter_column_nullable` on a table that has an index, so a migration drops the table's indexes first and recreates them afterwards (`migration-planner`). `not_valid`: a check or foreign key can be added to an existing table without checking the rows already in it, and checked later with `validate_constraint` (PostgreSQL's `NOT VALID` and `VALIDATE CONSTRAINT`). The `BaseDialect` value is the one shown.

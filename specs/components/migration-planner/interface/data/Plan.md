@@ -24,7 +24,7 @@ its `diff-engine` `Change` fields `kind`, `column`, `constraint`,
 a step renders, or for a planner rebuild (R-PLAN-005) every change the
 rebuild replaced. Steps the planner adds on its own (`create_schema`,
 the catalog foreign key drops before a rebuild, R-PLAN-010's index drops
-and re-creations) have `[]`. `read_plan` gives `[]` to a step without
+and re-creations, R-PLAN-013's validations) have `[]`. `read_plan` gives `[]` to a step without
 `reasons` (a plan.json written by an older dmt).
 
 `summary` counts changes, not statements: the `group_steps` groups of
@@ -34,7 +34,9 @@ has steps.
 
 Phases, in execution order: `create_schema`, `drop_constraint`,
 `rename`, `create_table`, `alter_column`, `rebuild`, `add_constraint`,
-`index`, `metadata` (comments, grants, revokes), `drop`.
+`index`, `metadata` (comments, grants, revokes), `drop`, `validate`
+(checks and foreign keys added `NOT VALID`, validated after the rest of
+the plan commits; see `deploy-executor`).
 
 `StepGroup` (returned by `group_steps`, never serialized), fields in this
 order: `first` (int), `last` (int), `label` (str, `[<first>]` or
