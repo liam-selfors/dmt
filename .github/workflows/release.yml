@@ -3,10 +3,6 @@
 # the tag, pyproject.toml and `dmt --version` agree, publishes to PyPI with
 # trusted publishing (no stored token), and creates a GitHub release with
 # the matching CHANGELOG.md section.
-#
-# One-time setup on PyPI: add a trusted publisher for project
-# "dmt-modeling" with owner liam-selfors, repository dmt, workflow
-# release.yml and environment pypi.
 name: Release
 
 on:
@@ -59,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/dmt-modeling/
+      url: https://pypi.org/project/biform-dmt/
     permissions:
       id-token: write
     steps:

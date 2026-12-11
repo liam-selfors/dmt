@@ -42,5 +42,5 @@ First public alpha.
   re-plan (#1).
 
 ### Packaging
-- Published on PyPI as `dmt-modeling`; Python 3.11 to 3.13.
+- Published on PyPI as `biform-dmt`; Python 3.11 to 3.13.
 - `requirements.lock` pins every runtime dependency with hashes.
