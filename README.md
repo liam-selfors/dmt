@@ -84,8 +84,8 @@ models/*.yml ──compile──▶ target/manifest.json
 
 ```
 python -m venv .venv && . .venv/bin/activate
-pip install dmt-modeling                # from PyPI
-pip install 'dmt-modeling[snowflake]'   # plus a cloud driver: snowflake, bigquery,
+pip install biform-dmt                  # from PyPI; installs the `dmt` command
+pip install 'biform-dmt[snowflake]'     # plus a cloud driver: snowflake, bigquery,
                                         # redshift, databricks, sqlserver, oracle, all
 ```
 
@@ -109,7 +109,7 @@ DuckDB and PostgreSQL drivers are always installed. Every build ships
 the generated components, so `python -m build` (or
 `python tools/build_wheel.py`) gives a self-contained wheel. A tool built
 on dmt can depend on it as
-`dmt-modeling @ git+https://github.com/liam-selfors/dmt`.
+`biform-dmt @ git+https://github.com/liam-selfors/dmt`.
 
 ## Quick start
 
