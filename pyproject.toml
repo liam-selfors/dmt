@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dmt-modeling"
+name = "biform-dmt"
 version = "0.1.0a1"
 description = "dmt: the data model as code. Compile, plan and deploy warehouse schemas with constraints and referential integrity."
 readme = "README.md"
@@ -48,6 +48,11 @@ all = [
 
 [project.scripts]
 dmt = "dmt_entry:main"
+
+# hotdocs D415: a hotdocs project that declares dmt as an upstream finds
+# dmt's gen/ and specs/ through this entry point.
+[project.entry-points."hotdocs.projects"]
+dmt = "dmt_entry:tool_root"
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}

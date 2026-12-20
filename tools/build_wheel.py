@@ -28,7 +28,7 @@ def build(out: Path) -> Path:
         [sys.executable, "-m", "pip", "wheel", "--no-deps", "-w", str(out), str(REPO)],
         check=True,
     )
-    wheels = sorted(out.glob("dmt_modeling-*.whl"), key=lambda p: p.stat().st_mtime)
+    wheels = sorted(out.glob("biform_dmt-*.whl"), key=lambda p: p.stat().st_mtime)
     return wheels[-1]
 
 
