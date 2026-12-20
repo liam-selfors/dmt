@@ -1,8 +1,10 @@
-# sdist contents (issue #8): the components under gen/ are data the build
-# copies into the wheel (setup.py), so the sdist must carry them.
+# sdist contents (issue #8): the components under gen/ and the specs under
+# specs/ are data the build copies into the wheel (setup.py), so the sdist
+# must carry them.
 include requirements.txt
 include requirements.lock
 include CHANGELOG.md
 graft gen
+graft specs
 graft tools
 global-exclude __pycache__ *.py[cod] .pytest_cache

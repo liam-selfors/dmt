@@ -6,6 +6,13 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Added
+- Builds ship dmt's `specs/` next to `gen/`, and the package declares a
+  `hotdocs.projects` entry point, so a hotdocs project can declare dmt
+  as an upstream and depend on its components (hotdocs D415).
+
 ## 0.1.0a1 (2026-12-20)
 
 First public alpha.
