@@ -67,9 +67,8 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "dmt: the dmt-cli component is missing from this installation "
             f"(looked for gen/dmt-cli and dmt/gen/dmt-cli next to {_HERE}). "
-            "Install dmt from a checkout with `pip install .` or "
-            "`pip install -e .`, or from git with "
-            "`pip install git+https://github.com/liam-selfors/dmt`.",
+            "Install the published package with `pip install biform-dmt`, "
+            "or install a checkout with `pip install .` or `pip install -e .`.",
             file=sys.stderr,
         )
         return 3
