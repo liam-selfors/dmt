@@ -108,8 +108,9 @@ pip install --no-deps -e .
 DuckDB and PostgreSQL drivers are always installed. Every build ships
 the generated components, so `python -m build` (or
 `python tools/build_wheel.py`) gives a self-contained wheel. A tool built
-on dmt can depend on it as
-`biform-dmt @ git+https://github.com/liam-selfors/dmt`.
+on dmt depends on the published package with an exact pin, for example
+`biform-dmt==0.1.0a1`, and moves the pin when a new release is out; a
+git install is only for trying unreleased changes.
 
 ## Quick start
 
