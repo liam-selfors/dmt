@@ -49,6 +49,11 @@ all = [
 [project.scripts]
 dmt = "dmt_entry:main"
 
+# hotdocs D415: a hotdocs project that declares dmt as an upstream finds
+# dmt's gen/ and specs/ through this entry point.
+[project.entry-points."hotdocs.projects"]
+dmt = "dmt_entry:tool_root"
+
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
 

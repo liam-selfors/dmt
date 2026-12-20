@@ -110,3 +110,16 @@ jobs:
             echo "::endgroup::"
           done
           /tmp/smoke/bin/dmt plan --detailed-exitcode
+      - name: Check the hotdocs.projects entry point (hotdocs D415)
+        run: |
+          /tmp/smoke/bin/python -I - <<'PY'
+          import importlib.metadata as m
+          from pathlib import Path
+          eps = [e for e in m.distribution("biform-dmt").entry_points
+                 if e.group == "hotdocs.projects"]
+          assert len(eps) == 1, eps
+          root = Path(eps[0].load()())
+          for part in ("gen/dmt-cli/dmt_cli.py", "specs/components"):
+              assert (root / part).exists(), f"{root / part} is missing"
+          print("tool root:", root)
+          PY
