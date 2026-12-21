@@ -14,6 +14,7 @@ A model file is one YAML mapping with these keys, all optional except
 | `domains` | list of Domain | Reusable column definitions. |
 | `templates` | list of Template | Reusable column lists. |
 | `sources` | list of Source | External tables the project references. |
+| `api` | Api | The HTTP API that serves the tables. |
 
 Any other top-level key is an error. A file whose top level is not a
 mapping, or is empty, is an error.
