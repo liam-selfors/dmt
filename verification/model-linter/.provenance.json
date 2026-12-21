@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:5845c45e644bec7097d54892cc2597c6bc643f64a2207d82f1a3a063ce9fbcfe",
+  "spec_bundle_hash": "sha256:c781b0eb1b542e5461971658d363f285b18c2907747620471e18516a3a80fa2f",
   "spec_bundle_parts": {
-    "spec": "sha256:5494a34c3bb11035c4e5501495b958cd6d2b1c6a4ea58ca22b96fd123353060c",
+    "spec": "sha256:672410632a8f13bebe66484cc56e5af5ce9ce57293271397e80a7dddf79b13dd",
     "dependency_code": "sha256:f2997ea36daa71b8de5ade6fa0f7ee64c749af51dcf769cec6509fc09daf7241"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 3,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:10:23Z",
-  "verification_run_id": "model-linter-attempt-3",
+  "generated_at": "2026-12-21T03:08:36Z",
+  "verification_run_id": "model-linter-attempt-1",
   "verification_report": {
     "component_id": "comp-model-linter",
     "criteria": [
@@ -70,32 +70,37 @@
         "covers": "R-LINT-004",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-LINT-006",
+        "covers": "R-LINT-005",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
       "R-LINT-001": "pass",
       "R-LINT-002": "pass",
       "R-LINT-003": "pass",
-      "R-LINT-004": "pass"
+      "R-LINT-004": "pass",
+      "R-LINT-005": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8625,
+    "mutation_score": 0.8875,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 80,
-    "mutation_killed": 69,
+    "mutation_killed": 71,
     "mutation_survivors": [
-      "model_linter.py:76: isinstance(value, list) and all((isinstance(p, str) for p in value)) -> isinstance(value, list) or all((isinstance(p, str) for p in value))",
+      "model_linter.py:79: isinstance(value, list) and all((isinstance(p, str) for p in value)) -> isinstance(value, list) or all((isinstance(p, str) for p in value))",
       "model_linter.py:12: True -> False",
-      "model_linter.py:168: _get(node, 'unique_id') or key -> _get(node, 'unique_id') and key",
-      "model_linter.py:173: 'require-primary-key' in active and (not _get(node, 'primary_key')) -> 'require-primary-key' in active or not _get(node, 'primary_key')",
-      "model_linter.py:243: _get(node, 'unique_keys') or [] -> _get(node, 'unique_keys') and []",
-      "model_linter.py:232: remote in ref_types and local_types.get(local) != ref_types[remote] -> remote in ref_types or local_types.get(local) != ref_types[remote]",
-      "model_linter.py:263: f.column or '' -> f.column and ''",
-      "model_linter.py:178: _get(node, 'description') or '' -> _get(node, 'description') and ''",
-      "model_linter.py:242: _get(pk, 'columns') or [] -> _get(pk, 'columns') and []",
-      "model_linter.py:244: _get(uk, 'columns') or [] -> _get(uk, 'columns') and []",
-      "model_linter.py:183: _get(col, 'description') or '' -> _get(col, 'description') and ''"
+      "model_linter.py:163: active('require-primary-key') and pk is None -> active('require-primary-key') or pk is None",
+      "model_linter.py:235: pk is not None -> pk is None",
+      "model_linter.py:226: rname in ref_types and col_types.get(cname) != ref_types[rname] -> rname in ref_types or col_types.get(cname) != ref_types[rname]",
+      "model_linter.py:267: f.column or '' -> f.column and ''",
+      "model_linter.py:236: _g(pk, 'columns') or [] -> _g(pk, 'columns') and []",
+      "model_linter.py:237: _g(k, 'columns') or [] -> _g(k, 'columns') and []",
+      "model_linter.py:173: _g(col, 'description') or '' -> _g(col, 'description') and ''"
     ],
     "assets": [
       {

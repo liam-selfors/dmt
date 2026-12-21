@@ -16,34 +16,30 @@ PROFILES_YML = (
     "      path: dev.duckdb\n"
 )
 
-CUSTOMER_YML = (
+MODELS_YML = (
+    "version: 1\n"
+    "entities:\n"
     "  - name: customer\n"
-    "    description: Customers\n"
     "    columns:\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
     "      - name: customer_name\n"
     "        type: string\n"
-)
-
-ORDERS_BASE_YML = (
     "  - name: orders\n"
-    "    description: Orders\n"
     "    columns:\n"
     "      - name: order_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
-    "        nullable: false\n"
-    "        references: \"ref('customer')\"\n"
+    "        references: ref('customer')\n"
 )
 
-MISSING_REF_COLUMN_YML = (
+MISSING_REF_COLUMN = (
     "      - name: missing_id\n"
     "        type: bigint\n"
-    "        references: \"ref('missing_entity')\"\n"
+    "        references: ref('missing_entity')\n"
 )
 
 
@@ -53,49 +49,41 @@ def _write(path, text):
         fh.write(text)
 
 
-def _models_text(with_missing):
-    text = "version: 1\nentities:\n" + CUSTOMER_YML + ORDERS_BASE_YML
-    if with_missing:
-        text = text + MISSING_REF_COLUMN_YML
-    return text
-
-
-def test_ac_ctask_006_compile_writes_manifest_then_fails_on_missing_ref(
-    tmp_path, capsys, monkeypatch
-):
+def test_ac_ctask_006_compile_writes_manifest_then_fails_on_missing_ref(tmp_path, monkeypatch, capfd):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    project_dir = str(tmp_path / "shop")
-    os.makedirs(project_dir)
-    _write(os.path.join(project_dir, "dmt_project.yml"), PROJECT_YML)
-    _write(os.path.join(project_dir, "profiles.yml"), PROFILES_YML)
-    model_path = os.path.join(project_dir, "models", "shop.yml")
-    _write(model_path, _models_text(False))
+    project_dir = tmp_path / "shop"
+    project_dir.mkdir()
+    monkeypatch.chdir(str(project_dir))
 
-    manifest_path = os.path.join(project_dir, "target", "manifest.json")
+    _write(str(project_dir / "dmt_project.yml"), PROJECT_YML)
+    _write(str(project_dir / "profiles.yml"), PROFILES_YML)
+    models_path = str(project_dir / "models" / "shop.yml")
+    _write(models_path, MODELS_YML)
 
-    # First run: succeeds
-    capsys.readouterr()
-    rc1 = compile_task.main(["compile", "--project-dir", project_dir])
-    out1 = capsys.readouterr()
-    combined1 = out1.out + out1.err
+    manifest_path = project_dir / "target" / "manifest.json"
 
-    assert rc1 == 0, combined1
-    assert os.path.isfile(manifest_path)
-    assert "Compiled 2 entities, 0 sources, 1 relationships" in combined1
+    # First run: success
+    rc = compile_task.main(["compile", "--project-dir", str(project_dir)])
+    out, err = capfd.readouterr()
+    combined = out + err
+    assert rc == 0, combined
+    assert manifest_path.is_file(), combined
+    assert "Compiled 2 entities, 0 sources, 1 relationships" in combined, combined
 
-    # Remove the first manifest so any newly written one is detectable
-    os.remove(manifest_path)
-    assert not os.path.exists(manifest_path)
+    # Remove the first manifest so any write by the second run is detectable
+    os.remove(str(manifest_path))
+    assert not manifest_path.exists()
 
-    # Second run: add an unresolved reference
-    _write(model_path, _models_text(True))
-    rc2 = compile_task.main(["compile", "--project-dir", project_dir])
-    out2 = capsys.readouterr()
-    combined2 = out2.out + out2.err
+    # Second run: add a reference to a missing entity
+    _write(models_path, MODELS_YML + MISSING_REF_COLUMN)
 
+    rc2 = compile_task.main(["compile", "--project-dir", str(project_dir)])
+    out2, err2 = capfd.readouterr()
+    combined2 = out2 + err2
     assert rc2 == 1, combined2
-    assert any("missing_entity" in line for line in combined2.splitlines()), combined2
-    assert not os.path.exists(manifest_path)
-    assert "Compiled 2 entities" not in combined2
+    lines = combined2.splitlines()
+    assert any("missing_entity" in line for line in lines), combined2
+    assert not manifest_path.exists(), combined2
+    assert "Compiled " not in combined2, combined2

@@ -1,9 +1,8 @@
-# hotdocs-criterion: sha256:2451c57006c56b30c14529c6c1de7c71f7d5ef4701a41c6f84167296d933acac
-"""AC-LINT-005: max-columns and column-level require-description fire; an FK
-whose columns are a leading prefix of an index produces no fk-index finding."""
+# hotdocs-criterion: sha256:90767ead0e4f4ae13d9dc43d50b6a81c4dd27d77e401bdcbe591457ae9c9542c
+"""AC-LINT-005: max-columns, column-level require-description, and an
+fk-index exemption via an index whose leading prefix matches the FK."""
 
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -32,21 +31,19 @@ def _manifest_types():
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_text="bigint", nullable=False, description=""):
+def _column(name, type_text, nullable=True):
     return {
         "name": name,
         "type": type_text,
         "nullable": nullable,
         "default": None,
         "identity": False,
-        "description": description,
+        "description": "",
         "classification": None,
         "tags": [],
         "accepted_values": None,
@@ -55,55 +52,35 @@ def _column(name, type_text="bigint", nullable=False, description=""):
     }
 
 
-def _node(unique_id, name, description, columns, primary_key, foreign_keys, indexes):
-    return {
-        "unique_id": unique_id,
+def _build_manifest():
+    mt = _manifest_types()
+    wide = {
+        "unique_id": "entity.shop.wide",
         "resource_type": "entity",
         "package": "shop",
-        "name": name,
+        "name": "wide",
         "database": None,
         "schema": "core",
         "source_name": None,
-        "description": description,
+        "description": "A wide table",
         "subject_area": None,
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": columns,
-        "primary_key": primary_key,
+        "columns": [
+            _column("id", "bigint", nullable=False),
+            _column("a", "bigint"),
+            _column("b", "bigint"),
+            _column("c", "bigint"),
+        ],
+        "primary_key": {"name": "pk_wide", "columns": ["id"], "enforcement": "auto"},
         "unique_keys": [],
-        "foreign_keys": foreign_keys,
-        "checks": [],
-        "indexes": indexes,
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/" + name + ".yml",
-    }
-
-
-def _build_manifest(mt):
-    parent = _node(
-        "entity.shop.parent",
-        "parent",
-        "Parent table",
-        [_column("pa"), _column("pb")],
-        {"name": "pk_parent", "columns": ["pa", "pb"], "enforcement": "auto"},
-        [],
-        [],
-    )
-    wide = _node(
-        "entity.shop.wide",
-        "wide",
-        "A wide table",
-        [_column("id"), _column("a"), _column("b"), _column("c")],
-        {"name": "pk_wide", "columns": ["id"], "enforcement": "auto"},
-        [
+        "foreign_keys": [
             {
                 "name": "fk_wide_parent",
                 "columns": ["a", "b"],
-                "ref_unique_id": "entity.shop.parent",
-                "referenced_columns": ["pa", "pb"],
+                "ref_unique_id": "source.shop.raw.parent",
+                "referenced_columns": ["a", "b"],
                 "on_delete": "no_action",
                 "on_update": "no_action",
                 "cardinality": "many_to_one",
@@ -111,8 +88,39 @@ def _build_manifest(mt):
                 "enforcement": "auto",
             }
         ],
-        [{"name": "ix_wide_abc", "columns": ["a", "b", "c"], "unique": False}],
-    )
+        "checks": [],
+        "indexes": [
+            {"name": "ix_wide_a_b_c", "columns": ["a", "b", "c"], "unique": False}
+        ],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/wide.yml",
+    }
+    parent = {
+        "unique_id": "source.shop.raw.parent",
+        "resource_type": "source",
+        "package": "shop",
+        "name": "parent",
+        "database": None,
+        "schema": "raw",
+        "source_name": "raw",
+        "description": "Parent source",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": [_column("a", "bigint"), _column("b", "bigint")],
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/sources.yml",
+    }
     d = {
         "metadata": mt.new_metadata(),
         "project_name": "shop",
@@ -120,16 +128,15 @@ def _build_manifest(mt):
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
-            "entity.shop.parent": parent,
             "entity.shop.wide": wide,
+            "source.shop.raw.parent": parent,
         },
     }
     return mt.manifest_from_dict(d)
 
 
-def test_ac_lint_005_max_columns_column_descriptions_and_no_fk_index():
-    mt = _manifest_types()
-    manifest = _build_manifest(mt)
+def test_ac_lint_005_max_columns_column_descriptions_no_fk_index():
+    manifest = _build_manifest()
     config = {
         "rules": {
             "max-columns": {"max": 3},
@@ -138,24 +145,16 @@ def test_ac_lint_005_max_columns_column_descriptions_and_no_fk_index():
     }
 
     findings = model_linter.lint(manifest, config)
-    assert isinstance(findings, list)
+    wide = [f for f in findings if field(f, "node") == "entity.shop.wide"]
 
-    wide_findings = [
-        f for f in findings if field(f, "node") == "entity.shop.wide"
-    ]
+    max_cols = [f for f in wide if field(f, "rule") == "max-columns"]
+    assert len(max_cols) == 1, findings
+    assert field(max_cols[0], "column") is None
 
-    max_cols = [f for f in wide_findings if field(f, "rule") == "max-columns"]
-    assert len(max_cols) >= 1, findings
-    for f in max_cols:
-        assert field(f, "column") is None
+    desc = [f for f in wide if field(f, "rule") == "require-description"]
+    desc_columns = [field(f, "column") for f in desc]
+    assert sorted(desc_columns) == sorted(["id", "a", "b", "c"]), findings
+    assert len(desc) == 4, findings
 
-    desc_cols = [
-        field(f, "column")
-        for f in wide_findings
-        if field(f, "rule") == "require-description"
-        and field(f, "column") is not None
-    ]
-    assert sorted(desc_cols) == sorted(["id", "a", "b", "c"]), findings
-
-    fk_index = [f for f in wide_findings if field(f, "rule") == "fk-index"]
-    assert fk_index == [], fk_index
+    fk_index = [f for f in findings if field(f, "rule") == "fk-index"]
+    assert fk_index == [], findings

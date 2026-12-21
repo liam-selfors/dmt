@@ -1,6 +1,6 @@
 # Lint rules
 
-Only `entity` nodes are linted. Column-level findings (`column` set) are: `naming-convention` and `no-reserved-words` on a column name, `pii-classification`, `fk-type-match`, and `require-description` for a column. Every other finding is entity-level (`column` `None`); an `fk-index` finding names the foreign key in its message. Configuration: `{"rules": {<rule>:
+Only `entity` nodes are linted. Column-level findings (`column` set) are: `naming-convention` and `no-reserved-words` on a column name, `pii-classification`, `fk-type-match`, and `require-description` for a column. Every other finding is entity-level (`column` `None`); an `fk-index` finding names the foreign key in its message, and a `require-fixture` finding names the constraint in its message. Configuration: `{"rules": {<rule>:
 <severity> | {"severity": <severity>, <option>: <value>, ...}}}` with
 severity `off`, `warn` or `error`; an omitted rule uses its default.
 
@@ -15,6 +15,7 @@ severity `off`, `warn` or `error`; an omitted rule uses its default.
 | `fk-index` | `warn` | — | a foreign key's columns are not, in order, a leading prefix of the columns of the primary key, a unique key, or an index of the entity |
 | `max-columns` | `warn` | `max` (int, default 200) | the entity has more than `max` columns |
 | `require-owner` | `off` | — | the entity has no owner |
+| `require-fixture` | `off` | — | a constraint of the entity (its primary key, each unique key, each foreign key and each check) is named by no fixture's `constraint`, compared case-insensitively; one finding per such constraint, in the order primary key, unique keys, foreign keys, checks, each in declared order |
 
 Default PII patterns: `email`, `phone`, `ssn`, `social_security`,
 `birth`, `dob`, `address`, `first_name`, `last_name`, `full_name`,

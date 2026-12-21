@@ -4,7 +4,7 @@ import os
 import compile_task
 
 
-VALID_A = (
+A_YML = (
     "version: 1\n"
     "entities:\n"
     "  - name: a\n"
@@ -13,7 +13,7 @@ VALID_A = (
     "        type: integer\n"
 )
 
-INVALID_B = (
+B_YML = (
     "version: 1\n"
     "entities:\n"
     "  - name: b\n"
@@ -25,32 +25,35 @@ INVALID_B = (
 
 
 def _write(path, text):
-    os.makedirs(os.path.dirname(str(path)), exist_ok=True)
-    with open(str(path), "w", encoding="utf-8") as fh:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
 
-def test_ac_ctask_005_parse_reports_schema_issues(tmp_path, capsys):
-    project_dir = tmp_path / "shop"
-    project_dir.mkdir()
-    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    _write(project_dir / "models" / "a.yml", VALID_A)
-    _write(project_dir / "models" / "b.yml", INVALID_B)
+def test_ac_ctask_005_parse_reports_schema_issues(tmp_path, capsys, monkeypatch):
+    for name in ("DMT_TARGET", "DMT_PROFILES_DIR"):
+        monkeypatch.delenv(name, raising=False)
+
+    project = tmp_path / "shop"
+    project.mkdir()
+    _write(str(project / "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
+    _write(str(project / "models" / "a.yml"), A_YML)
+    _write(str(project / "models" / "b.yml"), B_YML)
+
+    project_dir = str(project)
 
     capsys.readouterr()
-    rc = compile_task.main(["parse", "--project-dir", str(project_dir)])
+    rc = compile_task.main(["parse", "--project-dir", project_dir])
     out = capsys.readouterr().out
-
     assert rc == 1, out
-    assert "models/b.yml:" in out, out
-    assert "E102" in out, out
-    assert "Parsed 2 model file(s)" in out, out
+    assert "models/b.yml:" in out
+    assert "E102" in out
+    assert "Parsed 2 model file(s)" in out
 
-    os.remove(str(project_dir / "models" / "b.yml"))
+    os.remove(str(project / "models" / "b.yml"))
 
-    rc2 = compile_task.main(["parse", "--project-dir", str(project_dir)])
+    rc2 = compile_task.main(["parse", "--project-dir", project_dir])
     out2 = capsys.readouterr().out
-
     assert rc2 == 0, out2
-    assert "Parsed 1 model file(s)" in out2, out2
-    assert "E102" not in out2, out2
+    assert "Parsed 1 model file(s)" in out2
+    assert "E102" not in out2
