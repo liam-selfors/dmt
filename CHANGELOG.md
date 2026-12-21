@@ -13,6 +13,9 @@ below.
   destructive rebuild of the table. DuckDB gives both checks one name,
   and 0.1.0a3 read back only the first. If 0.1.0a3 planned such a
   rebuild, it is not needed; do not apply it (#41).
+- `dmt import warehouse` on DuckDB imports every check on a column again;
+  0.1.0a3 left out all but the first. Import again if you imported a
+  DuckDB schema with 0.1.0a3 (#41).
 - On DuckDB, unique keys or foreign keys that DuckDB gives one name, such
   as unique keys on `(a_b, c)` and `(a, b_c)`, are read back separately
   (#41).
