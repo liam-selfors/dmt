@@ -266,7 +266,7 @@ New:
 | Component | Purpose | `depends_on` |
 | --- | --- | --- |
 | `api-types` | Data classes of a compiled API and their JSON form. | — |
-| `api-compiler` | Resolves the `api` section against the compiled nodes and reports what compile refuses. | `api-types`, `manifest-types`, `type-system`, `model-file-loader` |
+| `api-compiler` | Resolves the `api` section against the compiled nodes and reports what compile refuses. | `api-types`, `model-schema`, `manifest-types`, `type-system` |
 | `fastapi-models` | Text of `models.py` and `tables.py`. | `api-types`, `manifest-types`, `type-system` |
 | `fastapi-runtime` | Text of `runtime.py`: transactions, locks, retries, the context, refusals and error mapping. The same for every project. | — |
 | `fastapi-routes` | Text of `resources.py`, `routes.py` and `app.py`. | `api-types`, `manifest-types`, `fastapi-runtime` |
@@ -279,7 +279,7 @@ Changed:
 | --- | --- |
 | `model-schema` | The `api` key and its interface document. |
 | `manifest-types` | `Manifest.api`, omitted from JSON when `None`. |
-| `model-compiler` | Calls `api-compiler` once the nodes are built; one new requirement and a sixth dependency. |
+| `model-compiler` | Calls `api-compiler` once the nodes are built and turns its issues into diagnostics; one new requirement. |
 | `model-linter` | The `api-*` rules, in the second release. |
 | `dmt-cli` | The `export` verb. |
 

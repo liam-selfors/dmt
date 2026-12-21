@@ -1,0 +1,3 @@
+# R-APIC-004
+
+**R-APIC-004** — Each `{<entity>.<column>}` of a path MUST become `{<param>}` and a `Lookup` with that one column, in path order, `<param>` being `<entity>_<column>` in lower case, and `missing` the code of R-APIC-001. In a path, an unknown entity is `E401`, an unknown column `E402`, a column that is not by itself the entity's primary key or a unique key `E407`, and an entity named twice `E405`, all at the path and naming what was written. For a resource, the listed entity MUST have exactly one foreign key to the entity of the path's last lookup, else `E407` naming both; `parent` then pairs that key's `columns` with its `referenced_columns`. A resource path that names more than one row MUST be `E409`.

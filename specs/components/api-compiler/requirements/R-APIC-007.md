@@ -1,0 +1,3 @@
+# R-APIC-007
+
+**R-APIC-007** — Each item of `routes` MUST become an `Endpoint` with `kind` `bound` and its `name`, `method`, `access`, `guard`, `handler`, `status` and `refusals`; `path` and `lookups` by R-APIC-004; `lock` as a unique id; `body` as a shape name; `query` as the compiled fields; and `response` as `{"shape": <name>, "list": <whether it was written as a list>}` or `None`. A `body` or `lock` on a `get` MUST be `E405` at that value. A `body` or `response` naming no shape MUST be `E403`. A query field that is a shape or a list, or that is `nullable`, MUST be `E404`; a query field named like a param of the path, `E405`.
