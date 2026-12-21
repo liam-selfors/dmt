@@ -1,9 +1,8 @@
-# hotdocs-criterion: sha256:d3bfb26c5b82fb8dae941a54e05395c6b585c73145fb16dc634a4236f987a482
-"""AC-DTASK-013: a failing CREATE TABLE makes `dmt apply` return 1 and report the failed step."""
+# hotdocs-criterion: sha256:b95895e795cbce0534c4e7b6a42165b9763b78fd81c794f8af29f1f4a849be89
+"""AC-DTASK-013: a failing CREATE TABLE is reported per change and in run_results.json."""
 
 import json
 import os
-import re
 
 import deploy_task
 
@@ -12,76 +11,77 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def write(path, text):
+def _write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
 
-def build_project(root):
-    project = os.path.join(root, "shop")
-    os.makedirs(project, exist_ok=True)
-    write(
-        os.path.join(project, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n",
+def _build_project(root):
+    project_dir = os.path.join(root, "shop")
+    os.makedirs(project_dir)
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\nconfig-version: 1\n",
     )
-    db_path = os.path.join(root, "dev.duckdb")
-    write(
-        os.path.join(project, "profiles.yml"),
+    db_path = os.path.join(root, "shop.duckdb")
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n",
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + json.dumps(db_path) + "\n"
+        "      schema: main\n",
     )
-    write(
-        os.path.join(project, "models", "shop.yml"),
+    _write(
+        os.path.join(project_dir, "models", "shop.yml"),
         "version: 1\n"
-        + "entities:\n"
-        + "  - name: customer\n"
-        + "    columns:\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "  - name: orders\n"
-        + "    columns:\n"
-        + "      - name: order_id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        references: " + repr("ref('customer')") + "\n"
-        + "    checks:\n"
-        + "      - name: ck_bad\n"
-        + "        expression: " + repr("customer_id > no_such_fn(1)") + "\n",
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: order_id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        references: ref('customer')\n"
+        "    checks:\n"
+        "      - name: ck_bad\n"
+        "        expression: " + json.dumps("customer_id > no_such_fn(1)") + "\n",
     )
-    return project
+    return project_dir
 
 
-def label_contains(label, i):
-    m = re.fullmatch(r"\[(\d+)(?:-(\d+))?\]", label)
-    assert m, "unexpected label " + repr(label)
-    first = int(m.group(1))
-    last = int(m.group(2)) if m.group(2) else first
-    return first <= i <= last
+def _label_contains(label, index):
+    inner = label.strip()
+    assert inner.startswith("[") and inner.endswith("]"), label
+    inner = inner[1:-1]
+    if "-" in inner:
+        first, last = inner.split("-", 1)
+        return int(first) <= index <= int(last)
+    return int(inner) == index
 
 
 def test_ac_dtask_013_failed_create_table_reported(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    root = str(tmp_path)
-    monkeypatch.chdir(root)
-    project = build_project(root)
+    monkeypatch.chdir(tmp_path)
+    project_dir = _build_project(str(tmp_path))
 
-    rc = deploy_task.main(["apply", "--project-dir", project])
+    rc = deploy_task.main(["apply", "--project-dir", project_dir])
     captured = capsys.readouterr()
 
-    assert rc == 1, "stdout:\n" + captured.out + "\nstderr:\n" + captured.err
+    assert rc == 1, captured.out + captured.err
 
-    rr_path = os.path.join(project, "target", "run_results.json")
-    assert os.path.isfile(rr_path)
+    rr_path = os.path.join(project_dir, "target", "run_results.json")
+    assert os.path.isfile(rr_path), captured.out + captured.err
     with open(rr_path, encoding="utf-8") as fh:
         rr = json.load(fh)
 
@@ -91,28 +91,27 @@ def test_ac_dtask_013_failed_create_table_reported(tmp_path, monkeypatch, capsys
     assert isinstance(elapsed, (int, float))
     assert 0 <= elapsed <= 600
 
-    failed = [
+    failing = [
         r for r in rr["results"]
-        if r["status"] == "error" and str(r["sql"]).startswith("CREATE TABLE main.orders")
+        if field(r, "status") == "error"
+        and str(field(r, "sql")).startswith("CREATE TABLE main.orders")
     ]
-    assert len(failed) == 1, rr["results"]
-    i = failed[0]["index"]
+    assert len(failing) == 1, rr["results"]
+    i = field(failing[0], "index")
+    assert isinstance(i, int)
 
-    lines = [ln.rstrip("\r") for ln in (captured.out + "\n" + captured.err).splitlines()]
+    lines = [ln.rstrip() for ln in (captured.out + "\n" + captured.err).splitlines()]
 
     change_lines = [
         ln for ln in lines
         if ln.startswith("[") and ln.endswith("] error create table main.orders")
     ]
-    # The suffix starts with "] ", so the label is everything up to and including that "]".
-    matching = []
-    for ln in change_lines:
-        label = ln[: len(ln) - len(" error create table main.orders")]
-        if label_contains(label, i):
-            matching.append(ln)
-    assert matching, "no change line labelled with step " + str(i) + " in:\n" + "\n".join(lines)
+    assert change_lines, captured.out + captured.err
+    assert any(
+        _label_contains(ln[: ln.index("]") + 1], i) for ln in change_lines
+    ), (i, change_lines)
 
     prefix = "Apply failed at step " + str(i) + ": "
     failed_lines = [ln for ln in lines if ln.startswith(prefix)]
-    assert failed_lines, "no line starting " + repr(prefix) + " in:\n" + "\n".join(lines)
+    assert failed_lines, (prefix, captured.out + captured.err)
     assert any("no_such_fn" in ln[len(prefix):] for ln in failed_lines), failed_lines

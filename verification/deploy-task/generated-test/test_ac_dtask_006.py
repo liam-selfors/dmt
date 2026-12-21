@@ -1,55 +1,26 @@
-# hotdocs-criterion: sha256:dbb796d3cdf94d1de34daaf72eeae84ba30ec2bf7182204e4c298ffb35e2e8cf
+# hotdocs-criterion: sha256:a08f9cd7c2acae52fab2799deb38470339e7f1f4486198e1fa342f066b322e64
 """AC-DTASK-006: `dmt apply --plan FILE` refuses a stale saved plan.
 
-Given an applied project, a plan saved by main(["plan", ...]), and then a
-new column added to the model, main(["apply", "--project-dir", dir,
-"--plan", "target/plan.json"]) returns 2 and prints
-"plan is stale: re-run dmt plan".
+Given an applied project, a plan saved by ``main(["plan", ...])`` and then a
+new column added to the model, ``main(["apply", "--project-dir", dir,
+"--plan", "target/plan.json"])`` returns 2, prints
+"plan is stale: re-run dmt plan", and run_results.json has command apply,
+status refused and no results.
 """
 
+import json
 import os
 
 import pytest
 
 import deploy_task
 
-pytest.importorskip("duckdb")
+
+STALE_MESSAGE = "plan is stale: re-run dmt plan"
 
 
-PROJECT_YML = (
-    "name: shop\n"
-    "config-version: 1\n"
-    "profile: shop\n"
-)
-
-MODEL_V1 = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: full_name\n"
-    "        type: string\n"
-)
-
-MODEL_V2 = MODEL_V1 + (
-    "      - name: email\n"
-    "        type: string\n"
-)
-
-
-def _profiles_yml(db_path):
-    return (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n"
-    )
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _write(path, text):
@@ -58,45 +29,94 @@ def _write(path, text):
         fh.write(text)
 
 
-def test_apply_refuses_stale_saved_plan(tmp_path, capsys, monkeypatch):
-    project_dir = str((tmp_path / "project").resolve())
-    os.makedirs(project_dir, exist_ok=True)
+def _model_yaml(with_extra_column):
+    lines = [
+        "version: 1",
+        "entities:",
+        "  - name: customer",
+        "    columns:",
+        "      - name: id",
+        "        type: integer",
+        "        primary_key: true",
+        "      - name: name",
+        "        type: string(100)",
+    ]
+    if with_extra_column:
+        lines += [
+            "      - name: email",
+            "        type: string(200)",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def _build_project(project_dir):
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
+    )
     db_path = os.path.join(project_dir, "dev.duckdb")
+    profiles = (
+        "shop:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      schema: main\n"
+        + "      path: " + json.dumps(db_path) + "\n"
+    )
+    _write(os.path.join(project_dir, "profiles.yml"), profiles)
+    _write(os.path.join(project_dir, "models", "customer.yml"), _model_yaml(False))
 
-    _write(os.path.join(project_dir, "dmt_project.yml"), PROJECT_YML)
-    _write(os.path.join(project_dir, "profiles.yml"), _profiles_yml(db_path))
-    model_path = os.path.join(project_dir, "models", "customer.yml")
-    _write(model_path, MODEL_V1)
 
-    monkeypatch.chdir(project_dir)
+def _read_run_results(project_dir):
+    path = os.path.join(project_dir, "target", "run_results.json")
+    assert os.path.isfile(path), "run_results.json was not written"
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def test_apply_refuses_stale_saved_plan(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("duckdb")
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
 
+    project_dir = str(tmp_path / "proj")
+    os.makedirs(project_dir)
+    _build_project(project_dir)
+    # Make the relative --plan path resolve the same way whether the
+    # component reads it against the cwd or the project directory.
+    monkeypatch.chdir(project_dir)
+
     common = ["--project-dir", project_dir, "--profiles-dir", project_dir]
 
-    # Given that applied project
+    # Given: the project has been applied.
     rc = deploy_task.main(["apply"] + common)
-    out = capsys.readouterr()
-    assert rc == 0, "initial apply failed: " + out.out + out.err
+    capsys.readouterr()
+    assert rc == 0, "initial apply did not succeed"
+    first = _read_run_results(project_dir)
+    assert first["command"] == "apply"
 
-    # a plan saved by main(["plan", ...])
+    # And: a plan saved by dmt plan.
     rc = deploy_task.main(["plan"] + common)
-    out = capsys.readouterr()
-    assert rc in (0, 2), "plan failed: " + out.out + out.err
+    capsys.readouterr()
+    assert rc == 0, "dmt plan did not succeed"
     plan_path = os.path.join(project_dir, "target", "plan.json")
-    assert os.path.isfile(plan_path), "plan did not write target/plan.json"
+    assert os.path.isfile(plan_path), "dmt plan did not save target/plan.json"
 
-    # and then a new column added to the model
-    _write(model_path, MODEL_V2)
+    # And then: a new column added to the model.
+    _write(os.path.join(project_dir, "models", "customer.yml"), _model_yaml(True))
 
-    # When apply runs with the saved plan
+    # When
     rc = deploy_task.main(
-        ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir,
-         "--plan", "target/plan.json"]
+        ["apply"] + common + ["--plan", "target/plan.json"]
     )
-    out = capsys.readouterr()
-    combined = out.out + out.err
+    captured = capsys.readouterr()
 
-    # Then it returns 2 and prints the staleness message
-    assert rc == 2, "expected refusal (2), got " + repr(rc) + ": " + combined
-    assert "plan is stale: re-run dmt plan" in combined, combined
+    # Then
+    assert rc == 2
+    assert STALE_MESSAGE in captured.out + captured.err
+
+    results = _read_run_results(project_dir)
+    assert results["command"] == "apply"
+    assert results["status"] == "refused"
+    assert results["results"] == []

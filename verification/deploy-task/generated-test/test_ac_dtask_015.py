@@ -1,14 +1,5 @@
-# hotdocs-criterion: sha256:ce2c1283cdbe428e0bd2bc78c4c80ccfb9ebc701b79180a7e9d936f5176b9a17
-"""AC-DTASK-015: apply then unlock with a configured audit_schema.
-
-Given a project (the duckdb project of AC-DTASK-003) with
-"defaults:\n  audit_schema: ops\n" appended to dmt_project.yml,
-when main(["apply", ...]) and then main(["unlock", ...]) run,
-then apply returns 0, the database has tables ops.dmt_audit and
-ops.dmt_deploy_lock and no dmt_audit in main, and unlock returns 0
-and prints "Released 0 lock(s)".
-"""
-
+# hotdocs-criterion: sha256:fd132cb2a1a0a130f0b26c9621e7c2364eb352db73ffa7d41e6ce9454aa8ec3c
+import json
 import os
 
 import pytest
@@ -22,43 +13,37 @@ def _write(path, text):
         fh.write(text)
 
 
-def _build_project(root):
-    project_dir = os.path.join(root, "proj")
+def _build_project(tmp_path):
+    project_dir = str(tmp_path / "proj")
     os.makedirs(project_dir, exist_ok=True)
-    db_path = os.path.join(root, "dev.duckdb")
+    db_path = str(tmp_path / "proj" / "dev.duckdb")
 
-    project_yml = (
-        "name: shop\n"
-        "config-version: 1\n"
-        "profile: shop\n"
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n" + "defaults:\n  audit_schema: ops\n",
     )
-    # The criterion appends exactly this text to dmt_project.yml.
-    project_yml = project_yml + "defaults:\n  audit_schema: ops\n"
-    _write(os.path.join(project_dir, "dmt_project.yml"), project_yml)
-
-    profiles_yml = (
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      schema: main\n"
-        "      path: " + repr(db_path) + "\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + json.dumps(db_path) + "\n"
+        + "      schema: main\n",
     )
-    _write(os.path.join(project_dir, "profiles.yml"), profiles_yml)
-
-    model_yml = (
+    _write(
+        os.path.join(project_dir, "models", "customer.yml"),
         "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_name\n"
-        "        type: string(100)\n"
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: name\n"
+        + "        type: string(100)\n",
     )
-    _write(os.path.join(project_dir, "models", "customer.yml"), model_yml)
     return project_dir, db_path
 
 
@@ -78,26 +63,23 @@ def test_ac_dtask_015_audit_schema_from_project_defaults(tmp_path, monkeypatch, 
     pytest.importorskip("duckdb")
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(str(tmp_path))
+    project_dir, db_path = _build_project(tmp_path)
+    monkeypatch.chdir(project_dir)
 
-    project_dir, db_path = _build_project(str(tmp_path))
-
-    rc_apply = deploy_task.main(["apply", "--project-dir", project_dir])
-    apply_out = capsys.readouterr()
-    assert rc_apply == 0, (
-        "apply returned " + repr(rc_apply)
-        + "\nstdout:\n" + apply_out.out + "\nstderr:\n" + apply_out.err
+    rc_apply = deploy_task.main(
+        ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir]
     )
+    apply_out = capsys.readouterr()
+    assert rc_apply == 0, apply_out.out + apply_out.err
 
     tables = _tables(db_path)
-    assert ("ops", "dmt_audit") in tables, repr(sorted(tables))
-    assert ("ops", "dmt_deploy_lock") in tables, repr(sorted(tables))
-    assert ("main", "dmt_audit") not in tables, repr(sorted(tables))
+    assert ("ops", "dmt_audit") in tables, tables
+    assert ("ops", "dmt_deploy_lock") in tables, tables
+    assert ("main", "dmt_audit") not in tables, tables
 
-    rc_unlock = deploy_task.main(["unlock", "--project-dir", project_dir])
-    unlock_out = capsys.readouterr()
-    assert rc_unlock == 0, (
-        "unlock returned " + repr(rc_unlock)
-        + "\nstdout:\n" + unlock_out.out + "\nstderr:\n" + unlock_out.err
+    rc_unlock = deploy_task.main(
+        ["unlock", "--project-dir", project_dir, "--profiles-dir", project_dir]
     )
-    assert "Released 0 lock(s)" in unlock_out.out, repr(unlock_out.out)
+    unlock_out = capsys.readouterr()
+    assert rc_unlock == 0, unlock_out.out + unlock_out.err
+    assert "Released 0 lock(s)" in unlock_out.out
