@@ -1,11 +1,10 @@
-"""dmt CLI: routes `dmt <verb>` to the task component implementing it."""
+"""dmt CLI: routes ``dmt <verb>`` to the task component implementing that verb."""
 
 import importlib.util
 import os
 import sys
 
-VERSION = "0.1.0a2"
-
+VERSION = "0.1.0a3"
 USAGE = "usage: dmt <verb> [args]"
 
 _VERBS = [
@@ -36,33 +35,31 @@ def verbs():
 
 
 def _default_tool_root():
-    d = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.abspath(__file__))
+    current = here
     while True:
-        if os.path.basename(d) == "gen":
-            return os.path.dirname(d)
-        parent = os.path.dirname(d)
-        if parent == d:
-            return d
-        d = parent
+        if os.path.basename(current) == "gen":
+            return os.path.dirname(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            return os.path.dirname(here)
+        current = parent
 
 
 def _load(tool_root, slug):
     module_name = slug.replace("-", "_")
-    comp_dir = os.path.join(tool_root, "gen", slug)
-    flat = os.path.join(comp_dir, module_name + ".py")
-    pkg_dir = os.path.join(comp_dir, module_name)
-    pkg_init = os.path.join(pkg_dir, "__init__.py")
+    base = os.path.join(tool_root, "gen", slug)
+    flat = os.path.join(base, module_name + ".py")
+    package = os.path.join(base, module_name, "__init__.py")
     if os.path.isfile(flat):
-        path = flat
-        search = None
-    elif os.path.isfile(pkg_init):
-        path = pkg_init
-        search = [pkg_dir]
+        path, search = flat, None
+    elif os.path.isfile(package):
+        path, search = package, [os.path.dirname(package)]
     else:
-        raise ImportError("no module %s in %s" % (module_name, comp_dir))
+        raise ImportError("no module %s in %s" % (module_name, base))
 
     existing = sys.modules.get(module_name)
-    existing_file = getattr(existing, "__file__", None) if existing is not None else None
+    existing_file = getattr(existing, "__file__", None)
     if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
         return existing
 
@@ -81,12 +78,11 @@ def _load(tool_root, slug):
 
 def _print_help():
     print(USAGE)
-    for verb, _slug, desc in _VERBS:
-        print("  %s %s" % (verb.ljust(12), desc))
+    for verb, _slug, description in _VERBS:
+        print("  %s %s" % (verb.ljust(12), description))
 
 
 def main(argv, *, tool_root=None):
-    argv = list(argv)
     if tool_root is None:
         tool_root = _default_tool_root()
 
@@ -97,13 +93,13 @@ def main(argv, *, tool_root=None):
         print("dmt %s" % VERSION)
         return 0
 
-    table = {verb: slug for verb, slug, _desc in _VERBS}
-    if argv[0] not in table:
+    table = {verb: slug for verb, slug, _description in _VERBS}
+    slug = table.get(argv[0])
+    if slug is None:
         print("dmt: unknown verb %s" % argv[0], file=sys.stderr)
         print(USAGE, file=sys.stderr)
         return 3
 
-    slug = table[argv[0]]
     try:
         module = _load(tool_root, slug)
     except Exception as exc:

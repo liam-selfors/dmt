@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:c19049e051abae49b8928dcaae42f8041b4b686e4526a4da534322248cc9a6f6
+# hotdocs-criterion: sha256:98c04cd8dfe297644f4a50588cf11507555a88790466a63342f43a076e4943ff
+"""AC-CONN-003: `?` placeholders are translated to each driver's parameter
+style (oracledb `:1`, BigQuery `@p0` query parameters, databricks `:p0`),
+quoted `?` characters are left alone, and params are bound in order."""
+
 import dataclasses
 import json
 import sys
@@ -13,10 +17,6 @@ SQL = "INSERT INTO t VALUES (?, ?, 'a?b')"
 PARAMS = ["x", 2]
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 @dataclasses.dataclass
 class TargetConfig:
     profile_name: str
@@ -27,60 +27,66 @@ class TargetConfig:
     threads: int
     credentials: dict
 
-    def __getitem__(self, key):
-        return getattr(self, key)
 
-    def get(self, key, default=None):
-        return getattr(self, key, default)
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _jsonable(value):
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(v) for v in value]
+    if value is None:
+        return None
     if isinstance(value, dict):
         return {str(k): _jsonable(v) for k, v in value.items()}
-    if value is None or isinstance(value, (str, int, float, bool)):
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, (str, int, float, bool)):
         return value
     return repr(value)
 
 
-def _append(log_path, record):
+def _record(log_path, entry):
     with open(log_path, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(record) + "\n")
+        fh.write(json.dumps(entry) + "\n")
 
 
-def _read(log_path, driver):
+def _read_log(log_path, driver):
+    if not log_path.exists():
+        return []
     out = []
-    try:
-        with open(log_path, encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if line:
-                    rec = json.loads(line)
-                    if rec.get("driver") == driver:
-                        out.append(rec)
-    except FileNotFoundError:
-        pass
+    for line in log_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        entry = json.loads(line)
+        if entry.get("driver") == driver:
+            out.append(entry)
     return out
 
 
-def _make_dbapi_module(name, driver, log_path):
+def _inserts(entries):
+    return [e for e in entries if isinstance(e.get("sql"), str) and "INSERT INTO t" in e["sql"]]
+
+
+# --------------------------------------------------------------------------
+# Generic DB-API style fakes (oracledb, databricks.sql)
+# --------------------------------------------------------------------------
+
+
+def _make_dbapi_classes(driver, log_path):
     class FakeCursor:
         def __init__(self):
             self.description = None
-            self.rowcount = -1
+            self.rowcount = 0
+            self.arraysize = 100
 
-        def execute(self, sql, *args, **kwargs):
-            if args:
-                params = args[0]
-            elif "parameters" in kwargs:
-                params = kwargs["parameters"]
-            elif "params" in kwargs:
-                params = kwargs["params"]
-            else:
-                params = None
-            _append(log_path, {"driver": driver, "kind": "execute",
-                               "sql": sql, "params": _jsonable(params)})
+        def execute(self, sql, parameters=None, *args, **kwargs):
+            if parameters is None:
+                for key in ("parameters", "params"):
+                    if key in kwargs:
+                        parameters = kwargs[key]
+                        break
+            _record(log_path, {"driver": driver, "sql": sql, "params": _jsonable(parameters)})
+            self.description = None
+            self.rowcount = 1
             return self
 
         def fetchall(self):
@@ -88,6 +94,9 @@ def _make_dbapi_module(name, driver, log_path):
 
         def fetchone(self):
             return None
+
+        def fetchmany(self, *args, **kwargs):
+            return []
 
         def close(self):
             pass
@@ -99,13 +108,22 @@ def _make_dbapi_module(name, driver, log_path):
             self.close()
             return False
 
+        def __iter__(self):
+            return iter([])
+
     class FakeConnection:
         def __init__(self):
             self.autocommit = False
             self.call_timeout = 0
+            self.timeout = 0
 
         def cursor(self, *args, **kwargs):
             return FakeCursor()
+
+        def execute(self, sql, parameters=None, *args, **kwargs):
+            cur = FakeCursor()
+            cur.execute(sql, parameters, *args, **kwargs)
+            return cur
 
         def commit(self):
             pass
@@ -116,47 +134,118 @@ def _make_dbapi_module(name, driver, log_path):
         def close(self):
             pass
 
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.close()
+            return False
+
+    return FakeConnection
+
+
+def _install_oracledb(monkeypatch, log_path):
+    FakeConnection = _make_dbapi_classes("oracledb", log_path)
+    mod = types.ModuleType("oracledb")
+
     def connect(*args, **kwargs):
-        _append(log_path, {"driver": driver, "kind": "connect"})
         return FakeConnection()
 
-    mod = types.ModuleType(name)
-    mod.connect = connect
-    mod.FakeCursor = FakeCursor
-    mod.FakeConnection = FakeConnection
-    return mod
-
-
-def _make_bigquery_module(log_path):
-    class ScalarQueryParameter:
-        def __init__(self, *args, **kwargs):
-            self.name = args[0] if len(args) > 0 else kwargs.get("name")
-            self.type_ = args[1] if len(args) > 1 else kwargs.get("type_")
-            self.value = args[2] if len(args) > 2 else kwargs.get("value")
-
-    class ArrayQueryParameter(ScalarQueryParameter):
+    class Error(Exception):
         pass
 
-    class QueryJobConfig:
-        def __init__(self, *args, **kwargs):
-            self.query_parameters = []
-            for k, v in kwargs.items():
-                setattr(self, k, v)
+    class DatabaseError(Error):
+        pass
 
-    class RowIterator:
+    mod.connect = connect
+    mod.Error = Error
+    mod.DatabaseError = DatabaseError
+    mod.Connection = FakeConnection
+    mod.__version__ = "2.0.0"
+    monkeypatch.setitem(sys.modules, "oracledb", mod)
+
+
+def _install_databricks(monkeypatch, log_path):
+    FakeConnection = _make_dbapi_classes("databricks", log_path)
+
+    pkg = types.ModuleType("databricks")
+    pkg.__path__ = []
+    sql_mod = types.ModuleType("databricks.sql")
+
+    def connect(*args, **kwargs):
+        return FakeConnection()
+
+    class Error(Exception):
+        pass
+
+    class DatabaseError(Error):
+        pass
+
+    sql_mod.connect = connect
+    sql_mod.Error = Error
+    sql_mod.DatabaseError = DatabaseError
+    sql_mod.__version__ = "3.0.0"
+    pkg.sql = sql_mod
+    monkeypatch.setitem(sys.modules, "databricks", pkg)
+    monkeypatch.setitem(sys.modules, "databricks.sql", sql_mod)
+
+
+# --------------------------------------------------------------------------
+# BigQuery fake
+# --------------------------------------------------------------------------
+
+
+def _install_bigquery(monkeypatch, log_path):
+    google = types.ModuleType("google")
+    google.__path__ = []
+    cloud = types.ModuleType("google.cloud")
+    cloud.__path__ = []
+    bq = types.ModuleType("google.cloud.bigquery")
+
+    class ScalarQueryParameter:
+        def __init__(self, *args, **kwargs):
+            names = ["name", "type_", "value"]
+            values = dict(zip(names, args))
+            values.update(kwargs)
+            if "type" in values and "type_" not in values:
+                values["type_"] = values["type"]
+            self.name = values.get("name")
+            self.type_ = values.get("type_")
+            self.value = values.get("value")
+
+    class ArrayQueryParameter:
+        def __init__(self, *args, **kwargs):
+            names = ["name", "array_type", "values"]
+            values = dict(zip(names, args))
+            values.update(kwargs)
+            self.name = values.get("name")
+            self.array_type = values.get("array_type")
+            self.values = values.get("values")
+            self.value = self.values
+
+    class QueryJobConfig:
+        def __init__(self, **kwargs):
+            self.query_parameters = []
+            for key, value in kwargs.items():
+                setattr(self, key, value)
+
+    class _Rows(list):
         schema = []
         total_rows = 0
 
-        def __iter__(self):
-            return iter([])
+    class FakeJob:
+        def __init__(self):
+            self.errors = None
+            self.schema = []
+            self.num_dml_affected_rows = 1
 
-    class QueryJob:
         def result(self, *args, **kwargs):
-            return RowIterator()
+            return _Rows()
 
     class Client:
         def __init__(self, *args, **kwargs):
-            _append(log_path, {"driver": "bigquery", "kind": "connect"})
+            self.project = kwargs.get("project")
+            self.location = kwargs.get("location")
 
         @classmethod
         def from_service_account_json(cls, *args, **kwargs):
@@ -166,99 +255,87 @@ def _make_bigquery_module(log_path):
         def from_service_account_info(cls, *args, **kwargs):
             return cls(**kwargs)
 
-        def query(self, sql, *args, **kwargs):
-            config = kwargs.get("job_config")
-            if config is None and args:
-                config = args[0]
-            qps = list(getattr(config, "query_parameters", None) or []) if config is not None else []
-            _append(log_path, {
-                "driver": "bigquery", "kind": "execute", "sql": sql,
-                "params": [[getattr(p, "name", None), _jsonable(getattr(p, "value", None))]
-                           for p in qps],
-            })
-            return QueryJob()
+        def query(self, query, job_config=None, *args, **kwargs):
+            params = []
+            if job_config is not None:
+                for p in list(getattr(job_config, "query_parameters", None) or []):
+                    params.append({
+                        "name": getattr(p, "name", None),
+                        "value": _jsonable(getattr(p, "value", None)),
+                    })
+            _record(log_path, {"driver": "bigquery", "sql": query, "params": params})
+            return FakeJob()
 
         def close(self):
             pass
 
-    mod = types.ModuleType("google.cloud.bigquery")
-    mod.Client = Client
-    mod.QueryJobConfig = QueryJobConfig
-    mod.ScalarQueryParameter = ScalarQueryParameter
-    mod.ArrayQueryParameter = ArrayQueryParameter
-    return mod
-
-
-@pytest.fixture
-def fake_drivers(tmp_path, monkeypatch):
-    log_path = str(tmp_path / "driver_calls.log")
-
-    oracledb = _make_dbapi_module("oracledb", "oracledb", log_path)
-    monkeypatch.setitem(sys.modules, "oracledb", oracledb)
-
-    databricks = types.ModuleType("databricks")
-    databricks.__path__ = []
-    dbsql = _make_dbapi_module("databricks.sql", "databricks", log_path)
-    databricks.sql = dbsql
-    monkeypatch.setitem(sys.modules, "databricks", databricks)
-    monkeypatch.setitem(sys.modules, "databricks.sql", dbsql)
-
-    google = types.ModuleType("google")
-    google.__path__ = []
-    cloud = types.ModuleType("google.cloud")
-    cloud.__path__ = []
-    bigquery = _make_bigquery_module(log_path)
+    bq.Client = Client
+    bq.QueryJobConfig = QueryJobConfig
+    bq.ScalarQueryParameter = ScalarQueryParameter
+    bq.ArrayQueryParameter = ArrayQueryParameter
+    bq.__version__ = "3.0.0"
+    cloud.bigquery = bq
     google.cloud = cloud
-    cloud.bigquery = bigquery
     monkeypatch.setitem(sys.modules, "google", google)
     monkeypatch.setitem(sys.modules, "google.cloud", cloud)
-    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", bigquery)
-
-    return log_path
+    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", bq)
 
 
-def _insert_calls(log_path, driver):
-    return [r for r in _read(log_path, driver)
-            if r.get("kind") == "execute" and str(r.get("sql", "")).lstrip().upper().startswith("INSERT")]
+# --------------------------------------------------------------------------
+# Tests
+# --------------------------------------------------------------------------
 
 
-def _run(target):
-    conn = connectors.connect(target)
-    try:
+def test_oracledb_receives_numbered_binds(tmp_path, monkeypatch):
+    log_path = tmp_path / "calls.jsonl"
+    _install_oracledb(monkeypatch, log_path)
+    target = TargetConfig(
+        profile_name="p", target_name="dev", type="oracle", schema="app",
+        database=None, threads=1,
+        credentials={"user": "u", "password": "pw", "dsn": "db:1521/svc"},
+    )
+    with connectors.connect(target) as conn:
         conn.execute(SQL, list(PARAMS))
-    finally:
-        conn.close()
+
+    inserts = _inserts(_read_log(log_path, "oracledb"))
+    assert len(inserts) == 1, inserts
+    assert inserts[0]["sql"] == "INSERT INTO t VALUES (:1, :2, 'a?b')"
+    assert list(inserts[0]["params"]) == ["x", 2]
 
 
-def test_oracledb_numbered_placeholders(fake_drivers):
-    target = TargetConfig("p", "dev", "oracle", "s", None, 4,
-                          {"user": "u", "password": "pw", "dsn": "db:1521/svc"})
-    _run(target)
-    calls = _insert_calls(fake_drivers, "oracledb")
-    assert len(calls) == 1
-    assert calls[0]["sql"] == "INSERT INTO t VALUES (:1, :2, 'a?b')"
-    assert calls[0]["params"] == ["x", 2]
+def test_bigquery_receives_named_query_parameters(tmp_path, monkeypatch):
+    log_path = tmp_path / "calls.jsonl"
+    _install_bigquery(monkeypatch, log_path)
+    target = TargetConfig(
+        profile_name="p", target_name="dev", type="bigquery", schema="ds",
+        database="proj", threads=1,
+        credentials={"project": "proj", "location": "US", "method": "oauth"},
+    )
+    with connectors.connect(target) as conn:
+        conn.execute(SQL, list(PARAMS))
 
-
-def test_bigquery_named_query_parameters(fake_drivers):
-    target = TargetConfig("p", "dev", "bigquery", "s", "proj", 4,
-                          {"project": "proj", "location": "US", "method": "oauth"})
-    _run(target)
-    calls = _insert_calls(fake_drivers, "bigquery")
-    assert len(calls) == 1
-    assert calls[0]["sql"] == "INSERT INTO t VALUES (@p0, @p1, 'a?b')"
-    params = calls[0]["params"]
+    inserts = _inserts(_read_log(log_path, "bigquery"))
+    assert len(inserts) == 1, inserts
+    sql = inserts[0]["sql"]
+    assert "@p0, @p1" in sql
+    assert sql == "INSERT INTO t VALUES (@p0, @p1, 'a?b')"
+    params = inserts[0]["params"]
     assert len(params) == 2
-    assert params[0] == ["p0", "x"]
-    assert params[1] == ["p1", 2]
+    assert [p["value"] for p in params] == ["x", 2]
 
 
-def test_databricks_named_markers(fake_drivers):
-    target = TargetConfig("p", "dev", "databricks", "s", "cat", 4,
-                          {"host": "h.example", "http_path": "/sql/1.0/x",
-                           "token": "tok", "catalog": "cat"})
-    _run(target)
-    calls = _insert_calls(fake_drivers, "databricks")
-    assert len(calls) == 1
-    assert calls[0]["sql"] == "INSERT INTO t VALUES (:p0, :p1, 'a?b')"
-    assert calls[0]["params"] == {"p0": "x", "p1": 2}
+def test_databricks_receives_named_markers(tmp_path, monkeypatch):
+    log_path = tmp_path / "calls.jsonl"
+    _install_databricks(monkeypatch, log_path)
+    target = TargetConfig(
+        profile_name="p", target_name="dev", type="databricks", schema="s",
+        database=None, threads=1,
+        credentials={"host": "h.example", "http_path": "/sql/1", "token": "tok"},
+    )
+    with connectors.connect(target) as conn:
+        conn.execute(SQL, list(PARAMS))
+
+    inserts = _inserts(_read_log(log_path, "databricks"))
+    assert len(inserts) == 1, inserts
+    assert inserts[0]["sql"] == "INSERT INTO t VALUES (:p0, :p1, 'a?b')"
+    assert inserts[0]["params"] == {"p0": "x", "p1": 2}

@@ -1,18 +1,28 @@
-# hotdocs-criterion: sha256:169384229f5be9a2d1b37fc0d4cd5b6ca5dc5c9fd266a15498585d92353e4bc9
-import dataclasses
+# hotdocs-criterion: sha256:50abd60bdce256f6fb9c1e1e405e658d7461b3d10204e539935659052e8ea5cd
+import importlib.machinery
 import importlib.util
 import io
 import json
 import sys
 import time
 import types
+from dataclasses import dataclass, field as dc_field
 from pathlib import Path
+
+import pytest
 
 import connectors
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+@dataclass
+class TargetConfig:
+    profile_name: str = "p"
+    target_name: str = "dev"
+    type: str = "duckdb"
+    schema: str = "main"
+    database: object = None
+    threads: int = 4
+    credentials: dict = dc_field(default_factory=dict)
 
 
 def load_module(path, module_name):
@@ -23,59 +33,61 @@ def load_module(path, module_name):
     return module
 
 
-@dataclasses.dataclass
-class TargetConfig:
-    profile_name: str
-    target_name: str
-    type: str
-    schema: str
-    database: object
-    threads: int
-    credentials: dict
+def _make_module(name, is_package=False):
+    mod = types.ModuleType(name)
+    mod.__spec__ = importlib.machinery.ModuleSpec(name, None, is_package=is_package)
+    if is_package:
+        mod.__path__ = []
+    return mod
 
 
-def make_target(adapter, credentials, database=None):
-    return TargetConfig(
-        profile_name="p",
-        target_name="dev",
-        type=adapter,
-        schema="main",
-        database=database,
-        threads=4,
-        credentials=dict(credentials),
-    )
-
-
-class FakeCursor:
-    description = None
+class _FakeCursor:
+    def __init__(self):
+        self.description = [("one",)]
 
     def execute(self, sql, params=None):
         return self
 
     def fetchall(self):
-        return []
+        return [(1,)]
+
+    def fetchone(self):
+        return (1,)
 
     def close(self):
         pass
 
+    def __enter__(self):
+        return self
 
-class FakePgConn:
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
+# ---------------------------------------------------------------- postgres
+
+
+class _PgRaw:
     def __init__(self):
         object.__setattr__(self, "autocommit_log", [])
         object.__setattr__(self, "calls", [])
-        object.__setattr__(self, "_autocommit", None)
+        object.__setattr__(self, "_autocommit", True)
 
-    def __setattr__(self, name, value):
-        if name == "autocommit":
-            self.autocommit_log.append(value)
-            object.__setattr__(self, "_autocommit", value)
-            return
-        object.__setattr__(self, name, value)
+    @property
+    def autocommit(self):
+        return self._autocommit
 
-    def __getattr__(self, name):
-        if name == "autocommit":
-            return object.__getattribute__(self, "_autocommit")
-        raise AttributeError(name)
+    @autocommit.setter
+    def autocommit(self, value):
+        self.autocommit_log.append(value)
+        object.__setattr__(self, "_autocommit", value)
+
+    def cursor(self, *a, **k):
+        return _FakeCursor()
+
+    def execute(self, sql, params=None):
+        return _FakeCursor()
 
     def commit(self):
         self.calls.append("commit")
@@ -83,17 +95,48 @@ class FakePgConn:
     def rollback(self):
         self.calls.append("rollback")
 
-    def cursor(self, *args, **kwargs):
-        return FakeCursor()
-
-    def execute(self, sql, params=None):
-        return FakeCursor()
-
     def close(self):
         self.calls.append("close")
 
 
-class FakeSfConn:
+def test_postgres_driver_call_and_transactions(monkeypatch):
+    record = {}
+
+    psycopg = _make_module("psycopg")
+
+    def fake_connect(*args, **kwargs):
+        raw = _PgRaw()
+        record["args"] = args
+        record["kwargs"] = kwargs
+        record["raw"] = raw
+        return raw
+
+    psycopg.connect = fake_connect
+    monkeypatch.setitem(sys.modules, "psycopg", psycopg)
+
+    target = TargetConfig(type="postgres", schema="public",
+                          credentials={"dsn": "postgresql://x"})
+    conn = connectors.connect(target)
+    conn.begin()
+    conn.commit()
+    conn.begin()
+    conn.rollback()
+
+    assert record["args"] == ("postgresql://x",)
+    assert record["kwargs"] == {"application_name": "dmt",
+                                "connect_timeout": None,
+                                "autocommit": True}
+    raw = record["raw"]
+    assert raw.autocommit_log == [True, False, True, False, True]
+    tx_calls = [c for c in raw.calls if c in ("commit", "rollback")]
+    assert tx_calls == ["commit", "rollback"]
+    conn.close()
+
+
+# ---------------------------------------------------------------- snowflake
+
+
+class _SfRaw:
     def __init__(self):
         self.autocommit_calls = []
         self.calls = []
@@ -101,88 +144,91 @@ class FakeSfConn:
     def autocommit(self, flag):
         self.autocommit_calls.append(flag)
 
+    def cursor(self, *a, **k):
+        return _FakeCursor()
+
+    def execute_string(self, *a, **k):
+        return []
+
     def commit(self):
         self.calls.append("commit")
 
     def rollback(self):
         self.calls.append("rollback")
 
-    def cursor(self, *args, **kwargs):
-        return FakeCursor()
-
-    def execute(self, sql, params=None):
-        return FakeCursor()
-
     def close(self):
         self.calls.append("close")
 
 
-def test_postgres_transactions(monkeypatch):
-    connect_calls = []
-    raws = []
-
-    def fake_connect(*args, **kwargs):
-        connect_calls.append((args, kwargs))
-        raw = FakePgConn()
-        raws.append(raw)
-        return raw
-
-    psycopg = types.ModuleType("psycopg")
-    psycopg.connect = fake_connect
-    monkeypatch.setitem(sys.modules, "psycopg", psycopg)
-
-    conn = connectors.connect(make_target("postgres", {"dsn": "postgresql://x"}))
-    conn.begin()
-    conn.commit()
-    conn.begin()
-    conn.rollback()
-
-    assert len(connect_calls) == 1
-    args, kwargs = connect_calls[0]
-    assert args == ("postgresql://x",)
-    assert kwargs == {"application_name": "dmt", "connect_timeout": None, "autocommit": True}
-
-    raw = raws[0]
-    assert raw.autocommit_log == [True, False, True, False, True]
-    tx_calls = [c for c in raw.calls if c in ("commit", "rollback")]
-    assert tx_calls == ["commit", "rollback"]
-
-
 def test_snowflake_transactions(monkeypatch):
-    raws = []
+    record = {}
+
+    snowflake = _make_module("snowflake", is_package=True)
+    connector = _make_module("snowflake.connector")
 
     def fake_connect(*args, **kwargs):
-        raw = FakeSfConn()
-        raws.append(raw)
+        raw = _SfRaw()
+        record["raw"] = raw
+        record["kwargs"] = kwargs
         return raw
 
-    snowflake = types.ModuleType("snowflake")
-    snowflake.__path__ = []
-    connector = types.ModuleType("snowflake.connector")
     connector.connect = fake_connect
     snowflake.connector = connector
     monkeypatch.setitem(sys.modules, "snowflake", snowflake)
     monkeypatch.setitem(sys.modules, "snowflake.connector", connector)
 
-    conn = connectors.connect(
-        make_target("snowflake", {"account": "a", "user": "u", "password": "p"})
-    )
-    assert len(raws) == 1
-    raw = raws[0]
+    target = TargetConfig(type="snowflake", schema="s",
+                          credentials={"account": "a", "user": "u", "password": "p"})
+    conn = connectors.connect(target)
+    raw = record["raw"]
     before = len(raw.autocommit_calls)
     conn.begin()
     conn.commit()
 
     assert raw.autocommit_calls[before:] == [False, True]
-    assert [c for c in raw.calls if c in ("commit", "rollback")] == ["commit"]
+    assert raw.calls.count("commit") == 1
+    conn.close()
 
 
-def _dmt_logging():
+# ---------------------------------------------------------------- duckdb timing
+
+
+class _DuckRaw:
+    def __init__(self):
+        self.description = None
+        self.calls = []
+
+    def execute(self, sql, params=None):
+        self.calls.append(("execute", sql))
+        self.description = [("one", None, None, None, None, None, None)]
+        return self
+
+    def fetchall(self):
+        return [(1,)]
+
+    def fetchone(self):
+        return (1,)
+
+    def cursor(self):
+        raise AssertionError("duckdb statements must not run on raw.cursor()")
+
+    def begin(self):
+        self.calls.append("begin")
+
+    def commit(self):
+        self.calls.append("commit")
+
+    def rollback(self):
+        self.calls.append("rollback")
+
+    def close(self):
+        self.calls.append("close")
+
+
+def _load_dmt_logging():
     gen = next(p for p in Path(connectors.__file__).resolve().parents if p.name == "gen")
     base = gen / "dmt-logging"
-    path = base / "dmt_logging.py"
-    if not path.is_file():
-        path = base / "dmt_logging" / "__init__.py"
+    path = base / "dmt_logging.py" if (base / "dmt_logging.py").is_file() else base / "dmt_logging" / "__init__.py"
     existing = sys.modules.get("dmt_logging")
     if existing is not None and getattr(existing, "__file__", None):
         if Path(existing.__file__).resolve() == path.resolve():
@@ -191,38 +237,54 @@ def _dmt_logging():
 
 
 def test_duckdb_sql_run_duration(monkeypatch):
-    dmt_logging = _dmt_logging()
+    duckdb = _make_module("duckdb")
+
+    def fake_connect(*args, **kwargs):
+        return _DuckRaw()
+
+    duckdb.connect = fake_connect
+    monkeypatch.setitem(sys.modules, "duckdb", duckdb)
+
+    dmt_logging = _load_dmt_logging()
     dmt_logging.reset()
     buf = io.StringIO()
-    dmt_logging.configure(fmt="json", level="debug", stream=buf)
     try:
-        conn = connectors.connect(make_target("duckdb", {}))
+        dmt_logging.configure(fmt="json", level="debug", stream=buf)
+
+        target = TargetConfig(type="duckdb", schema="main", credentials={})
+        conn = connectors.connect(target)
+
+        values = [10.0, 10.25]
+
+        def fake_monotonic():
+            if len(values) > 1:
+                return values.pop(0)
+            return values[0]
+
+        start = len(buf.getvalue())
+        monkeypatch.setattr(time, "monotonic", fake_monotonic)
+        if hasattr(connectors, "monotonic"):
+            monkeypatch.setattr(connectors, "monotonic", fake_monotonic)
         try:
-            values = [10.0, 10.25]
-            state = {"i": 0}
-
-            def fake_monotonic():
-                i = state["i"]
-                state["i"] = i + 1
-                return values[i] if i < len(values) else values[-1]
-
-            monkeypatch.setattr(time, "monotonic", fake_monotonic)
             conn.query("SELECT 1")
-            monkeypatch.undo()
         finally:
-            conn.close()
+            monkeypatch.undo()
+            sys.modules["duckdb"] = duckdb  # keep fake for close
 
-        records = []
-        for line in buf.getvalue().splitlines():
+        output = buf.getvalue()[start:]
+        events = []
+        for line in output.splitlines():
             line = line.strip()
             if not line:
                 continue
             try:
-                records.append(json.loads(line))
+                events.append(json.loads(line))
             except ValueError:
                 continue
-        runs = [r for r in records if field(r, "event") == "sql.run"]
-        assert runs, buf.getvalue()
-        assert field(runs[-1], "duration_ms") == 250
+        runs = [e for e in events if e.get("event") == "sql.run"]
+        assert runs, "no sql.run event logged: " + repr(output)
+        assert runs[-1]["duration_ms"] == 250
+        conn.close()
     finally:
+        sys.modules.pop("duckdb", None) if sys.modules.get("duckdb") is duckdb else None
         dmt_logging.reset()

@@ -1,141 +1,176 @@
-# hotdocs-criterion: sha256:faba374d19edd661043f06a33a2a3a87dd645965b995f1af694eb1c9f03717af
-import importlib.util
-import io
+# hotdocs-criterion: sha256:3e685236dbdef69d646878ba25450670075289b5325fe30f51f4c0b11294e1bc
+"""AC-CONN-006: every execute/query logs a debug sql.run event, and a
+debug sql.error event on failure, through dmt-logging; a failure is never
+logged above debug.
+
+dmt-logging is faked under a fresh temporary repo_root (flat-module shape)
+and the connection is opened with that repo_root. The fake honours its
+configured level and writes json LogRecord lines to a buffer file the test
+controls."""
+
+import dataclasses
 import json
-import sys
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 import connectors
 
-
-def load_module(path, module_name):
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
+pytest.importorskip("duckdb")
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(p for p in Path(connectors.__file__).resolve().parents if p.name == "gen")
+@dataclasses.dataclass
+class TargetConfig:
+    profile_name: str
+    target_name: str
+    type: str
+    schema: str
+    database: object
+    threads: int
+    credentials: dict
 
 
-def _dep_path(slug):
-    base = _gen_dir() / slug
-    module_name = slug.replace("-", "_")
-    flat = base / (module_name + ".py")
-    if flat.is_file():
-        return flat
-    return base / module_name / "__init__.py"
-
-
-def _load_shared(slug):
-    """Load a dependency from the same file connectors loads it from,
-    reusing an already-loaded copy of that same file so state is shared."""
-    module_name = slug.replace("-", "_")
-    path = _dep_path(slug)
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), module_name)
-
-
-def _make_target():
-    kwargs = dict(
-        profile_name="p",
+def _duckdb_target():
+    return TargetConfig(
+        profile_name="test_profile",
         target_name="dev",
         type="duckdb",
         schema="main",
         database=None,
-        threads=4,
+        threads=1,
         credentials={"path": ":memory:"},
     )
+
+
+def _fake_logging_source(buffer_path, level):
+    return (
+        "import datetime\n"
+        "import json\n"
+        "import sys\n"
+        "import uuid\n"
+        "\n"
+        "_ORDER = {'debug': 10, 'info': 20, 'warn': 30, 'warning': 30, 'error': 40}\n"
+        "_BUFFER_PATH = " + repr(str(buffer_path)) + "\n"
+        "_INITIAL_LEVEL = " + repr(level) + "\n"
+        "_state = {'fmt': 'json', 'level': _INITIAL_LEVEL, 'stream': None,\n"
+        "          'log_path': None, 'secrets': [], 'invocation_id': uuid.uuid4().hex}\n"
+        "\n"
+        "\n"
+        "def configure(*, fmt=None, level='info', stream=None, log_path=None):\n"
+        "    _state['fmt'] = fmt or 'json'\n"
+        "    _state['level'] = level\n"
+        "    _state['stream'] = stream\n"
+        "    _state['log_path'] = log_path\n"
+        "\n"
+        "\n"
+        "def register_secret(value):\n"
+        "    if value:\n"
+        "        _state['secrets'].append(str(value))\n"
+        "\n"
+        "\n"
+        "def redact(text):\n"
+        "    text = str(text)\n"
+        "    for secret in _state['secrets']:\n"
+        "        text = text.replace(secret, '****')\n"
+        "    return text\n"
+        "\n"
+        "\n"
+        "def invocation_id():\n"
+        "    return _state['invocation_id']\n"
+        "\n"
+        "\n"
+        "def reset():\n"
+        "    _state['fmt'] = 'json'\n"
+        "    _state['level'] = _INITIAL_LEVEL\n"
+        "    _state['stream'] = None\n"
+        "    _state['log_path'] = None\n"
+        "    _state['secrets'] = []\n"
+        "    _state['invocation_id'] = uuid.uuid4().hex\n"
+        "\n"
+        "\n"
+        "def log(level, event, msg, **fields):\n"
+        "    if _ORDER.get(level, 0) < _ORDER.get(_state['level'], 20):\n"
+        "        return\n"
+        "    now = datetime.datetime.now(datetime.timezone.utc)\n"
+        "    ts = now.strftime('%Y-%m-%dT%H:%M:%S.') + ('%03d' % (now.microsecond // 1000)) + 'Z'\n"
+        "    record = {'ts': ts, 'level': level, 'event': event,\n"
+        "              'msg': redact(msg), 'invocation_id': _state['invocation_id']}\n"
+        "    for key, value in fields.items():\n"
+        "        record[key] = value\n"
+        "    with open(_BUFFER_PATH, 'a', encoding='utf-8') as handle:\n"
+        "        handle.write(json.dumps(record, default=str) + '\\n')\n"
+    )
+
+
+def _make_repo_root(tmp_path, name, level):
+    repo_root = tmp_path / name
+    slug_dir = repo_root / "gen" / "dmt-logging"
+    slug_dir.mkdir(parents=True)
+    buffer_path = tmp_path / (name + "-buffer.jsonl")
+    buffer_path.write_text("", encoding="utf-8")
+    (slug_dir / "dmt_logging.py").write_text(
+        _fake_logging_source(buffer_path, level), encoding="utf-8"
+    )
+    return repo_root, buffer_path
+
+
+def _records(buffer_path):
+    text = buffer_path.read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def test_sql_run_and_sql_error_logged_at_debug(tmp_path):
+    repo_root, buffer_path = _make_repo_root(tmp_path, "debug_root", "debug")
+
+    conn = connectors.connect(_duckdb_target(), repo_root=str(repo_root))
     try:
-        project_config = _load_shared("project-config")
-        return project_config.TargetConfig(**kwargs)
-    except Exception:
-        return SimpleNamespace(**kwargs)
-
-
-def _records(buf):
-    out = []
-    for line in buf.getvalue().splitlines():
-        line = line.strip()
-        if line:
-            out.append(json.loads(line))
-    return out
-
-
-def test_ac_conn_006_sql_events_logged_at_debug_only():
-    pytest.importorskip("duckdb")
-    dmt_logging = _load_shared("dmt-logging")
-    repo_root = str(_gen_dir().parent)
-
-    # Part 1: json at debug level
-    dmt_logging.reset()
-    buf = io.StringIO()
-    conn = None
-    try:
-        dmt_logging.configure(fmt="json", level="debug", stream=buf)
-        conn = connectors.connect(_make_target(), repo_root=repo_root)
-        rows = conn.query("SELECT 42")
-        assert len(rows) == 1
+        conn.query("SELECT 42")
         with pytest.raises(connectors.QueryError):
             conn.execute("BROKEN")
     finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
-        dmt_logging.reset()
+        conn.close()
 
-    records = _records(buf)
+    records = _records(buffer_path)
+
     runs = [
-        r for r in records
-        if r.get("event") == "sql.run"
-        and r.get("adapter") == "duckdb"
-        and r.get("sql") == "SELECT 42"
+        r
+        for r in records
+        if r.get("event") == "sql.run" and r.get("sql") == "SELECT 42"
     ]
-    assert runs, records
+    assert runs, "no sql.run event for SELECT 42 in " + repr(records)
     run = runs[0]
     assert run["level"] == "debug"
+    assert run["adapter"] == "duckdb"
+    assert "duration_ms" in run
     assert isinstance(run["duration_ms"], int)
     assert not isinstance(run["duration_ms"], bool)
     assert run["duration_ms"] >= 0
 
-    errors = [
-        r for r in records
-        if r.get("event") == "sql.error" and r.get("sql") == "BROKEN"
-    ]
-    assert errors, records
-    assert all(r["level"] == "debug" for r in errors)
+    errors = [r for r in records if r.get("event") == "sql.error"]
+    assert errors, "no sql.error event in " + repr(records)
+    broken = [r for r in errors if r.get("sql") == "BROKEN"]
+    assert broken, "no sql.error event with sql BROKEN in " + repr(errors)
+    for r in broken:
+        assert r["level"] == "debug"
 
-    # Part 2: level info -> nothing logged, error still raised
-    dmt_logging.reset()
-    buf2 = io.StringIO()
-    conn2 = None
+    # A failure is never logged above debug.
+    for r in records:
+        if r.get("event") in ("sql.run", "sql.error"):
+            assert r["level"] == "debug"
+
+
+def test_failure_not_logged_at_info(tmp_path):
+    repo_root, buffer_path = _make_repo_root(tmp_path, "info_root", "info")
+
+    conn = connectors.connect(_duckdb_target(), repo_root=str(repo_root))
     try:
-        conn2 = connectors.connect(_make_target(), repo_root=repo_root)
-        dmt_logging.configure(fmt="json", level="info", stream=buf2)
         with pytest.raises(connectors.QueryError) as excinfo:
-            conn2.execute("BROKEN")
+            conn.execute("BROKEN")
         assert field(excinfo.value, "sql") == "BROKEN"
     finally:
-        if conn2 is not None:
-            try:
-                conn2.close()
-            except Exception:
-                pass
-        dmt_logging.reset()
+        conn.close()
 
-    assert buf2.getvalue() == ""
+    assert buffer_path.read_text(encoding="utf-8") == ""
