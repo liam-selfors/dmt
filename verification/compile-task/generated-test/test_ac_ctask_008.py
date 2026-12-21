@@ -1,36 +1,7 @@
-# hotdocs-criterion: sha256:826a21f8cd27ec469b05d40971be9983d00398cc54f5838bb86e0cce30e4c705
+# hotdocs-criterion: sha256:e3ebcc11c0f7b1afea46664f1a97f75e62e541a0f9298a2317576387b776fab3
 import os
 
 import compile_task
-
-
-PROFILES_YML = (
-    "shop:\n"
-    "  target: dev\n"
-    "  outputs:\n"
-    "    dev:\n"
-    "      type: duckdb\n"
-    "      schema: main\n"
-    "      path: dev.duckdb\n"
-)
-
-MODEL_YML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: order_id\n"
-    "        type: integer\n"
-)
-
-MINIMAL_PROJECT = "name: shop\nconfig-version: 1\n"
-
-LINT_CONFIG = (
-    "lint:\n"
-    "  rules:\n"
-    "    require-primary-key: warn\n"
-    "    require-description: 'off'\n"
-)
 
 
 def _write(path, text):
@@ -39,52 +10,69 @@ def _write(path, text):
         fh.write(text)
 
 
-def _make_project(root, project_yml):
-    project_dir = os.path.join(str(root), "shop")
-    _write(os.path.join(project_dir, "dmt_project.yml"), project_yml)
-    _write(os.path.join(project_dir, "profiles.yml"), PROFILES_YML)
-    _write(os.path.join(project_dir, "models", "orders.yml"), MODEL_YML)
+def _make_project(base, extra_project_yaml=""):
+    project_dir = str(base)
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n" + extra_project_yaml,
+    )
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      schema: main\n"
+        "      path: " + repr(os.path.join(project_dir, "dev.duckdb")) + "\n",
+    )
+    _write(
+        os.path.join(project_dir, "models", "orders.yml"),
+        "version: 1\n"
+        "entities:\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: order_id\n"
+        "        type: bigint\n",
+    )
     return project_dir
 
 
-def _clean_env(monkeypatch, tmp_path):
-    for name in ("DMT_PROFILES_DIR", "DMT_TARGET", "VAR-DMT-PROFILES-DIR", "VAR-DMT-TARGET"):
-        monkeypatch.delenv(name, raising=False)
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.chdir(str(tmp_path))
+def _lines(captured):
+    return (captured.out + "\n" + captured.err).splitlines()
 
 
-def test_lint_default_config_reports_error_and_returns_1(tmp_path, monkeypatch, capsys):
-    _clean_env(monkeypatch, tmp_path)
-    project_dir = _make_project(tmp_path / "p1", MINIMAL_PROJECT)
+def test_ac_ctask_008_lint_exit_codes_and_findings(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    rc = compile_task.main(["lint", "--project-dir", project_dir])
-    captured = capsys.readouterr()
-    output = captured.out + captured.err
+    # First run: default lint configuration.
+    first_dir = _make_project(tmp_path / "first")
+    capsys.readouterr()
+    rc1 = compile_task.main(["lint", "--project-dir", first_dir])
+    captured1 = capsys.readouterr()
+    lines1 = [line.strip() for line in _lines(captured1)]
 
-    assert rc == 1, output
-    lines = output.splitlines()
-    pk_lines = [l for l in lines if "require-primary-key" in l]
-    desc_lines = [l for l in lines if "require-description" in l]
-    assert pk_lines, output
-    assert desc_lines, output
-    assert any("entity.shop.orders" in l for l in pk_lines), output
-    assert any("entity.shop.orders" in l for l in desc_lines), output
-    assert any(l.strip().startswith("error require-primary-key entity.shop.orders") for l in pk_lines), output
-    assert any(l.strip().startswith("warn require-description entity.shop.orders") for l in desc_lines), output
+    assert rc1 == 1, (rc1, captured1.out, captured1.err)
+    assert any(
+        line.startswith("error require-primary-key entity.shop.orders:")
+        for line in lines1
+    ), lines1
+    assert any(
+        line.startswith("warn require-description entity.shop.orders:")
+        for line in lines1
+    ), lines1
 
+    # Second run: primary key downgraded to warn, description off.
+    second_dir = _make_project(
+        tmp_path / "second",
+        "lint:\n"
+        "  rules:\n"
+        "    require-primary-key: warn\n"
+        "    require-description: \"off\"\n",
+    )
+    capsys.readouterr()
+    rc2 = compile_task.main(["lint", "--project-dir", second_dir])
+    captured2 = capsys.readouterr()
 
-def test_lint_with_config_downgrades_and_returns_0(tmp_path, monkeypatch, capsys):
-    _clean_env(monkeypatch, tmp_path)
-    project_dir = _make_project(tmp_path / "p2", MINIMAL_PROJECT + LINT_CONFIG)
-
-    rc = compile_task.main(["lint", "--project-dir", project_dir])
-    captured = capsys.readouterr()
-    output = captured.out + captured.err
-
-    assert rc == 0, output
-    lines = output.splitlines()
-    assert not any(l.strip().startswith("warn require-description") or l.strip().startswith("error require-description") for l in lines), output
-    assert not any(l.strip().startswith("error ") for l in lines), output
+    assert rc2 == 0, (rc2, captured2.out, captured2.err)

@@ -1,9 +1,13 @@
-# hotdocs-criterion: sha256:184ee04a182e16a2d1e7d77b6e04594fef086f5e19e1ec18d920e1330ca0e5d6
+# hotdocs-criterion: sha256:8a4ddd82b4df2a826d20913b177f849d3dfd684e6382a70f73b386548cc6cdf5
 import importlib.util
 import sys
 from pathlib import Path
 
 import model_linter
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -12,10 +16,6 @@ def load_module(path, module_name):
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _manifest_types():
@@ -31,149 +31,116 @@ def _manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_text, classification=None):
+def _col(name, type_, classification=None):
     return {
-        "name": name,
-        "type": type_text,
-        "nullable": True,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": classification,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
+        "name": name, "type": type_, "nullable": True, "default": None,
+        "identity": False, "description": "", "classification": classification,
+        "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None,
     }
 
 
-def _node(unique_id, resource_type, name, columns, source_name=None,
-          description="", primary_key=None, foreign_keys=None):
+def _node(name, columns, primary_key, foreign_keys, description):
     return {
-        "unique_id": unique_id,
-        "resource_type": resource_type,
-        "package": "shop",
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": source_name,
-        "description": description,
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": primary_key,
-        "unique_keys": [],
-        "foreign_keys": foreign_keys or [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/order.yml",
+        "unique_id": "entity.shop." + name, "resource_type": "entity",
+        "package": "shop", "name": name, "database": None, "schema": "core",
+        "source_name": None, "description": description, "subject_area": None,
+        "tags": [], "owner": None, "meta": {}, "columns": columns,
+        "primary_key": primary_key, "unique_keys": [],
+        "foreign_keys": foreign_keys, "checks": [], "indexes": [],
+        "physical": {}, "grants": [], "renamed_from": None,
+        "original_file_path": "models/" + name + ".yml",
     }
 
 
 ORDER_ID = "entity.shop.Order"
-CUSTOMER_ID = "source.shop.raw.customer"
+CUSTOMER_ID = "entity.shop.customer"
 
 
 def _build_manifest():
     mt = _manifest_types()
     order = _node(
-        ORDER_ID,
-        "entity",
         "Order",
         [
-            _column("id", "bigint"),
-            _column("select", "bigint"),
-            _column("customer_id", "integer"),
-            _column("phone_number", "string", "pii"),
-            _column("home_address", "string"),
+            _col("id", "bigint"),
+            _col("select", "bigint"),
+            _col("customer_id", "integer"),
+            _col("phone_number", "string", "pii"),
+            _col("home_address", "string"),
         ],
-        description="Customer orders",
-        primary_key={"name": "pk_order", "columns": ["id"], "enforcement": "auto"},
-        foreign_keys=[
-            {
-                "name": "fk_order_customer",
-                "columns": ["customer_id"],
-                "ref_unique_id": CUSTOMER_ID,
-                "referenced_columns": ["id"],
-                "on_delete": "no_action",
-                "on_update": "no_action",
-                "cardinality": "many_to_one",
-                "optional": False,
-                "enforcement": "auto",
-            }
-        ],
+        {"name": "pk_order", "columns": ["id"], "enforcement": "auto"},
+        [{
+            "name": "fk_order_customer", "columns": ["customer_id"],
+            "ref_unique_id": CUSTOMER_ID, "referenced_columns": ["id"],
+            "on_delete": "no_action", "on_update": "no_action",
+            "cardinality": "many_to_one", "optional": False,
+            "enforcement": "auto",
+        }],
+        "Customer orders",
     )
     customer = _node(
-        CUSTOMER_ID,
-        "source",
         "customer",
-        [_column("id", "bigint")],
-        source_name="raw",
-        description="Customers",
-        primary_key={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
+        [_col("id", "bigint")],
+        {"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
+        [],
+        "Customers",
     )
     d = {
-        "metadata": mt.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
+        "metadata": {"dmt_schema_version": 1, "dmt_version": "0.1.0a1",
+                     "generated_at": "2026-11-16T10:00:00Z",
+                     "invocation_id": "00000000-0000-0000-0000-000000000000"},
+        "project_name": "shop", "target_name": "dev", "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {ORDER_ID: order, CUSTOMER_ID: customer},
     }
     return mt.manifest_from_dict(d)
 
 
-def _order_findings(findings):
-    return [f for f in findings if field(f, "node") == ORDER_ID]
+def _sev(value):
+    v = getattr(value, "value", value)
+    return str(v)
 
 
-def _has(findings, rule, column):
-    return any(field(f, "rule") == rule and field(f, "column") == column for f in findings)
+def _summ(findings):
+    out = []
+    for f in findings:
+        out.append({
+            "rule": field(f, "rule"),
+            "severity": _sev(field(f, "severity")),
+            "node": field(f, "node"),
+            "column": field(f, "column"),
+            "message": field(f, "message"),
+        })
+    return out
+
+
+def _has(fs, rule, node, column):
+    return any(f["rule"] == rule and f["node"] == node and f["column"] == column for f in fs)
 
 
 def test_ac_lint_004_rule_conditions():
     manifest = _build_manifest()
     config = {"rules": {"require-owner": "error", "naming-convention": {"case": "snake"}}}
-    findings = _order_findings(list(model_linter.lint(manifest, config)))
+    fs = _summ(model_linter.lint(manifest, config))
 
-    # naming-convention for the entity name "Order"
-    assert _has(findings, "naming-convention", None), findings
+    assert _has(fs, "naming-convention", ORDER_ID, None), fs
+    assert _has(fs, "no-reserved-words", ORDER_ID, None), fs
+    assert _has(fs, "no-reserved-words", ORDER_ID, "select"), fs
+    assert _has(fs, "fk-type-match", ORDER_ID, "customer_id"), fs
 
-    # no-reserved-words for entity Order and for column select
-    assert _has(findings, "no-reserved-words", None), findings
-    assert _has(findings, "no-reserved-words", "select"), findings
+    fk_index = [f for f in fs if f["rule"] == "fk-index" and f["node"] == ORDER_ID]
+    assert fk_index, fs
+    assert all(f["column"] is None for f in fk_index), fk_index
+    assert any("fk_order_customer" in f["message"] for f in fk_index), fk_index
 
-    # fk-type-match for customer_id (integer vs bigint)
-    assert _has(findings, "fk-type-match", "customer_id"), findings
+    assert _has(fs, "pii-classification", ORDER_ID, "home_address"), fs
+    assert not _has(fs, "pii-classification", ORDER_ID, "phone_number"), fs
 
-    # entity-level fk-index finding naming the foreign key
-    fk_index = [f for f in findings if field(f, "rule") == "fk-index"]
-    assert fk_index, findings
-    assert any(
-        field(f, "column") is None and "fk_order_customer" in field(f, "message")
-        for f in fk_index
-    ), fk_index
+    owner = [f for f in fs if f["rule"] == "require-owner" and f["node"] == ORDER_ID]
+    assert owner, fs
+    assert all(f["severity"] == "error" for f in owner), owner
+    assert all(f["column"] is None for f in owner), owner
 
-    # pii-classification for home_address but not phone_number
-    assert _has(findings, "pii-classification", "home_address"), findings
-    assert not _has(findings, "pii-classification", "phone_number"), findings
-
-    # require-owner at error severity
-    owner = [f for f in findings if field(f, "rule") == "require-owner"]
-    assert owner, findings
-    assert all(field(f, "severity") == "error" for f in owner), owner
-    assert all(field(f, "column") is None for f in owner), owner
-
-
-def test_ac_lint_004_overridden_options():
-    manifest = _build_manifest()
-    config = {"rules": {"fk-index": "off", "pii-classification": {"patterns": ["select"]}}}
-    findings = _order_findings(list(model_linter.lint(manifest, config)))
-
-    assert not any(field(f, "rule") == "fk-index" for f in findings), findings
-    assert _has(findings, "pii-classification", "select"), findings
+    config2 = {"rules": {"fk-index": "off", "pii-classification": {"patterns": ["select"]}}}
+    fs2 = _summ(model_linter.lint(_build_manifest(), config2))
+    assert not any(f["rule"] == "fk-index" for f in fs2), fs2
+    assert _has(fs2, "pii-classification", ORDER_ID, "select"), fs2

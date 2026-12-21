@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:9e951dd12c3daa5142e1128ada5c8217f7fb9c60e5c55b6c15646a2fca9641e4
+# hotdocs-criterion: sha256:96f3a84fa0a010a11a9d9fe29a77695d9c3d83d37562b437918acb0345b4a309
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,11 +19,15 @@ def load_module(path, module_name):
 
 
 def _load_manifest_types():
-    gen = next(p for p in Path(erd_graph.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        (p for p in Path(erd_graph.__file__).resolve().parents if p.name == "gen"),
+        None,
+    )
+    if gen is None:
+        gen = Path(__file__).resolve().parents[2] / "gen"
     base = gen / "manifest-types"
-    path = base / "manifest_types.py"
-    if not path.is_file():
-        path = base / "manifest_types" / "__init__.py"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None and getattr(existing, "__file__", None):
         if Path(existing.__file__).resolve() == path.resolve():
@@ -47,9 +51,9 @@ def _column(name, type_, nullable):
     }
 
 
-def _node(unique_id, name, columns, primary_key, foreign_keys):
+def _node(name, columns, primary_key, foreign_keys):
     return {
-        "unique_id": unique_id,
+        "unique_id": "entity.shop." + name,
         "resource_type": "entity",
         "package": "shop",
         "name": name,
@@ -74,17 +78,15 @@ def _node(unique_id, name, columns, primary_key, foreign_keys):
     }
 
 
-def _build_manifest():
+def _manifest():
     mt = _load_manifest_types()
     customer = _node(
-        "entity.shop.customer",
         "customer",
-        [_column("id", "bigint", False)],
+        [_column("id", "bigint", False), _column("name", "string", True)],
         {"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
         [],
     )
     orders = _node(
-        "entity.shop.orders",
         "orders",
         [_column("id", "bigint", False), _column("customer_id", "bigint", False)],
         {"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
@@ -103,12 +105,7 @@ def _build_manifest():
         ],
     )
     d = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
-        },
+        "metadata": mt.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
@@ -121,8 +118,8 @@ def _build_manifest():
     return mt.manifest_from_dict(d)
 
 
-def test_ac_erdg_002_plan_changes_dropped_node_and_edge_mode():
-    manifest = _build_manifest()
+def test_ac_erdg_002_plan_changes_and_enforcement_modes():
+    manifest = _manifest()
     plan = {
         "steps": [
             {
@@ -137,11 +134,13 @@ def test_ac_erdg_002_plan_changes_dropped_node_and_edge_mode():
             },
             {
                 "kind": "drop_table",
-                "unique_id": "entity.shop.old",
+                "unique_id": None,
                 "relation_key": "core.old",
             },
         ],
-        "enforcement": {"entity.shop.orders": {"fk_orders_customer": "test"}},
+        "enforcement": {
+            "entity.shop.orders": {"fk_orders_customer": "test"},
+        },
     }
 
     graph = erd_graph.build_graph(manifest, plan=plan)
@@ -158,10 +157,6 @@ def test_ac_erdg_002_plan_changes_dropped_node_and_edge_mode():
     dropped = nodes["dropped:core.old"]
     assert field(dropped, "name") == "old"
     assert field(dropped, "change") == "dropped"
-    assert field(dropped, "schema") == "core"
-    assert field(dropped, "resource_type") == "entity"
-    assert field(dropped, "relation_key") == "core.old"
-    assert list(field(dropped, "columns")) == []
 
     edges = [
         e

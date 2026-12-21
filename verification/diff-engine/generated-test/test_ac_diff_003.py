@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:d5b66012cac386106b31f81f5d85518d0b7b4c5bb2c01557e0a9009b7c75afdb
+# hotdocs-criterion: sha256:4782207ef6dc9acd9be387fd5ed2d34f95e0259e884862069a9db9247a25d274
 import importlib.util
 import sys
 from pathlib import Path
@@ -14,17 +14,10 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _gen_dir():
-    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
-
-
 def _load_dep(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    gen = next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
+    base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
@@ -37,115 +30,124 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _build_inputs():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
-
-    desired_cols = [
-        mt.Column(name="id", type="bigint", nullable=False, default=None),
-        mt.Column(name="Email", type="string", nullable=True, default=None,
-                  renamed_from="mail"),
-        mt.Column(name="note", type="string", nullable=False, default=None),
-        mt.Column(name="status", type="string", nullable=False, default="'new'"),
-    ]
-    entity = mt.Node(
-        unique_id="entity.shop.users",
-        resource_type="entity",
-        package="shop",
-        name="users",
-        schema="core",
-        columns=desired_cols,
-        original_file_path="models/users.yml",
-    )
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.users": entity},
-    )
-
-    catalog_cols = [
-        mt.Column(name="ID", type="bigint", nullable=False, default=None,
-                  meta={"physical_type": "BIGINT"}),
-        mt.Column(name="mail", type="string", nullable=True, default=None,
-                  meta={"physical_type": "VARCHAR"}),
-        mt.Column(name="legacy", type="string", nullable=True, default=None,
-                  meta={"physical_type": "VARCHAR"}),
-    ]
-    table = mt.Node(
-        unique_id="table.core.users",
-        resource_type="table",
-        package=None,
-        name="users",
-        schema="core",
-        columns=catalog_cols,
-        original_file_path=None,
-    )
-    catalog = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.users": table},
-    )
-    dialect = dc.BaseDialect()
-    modes = {"entity.shop.users": {}}
-    return manifest, catalog, dialect, modes
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-COLUMN_KINDS = {
-    "add_column",
-    "drop_column",
-    "rename_column",
-    "alter_column_type",
-    "alter_column_nullable",
-    "alter_column_default",
-    "alter_column_comment",
-}
+def _column(name, type_, nullable=True, default=None, renamed_from=None, meta=None):
+    return {
+        "name": name,
+        "type": type_,
+        "nullable": nullable,
+        "default": default,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": meta or {},
+        "renamed_from": renamed_from,
+    }
+
+
+def _node(unique_id, resource_type, package, name, columns, original_file_path):
+    return {
+        "unique_id": unique_id,
+        "resource_type": resource_type,
+        "package": package,
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": original_file_path,
+    }
 
 
 def test_ac_diff_003_column_matching_rename_add_drop():
-    manifest, catalog, dialect, modes = _build_inputs()
+    manifest_types = _load_dep("manifest-types")
+    dialect_core = _load_dep("dialect-core")
 
-    result = diff_engine.diff(manifest, catalog, dialect, modes)
+    desired_cols = [
+        _column("id", "integer", nullable=False),
+        _column("Email", "string", nullable=True, renamed_from="mail"),
+        _column("note", "string", nullable=False, default=None),
+        _column("status", "string", nullable=False, default="'new'"),
+    ]
+    catalog_cols = [
+        _column("ID", "integer", nullable=False, meta={"physical_type": "INTEGER"}),
+        _column("mail", "string", nullable=True, meta={"physical_type": "VARCHAR"}),
+        _column("legacy", "string", nullable=True, meta={"physical_type": "VARCHAR"}),
+    ]
+
+    uid = "entity.shop.t"
+    manifest = manifest_types.manifest_from_dict({
+        "metadata": manifest_types.new_metadata(),
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {uid: _node(uid, "entity", "shop", "t", desired_cols, "models/t.yml")},
+    })
+    cat_uid = "table.core.t"
+    catalog = manifest_types.manifest_from_dict({
+        "metadata": manifest_types.new_metadata(),
+        "project_name": None,
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {cat_uid: _node(cat_uid, "table", None, "t", catalog_cols, None)},
+    })
+
+    dialect = dialect_core.BaseDialect()
+    result = diff_engine.diff(manifest, catalog, dialect, {uid: {}})
     changes = list(field(result, "changes"))
 
-    col_changes = [c for c in changes if field(c, "kind") in COLUMN_KINDS]
+    for c in changes:
+        assert field(c, "kind") not in ("create_table", "drop_table", "rebuild_table", "rename_table"), changes
 
-    # nothing for id
+    column_kinds = {
+        "add_column", "drop_column", "rename_column", "alter_column_type",
+        "alter_column_nullable", "alter_column_default", "alter_column_comment",
+    }
+    col_changes = [c for c in changes if field(c, "kind") in column_kinds]
+
+    renames = [c for c in col_changes if field(c, "kind") == "rename_column"]
+    assert len(renames) == 1, col_changes
+    r = renames[0]
+    rd = field(r, "detail")
+    assert str(rd["from"]).lower() == "mail"
+    assert rd["to"] == "Email"
+    assert str(field(r, "column")).lower() in ("email", "mail")
+    assert field(r, "classification") == "safe"
+
+    adds = {str(field(c, "column")).lower(): c for c in col_changes if field(c, "kind") == "add_column"}
+    assert set(adds) == {"note", "status"}, col_changes
+    assert field(adds["note"], "detail")["requires_empty_table"] is True
+    assert field(adds["status"], "detail")["requires_empty_table"] is False
+    assert field(adds["note"], "classification") == "additive"
+    assert field(adds["status"], "classification") == "additive"
+
+    drops = [c for c in col_changes if field(c, "kind") == "drop_column"]
+    assert len(drops) == 1, col_changes
+    assert str(field(drops[0], "column")).lower() == "legacy"
+    assert field(drops[0], "classification") == "destructive"
+
+    # nothing for id, and nothing else for the renamed column
+    assert len(col_changes) == 4, col_changes
     for c in changes:
         col = field(c, "column")
-        assert not (isinstance(col, str) and col.lower() == "id"), c
-
-    summary = sorted(
-        (field(c, "kind"), (field(c, "column") or "").lower()) for c in col_changes
-    )
-    assert summary == sorted([
-        ("rename_column", "email"),
-        ("add_column", "note"),
-        ("add_column", "status"),
-        ("drop_column", "legacy"),
-    ]), summary
-
-    by_key = {(field(c, "kind"), (field(c, "column") or "").lower()): c
-              for c in col_changes}
-
-    rename = by_key[("rename_column", "email")]
-    rdetail = field(rename, "detail")
-    assert rdetail["from"] == "mail"
-    assert rdetail["to"] == "Email"
-    assert field(rename, "classification") == "safe"
-
-    note = by_key[("add_column", "note")]
-    assert field(note, "detail")["requires_empty_table"] is True
-    assert field(note, "classification") == "additive"
-
-    status = by_key[("add_column", "status")]
-    assert field(status, "detail")["requires_empty_table"] is False
-    assert field(status, "classification") == "additive"
-
-    drop = by_key[("drop_column", "legacy")]
-    assert field(drop, "classification") == "destructive"
+        assert col is None or str(col).lower() != "id", c

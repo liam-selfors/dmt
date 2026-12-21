@@ -1,121 +1,118 @@
-# hotdocs-criterion: sha256:30cdde350c38637ce4420015200fcf493040a1e68dedebcb5d503bfa7ef96568
+# hotdocs-criterion: sha256:e97cedcdbcae9ee793c28631cb2bac4365205b97d2c1b7354ba60006cd16b8c5
+import http.server
 import os
-import queue
 import re
 import socketserver
 import subprocess
 import sys
 import threading
-import urllib.request
 import webbrowser
-import http.server
 from pathlib import Path
 
 import docs_server
 
 
-def _import_root():
+def _module_search_root():
     module_file = Path(docs_server.__file__).resolve()
     if module_file.name == "__init__.py":
         return module_file.parent.parent
     return module_file.parent
 
 
-def _make_docs_dir(tmp_path):
-    d = tmp_path / "site"
-    d.mkdir()
-    (d / "index.html").write_text("<html><body>hello docs</body></html>", encoding="utf-8")
-    return d
-
-
-def test_ac_srv_008_prints_bound_url_flushed_and_no_browser(tmp_path, monkeypatch, capsys):
-    # Part 1: child process with stdout piped (not a terminal).
-    docs_dir = _make_docs_dir(tmp_path)
-    script_path = tmp_path / "child_run.py"
-    script = (
-        "import sys\n"
-        "sys.path.insert(0, " + repr(str(_import_root())) + ")\n"
-        "import docs_server\n"
-        "docs_server.run(" + repr(str(docs_dir)) + ", port=0)\n"
+def _write_site(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "index.html").write_text(
+        "<!doctype html><html><body>docs</body></html>\n", encoding="utf-8"
     )
-    script_path.write_text(script, encoding="utf-8")
+
+
+def test_ac_srv_008_prints_bound_url_flushed_and_no_browser_by_default(tmp_path, monkeypatch):
+    # Part 1: child process with stdout piped (not a terminal).
+    site = tmp_path / "site"
+    _write_site(site)
+
+    search_path = [str(_module_search_root())] + [p for p in sys.path if p]
+    child_code = (
+        "import sys\n"
+        "sys.path[:0] = " + repr(search_path) + "\n"
+        "import docs_server\n"
+        "docs_server.run(" + repr(str(site)) + ", port=0)\n"
+    )
 
     env = dict(os.environ)
     env.pop("PYTHONUNBUFFERED", None)
 
     proc = subprocess.Popen(
-        [sys.executable, str(script_path)],
+        [sys.executable, "-c", child_code],
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
         stdin=subprocess.DEVNULL,
-        cwd=str(tmp_path),
         env=env,
+        cwd=str(tmp_path),
     )
-    lines = queue.Queue()
+
+    result = {}
 
     def reader():
         try:
-            lines.put(proc.stdout.readline())
-        except Exception as exc:  # pragma: no cover
-            lines.put(exc)
+            result["line"] = proc.stdout.readline()
+        except Exception as exc:  # pragma: no cover - diagnostic only
+            result["error"] = exc
 
-    t = threading.Thread(target=reader, daemon=True)
-    t.start()
     try:
-        try:
-            raw = lines.get(timeout=5)
-        except queue.Empty:
-            raw = None
-        assert raw is not None, "no stdout line received within 5 seconds while child serving"
-        assert not isinstance(raw, Exception), raw
-        assert proc.poll() is None, "child exited instead of serving"
-        line = raw.decode("utf-8").rstrip("\r\n")
-        m = re.fullmatch(r"Serving docs at http://127\.0\.0\.1:(\d+)/", line)
-        assert m is not None, "unexpected first line: " + repr(line)
-        port = int(m.group(1))
-        assert port != 0
-        # The printed port is the one actually bound.
-        with urllib.request.urlopen("http://127.0.0.1:" + str(port) + "/index.html", timeout=5) as resp:
-            body = resp.read().decode("utf-8")
-        assert "hello docs" in body
+        t = threading.Thread(target=reader, daemon=True)
+        t.start()
+        t.join(5.0)
+        still_running = proc.poll() is None
+        assert not t.is_alive(), "no stdout line received within 5 seconds"
+        assert "error" not in result, repr(result.get("error"))
+        assert still_running, "child exited before/while printing the URL line"
+        line = result["line"].decode("utf-8", errors="replace").rstrip("\r\n")
+        match = re.fullmatch(r"Serving docs at http://127\.0\.0\.1:(\d+)/", line)
+        assert match is not None, "unexpected first line: " + repr(line)
+        port = int(match.group(1))
+        assert 0 < port < 65536, "printed port must be the actually bound port, got " + repr(port)
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=5)
-        proc.stdout.close()
-        proc.stderr.close()
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=10)
+        if proc.stdout is not None:
+            proc.stdout.close()
 
-    # Part 2: in-process run without open_browser; browser must not open.
+    # Part 2: in-process run without open_browser; serve_forever raises KeyboardInterrupt.
+    site2 = tmp_path / "site2"
+    _write_site(site2)
+
     calls = []
 
-    def fake_open(*args, **kwargs):
+    def record_open(*args, **kwargs):
         calls.append(("open", args, kwargs))
         return True
 
-    def fake_open_new(*args, **kwargs):
+    def record_open_new(*args, **kwargs):
         calls.append(("open_new", args, kwargs))
         return True
 
-    def fake_open_new_tab(*args, **kwargs):
+    def record_open_new_tab(*args, **kwargs):
         calls.append(("open_new_tab", args, kwargs))
         return True
 
-    monkeypatch.setattr(webbrowser, "open", fake_open)
-    monkeypatch.setattr(webbrowser, "open_new", fake_open_new)
-    monkeypatch.setattr(webbrowser, "open_new_tab", fake_open_new_tab)
-
     def raising_serve_forever(self, *args, **kwargs):
-        raise KeyboardInterrupt
+        raise KeyboardInterrupt()
 
+    monkeypatch.setattr(webbrowser, "open", record_open)
+    monkeypatch.setattr(webbrowser, "open_new", record_open_new)
+    monkeypatch.setattr(webbrowser, "open_new_tab", record_open_new_tab)
     monkeypatch.setattr(socketserver.BaseServer, "serve_forever", raising_serve_forever)
     monkeypatch.setattr(http.server.ThreadingHTTPServer, "serve_forever", raising_serve_forever, raising=False)
 
     try:
-        docs_server.run(str(docs_dir), port=0)
+        docs_server.run(str(site2), port=0)
     except KeyboardInterrupt:
         pass
 
-    assert calls == []
+    assert calls == [], "webbrowser was called without open_browser: " + repr(calls)

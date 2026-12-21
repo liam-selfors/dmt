@@ -1,5 +1,10 @@
-# hotdocs-criterion: sha256:c37ea94b6362a9e942ed8785014e380525b5e1998eca9fbba313600bca2d030a
-import os
+# hotdocs-criterion: sha256:521f85e17f03a9a03e8f6bb84228b58bd2a253a2bffae3c1bebd62f17c73537a
+"""Generated test for AC-CFG-003 (covers R-CFG-003).
+
+render_text renders Jinja text with a context of env_var, var and target:
+env_var/var resolve from the environment, cli_vars, project vars and
+defaults; unset values and secret target keys raise ConfigError.
+"""
 
 import pytest
 
@@ -10,70 +15,70 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+@pytest.fixture
+def project_dir(tmp_path):
+    directory = tmp_path / "shop"
+    directory.mkdir()
+    project_yml = (
+        "name: shop\n"
+        + "config-version: 1\n"
+        + "vars:\n"
+        + "  region: eu\n"
+    )
+    (directory / "dmt_project.yml").write_text(project_yml, encoding="utf-8")
+    profiles_yml = (
+        "shop:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: postgres\n"
+        + "      schema: main\n"
+        + "      threads: 4\n"
+        + "      host: localhost\n"
+        + "      port: 5432\n"
+        + "      user: shop_user\n"
+        + "      password: pw\n"
+        + "      dbname: shopdb\n"
+    )
+    (directory / "profiles.yml").write_text(profiles_yml, encoding="utf-8")
+    return str(directory)
 
 
 @pytest.fixture
-def project_and_target(tmp_path, monkeypatch):
+def env(monkeypatch):
     monkeypatch.setenv("SHOP_SCHEMA", "analytics")
     monkeypatch.delenv("DOES_NOT_EXIST", raising=False)
 
-    project_dir = tmp_path / "shop"
-    project_dir.mkdir()
-    _write(
-        str(project_dir / "dmt_project.yml"),
-        "name: shop\n"
-        "config-version: 1\n"
-        "vars:\n"
-        "  region: " + repr("eu") + "\n",
-    )
 
-    profiles_dir = tmp_path / "profiles"
-    profiles_dir.mkdir()
-    _write(
-        str(profiles_dir / "profiles.yml"),
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      schema: main\n"
-        "      threads: 4\n"
-        "      path: dev.duckdb\n"
-        "      password: " + repr("pw") + "\n",
-    )
-
-    project = project_config.load_project(str(project_dir), cli_vars={"region": "us"})
-    assert field(project, "vars") == {"region": "eu"}
-    assert field(project, "cli_vars") == {"region": "us"}
-
-    target = project_config.load_target(
-        project, profiles_dir=str(profiles_dir), target="dev"
-    )
-    assert field(target, "credentials").get("password") == "pw"
-    return project, target
+@pytest.fixture
+def project(env, project_dir):
+    return project_config.load_project(project_dir, cli_vars={"region": "us"})
 
 
-def test_ac_cfg_003_render_text_context(project_and_target):
-    project, target = project_and_target
+def test_env_var_and_var_resolve_with_cli_override_and_default(project):
+    text = '{{ env_var("SHOP_SCHEMA") }}-{{ var("region") }}-{{ var("tier", "gold") }}'
+    assert project_config.render_text(text, project=project) == "analytics-us-gold"
 
-    first = project_config.render_text(
-        '{{ env_var("SHOP_SCHEMA") }}-{{ var("region") }}-{{ var("tier", "gold") }}',
-        project=project,
-    )
-    assert first == "analytics-us-gold"
 
-    with pytest.raises(project_config.ConfigError) as exc2:
+def test_unset_env_var_raises_config_error_naming_variable(project):
+    with pytest.raises(project_config.ConfigError) as excinfo:
         project_config.render_text('{{ env_var("DOES_NOT_EXIST") }}', project=project)
-    assert "DOES_NOT_EXIST" in str(exc2.value)
-    assert "DOES_NOT_EXIST" in str(exc2.value.message)
+    assert "DOES_NOT_EXIST" in str(excinfo.value)
 
-    with pytest.raises(project_config.ConfigError) as exc3:
+
+def test_undefined_var_raises_config_error_naming_var(project):
+    with pytest.raises(project_config.ConfigError) as excinfo:
         project_config.render_text('{{ var("nope") }}', project=project)
-    assert "nope" in str(exc3.value)
-    assert "nope" in str(exc3.value.message)
+    assert "nope" in str(excinfo.value)
+
+
+def test_target_password_is_not_exposed(project, project_dir):
+    target = project_config.load_target(
+        project, profiles_dir=project_dir, target="dev"
+    )
+    # Given: the target's credentials have password "pw".
+    credentials = field(target, "credentials")
+    assert field(credentials, "password") == "pw"
 
     with pytest.raises(project_config.ConfigError):
         project_config.render_text(

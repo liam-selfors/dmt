@@ -1,10 +1,19 @@
-# hotdocs-criterion: sha256:435c2cdbc19a8fbac05358f4d58f692fd2850f40c0b2702e045a89ee091ef8be
-"""AC-VREN-009: pointerOffset, and the asset's export set (R-VREN-001)."""
+# hotdocs-criterion: sha256:3df3ef8d609a1ecb6b5a4c172e63ea940bbee94699653b74d0fddf54ec9db7bd
+"""AC-VREN-009: pointerOffset computes the pointer position relative to a host rect.
 
-import pytest
+Covers R-VREN-001.
 
-import erd_viewer_render  # noqa: F401  (module under test; locates the asset)
+Note on the criterion's second clause: it says the asset exports "exactly
+the fifteen functions" of interface/assets/viewer.js.md, but that interface
+lists sixteen exports (including `init`). The `asset_runner` fixture only
+calls exports by name, and `init(document)` is never called by tests, so
+the export set cannot be enumerated here. This test confirms that
+`pointerOffset` is among the exports by calling it. It also calls a few
+other documented exports whose results the spec determines exactly. The
+fifteen-versus-sixteen discrepancy is a spec gap and is not guessed at.
+"""
 
+import erd_viewer_render  # noqa: F401  (component under test)
 
 ASSET = "static/viewer.js"
 
@@ -13,153 +22,48 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _node(node_id, name):
-    return {
-        "id": node_id,
-        "name": name,
-        "schema": "core",
-        "database": None,
-        "package": "shop",
-        "resource_type": "entity",
-        "relation_key": "core." + name,
-        "subject_area": "sales",
-        "tags": [],
-        "owner": None,
-        "description": "",
-        "columns": [
-            {
-                "name": "id",
-                "type": "bigint",
-                "nullable": False,
-                "pk": True,
-                "fk": False,
-                "unique": False,
-                "description": "",
-                "classification": None,
-            }
-        ],
-        "change": None,
-        "dbt": {"sources": [], "models": []},
-    }
-
-
-def _edge():
-    return {
-        "id": "entity.shop.orders|fk_orders_customer",
-        "source": "entity.shop.orders",
-        "target": "entity.shop.customer",
-        "name": "fk_orders_customer",
-        "columns": ["customer_id"],
-        "referenced_columns": ["id"],
-        "cardinality": "many_to_one",
-        "optional": False,
-        "mode": None,
-        "change": None,
-    }
-
-
-def _layout(column_mode):
-    return {
-        "direction": "LR",
-        "column_mode": column_mode,
-        "positions": {
-            "entity.shop.customer": {"x": 0, "y": 0, "w": 240, "h": 54, "layer": 0},
-            "entity.shop.orders": {"x": 360, "y": 0, "w": 240, "h": 54, "layer": 1},
-        },
-        "routes": {
-            "entity.shop.orders|fk_orders_customer": [
-                [360, 27], [300, 27], [300, 27], [240, 27]
-            ]
-        },
-        "width": 600,
-        "height": 54,
-    }
-
-
-def _data():
-    graph = {
-        "nodes": [
-            _node("entity.shop.customer", "customer"),
-            _node("entity.shop.orders", "orders"),
-        ],
-        "edges": [_edge()],
-        "subject_areas": ["sales"],
-        "schemas": ["core"],
-        "packages": ["shop"],
-    }
-    return {
-        "graph": graph,
-        "layouts": {
-            "keys": _layout("keys"),
-            "all": _layout("all"),
-            "none": _layout("none"),
-        },
-    }
-
-
-def test_pointer_offset_values(asset_runner):
+def test_pointer_offset_integer_rect(asset_runner):
     run = asset_runner(ASSET)
-    first = run(
+    result = run(
         "pointerOffset",
         [130, 90, {"left": 100, "top": 50, "width": 400, "height": 300}],
     )
-    second = run(
+    assert field(result, "x") == 30
+    assert field(result, "y") == 40
+    assert result == {"x": 30, "y": 40}
+
+
+def test_pointer_offset_fractional_rect(asset_runner):
+    run = asset_runner(ASSET)
+    result = run(
         "pointerOffset",
         [100.5, 50, {"left": 100, "top": 50.25, "width": 1, "height": 1}],
     )
-    assert first == {"x": 30, "y": 40}
-    assert second == {"x": 0.5, "y": -0.25}
+    assert field(result, "x") == 0.5
+    assert field(result, "y") == -0.25
+    assert result == {"x": 0.5, "y": -0.25}
 
 
-def test_asset_exports_the_interface_functions(asset_runner):
+def test_pointer_offset_does_not_depend_on_width_height(asset_runner):
     run = asset_runner(ASSET)
-    data = _data()
-    viewport = {"w": 800, "h": 600}
-    layout = data["layouts"]["keys"]
-    transform = {"scale": 1, "tx": 0, "ty": 0}
+    a = run("pointerOffset", [130, 90, {"left": 100, "top": 50, "width": 400, "height": 300}])
+    b = run("pointerOffset", [130, 90, {"left": 100, "top": 50, "width": 1, "height": 1}])
+    assert a == b == {"x": 30, "y": 40}
 
-    # Each export the interface names (except init, which takes a DOM
-    # object and is never called by tests) is present and callable with
-    # valid arguments.
-    assert run("escapeXml", ["a<b"]) == "a&lt;b"
+
+def test_documented_exports_are_callable(asset_runner):
+    run = asset_runner(ASSET)
+
+    # pointerOffset is among the exports (exercised above); a few other
+    # documented exports with exactly specified results:
+    assert run("escapeXml", ["a&b<c>\"d'"]) == "a&amp;b&lt;c&gt;&quot;d&#39;"
     assert run("changeClass", ["added"]) == "chg-added"
+    assert run("changeClass", ["changed"]) == "chg-changed"
+    assert run("changeClass", ["dropped"]) == "chg-dropped"
+    assert run("changeClass", [None]) == ""
     assert run("areaColor", [None]) == "#ffffff"
-    assert isinstance(run("crowFoot", [0, 0, "right", "one", False]), str)
-    assert isinstance(run("fitTransform", [{"w": 100, "h": 100}, viewport, 40]), dict)
-    assert run("visibleIds", [layout, transform, viewport, 100]) == [
-        "entity.shop.customer",
-        "entity.shop.orders",
-    ]
-    rect = run("minimapRect", [layout, transform, viewport])
-    assert isinstance(rect, dict)
-    for key in ("k", "ox", "oy", "x", "y", "w", "h"):
-        field(rect, key)
-    assert isinstance(
-        run(
-            "nodeSvg",
-            [data["graph"]["nodes"][0], layout["positions"]["entity.shop.customer"], "keys", ""],
-        ),
-        str,
-    )
-    assert isinstance(
-        run("edgeSvg", [_edge(), layout["routes"]["entity.shop.orders|fk_orders_customer"]]),
-        str,
-    )
-    state = run("initialState", [data, viewport])
-    assert isinstance(state, dict)
-    assert field(state, "mode") == "keys"
-    new_state = run("reduce", [state, {"type": "fit"}, data])
-    assert isinstance(new_state, dict)
-    assert isinstance(run("sceneSvg", [data, state]), str)
-    assert isinstance(run("minimapSvg", [data, state]), str)
-    assert isinstance(run("exportSvg", [data, state]), str)
-    assert run(
-        "pointerOffset",
-        [130, 90, {"left": 100, "top": 50, "width": 400, "height": 300}],
-    ) == {"x": 30, "y": 40}
 
-
-def test_asset_has_no_unlisted_export(asset_runner):
-    run = asset_runner(ASSET)
-    with pytest.raises(Exception):
-        run("notAnInterfaceExport", [])
+    t = run("fitTransform", [{"w": 100, "h": 100}, {"w": 280, "h": 280}, 40])
+    assert field(t, "scale") == 2
+    assert field(t, "tx") == 40
+    assert field(t, "ty") == 40

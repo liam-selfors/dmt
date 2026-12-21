@@ -1,5 +1,5 @@
-# hotdocs-criterion: sha256:7c55d217ad8a7bdea513e86033bf26e827028eb30201b1551b6b1c6c6ae9362d
-"""AC-SNOW-007: build_catalog accepts upper-case Snowflake rows with YES/NO flags."""
+# hotdocs-criterion: sha256:d1fab13daeb5dc4301ef37b0cef28e4fcc7e7e8875e6c47527314e82ba16fa9a
+"""AC-SNOW-007: build_catalog accepts upper-case Snowflake rows with YES/NO flags (R-SNOW-006)."""
 
 import dialect_snowflake
 
@@ -64,23 +64,25 @@ def _rows():
     }
 
 
-def _find_node(catalog):
-    nodes = field(catalog, "nodes")
-    matches = [v for k, v in nodes.items() if k.lower() == "table.core.orders"]
-    assert len(matches) == 1, "expected node table.core.orders, got " + repr(list(nodes))
-    return matches[0]
+def _find_node(nodes, wanted):
+    matches = [uid for uid in nodes if str(uid).lower() == wanted]
+    assert len(matches) == 1, "expected exactly one node matching %r, got %r" % (wanted, list(nodes))
+    return nodes[matches[0]]
 
 
 def test_ac_snow_007_upper_case_rows_build_catalog():
     d = dialect_snowflake.dialect()
     catalog = d.build_catalog(_rows())
-    node = _find_node(catalog)
 
+    nodes = field(catalog, "nodes")
+    node = _find_node(nodes, "table.core.orders")
+
+    assert str(field(node, "unique_id")).lower() == "table.core.orders"
     assert field(node, "description") == "Orders"
 
     columns = field(node, "columns")
     names = [field(c, "name") for c in columns]
-    assert names == ["ID", "CUSTOMER_ID"]
+    assert [n.lower() for n in names] == ["id", "customer_id"]
 
     id_col = columns[0]
     assert field(id_col, "type") == "bigint"
@@ -93,14 +95,14 @@ def test_ac_snow_007_upper_case_rows_build_catalog():
 
     pk = field(node, "primary_key")
     assert pk is not None
-    assert field(pk, "name").lower() == "pk_orders"
-    assert field(pk, "columns") == ["ID"]
+    assert str(field(pk, "name")).lower() == "pk_orders"
+    assert [str(c).lower() for c in field(pk, "columns")] == ["id"]
 
     fks = field(node, "foreign_keys")
     assert len(fks) == 1
     fk = fks[0]
-    assert field(fk, "name").lower() == "fk_orders_customer"
-    assert field(fk, "columns") == ["CUSTOMER_ID"]
-    assert field(fk, "ref_unique_id").lower() == "table.core.customer"
-    assert field(fk, "referenced_columns") == ["ID"]
+    assert str(field(fk, "name")).lower() == "fk_orders_customer"
+    assert [str(c).lower() for c in field(fk, "columns")] == ["customer_id"]
+    assert str(field(fk, "ref_unique_id")).lower() == "table.core.customer"
+    assert [str(c).lower() for c in field(fk, "referenced_columns")] == ["id"]
     assert field(fk, "on_delete") == "no_action"

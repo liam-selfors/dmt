@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:764325cc0596b851a25c21db71d7b0dcc782472a7ac8448b3477c8e30d4cadd3
+# hotdocs-criterion: sha256:4f85d8016c72d6c70fd73d9a1b6679b3d326593079a0e3c6355bb506b2999c40
 import importlib.util
 import os
 import sys
@@ -15,19 +15,20 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _gen_dir():
-    return next(p for p in Path(dialect_tsql.__file__).resolve().parents if p.name == "gen")
+def _dependency_path(slug):
+    module_name = slug.replace("-", "_")
+    gen = next(
+        p for p in Path(dialect_tsql.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat, module_name
+    return base / module_name / "__init__.py", module_name
 
 
 def _load_dependency(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    path, module_name = _dependency_path(slug)
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
@@ -36,25 +37,24 @@ def _load_dependency(slug):
     return load_module(str(path), module_name)
 
 
-def _build():
-    mt = _load_dependency("manifest-types")
-    new_col = mt.Column(
+def _column(mt, default):
+    return mt.Column(
         name="note",
         type="string(20)",
         nullable=True,
-        default="'b'",
+        default=default,
         identity=False,
         description="",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta={},
+        renamed_from=None,
     )
-    old_col = mt.Column(
-        name="note",
-        type="string(20)",
-        nullable=True,
-        default="'a'",
-        identity=False,
-        description="",
-    )
-    node = mt.Node(
+
+
+def _node(mt, column):
+    return mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
@@ -63,16 +63,30 @@ def _build():
         schema="core",
         source_name=None,
         description="Orders",
-        columns=[new_col],
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=[column],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
         physical={},
+        grants=[],
+        renamed_from=None,
         original_file_path="models/orders.yml",
     )
-    return node, new_col, old_col
 
 
 def test_ac_tsql_004_renderer_overrides():
+    mt = _load_dependency("manifest-types")
     d = dialect_tsql.dialect()
-    node, new_col, old_col = _build()
+
+    new_col = _column(mt, "'b'")
+    old_col = _column(mt, "'a'")
+    node = _node(mt, new_col)
 
     assert list(d.add_column(node, new_col)) == [
         "ALTER TABLE core.orders ADD note NVARCHAR(20) CONSTRAINT df_orders_note DEFAULT 'b' NULL"

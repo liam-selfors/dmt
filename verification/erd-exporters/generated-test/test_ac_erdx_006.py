@@ -1,10 +1,25 @@
-# hotdocs-criterion: sha256:5d44c405add32ea1f840f6e7ce0d46bf764ce4538c8adbb4f8f850ec457ab39a
+# hotdocs-criterion: sha256:50a868e53d3b00645b08e788e0363581b72535b0a0220a439b6f7c76431e4872
+"""AC-ERDX-006: a vertical route exercises the crow's foot and bar direction terms."""
+
 import xml.etree.ElementTree as ET
 
 import erd_exporters
 
 
 SVG_NS = "{http://www.w3.org/2000/svg}"
+
+
+def _column(name, type_, *, nullable=False, pk=False, fk=False, unique=False):
+    return {
+        "name": name,
+        "type": type_,
+        "nullable": nullable,
+        "pk": pk,
+        "fk": fk,
+        "unique": unique,
+        "description": "",
+        "classification": None,
+    }
 
 
 def _node(node_id, name, columns):
@@ -26,35 +41,22 @@ def _node(node_id, name, columns):
     }
 
 
-def _col(name, type_, nullable=False, pk=False, fk=False, unique=False):
-    return {
-        "name": name,
-        "type": type_,
-        "nullable": nullable,
-        "pk": pk,
-        "fk": fk,
-        "unique": unique,
-        "description": "",
-        "classification": None,
-    }
-
-
 def _graph():
     customer = _node(
         "entity.shop.customer",
         "customer",
         [
-            _col("id", "bigint", pk=True),
-            _col("name", "varchar", nullable=True),
+            _column("id", "bigint", pk=True),
+            _column("name", "varchar"),
         ],
     )
     orders = _node(
         "entity.shop.orders",
         "orders",
         [
-            _col("id", "bigint", pk=True),
-            _col("customer_id", "bigint", fk=True),
-            _col("amount", "decimal(10,2)", nullable=True),
+            _column("id", "bigint", pk=True),
+            _column("customer_id", "bigint", fk=True),
+            _column("amount", "decimal(10,2)", nullable=True),
         ],
     )
     edge = {
@@ -92,32 +94,48 @@ def _layout():
     }
 
 
-def _paths_by_class(svg_text, cls):
+def _paths_by_class(svg_text):
     root = ET.fromstring(svg_text)
-    found = []
+    found = {}
     for el in root.iter():
         tag = el.tag
         if tag == SVG_NS + "path" or tag == "path":
-            if el.get("class") == cls:
-                found.append(el)
+            cls = el.get("class")
+            found.setdefault(cls, []).append(el)
     return found
 
 
-def test_ac_erdx_006_vertical_route_markers():
-    out = erd_exporters.export(_graph(), "svg", layout=_layout())
-    assert isinstance(out, str)
+def test_vertical_route_edge_crowsfoot_and_bar():
+    svg = erd_exporters.export(_graph(), "svg", layout=_layout())
+    assert isinstance(svg, str)
 
-    edges = _paths_by_class(out, "edge")
+    paths = _paths_by_class(svg)
+
+    edges = paths.get("edge", [])
     assert len(edges) == 1
     assert edges[0].get("data-id") == "entity.shop.orders|fk_orders_customer"
     assert edges[0].get("d") == "M 140 220 L 140 180 L 140 110"
 
-    feet = _paths_by_class(out, "crowsfoot")
-    assert len(feet) == 1
-    assert feet[0].get("d") == (
+    crowsfeet = paths.get("crowsfoot", [])
+    assert len(crowsfeet) == 1
+    assert crowsfeet[0].get("d") == (
         "M 140 208 L 146 220 M 140 208 L 140 220 M 140 208 L 134 220"
     )
 
-    bars = _paths_by_class(out, "bar")
+    bars = paths.get("bar", [])
     assert len(bars) == 1
     assert bars[0].get("d") == "M 134 118 L 146 118"
+
+
+def test_vertical_route_path_lines_verbatim():
+    svg = erd_exporters.export(_graph(), "svg", layout=_layout())
+    lines = svg.split("\n")
+    assert (
+        '<path class="edge" data-id="entity.shop.orders|fk_orders_customer" '
+        'd="M 140 220 L 140 180 L 140 110"/>'
+    ) in lines
+    assert (
+        '<path class="crowsfoot" '
+        'd="M 140 208 L 146 220 M 140 208 L 140 220 M 140 208 L 134 220"/>'
+    ) in lines
+    assert '<path class="bar" d="M 134 118 L 146 118"/>' in lines

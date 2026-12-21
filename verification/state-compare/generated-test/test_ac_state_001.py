@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:042a2e1c4d5eef4e84af876f5379162b1ba869f6d71be89950f30c5ee2d489b0
+# hotdocs-criterion: sha256:051ca3310b19909d74f43bab0edfab5226520a8c575275cdba81ac0a6be1b730
+"""AC-STATE-001: compare classifies nodes into new, modified, removed, unchanged.
+
+Covers: R-STATE-001
+"""
 import copy
 import importlib.util
 import sys
@@ -19,7 +23,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _manifest_types():
+def _load_manifest_types():
     gen = next(
         p for p in Path(state_compare.__file__).resolve().parents if p.name == "gen"
     )
@@ -38,7 +42,7 @@ def _column(name, description=""):
     return {
         "name": name,
         "type": "bigint",
-        "nullable": True,
+        "nullable": False,
         "default": None,
         "identity": False,
         "description": description,
@@ -50,7 +54,7 @@ def _column(name, description=""):
     }
 
 
-def _node(name, description="", path=None):
+def _node(name, column_description="", original_file_path=None):
     return {
         "unique_id": "entity.s." + name,
         "resource_type": "entity",
@@ -64,7 +68,7 @@ def _node(name, description="", path=None):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [_column("id", description)],
+        "columns": [_column("id", column_description)],
         "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [],
@@ -73,7 +77,7 @@ def _node(name, description="", path=None):
         "physical": {},
         "grants": [],
         "renamed_from": None,
-        "original_file_path": path or ("models/" + name + ".yml"),
+        "original_file_path": original_file_path or ("models/" + name + ".yml"),
     }
 
 
@@ -88,21 +92,23 @@ def _manifest_dict(mt, nodes):
     }
 
 
-def test_ac_state_001_compare_partitions_ids():
-    mt = _manifest_types()
+def test_ac_state_001_compare_classifies_nodes():
+    mt = _load_manifest_types()
 
-    prev_a = _node("a", description="col a")
-    prev_b = _node("b", description="original description")
-    prev_c = _node("c")
+    a_prev = _node("a", column_description="identifier")
+    b_prev = _node("b", column_description="original description")
+    c_prev = _node("c", column_description="identifier")
 
-    cur_a = copy.deepcopy(prev_a)
-    cur_b = copy.deepcopy(prev_b)
-    cur_b["columns"][0]["description"] = "changed description"
-    cur_b["original_file_path"] = "models/moved/b.yml"
-    cur_d = _node("d")
+    a_cur = copy.deepcopy(a_prev)
+    b_cur = _node(
+        "b",
+        column_description="changed description",
+        original_file_path="models/moved/b.yml",
+    )
+    d_cur = _node("d", column_description="identifier")
 
-    previous = mt.manifest_from_dict(_manifest_dict(mt, [prev_a, prev_b, prev_c]))
-    current = mt.manifest_from_dict(_manifest_dict(mt, [cur_a, cur_b, cur_d]))
+    previous = mt.manifest_from_dict(_manifest_dict(mt, [a_prev, b_prev, c_prev]))
+    current = mt.manifest_from_dict(_manifest_dict(mt, [a_cur, b_cur, d_cur]))
 
     diff = state_compare.compare(current, previous)
 
@@ -110,3 +116,8 @@ def test_ac_state_001_compare_partitions_ids():
     assert tuple(field(diff, "modified")) == ("entity.s.b",)
     assert tuple(field(diff, "removed")) == ("entity.s.c",)
     assert tuple(field(diff, "unchanged")) == ("entity.s.a",)
+
+    assert field(diff, "new") == ("entity.s.d",)
+    assert field(diff, "modified") == ("entity.s.b",)
+    assert field(diff, "removed") == ("entity.s.c",)
+    assert field(diff, "unchanged") == ("entity.s.a",)

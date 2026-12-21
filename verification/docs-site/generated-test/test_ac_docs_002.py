@@ -1,21 +1,16 @@
-# hotdocs-criterion: sha256:88d815f953dc4eb09056273b8ba67e2e65511f36ca3b9bd78ae16ccdb2501f5f
-"""AC-DOCS-002: embedded data never closes a script early; titles are HTML-escaped."""
-
+# hotdocs-criterion: sha256:cb08f95197bc0a81b3335b742bcc203896969e01710bc7ccf426c66c8a0e3d96
 import importlib.util
 import json
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 import docs_site
 
 
-EVIL = "</script><script>alert(1)</script>"
+PAYLOAD = "</script><script>alert(1)</script>"
 TITLE = "A & B"
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -35,23 +30,7 @@ def _manifest_types():
     if existing is not None and getattr(existing, "__file__", None):
         if Path(existing.__file__).resolve() == path.resolve():
             return existing
-    return load_module(str(path), "manifest_types")
-
-
-def _column(name, type_, nullable, description=""):
-    return {
-        "name": name,
-        "type": type_,
-        "nullable": nullable,
-        "default": None,
-        "identity": False,
-        "description": description,
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
+    return load_module(path, "manifest_types")
 
 
 def _manifest():
@@ -64,12 +43,26 @@ def _manifest():
         "database": None,
         "schema": "core",
         "source_name": None,
-        "description": EVIL,
+        "description": PAYLOAD,
         "subject_area": None,
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [_column("id", "bigint", False)],
+        "columns": [
+            {
+                "name": "id",
+                "type": "bigint",
+                "nullable": False,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            }
+        ],
         "primary_key": {"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
         "unique_keys": [],
         "foreign_keys": [],
@@ -83,9 +76,9 @@ def _manifest():
     d = {
         "metadata": {
             "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
+            "dmt_version": "0.1.0a1",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
+            "invocation_id": "test-invocation",
         },
         "project_name": "shop",
         "target_name": "dev",
@@ -96,48 +89,53 @@ def _manifest():
     return mt.manifest_from_dict(d)
 
 
-def _generate(tmp_path):
-    out = tmp_path / "site"
-    out.mkdir()
-    docs_site.generate(_manifest(), str(out), title=TITLE)
-    index = out / "index.html"
+class _ScriptCounter(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.scripts = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "script":
+            self.scripts += 1
+
+    def handle_startendtag(self, tag, attrs):
+        if tag.lower() == "script":
+            self.scripts += 1
+
+
+def test_ac_docs_002_embedded_data_and_title_are_escaped(tmp_path, browser):
+    out_dir = tmp_path / "site"
+    docs_site.generate(_manifest(), str(out_dir), title=TITLE)
+
+    index = out_dir / "index.html"
     assert index.is_file()
-    return index, index.read_text(encoding="utf-8")
+    text = index.read_text(encoding="utf-8")
 
+    # Exactly as many "</script" occurrences as script elements.
+    counter = _ScriptCounter()
+    counter.feed(text)
+    counter.close()
+    assert counter.scripts == 4
+    assert text.lower().count("</script") == counter.scripts
 
-def _data_text(html):
-    m = re.search(r'<script[^>]*id="dmt-data"[^>]*>(.*?)</script>', html, re.DOTALL)
-    assert m is not None, "no #dmt-data script element"
-    return m.group(1)
+    # The embedded data carries the description, with every "<" escaped.
+    m = re.search(
+        r'<script type="application/json" id="dmt-data">(.*?)</script>',
+        text,
+        re.DOTALL,
+    )
+    assert m is not None
+    raw = m.group(1)
+    assert "<" not in raw
+    assert "\\u003c/script>" in raw
+    data = json.loads(raw)
+    descriptions = [n["description"] for n in data["graph"]["nodes"]]
+    assert descriptions == [PAYLOAD]
+    assert "</script>" in descriptions[0]
 
+    # Title is HTML-escaped.
+    assert "<title>A &amp; B</title>" in text
 
-def test_script_close_count_matches_script_elements(tmp_path):
-    _, html = _generate(tmp_path)
-    # One JSON data script plus three module scripts.
-    opening = len(re.findall(r"<script\b", html))
-    assert opening == 4
-    assert html.count("</script") == opening
-
-
-def test_embedded_data_escapes_less_than(tmp_path):
-    _, html = _generate(tmp_path)
-    data_text = _data_text(html)
-    assert "<" not in data_text
-    assert "\\u003c/script>\\u003cscript>alert(1)\\u003c/script>" in data_text
-    assert "\\u003c/script>" in data_text
-    data = json.loads(data_text)
-    nodes = {n["id"]: n for n in data["graph"]["nodes"]}
-    assert nodes["entity.shop.orders"]["description"] == EVIL
-
-
-def test_title_is_html_escaped(tmp_path):
-    _, html = _generate(tmp_path)
-    assert "<title>A &amp; B</title>" in html
-    assert "<title>A & B</title>" not in html
-
-
-def test_page_runs_no_injected_script(tmp_path, browser):
-    index, _ = _generate(tmp_path)
     page = browser.open(index)
     assert page.title() == TITLE
     assert page.dialogs() == []

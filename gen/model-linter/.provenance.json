@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:8fcbd4d4c06f396873b7ac6f3e28c363282bfd11573702bf25c8c24a7078242d",
+  "spec_bundle_hash": "sha256:18d27bd4e66b8899bea4b13c81f0fa6b3faf70ada4826380d74fa76f4c2dfc01",
   "spec_bundle_parts": {
-    "spec": "sha256:3a495154c560be34f7cc430dd9b6669e4455a794a1eac3f3d6e19a764ac21afc",
-    "dependency_code": "sha256:6cf0e12fc4ca78d88215d0c72146e18f14066a35b36214c27d91ce57da848c0d"
+    "spec": "sha256:2affc42f465623f41df5fc770b4de2851dcc35e5cb6f06d161ddbc3ee02bf760",
+    "dependency_code": "sha256:ff0c7dbef39417c0bebaa308025d918ea790bf81b9cfcbadffc1691b2389a022"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -30,13 +30,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@4.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:45:23Z",
+  "generated_at": "2026-12-20T17:50:13Z",
   "verification_run_id": "model-linter-attempt-3",
   "verification_report": {
     "component_id": "comp-model-linter",
@@ -45,31 +45,61 @@
         "id": "AC-LINT-001",
         "covers": "R-LINT-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-LINT-002",
         "covers": "R-LINT-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-LINT-003",
         "covers": "R-LINT-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-LINT-004",
         "covers": "R-LINT-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-LINT-005",
         "covers": "R-LINT-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -79,17 +109,48 @@
       "R-LINT-004": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.875,
+    "mutation_score": 0.8625,
     "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 80,
+    "mutation_killed": 69,
+    "mutation_survivors": [
+      "model_linter.py:76: isinstance(value, list) and all((isinstance(p, str) for p in value)) -> isinstance(value, list) or all((isinstance(p, str) for p in value))",
+      "model_linter.py:12: True -> False",
+      "model_linter.py:168: _get(node, 'unique_id') or key -> _get(node, 'unique_id') and key",
+      "model_linter.py:173: 'require-primary-key' in active and (not _get(node, 'primary_key')) -> 'require-primary-key' in active or not _get(node, 'primary_key')",
+      "model_linter.py:243: _get(node, 'unique_keys') or [] -> _get(node, 'unique_keys') and []",
+      "model_linter.py:232: remote in ref_types and local_types.get(local) != ref_types[remote] -> remote in ref_types or local_types.get(local) != ref_types[remote]",
+      "model_linter.py:263: f.column or '' -> f.column and ''",
+      "model_linter.py:178: _get(node, 'description') or '' -> _get(node, 'description') and ''",
+      "model_linter.py:242: _get(pk, 'columns') or [] -> _get(pk, 'columns') and []",
+      "model_linter.py:244: _get(uk, 'columns') or [] -> _get(uk, 'columns') and []",
+      "model_linter.py:183: _get(col, 'description') or '' -> _get(col, 'description') and ''"
+    ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": {
+            "attrs": "26.1.0",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0"
+          }
         },
         "lockfile_sha256": null
       }
@@ -112,7 +173,7 @@
   },
   "secret_scan": {
     "scope": "full",
-    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "flagged": false,
     "matches": [],
     "allowed": [
@@ -137,6 +198,7 @@
         "line": 37
       }
     ],
+    "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -147,10 +209,25 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": {
+          "attrs": "26.1.0",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0"
+        }
       },
       "lockfile_sha256": null
     }

@@ -1,36 +1,25 @@
-# hotdocs-criterion: sha256:2fdb37793bd782b3147295c896dddd62b1b5caabb2bb015953a536aeb1bc1cc5
-import pytest
-
-import erd_viewer_interact
+# hotdocs-criterion: sha256:dcea3e8fd89a30eb754d11bf801fe674e41c58630176cd23d8c8b6f1e81eebf8
+import erd_viewer_interact  # noqa: F401
 
 
-@pytest.fixture
-def run(asset_runner):
-    return asset_runner("static/explorer.js")
+def test_ac_vint_004_parse_and_format_hash(asset_runner):
+    run = asset_runner("static/explorer.js")
 
-
-def test_parse_hash_full(run):
-    result = run("parseHash", ["#focus=entity.shop.orders&hops=2&q=a%20b&path=x,y"])
-    assert result == {
+    parsed = run("parseHash", ["#focus=entity.shop.orders&hops=2&q=a%20b&path=x,y"])
+    assert parsed == {
         "focus": "entity.shop.orders",
         "hops": 2,
         "q": "a b",
         "path": ["x", "y"],
     }
 
-
-def test_parse_hash_empty(run):
     assert run("parseHash", [""]) == {}
 
-
-def test_format_hash_orders_keys_and_encodes(run):
     assert run("formatHash", [{"q": "a b", "focus": "f"}]) == "#focus=f&q=a%20b"
 
+    assert (
+        run("formatHash", [{"focus": "f", "hops": 2, "q": "", "path": ["a b", "c"]}])
+        == "#focus=f&hops=2&path=a%20b,c"
+    )
 
-def test_format_hash_omits_empty_and_encodes_path_ids(run):
-    state = {"focus": "f", "hops": 2, "q": "", "path": ["a b", "c"]}
-    assert run("formatHash", [state]) == "#focus=f&hops=2&path=a%20b,c"
-
-
-def test_format_hash_nothing_to_write(run):
     assert run("formatHash", [{}]) == ""

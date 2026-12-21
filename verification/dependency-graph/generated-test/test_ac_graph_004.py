@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:832af77f418cd967ae7f4aa8b96be8189c85a0cb7cefeb983fe83733239db0f0
+# hotdocs-criterion: sha256:4e75e8e6fa174baf0b2edd1e6e632e12d39f2c28b5b1bae62bc932f21577241d
 import importlib.util
 import sys
 from pathlib import Path
@@ -14,8 +14,10 @@ def load_module(path, module_name):
     return module
 
 
-def _load_manifest_types():
-    gen = next(p for p in Path(dependency_graph.__file__).resolve().parents if p.name == "gen")
+def _manifest_types():
+    gen = next(
+        p for p in Path(dependency_graph.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
@@ -26,30 +28,14 @@ def _load_manifest_types():
                 return existing
         except OSError:
             pass
-    return load_module(path, "manifest_types")
+    return load_module(str(path), "manifest_types")
 
 
-def _column(name):
+def _fk(name, ref):
     return {
         "name": name,
-        "type": "bigint",
-        "nullable": False,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
-
-
-def _fk(name, column, ref_unique_id):
-    return {
-        "name": name,
-        "columns": [column],
-        "ref_unique_id": ref_unique_id,
+        "columns": ["id"],
+        "ref_unique_id": ref,
         "referenced_columns": ["id"],
         "on_delete": "no_action",
         "on_update": "no_action",
@@ -60,9 +46,6 @@ def _fk(name, column, ref_unique_id):
 
 
 def _node(name, fks):
-    columns = [_column("id")]
-    for fk in fks:
-        columns.append(_column(fk["columns"][0]))
     return {
         "unique_id": "entity.s." + name,
         "resource_type": "entity",
@@ -76,7 +59,21 @@ def _node(name, fks):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": columns,
+        "columns": [
+            {
+                "name": "id",
+                "type": "bigint",
+                "nullable": False,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            }
+        ],
         "primary_key": {"name": "pk_" + name, "columns": ["id"], "enforcement": "auto"},
         "unique_keys": [],
         "foreign_keys": fks,
@@ -89,26 +86,23 @@ def _node(name, fks):
     }
 
 
-def _manifest():
-    mt = _load_manifest_types()
+def _build_manifest():
+    mt = _manifest_types()
     nodes = {
         "entity.s.x": _node(
             "x",
-            [
-                _fk("fk_x_y", "y_id", "entity.s.y"),
-                _fk("fk_x_z", "z_id", "entity.s.z"),
-            ],
+            [_fk("fk_x_y", "entity.s.y"), _fk("fk_x_z", "entity.s.z")],
         ),
-        "entity.s.y": _node("y", [_fk("fk_y_x", "x_id", "entity.s.x")]),
+        "entity.s.y": _node("y", [_fk("fk_y_x", "entity.s.x")]),
         "entity.s.z": _node("z", []),
-        "entity.s.v": _node("v", [_fk("fk_v_v", "parent_id", "entity.s.v")]),
+        "entity.s.v": _node("v", [_fk("fk_v_v", "entity.s.v")]),
     }
     d = {
         "metadata": {
             "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
+            "dmt_version": "0.1.0a1",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
+            "invocation_id": "test-invocation",
         },
         "project_name": "s",
         "target_name": "dev",
@@ -120,6 +114,8 @@ def _manifest():
 
 
 def test_ac_graph_004_cyclic_foreign_keys():
-    m = _manifest()
+    m = _build_manifest()
     result = dependency_graph.cyclic_foreign_keys(m)
-    assert list(result) == [("entity.s.x", "fk_x_y"), ("entity.s.y", "fk_y_x")]
+    assert isinstance(result, list)
+    normalized = [tuple(item) for item in result]
+    assert normalized == [("entity.s.x", "fk_x_y"), ("entity.s.y", "fk_y_x")]

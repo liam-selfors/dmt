@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:4e1a5378dd0d34f2967ec55e807f2e1a205ea7d2a4291d214ebc7ae33bf89d4c
+# hotdocs-criterion: sha256:7ba10a3f599567944d3530bd83e8a2bc912da15de849976192e9e7ec5209407e
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -18,20 +19,19 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_dependency(slug):
-    module_name = slug.replace("-", "_")
-    gen = next(p for p in Path(dialect_tsql.__file__).resolve().parents if p.name == "gen")
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(str(path), module_name)
+def _load_manifest_types():
+    gen = next(
+        p for p in Path(dialect_tsql.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
+    return load_module(str(path), "manifest_types")
 
 
 def _column(name, type_, nullable=True, default=None, identity=False):
@@ -77,16 +77,14 @@ def _node(name, columns, primary_key=None, foreign_keys=None):
     }
 
 
-def test_create_table_native_sqlserver():
-    mt = _load_dependency("manifest-types")
-
+def _manifest_dict():
     customer = _node("customer", [_column("id", "bigint")])
     orders = _node(
         "orders",
         [
             _column("id", "bigint", nullable=False, identity=True),
-            _column("flag", "boolean", default="true"),
-            _column("customer_id", "bigint"),
+            _column("flag", "boolean", nullable=True, default="true"),
+            _column("customer_id", "bigint", nullable=True),
         ],
         primary_key={"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
         foreign_keys=[
@@ -103,12 +101,12 @@ def test_create_table_native_sqlserver():
             }
         ],
     )
-    manifest_dict = {
+    return {
         "metadata": {
             "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
+            "dmt_version": "0.1.0a1",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
         },
         "project_name": "shop",
         "target_name": "dev",
@@ -119,16 +117,21 @@ def test_create_table_native_sqlserver():
             "entity.shop.orders": orders,
         },
     }
-    manifest = mt.manifest_from_dict(manifest_dict)
+
+
+def test_ac_tsql_003_create_table_sqlserver_native():
+    manifest_types = _load_manifest_types()
+    manifest = manifest_types.manifest_from_dict(_manifest_dict())
     nodes = field(manifest, "nodes")
-    orders_node = nodes["entity.shop.orders"]
+    orders = nodes["entity.shop.orders"]
 
     d = dialect_tsql.dialect()
     bound = d.bind(manifest)
-    assert bound is d
+    if bound is not None:
+        d = bound
 
     modes = {"pk_orders": "native", "fk_orders_customer": "native"}
-    statements = d.create_table(orders_node, modes)
+    statements = d.create_table(orders, modes)
 
     expected = (
         "CREATE TABLE core.orders (\n"

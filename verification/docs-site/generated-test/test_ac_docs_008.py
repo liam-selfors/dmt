@@ -1,4 +1,9 @@
-# hotdocs-criterion: sha256:861670a85d2ad168bb081b2f0f80ba7d69dceb14b25e6e6eac7565ec941df8d2
+# hotdocs-criterion: sha256:8e46c198aa9a637700fced77bdc64aeec585771c86dac4581ff8173f12e7e4e8
+"""AC-DOCS-008: the generated index.html works as one assembled page from disk.
+
+Covers R-DOCS-006.
+"""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -6,7 +11,12 @@ from pathlib import Path
 import docs_site
 
 
-def load_module(path, module_name):
+def _load_module(path, module_name):
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == Path(path).resolve():
+            return existing
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
@@ -14,20 +24,16 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types():
+def _load_dependency(slug):
     gen = next(p for p in Path(docs_site.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), "manifest_types")
+    module_name = slug.replace("-", "_")
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    return _load_module(path, module_name)
 
 
-def _col(name, type_, nullable=True):
+def _column(name, type_, nullable=True):
     return {
         "name": name,
         "type": type_,
@@ -43,12 +49,16 @@ def _col(name, type_, nullable=True):
     }
 
 
-def _fk(name, columns, ref, ref_cols):
+def _pk(name, columns):
+    return {"name": name, "columns": list(columns), "enforcement": "auto"}
+
+
+def _fk(name, columns, ref_uid, ref_columns):
     return {
         "name": name,
-        "columns": columns,
-        "ref_unique_id": ref,
-        "referenced_columns": ref_cols,
+        "columns": list(columns),
+        "ref_unique_id": ref_uid,
+        "referenced_columns": list(ref_columns),
         "on_delete": "no_action",
         "on_update": "no_action",
         "cardinality": "many_to_one",
@@ -57,7 +67,7 @@ def _fk(name, columns, ref, ref_cols):
     }
 
 
-def _node(name, schema, columns, pk_cols, subject_area=None, tags=None, fks=None):
+def _node(name, schema, columns, *, subject_area=None, tags=None, primary_key=None, foreign_keys=None):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
@@ -72,9 +82,9 @@ def _node(name, schema, columns, pk_cols, subject_area=None, tags=None, fks=None
         "owner": None,
         "meta": {},
         "columns": columns,
-        "primary_key": {"name": "pk_" + name, "columns": pk_cols, "enforcement": "auto"},
+        "primary_key": primary_key,
         "unique_keys": [],
-        "foreign_keys": list(fks or []),
+        "foreign_keys": list(foreign_keys or []),
         "checks": [],
         "indexes": [],
         "physical": {},
@@ -84,86 +94,87 @@ def _node(name, schema, columns, pk_cols, subject_area=None, tags=None, fks=None
     }
 
 
-def _manifest():
-    mt = _manifest_types()
-    nodes = {
-        "entity.shop.customer": _node(
-            "customer",
-            "core",
-            [
-                _col("id", "bigint", False),
-                _col("email", "string", False),
-                _col("name", "string"),
-            ],
-            ["id"],
-            subject_area="sales",
-            tags=["pii"],
-        ),
-        "entity.shop.orders": _node(
-            "orders",
-            "core",
-            [
-                _col("id", "bigint", False),
-                _col("customer_id", "bigint", False),
-                _col("amount", "decimal(12,2)"),
-            ],
-            ["id"],
-            subject_area="sales",
-            fks=[_fk("fk_orders_customer", ["customer_id"], "entity.shop.customer", ["id"])],
-        ),
-        "entity.shop.payment": _node(
-            "payment",
-            "sales",
-            [
-                _col("id", "bigint", False),
-                _col("order_id", "bigint", False),
-            ],
-            ["id"],
-            fks=[_fk("fk_payment_orders", ["order_id"], "entity.shop.orders", ["id"])],
-        ),
-        "entity.shop.country": _node(
-            "country",
-            "ref",
-            [
-                _col("code", "string(2)", False),
-                _col("label", "string"),
-            ],
-            ["code"],
-        ),
-    }
-    d = {
+def _build_manifest():
+    mt = _load_dependency("manifest-types")
+    customer = _node(
+        "customer",
+        "core",
+        [
+            _column("id", "bigint", False),
+            _column("email", "string", False),
+            _column("name", "string", True),
+        ],
+        subject_area="sales",
+        tags=["pii"],
+        primary_key=_pk("pk_customer", ["id"]),
+    )
+    orders = _node(
+        "orders",
+        "core",
+        [
+            _column("id", "bigint", False),
+            _column("customer_id", "bigint", False),
+            _column("amount", "decimal(12,2)", True),
+        ],
+        subject_area="sales",
+        primary_key=_pk("pk_orders", ["id"]),
+        foreign_keys=[_fk("fk_orders_customer", ["customer_id"], "entity.shop.customer", ["id"])],
+    )
+    payment = _node(
+        "payment",
+        "sales",
+        [
+            _column("id", "bigint", False),
+            _column("order_id", "bigint", False),
+        ],
+        primary_key=_pk("pk_payment", ["id"]),
+        foreign_keys=[_fk("fk_payment_orders", ["order_id"], "entity.shop.orders", ["id"])],
+    )
+    country = _node(
+        "country",
+        "ref",
+        [
+            _column("code", "string(2)", False),
+            _column("label", "string", True),
+        ],
+        primary_key=_pk("pk_country", ["code"]),
+    )
+    data = {
         "metadata": mt.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": nodes,
+        "nodes": {
+            "entity.shop.country": country,
+            "entity.shop.customer": customer,
+            "entity.shop.orders": orders,
+            "entity.shop.payment": payment,
+        },
     }
-    return mt.manifest_from_dict(d)
+    return mt.manifest_from_dict(data)
 
 
-def _inside(inner, host):
-    return (
-        inner["x"] >= host["x"] - 1
-        and inner["y"] >= host["y"] - 1
-        and inner["x"] + inner["width"] <= host["x"] + host["width"] + 1
-        and inner["y"] + inner["height"] <= host["y"] + host["height"] + 1
-    )
+def _assert_inside(box, host, what):
+    assert box["x"] >= host["x"] - 1, (what, box, host)
+    assert box["y"] >= host["y"] - 1, (what, box, host)
+    assert box["x"] + box["width"] <= host["x"] + host["width"] + 1, (what, box, host)
+    assert box["y"] + box["height"] <= host["y"] + host["height"] + 1, (what, box, host)
 
 
-def _assert_boxes_inside(page):
+def _assert_five_boxes_inside(page):
     host = page.find(css="#dmt-erd").box()
     nodes = page.find(css="#dmt-erd .dmt-node")
     for i in range(4):
-        box = nodes.nth(i).box()
-        assert _inside(box, host), ("node", i, box, host)
-    mini = page.find(css=".dmt-minimap").box()
-    assert _inside(mini, host), ("minimap", mini, host)
+        _assert_inside(nodes.nth(i).box(), host, "node " + str(i))
+    _assert_inside(page.find(css=".dmt-minimap").box(), host, "minimap")
 
 
-def test_ac_docs_008(browser, tmp_path):
+def test_ac_docs_008_assembled_page_draws_inside_host(browser, tmp_path):
+    manifest = _build_manifest()
     out_dir = tmp_path / "docs"
-    docs_site.generate(_manifest(), str(out_dir))
+    docs_site.generate(manifest, str(out_dir))
+
     page = browser.open(out_dir / "index.html", width=1280, height=800)
 
     assert page.console_errors() == []
@@ -172,17 +183,18 @@ def test_ac_docs_008(browser, tmp_path):
     assert page.find(css=".dmt-counts").text() == "4 entities, 0 sources, 2 relationships"
 
     host = page.find(css="#dmt-erd").box()
-    assert host["width"] >= 400
-    assert host["height"] >= 300
+    assert host["width"] >= 400, host
+    assert host["height"] >= 300, host
 
     assert page.find(css="#dmt-erd .dmt-node").count() == 4
     assert page.find(css="#dmt-erd .dmt-edge").count() == 2
     assert page.find(css=".dmt-minimap rect").count() == 5
 
-    _assert_boxes_inside(page)
+    _assert_five_boxes_inside(page)
 
     page.set_size(1000, 700)
+
     assert page.find(css="#dmt-erd .dmt-node").count() == 4
-    _assert_boxes_inside(page)
+    _assert_five_boxes_inside(page)
 
     assert page.find(css='.dmt-node[data-id="entity.shop.customer"] .dmt-col').count() == 1

@@ -1,17 +1,37 @@
-# hotdocs-criterion: sha256:cf8765a94778c4bde259a6032375d18c30cdb971161cf40c09a3e5673f31c2f8
+# hotdocs-criterion: sha256:6486a511878920a0f26d6c714c0016850d919fc6cea6e618cd556545a4cea1e0
 import http.client
 import threading
+
+import pytest
 
 import docs_server
 
 
-INDEX_BODY = b"<h1>x</h1>"
-GRAPH_BODY = b"{}"
+def _parse_content_type(value):
+    parts = [p.strip() for p in (value or "").split(";")]
+    media = parts[0].lower()
+    params = {}
+    for p in parts[1:]:
+        if "=" in p:
+            k, v = p.split("=", 1)
+            params[k.strip().lower()] = v.strip().strip('"').lower()
+    return media, params
 
 
-def _normalize_content_type(value):
-    parts = [p.strip().lower() for p in (value or "").split(";")]
-    return "; ".join(p for p in parts if p)
+@pytest.fixture
+def served(tmp_path):
+    (tmp_path / "index.html").write_bytes(b"<h1>x</h1>")
+    (tmp_path / "graph.json").write_bytes(b"{}")
+    server = docs_server.make_server(str(tmp_path), port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address[0], server.server_address[1]
+        yield host, port
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def _request(host, port, method, path):
@@ -26,42 +46,28 @@ def _request(host, port, method, path):
         conn.close()
 
 
-def test_ac_srv_001_get_and_head_serve_files_with_types_and_no_store(tmp_path):
-    (tmp_path / "index.html").write_bytes(INDEX_BODY)
-    (tmp_path / "graph.json").write_bytes(GRAPH_BODY)
+def test_ac_srv_001_get_and_head_serve_files_with_types_and_no_store(served):
+    host, port = served
 
-    server = docs_server.make_server(str(tmp_path), port=0)
-    address = server.server_address
-    host = address[0]
-    port = address[1]
-    if host in ("", "0.0.0.0"):
-        host = "127.0.0.1"
+    status, headers, body = _request(host, port, "GET", "/")
+    assert status == 200
+    assert body == b"<h1>x</h1>"
+    media, params = _parse_content_type(headers.get("content-type"))
+    assert media == "text/html"
+    assert params.get("charset") == "utf-8"
+    assert "no-store" in headers.get("cache-control", "").lower()
 
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        # GET /
-        status, headers, body = _request(host, port, "GET", "/")
-        assert status == 200
-        assert body == INDEX_BODY
-        assert _normalize_content_type(headers.get("content-type")) == "text/html; charset=utf-8"
-        assert "no-store" in (headers.get("cache-control") or "").lower()
+    status, headers, body = _request(host, port, "GET", "/graph.json")
+    assert status == 200
+    assert body == b"{}"
+    media, _params = _parse_content_type(headers.get("content-type"))
+    assert media == "application/json"
+    assert "no-store" in headers.get("cache-control", "").lower()
 
-        # GET /graph.json
-        status, headers, body = _request(host, port, "GET", "/graph.json")
-        assert status == 200
-        assert body == GRAPH_BODY
-        media_type = _normalize_content_type(headers.get("content-type")).split(";")[0].strip()
-        assert media_type == "application/json"
-        assert "no-store" in (headers.get("cache-control") or "").lower()
-
-        # HEAD /
-        status, headers, body = _request(host, port, "HEAD", "/")
-        assert status == 200
-        assert body == b""
-        assert _normalize_content_type(headers.get("content-type")) == "text/html; charset=utf-8"
-        assert "no-store" in (headers.get("cache-control") or "").lower()
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=10)
+    status, headers, body = _request(host, port, "HEAD", "/")
+    assert status == 200
+    assert body == b""
+    media, params = _parse_content_type(headers.get("content-type"))
+    assert media == "text/html"
+    assert params.get("charset") == "utf-8"
+    assert "no-store" in headers.get("cache-control", "").lower()

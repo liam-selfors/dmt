@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:6a680eb4d040a22d3326914fabd4d015e4fa0a1d9071e3ed4e0cceb75625c647
+# hotdocs-criterion: sha256:d77bf744609737f6c87bbb0596cb5f8ca9cee79534b287d0646b76655c5ecaf8
+"""AC-DIFF-009: indexes are matched by name case-insensitively; missing ones
+are added, extra ones dropped, and a name match with different columns gives
+both; indexes are compared only when capabilities.indexes is true."""
+
 import dataclasses
 import importlib.util
 import os
@@ -6,10 +10,6 @@ import sys
 from pathlib import Path
 
 import diff_engine
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -20,59 +20,79 @@ def load_module(path, module_name):
     return module
 
 
-def _candidate_gen_dirs():
-    seen = []
-    starts = [Path(diff_engine.__file__).resolve(), Path(__file__).resolve(), Path.cwd().resolve()]
-    for start in starts:
-        for p in [start] + list(start.parents):
-            if p.name == "gen" and p.is_dir():
-                if p not in seen:
-                    seen.append(p)
-            g = p / "gen"
-            if g.is_dir() and g not in seen:
-                seen.append(g)
-    return seen
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _dep_path(slug):
+def _module_file(slug, gen):
     module_name = slug.replace("-", "_")
-    for gen in _candidate_gen_dirs():
-        base = gen / slug
-        flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
-        pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            return pkg
+    base = Path(gen) / slug
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat
+    pkg = base / module_name / "__init__.py"
+    if pkg.is_file():
+        return pkg
     return None
 
 
-def _load_dep(slug):
+def _candidate_gens():
+    seen = []
+    here = Path(diff_engine.__file__).resolve()
+    for p in here.parents:
+        if p.name == "gen":
+            seen.append(p)
+        if (p / "gen").is_dir():
+            seen.append(p / "gen")
+    cwd = Path(os.getcwd()).resolve()
+    for p in [cwd] + list(cwd.parents):
+        if p.name == "gen":
+            seen.append(p)
+        if (p / "gen").is_dir():
+            seen.append(p / "gen")
+    here_test = Path(__file__).resolve()
+    for p in here_test.parents:
+        if (p / "gen").is_dir():
+            seen.append(p / "gen")
+    out = []
+    for g in seen:
+        if g not in out:
+            out.append(g)
+    return out
+
+
+def _find_gen():
+    for g in _candidate_gens():
+        if _module_file("manifest-types", g) and _module_file("dialect-core", g):
+            return g
+    return None
+
+
+def _load_dep(slug, gen):
     module_name = slug.replace("-", "_")
-    path = _dep_path(slug)
     existing = sys.modules.get(module_name)
+    path = _module_file(slug, gen) if gen is not None else None
     if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
+        f = getattr(existing, "__file__", None)
         if path is None:
             return existing
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if f and os.path.realpath(f) == os.path.realpath(str(path)):
             return existing
     assert path is not None, "cannot locate dependency " + slug
     return load_module(str(path), module_name)
 
 
+_STATE = {}
+
+
 def _deps():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
-    return mt, dc
-
-
-def _columns(mt, catalog):
-    cols = []
-    for name in ["a", "b", "c", "z"]:
-        meta = {"physical_type": "INTEGER"} if catalog else {}
-        cols.append(mt.Column(name=name, type="integer", nullable=True, meta=meta))
-    return cols
+    if not _STATE:
+        gen = _find_gen()
+        _STATE["gen"] = gen
+        _STATE["repo_root"] = str(gen.parent) if gen is not None else None
+        _STATE["mt"] = _load_dep("manifest-types", gen)
+        _STATE["dc"] = _load_dep("dialect-core", gen)
+    return _STATE
 
 
 def _desired(mt):
@@ -81,12 +101,11 @@ def _desired(mt):
         resource_type="entity",
         package="shop",
         name="orders",
-        database=None,
         schema="core",
-        columns=_columns(mt, False),
+        columns=[mt.Column(name=n, type="integer") for n in ("a", "b", "c", "z")],
         indexes=[
-            mt.Index(name="ix_a", columns=["a"], unique=False),
-            mt.Index(name="ix_b", columns=["b"], unique=False),
+            mt.Index(name="ix_a", columns=["a"]),
+            mt.Index(name="ix_b", columns=["b"]),
         ],
         original_file_path="models/orders.yml",
     )
@@ -96,7 +115,7 @@ def _desired(mt):
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={node.unique_id: node},
+        nodes={"entity.shop.orders": node},
     )
 
 
@@ -106,13 +125,15 @@ def _catalog(mt):
         resource_type="table",
         package=None,
         name="orders",
-        database=None,
         schema="core",
-        columns=_columns(mt, True),
+        columns=[
+            mt.Column(name=n, type="integer", meta={"physical_type": "INTEGER"})
+            for n in ("a", "b", "c", "z")
+        ],
         indexes=[
-            mt.Index(name="IX_A", columns=["a"], unique=False),
-            mt.Index(name="ix_b", columns=["c"], unique=False),
-            mt.Index(name="ix_z", columns=["z"], unique=False),
+            mt.Index(name="IX_A", columns=["a"]),
+            mt.Index(name="ix_b", columns=["c"]),
+            mt.Index(name="ix_z", columns=["z"]),
         ],
         original_file_path=None,
     )
@@ -122,62 +143,70 @@ def _catalog(mt):
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={node.unique_id: node},
+        nodes={"table.core.orders": node},
     )
 
 
 def _dialect(dc, indexes):
-    d = dc.BaseDialect(quoting=False)
+    d = dc.BaseDialect()
     caps = dataclasses.replace(d.capabilities, indexes=indexes)
     try:
         d.capabilities = caps
         if d.capabilities.indexes == indexes:
             return d
-    except Exception:
+    except AttributeError:
         pass
-    sub = type("IndexCapDialect", (dc.BaseDialect,), {"capabilities": caps})
-    d = sub(quoting=False)
-    assert d.capabilities.indexes == indexes
-    return d
+    sub = type("IndexDialect", (dc.BaseDialect,), {"capabilities": property(lambda self: caps)})
+    return sub()
 
 
-def _index_changes(changeset):
-    return [c for c in field(changeset, "changes")
-            if field(c, "kind") in ("add_index", "drop_index")]
+KNOWN = ("ix_a", "ix_b", "ix_z")
 
 
-def _modes():
-    return {"entity.shop.orders": {}}
+def _index_name(change):
+    detail = field(change, "detail") or {}
+    name = detail.get("name") if isinstance(detail, dict) else getattr(detail, "name", None)
+    if name:
+        return str(name).lower()
+    constraint = field(change, "constraint")
+    if constraint:
+        return str(constraint).lower()
+    message = str(field(change, "message") or "").lower()
+    found = [k for k in KNOWN if k in message]
+    assert len(found) == 1, "cannot identify index name in change: " + repr(change)
+    return found[0]
 
 
-def test_indexes_compared_when_capability_true():
-    mt, dc = _deps()
-    cs = diff_engine.diff(_desired(mt), _catalog(mt), _dialect(dc, True), _modes())
+def _index_changes(cs):
+    return [
+        c for c in field(cs, "changes")
+        if field(c, "kind") in ("add_index", "drop_index")
+    ]
+
+
+def _run(indexes):
+    s = _deps()
+    mt, dc = s["mt"], s["dc"]
+    return diff_engine.diff(
+        _desired(mt), _catalog(mt), _dialect(dc, indexes),
+        {"entity.shop.orders": {}}, repo_root=s["repo_root"],
+    )
+
+
+def test_ac_diff_009_indexes_compared_when_capable():
+    cs = _run(True)
     changes = _index_changes(cs)
-
-    adds = [c for c in changes if field(c, "kind") == "add_index"]
-    drops = [c for c in changes if field(c, "kind") == "drop_index"]
-
-    assert len(adds) == 1, changes
-    add = adds[0]
-    add_text = (str(field(add, "constraint") or "") + " " + str(field(add, "message") or "")).lower()
-    assert "ix_b" in add_text, add
-    assert "ix_a" not in add_text, add
-    assert field(add, "classification") == "safe"
-
-    assert len(drops) == 2, changes
-    drop_names = sorted(str(field(field(c, "detail"), "name")).lower() for c in drops)
-    assert drop_names == ["ix_b", "ix_z"], drops
-    for c in drops:
-        assert field(c, "classification") == "safe"
-
+    got = sorted((field(c, "kind"), _index_name(c)) for c in changes)
+    assert got == [
+        ("add_index", "ix_b"),
+        ("drop_index", "ix_b"),
+        ("drop_index", "ix_z"),
+    ], got
     for c in changes:
-        detail = field(c, "detail") or {}
-        name = detail.get("name") if isinstance(detail, dict) else getattr(detail, "name", None)
-        assert str(name or "").lower() != "ix_a", c
+        assert field(c, "classification") == "safe"
+        assert _index_name(c) != "ix_a"
 
 
-def test_no_index_changes_when_capability_false():
-    mt, dc = _deps()
-    cs = diff_engine.diff(_desired(mt), _catalog(mt), _dialect(dc, False), _modes())
+def test_ac_diff_009_indexes_ignored_when_not_capable():
+    cs = _run(False)
     assert _index_changes(cs) == []

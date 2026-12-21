@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8546fd4859f0c9fb96547dad435e4673779b390e7bf6550bdb1716dbd131a245
+# hotdocs-criterion: sha256:c7320c1bfefbe4cb5726d93f3a9624d2497fa3e93829cacc66cd597bf95b98c3
 import importlib.util
 import os
 import sys
@@ -21,68 +21,96 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _manifest_types_path():
+def _manifest_types():
     gen = next(
         p for p in Path(state_compare.__file__).resolve().parents if p.name == "gen"
     )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
-    if flat.is_file():
-        return flat
-    return base / "manifest_types" / "__init__.py"
-
-
-def _manifest_types():
-    path = _manifest_types_path().resolve()
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path:
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
+            str(path)
+        ):
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _build_manifest(mt):
-    column_id = mt.Column(name="order_id", type="bigint", nullable=False)
-    column_amount = mt.Column(name="amount", type="decimal(18,2)")
-    pk = mt.KeyConstraint(name="pk_orders", columns=["order_id"], enforcement="auto")
-    node = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        schema="core",
-        columns=[column_id, column_amount],
-        primary_key=pk,
-        original_file_path="models/orders.yml",
-    )
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="prod",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.orders": node},
-    )
+def _node_dict(unique_id, name):
+    return {
+        "unique_id": unique_id,
+        "resource_type": "entity",
+        "package": "shop",
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": [
+            {
+                "name": "customer_id",
+                "type": "bigint",
+                "nullable": False,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            }
+        ],
+        "primary_key": {
+            "name": "pk_" + name,
+            "columns": ["customer_id"],
+            "enforcement": "auto",
+        },
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/" + name + ".yml",
+    }
 
 
-def test_ac_state_002_load_state_reads_manifest_and_raises_on_missing(tmp_path):
+def test_ac_state_002_load_state_reads_manifest_or_raises(tmp_path):
     mt = _manifest_types()
+
+    manifest_dict = {
+        "metadata": mt.new_metadata(),
+        "project_name": "shop",
+        "target_name": "prod",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {
+            "entity.shop.customer": _node_dict("entity.shop.customer", "customer"),
+        },
+    }
+    manifest = mt.manifest_from_dict(manifest_dict)
 
     prod = tmp_path / "prod"
     prod.mkdir()
+    mt.write_manifest(manifest, str(prod / "manifest.json"))
+
     empty = tmp_path / "empty"
     empty.mkdir()
 
-    written = _build_manifest(mt)
-    mt.write_manifest(written, str(prod / "manifest.json"))
-
     loaded = state_compare.load_state(str(prod))
-
-    assert loaded == written
-    assert mt.manifest_to_dict(loaded) == mt.manifest_to_dict(written)
+    assert loaded == manifest or mt.manifest_to_dict(loaded) == mt.manifest_to_dict(
+        manifest
+    )
     assert field(loaded, "project_name") == "shop"
-    assert "entity.shop.orders" in field(loaded, "nodes")
+    assert list(field(loaded, "nodes").keys()) == ["entity.shop.customer"]
 
     with pytest.raises(mt.ManifestFormatError):
         state_compare.load_state(str(empty))
