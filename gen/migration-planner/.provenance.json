@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:92219ada8469510611334bc6b85afb934de18523182279ea43f31e52832fae8c",
+  "spec_bundle_hash": "sha256:0e3f24a820c18844f07e92f9076ed74c5d84dbb67d9ce637088a8e106175a27d",
   "spec_bundle_parts": {
-    "spec": "sha256:75dc679ffd3ad3aeec37dab7b03a8a10e84689271d259dbe0dd21c784f4e0527",
-    "dependency_code": "sha256:4e9bf3e8f174f70871d8b67fbffeb5632550621a69f2b7d91001915dc19cf924"
+    "spec": "sha256:4ecbf0e9b0b04ae69465fca7577d4f224925f0e191dc95d5c5d1c937416a7bee",
+    "dependency_code": "sha256:e577b26589e441a343193d5b7899a9ecaa085706d0a3978df388cca8c6a3cd28"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T18:32:38Z",
+  "generated_at": "2026-12-21T02:23:37Z",
   "verification_run_id": "migration-planner-attempt-1",
   "verification_report": {
     "component_id": "comp-migration-planner",
@@ -159,11 +159,11 @@
       "R-PLAN-012": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8690476190476191,
+    "mutation_score": 0.8571428571428571,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 84,
-    "mutation_killed": 73,
+    "mutation_killed": 72,
     "mutation_survivors": [
       "migration_planner.py:154: item is fk or item == fk -> item is fk and item == fk",
       "migration_planner.py:162: uid in vals and (_get(fk, 'name') in vals or fk in vals) -> uid in vals or (_get(fk, 'name') in vals or fk in vals)",
@@ -175,7 +175,8 @@
       "migration_planner.py:176: False -> True",
       "migration_planner.py:255: c['constraint_kind'] == 'foreign_key' -> c['constraint_kind'] != 'foreign_key'",
       "migration_planner.py:279: _get(x, 'name').lower() in names -> _get(x, 'name').lower() not in names",
-      "migration_planner.py:461: p[0] or '' -> p[0] and ''"
+      "migration_planner.py:461: p[0] or '' -> p[0] and ''",
+      "migration_planner.py:461: p[1] or '' -> p[1] and ''"
     ],
     "assets": [
       {
@@ -219,7 +220,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

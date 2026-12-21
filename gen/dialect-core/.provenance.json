@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:028c882ef77604179ce145da3112d8c39d254b81c945ff87a97d8cfb47c7389a",
+  "spec_bundle_hash": "sha256:0fc826231f8adf6d30346dcb52734b963afd2e7d47ac049cf583f10a6c9176b7",
   "spec_bundle_parts": {
-    "spec": "sha256:018f7ac55e5d79042dfd8ae4f181dbb5713a22e30596d5cf761f65d1c1ece758",
-    "dependency_code": "sha256:250d07a3d1289e078879ba9ac8341ea20f3f1c1ce21d702f7217f95554baf9cb"
+    "spec": "sha256:1e89fb506ab18c353b5b889a41b98e2b13f8d426a39aaecc8a7c5d1cf597cba7",
+    "dependency_code": "sha256:8fda2d24428f7e8b8f067f9c1e9ada3288488db3c2b4454178b441b714e829c0"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T17:20:32Z",
+  "generated_at": "2026-12-21T02:05:41Z",
   "verification_run_id": "dialect-core-attempt-2",
   "verification_report": {
     "component_id": "comp-dialect-core",
@@ -45,181 +45,91 @@
         "id": "AC-DCORE-001",
         "covers": "R-DCORE-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-002",
         "covers": "R-DCORE-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-003",
         "covers": "R-DCORE-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-004",
         "covers": "R-DCORE-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-005",
         "covers": "R-DCORE-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-006",
         "covers": "R-DCORE-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-007",
         "covers": "R-DCORE-007",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-008",
         "covers": "R-DCORE-008",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-009",
         "covers": "R-DCORE-009",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-010",
         "covers": "R-DCORE-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-011",
         "covers": "R-DCORE-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-012",
         "covers": "R-DCORE-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-013",
         "covers": "R-DCORE-008",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-014",
         "covers": "R-DCORE-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DCORE-015",
         "covers": "R-DCORE-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -293,7 +203,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -314,12 +224,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],

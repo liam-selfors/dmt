@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:6db41f5e839784f0c7eb0c1a8b68c09df545144e90fc6994998197fdbcdfba55",
+  "spec_bundle_hash": "sha256:f8479a85f2f99f986eb431763d81c1ba77e6f653879c96a180abcb6c56049ecf",
   "spec_bundle_parts": {
-    "spec": "sha256:5988396f78d15abb71addf1ac522b41e62d37ac2d6aef41909447f3a6daba05b",
-    "dependency_code": "sha256:ff0c7dbef39417c0bebaa308025d918ea790bf81b9cfcbadffc1691b2389a022"
+    "spec": "sha256:90498f8f9684aefcefc5de3d6273ab380cb2e7d18f901e20fe906da5c10a4d0f",
+    "dependency_code": "sha256:f2997ea36daa71b8de5ade6fa0f7ee64c749af51dcf769cec6509fc09daf7241"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T17:44:49Z",
+  "generated_at": "2026-12-21T02:09:16Z",
   "verification_run_id": "state-compare-attempt-5",
   "verification_report": {
     "component_id": "comp-state-compare",
@@ -45,25 +45,13 @@
         "id": "AC-STATE-001",
         "covers": "R-STATE-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-STATE-002",
         "covers": "R-STATE-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -122,7 +110,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -143,12 +131,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],

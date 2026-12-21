@@ -1,10 +1,10 @@
-"""dmt CLI: routes ``dmt <verb>`` to the task component implementing it."""
+"""dmt CLI: routes `dmt <verb>` to the task component implementing it."""
 
 import importlib.util
 import os
 import sys
 
-VERSION = "0.1.0a1"
+VERSION = "0.1.0a2"
 
 USAGE = "usage: dmt <verb> [args]"
 
@@ -36,71 +36,78 @@ def verbs():
 
 
 def _default_tool_root():
-    here = os.path.dirname(os.path.realpath(__file__))
+    d = os.path.dirname(os.path.abspath(__file__))
     while True:
-        if os.path.basename(here) == "gen":
-            return os.path.dirname(here)
-        parent = os.path.dirname(here)
-        if parent == here:
-            return None
-        here = parent
+        if os.path.basename(d) == "gen":
+            return os.path.dirname(d)
+        parent = os.path.dirname(d)
+        if parent == d:
+            return d
+        d = parent
 
 
-def _load(slug, tool_root):
+def _load(tool_root, slug):
     module_name = slug.replace("-", "_")
-    base = os.path.join(tool_root, "gen", slug)
-    flat = os.path.join(base, module_name + ".py")
-    package = os.path.join(base, module_name, "__init__.py")
+    comp_dir = os.path.join(tool_root, "gen", slug)
+    flat = os.path.join(comp_dir, module_name + ".py")
+    pkg_dir = os.path.join(comp_dir, module_name)
+    pkg_init = os.path.join(pkg_dir, "__init__.py")
     if os.path.isfile(flat):
         path = flat
         search = None
-    elif os.path.isfile(package):
-        path = package
-        search = [os.path.dirname(package)]
+    elif os.path.isfile(pkg_init):
+        path = pkg_init
+        search = [pkg_dir]
     else:
-        raise ImportError("no module %s in %s" % (module_name, base))
+        raise ImportError("no module %s in %s" % (module_name, comp_dir))
+
     existing = sys.modules.get(module_name)
-    existing_file = getattr(existing, "__file__", None)
+    existing_file = getattr(existing, "__file__", None) if existing is not None else None
     if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
         return existing
+
     spec = importlib.util.spec_from_file_location(
         module_name, path, submodule_search_locations=search
     )
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
     return module
 
 
 def _print_help():
     print(USAGE)
-    for verb, _slug, description in _VERBS:
-        print("  %s %s" % (verb.ljust(12), description))
+    for verb, _slug, desc in _VERBS:
+        print("  %s %s" % (verb.ljust(12), desc))
 
 
 def main(argv, *, tool_root=None):
+    argv = list(argv)
     if tool_root is None:
         tool_root = _default_tool_root()
-    argv = list(argv)
+
     if not argv or argv[0] in ("help", "--help", "-h"):
         _print_help()
         return 0
-    first = argv[0]
-    if first in ("--version", "-V"):
-        print("dmt " + VERSION)
+    if argv[0] in ("--version", "-V"):
+        print("dmt %s" % VERSION)
         return 0
-    slug = None
-    for verb, verb_slug, _description in _VERBS:
-        if verb == first:
-            slug = verb_slug
-            break
-    if slug is None:
-        print("dmt: unknown verb %s" % first, file=sys.stderr)
+
+    table = {verb: slug for verb, slug, _desc in _VERBS}
+    if argv[0] not in table:
+        print("dmt: unknown verb %s" % argv[0], file=sys.stderr)
         print(USAGE, file=sys.stderr)
         return 3
+
+    slug = table[argv[0]]
     try:
-        module = _load(slug, tool_root)
+        module = _load(tool_root, slug)
     except Exception as exc:
         print("dmt: cannot load %s: %s" % (slug, exc), file=sys.stderr)
         return 3
+
     return int(module.main(argv, repo_root=tool_root) or 0)

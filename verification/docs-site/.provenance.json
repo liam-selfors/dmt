@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:c7a71dba1f31e84100945c97beeb7224b04e1d52aa3f536923a3c03ee68aa874",
+  "spec_bundle_hash": "sha256:878fcd9324656039d6014a1be780d9ab6e582d6fee55b6507a89b19cdcf25047",
   "spec_bundle_parts": {
-    "spec": "sha256:b7d20c7010610d2b868744d521989dbae7023a166e61885632ebc122544cdd74",
-    "dependency_code": "sha256:adfea61ae256ddf62caceaece8e5887176a4e349fc18ba51df7d4ee390818dd3"
+    "spec": "sha256:31a9439b0de4273691801588b7bb74a640e75f4117d190786fca04a41163145a",
+    "dependency_code": "sha256:f846de8397b72dc20c356b4ac42c1a4da5532c8bfe385ad569f3f5f962fe0583"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -38,7 +38,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T01:04:28Z",
+  "generated_at": "2026-12-21T03:00:19Z",
   "verification_run_id": "docs-site-attempt-11",
   "verification_report": {
     "component_id": "comp-docs-site",
@@ -47,159 +47,87 @@
         "id": "AC-DOCS-001",
         "covers": "R-DOCS-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-002",
         "covers": "R-DOCS-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-003",
         "covers": "R-DOCS-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-004",
         "covers": "R-DOCS-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-005",
         "covers": "R-DOCS-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-006",
         "covers": "R-DOCS-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-007",
         "covers": "R-DOCS-003",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) wires the page as interface/assets/page.js.md states. (1) Tabs: it collects every .dmt-tab-header and maps each to its data-tab attribute. Each header's click listener calls applyTabs(tabState(ids, h.getAttribute(\"data-tab\"))), so tabState gets the headers' data-tab ids and the clicked one. applyTabs, a helper nested in init, calls h.classList.toggle(\"active\", state.active[<header's data-tab>]) on each header and sets document.getElementById(id).hidden = state.hidden[id] for each id. That toggles the header class `active` and each #<id> section's `hidden` from tabState's result. (2) Dictionary filter: on 'input' to #dmt-dictionary-filter it reads #dmt-dictionary-body's rows, maps each row to its cells' textContent, and calls rowsHidden(texts, filter.value). It then assigns r.hidden = flags[i] per row. (3) Export: a click on #dmt-export runs document.dispatchEvent(new CustomEvent(\"dmt:export\")). The whole of init, including applyTabs and every callback, has no comparison operator, logical operator (!, &&, ||, ??), arithmetic operator, boolean literal, if, ternary or conditional loop. It uses only const and function declarations, property and index access (flags[i] is indexing, not arithmetic), assignment, method calls and `new`. The toggle force argument and the hidden values come straight from tabState and rowsHidden. Every comparison, negation, ternary and branch in the file is inside rowsHidden and tabState, where the interface puts those decisions."
+        "rationale": "init(document) wires the page the way interface/assets/page.js.md describes.\n\n(1) Tabs: it collects every .dmt-tab-header and maps the headers to their data-tab ids. Each header's click listener calls applyTabs(tabState(ids, h.getAttribute(\"data-tab\"))), so tabState receives the headers' ids and the clicked one. applyTabs is a helper nested in init. For each header it calls classList.toggle(\"active\", state.active[<data-tab>]). For each id it sets document.getElementById(id).hidden = state.hidden[id]. This toggles the header class `active` and each #<id> section's `hidden`.\n\n(2) Dictionary filter: on 'input' to #dmt-dictionary-filter, it reads the rows of #dmt-dictionary-body and maps each row to its cells' textContent. It calls rowsHidden(texts, filter.value) and assigns r.hidden = flags[i] for each row.\n\n(3) Export: a click on #dmt-export runs document.dispatchEvent(new CustomEvent(\"dmt:export\")).\n\nNo decision logic: I read all of init, including applyTabs and every callback. It contains no comparison operator, no logical operator (!, &&, ||, ??) and no arithmetic operator. It also has no boolean literal, if, ternary or conditional loop. It uses only declarations, property and index access (flags[i] is indexing, not arithmetic), assignment, method calls and `new`. Every value that decides something comes directly from tabState or rowsHidden. Every comparison, negation, ternary and branch in the file is inside rowsHidden and tabState."
       },
       {
         "id": "AC-DOCS-008",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-009",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-010",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-011",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-012",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-013",
         "covers": "R-DOCS-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DOCS-014",
         "covers": "R-DOCS-006",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "In all three screenshots, the customer, orders, payment and country boxes are whole and drawn inside the diagram area. None is clipped at an edge or covered by the left filter panel or the right detail panel; in screenshot 1, payment ends just inside the diagram's right edge. The minimap sits in the diagram area's bottom-right corner in each screenshot and stays within the diagram bounds. In screenshots 2 and 3, the detail panel's column table (column, type, nullable, keys, classification) fits within the panel width, and each header is readable on a single line. On the plan page (screenshot 3), the changed 'orders' table has an orange border and orange bold text, so it stands out from the unchanged grey-bordered tables."
+        "rationale": "Screenshot 1 (narrower viewport, no detail panel shown): the customer, orders, payment and country boxes are all whole and inside the diagram area, which spans about x 260\u2013640. The minimap sits in the area's bottom-right corner, flush with its right edge and inside its bottom. Screenshot 2: all four boxes, including the dimmed country box, are whole and inside the diagram area (about x 260\u2013920), and none is hidden behind the left filter panel or the right detail panel. The minimap is inside the bottom-right corner. The detail panel's column table shows the headers column, type, nullable, keys and classification on one line each, fully readable, with no overflow past the panel. Screenshot 3 (plan page with a Changes tab): the boxes are whole and inside the diagram area, the minimap is in the bottom-right corner, and the detail table headers are readable and fit. The changed table, orders, has an orange border, orange fill and orange-highlighted column text, so it clearly stands out from the unchanged grey-bordered boxes. Every clause of the criterion holds in all three screenshots."
       }
     ],
     "requirement_results": {

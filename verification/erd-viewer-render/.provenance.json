@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:1bdaf4cd182e1d8990acd244cbae84aa03cf7f065efe9f8c30981484eba26c51",
+  "spec_bundle_hash": "sha256:cfd4e11871f2f3c8752e1e1e98e507921cf80ab9fb15c54c9e2c7538b91f328b",
   "spec_bundle_parts": {
-    "spec": "sha256:5347a7628f6fa51089e3bc0a1082f28c7c3d13d0f3bb394bdcb9e3e59965375c",
+    "spec": "sha256:aaab33925e3433fa885cdfb602ec5f0d629564560934e95f0959f179cf1b1d24",
     "dependency_code": "sha256:dc3a2bd2d21f285e1db7dfe575637ae1fad19f9b2b3fcdf6d8ea37d32a2c74a8"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T00:46:34Z",
+  "generated_at": "2026-12-21T02:50:43Z",
   "verification_run_id": "erd-viewer-render-attempt-17",
   "verification_report": {
     "component_id": "comp-erd-viewer-render",
@@ -45,104 +45,56 @@
         "id": "AC-VREN-001",
         "covers": "R-VREN-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-002",
         "covers": "R-VREN-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-003",
         "covers": "R-VREN-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-004",
         "covers": "R-VREN-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-005",
         "covers": "R-VREN-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-006",
         "covers": "R-VREN-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-007",
         "covers": "R-VREN-006",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "`init(document)` satisfies every clause of the criterion and of the `init` paragraph.\n\n**Data and hosts.** It parses `JSON.parse` of `#dmt-data`'s `textContent` as `data`. It adds `dmt-viewer-host` to `#dmt-erd` and appends `div.dmt-scene` and `div.dmt-minimap-host`.\n\n**Rendering.** `render` sets the scene host's `innerHTML` to `sceneSvg(data, state)` and the minimap host's to `minimapSvg(data, state)`. Every change goes through `dispatch`, which calls `reduce`, cancels any pending frame and schedules exactly one `win.requestAnimationFrame(render)`. The single direct `render()` call is the initial paint, not a response to a change.\n\n**Node clicks.** After every render, `render` attaches a `click` listener to each `.dmt-node` in the scene. The listener dispatches `CustomEvent(\"dmt:select\", {detail: {id: node.getAttribute(\"data-id\"), shift: ev.shiftKey}})` on `document` and tests nothing.\n\n**Inputs fed to `reduce`:**\n- **Wheel:** registered with inline `{ passive: false }`. It calls `ev.preventDefault()` and dispatches `deltaY` with `x` and `y` from `pointerOffset(ev.clientX, ev.clientY, scene.getBoundingClientRect())`, where `scene` is the scene host.\n- **Drags:** `mousedown` attaches a `mousemove` listener that dispatches `drag` from the event fields `movementX` and `movementY`. `mouseup` removes it.\n- **Size:** a `ResizeObserver` on the scene host, which fills its host via `inset: 0`, dispatches `resize` from the event fields `contentRect.width` and `contentRect.height`.\n- **Minimap clicks:** `x` and `y` come from `pointerOffset` against the minimap host's rect.\n- **`dmt:viewer`:** `ev.detail` is passed straight to `reduce`.\n\n**Export.** `dmt:export` downloads `exportSvg(data, state)` as `erd.svg` via a Blob object URL and an anchor click.\n\n**Initial viewport.** It comes from `pointerOffset(box.right, box.bottom, box)`, so even that coordinate comes from `pointerOffset` rather than local arithmetic.\n\n**No decisions of its own.** The body of `init` and all its closures contain:\n- no `if`, ternary, `switch` or loop condition;\n- no comparison operator;\n- no logical operator (`&&`, `||`, `??`, `!`);\n- no arithmetic or unary-minus operator.\n\nThe only boolean literal is the permitted `{ passive: false }`."
+        "rationale": "`init(document)` meets every clause of the criterion.\n\n**Data and hosts.** It reads `JSON.parse` of `#dmt-data`'s `textContent` as `data`. It adds `dmt-viewer-host` to `#dmt-erd` and appends `div.dmt-scene` and `div.dmt-minimap-host`.\n\n**Rendering.** `render` sets the scene host's `innerHTML` to `sceneSvg(data, state)` and the minimap host's to `minimapSvg(data, state)`. Every change goes through `dispatch`, which calls `reduce`, cancels any pending frame and schedules exactly one `win.requestAnimationFrame(render)`. The only direct `render()` call is the initial paint, which is not a change.\n\n**Node clicks.** At the end of every `render`, a `click` listener is attached to each `.dmt-node` in the scene. It dispatches `CustomEvent(\"dmt:select\", {detail: {id: node.getAttribute(\"data-id\"), shift: ev.shiftKey}})` on `document` and tests nothing.\n\n**Wheel.** The listener is registered with inline `{ passive: false }` and calls `ev.preventDefault()`. It takes `x` and `y` from `pointerOffset(ev.clientX, ev.clientY, scene.getBoundingClientRect())`, where `scene` is the scene host.\n\n**Other inputs fed to `reduce`:**\n- Drags use the event fields `movementX` and `movementY`.\n- Size comes from a `ResizeObserver` on the scene host, using `contentRect.width` and `contentRect.height`. The scene fills its host via `inset: 0`.\n- Minimap clicks go through `pointerOffset` against the minimap host's rect.\n- `dmt:viewer` passes `ev.detail` straight to `reduce`.\n\n**Export.** `dmt:export` downloads `exportSvg(data, state)` as `erd.svg` through a Blob URL and an anchor click.\n\n**Initial viewport.** It comes from `pointerOffset(box.right, box.bottom, box)`, so no local arithmetic is used.\n\n**No decisions of its own.** The body of `init` and all its closures contain no `if`, ternary, `switch` or loop condition. They contain no comparison, logical (`&&`, `||`, `??`, `!`) or arithmetic/unary operator. The only boolean literal is the permitted `{ passive: false }` options object."
       },
       {
         "id": "AC-VREN-008",
         "covers": "R-VREN-007",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-VREN-009",
         "covers": "R-VREN-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
