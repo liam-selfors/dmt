@@ -61,7 +61,7 @@ Renderers (`n` a node, `c` a column, `k` a constraint, `m` a mode):
 | `introspection_queries(schemas, database=None)` | dict of the queries of `CatalogRows.md` over `information_schema` |
 | `build_catalog(rows)` | a catalog `Manifest`, see `CatalogRows.md` |
 | `integrity_query(n, kind, k)` | a `SELECT` returning violating rows, see below |
-| `accepted_value_checks(n)` | the module `accepted_value_checks(n, literal=self.string_literal)`; `create_table` and `resolve_enforcement` callers on a dialect use this method |
+| `accepted_value_checks(n)` | the module `accepted_value_checks(n, literal=self.string_literal, quote=self.quote_identifier)`; `create_table` and `resolve_enforcement` callers on a dialect use this method |
 | `count_query(sql)` | `SELECT COUNT(*) AS dmt_count FROM (<sql>) dmt_c` |
 | `limit_query(sql, n)` | `SELECT * FROM (<sql>) dmt_s LIMIT <n>` |
 
