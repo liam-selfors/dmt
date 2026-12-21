@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:4d89279d63c85ffe588cb1bf87a68160b362bcb42fbc146af5c71728ca7a1328",
+  "spec_bundle_hash": "sha256:ac3dfc7db65768b74d8b9a5f37741491ea50b29f9d1d689aeccde720a14222d2",
   "spec_bundle_parts": {
     "spec": "sha256:1b8d0be36a48a7ff4a248f2aeaee602bab7ddae75fc40f784acc9f5778eac8a3",
-    "dependency_code": "sha256:69197e6f8b90327719099d9874b6f6e14be3385d2e6079d72688f35287e501ce"
+    "dependency_code": "sha256:5f5baeabc2708155095ac772f1e21f288e31391b127232d9377ca344bc36558b"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T12:00:19Z",
+  "generated_at": "2026-12-21T17:23:14Z",
   "verification_run_id": "migration-planner-attempt-1",
   "verification_report": {
     "component_id": "comp-migration-planner",

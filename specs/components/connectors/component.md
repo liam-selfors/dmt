@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- The PostgreSQL driver is an extra; `driver_for("postgres")` is `psycopg[binary]` (D10, #33).

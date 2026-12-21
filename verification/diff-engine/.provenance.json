@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:53f2d49194282445310612d6a0d8225ad1616e696f899afc34726efb15706d9e",
+  "spec_bundle_hash": "sha256:41ed3cea58060df430e90a392a549398362dcf5cfedca7926c6f27fb8c7a6310",
   "spec_bundle_parts": {
     "spec": "sha256:01484330f5c293f553d72ec2371a7488e5845993183d2d26a8c2e0b2cb197e0d",
-    "dependency_code": "sha256:1a126bf371fa797423f7c34d2ad3b2e58798f1a100e2ef7580469a41e02c51c0"
+    "dependency_code": "sha256:f1c5857411aab2947a1f86f2b1567b7da744fbe686738f06ab2608cce5415ce5"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T09:24:10Z",
+  "generated_at": "2026-12-21T17:14:53Z",
   "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -141,13 +141,7 @@
         "id": "AC-DIFF-017",
         "covers": "R-DIFF-013",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DIFF-018",

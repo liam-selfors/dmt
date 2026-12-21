@@ -1,12 +1,14 @@
 {
-  "spec_bundle_hash": "sha256:68cc98ed01c41734e7e432475370b17f5dc561bec5ccc35c4b91ecaa3101fd66",
+  "spec_bundle_hash": "sha256:6f370c950ded8491b64a53cf2220fb46cc9685e90f06831c39ce920d128f0635",
   "spec_bundle_parts": {
-    "spec": "sha256:183ebf17d3c022e37794edb25e61918d6ab22a2235ba9760b5741ec82c38b271",
+    "spec": "sha256:528c98b7754d12eeb0d1be2ae6f076a0b96a242a231d54c63a1743e6c7967972",
     "dependency_code": "sha256:153ea40901812a9c600ecbe4cdaae189c7bdabcbce81cc4e615e4218fe45341f"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-CONN-009"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +17,24 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-CONN-009"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-CONN-009"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +50,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T04:36:43Z",
-  "verification_run_id": "connectors-attempt-1",
+  "generated_at": "2026-12-21T16:49:31Z",
+  "verification_run_id": "connectors-attempt-2",
   "verification_report": {
     "component_id": "comp-connectors",
     "criteria": [
@@ -120,15 +134,27 @@
       "R-CONN-009": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.97,
+    "mutation_score": 0.8837209302325582,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 100,
-    "mutation_killed": 97,
+    "mutation_mutants": 129,
+    "mutation_killed": 114,
     "mutation_survivors": [
-      "connectors.py:148: False -> True",
-      "connectors.py:272: t == 'bigquery' -> t != 'bigquery'",
-      "connectors.py:491: True -> False"
+      "connectors.py:31: True -> False",
+      "connectors.py:31: True -> False",
+      "connectors.py:33: False -> True",
+      "connectors.py:33: True -> False",
+      "connectors.py:34: False -> True",
+      "connectors.py:34: True -> False",
+      "connectors.py:36: False -> True",
+      "connectors.py:37: False -> True",
+      "connectors.py:37: False -> True",
+      "connectors.py:38: False -> True",
+      "connectors.py:38: False -> True",
+      "connectors.py:170: False -> True",
+      "connectors.py:215: (after - before) * 1000 -> (after - before) / 1000",
+      "connectors.py:363: creds.get('method') or 'oauth' -> creds.get('method') and 'oauth'",
+      "connectors.py:215: after - before -> after + before"
     ],
     "assets": [
       {
@@ -172,7 +198,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

@@ -1,39 +1,32 @@
-# hotdocs-criterion: sha256:2e7122b3359aa8ab4cff3bae96c2e30ca90545218df390f30d7e374193ea4783
+# hotdocs-criterion: sha256:62d747146bd54717119654105f603e77d7dd8d399f4b0d428898190423653489
+import dataclasses
 import importlib.machinery
 import json
 import sys
 import types
-from dataclasses import dataclass, field as dc_field
+from pathlib import Path
 
 import pytest
 
 import connectors
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-@dataclass
-class FakeTargetConfig:
+@dataclasses.dataclass
+class TargetConfig:
     profile_name: str
     target_name: str
     type: str
     schema: str
     database: object
     threads: int
-    credentials: dict = dc_field(default_factory=dict)
+    credentials: dict
 
 
-def make_target(adapter_type, credentials, database="db1"):
-    return FakeTargetConfig(
+def make_target(adapter, credentials, database="db1"):
+    return TargetConfig(
         profile_name="p",
         target_name="dev",
-        type=adapter_type,
+        type=adapter,
         schema="main",
         database=database,
         threads=4,
@@ -41,21 +34,81 @@ def make_target(adapter_type, credentials, database="db1"):
     )
 
 
-class Recorder:
-    def __init__(self):
-        self.statements = []
-        self.connect_calls = []
-        self.raws = []
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-class FakeCursor:
-    def __init__(self, recorder):
-        self._recorder = recorder
+LOGGING_SOURCE_TAIL = (
+    "import json\n"
+    "\n"
+    "_state = {'secrets': []}\n"
+    "\n"
+    "def configure(*, fmt=None, level='info', stream=None, log_path=None):\n"
+    "    return None\n"
+    "\n"
+    "def log(level, event, msg, **fields):\n"
+    "    rec = {'level': level, 'event': event, 'msg': msg}\n"
+    "    rec.update({k: (v if isinstance(v, (str, int, float, bool, type(None))) else repr(v)) for k, v in fields.items()})\n"
+    "    with open(_EVENT_LOG, 'a', encoding='utf-8') as fh:\n"
+    "        fh.write(json.dumps(rec) + '\\n')\n"
+    "    return None\n"
+    "\n"
+    "def register_secret(value):\n"
+    "    if value:\n"
+    "        _state['secrets'].append(str(value))\n"
+    "    return None\n"
+    "\n"
+    "def redact(text):\n"
+    "    out = text\n"
+    "    for s in _state['secrets']:\n"
+    "        out = out.replace(s, '****')\n"
+    "    return out\n"
+    "\n"
+    "def invocation_id():\n"
+    "    return '00000000-0000-0000-0000-000000000000'\n"
+    "\n"
+    "def reset():\n"
+    "    _state['secrets'] = []\n"
+    "    return None\n"
+)
+
+
+def make_repo_root(tmp_path):
+    repo_root = tmp_path / "repo"
+    log_path = tmp_path / "events.log"
+    log_path.write_text("", encoding="utf-8")
+    dep_dir = repo_root / "gen" / "dmt-logging"
+    dep_dir.mkdir(parents=True)
+    source = "_EVENT_LOG = " + repr(str(log_path)) + "\n" + LOGGING_SOURCE_TAIL
+    (dep_dir / "dmt_logging.py").write_text(source, encoding="utf-8")
+    return str(repo_root), log_path
+
+
+def read_events(log_path):
+    lines = Path(log_path).read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+def assert_unsupported_warning(log_path, message):
+    events = read_events(log_path)
+    matching = [
+        e
+        for e in events
+        if e.get("event") == "connect.timeout_unsupported"
+        and e.get("level") in ("warn", "warning")
+        and e.get("msg") == message
+    ]
+    assert matching, "no warning event with message " + repr(message) + "; got " + repr(events)
+
+
+class RecordingCursor:
+    def __init__(self, raw):
+        self._raw = raw
         self.description = None
         self.rowcount = -1
 
-    def execute(self, sql, params=None, *args, **kwargs):
-        self._recorder.statements.append(sql)
+    def execute(self, sql, *args, **kwargs):
+        self._raw.statements.append(sql)
         return self
 
     def fetchall(self):
@@ -71,20 +124,25 @@ class FakeCursor:
         return self
 
     def __exit__(self, *exc):
+        self.close()
         return False
 
+    def __iter__(self):
+        return iter([])
 
-class FakeRawConnection:
-    def __init__(self, recorder):
-        self._recorder = recorder
+
+class RecordingRaw:
+    def __init__(self):
+        self.statements = []
         self.description = None
+        self.rowcount = -1
 
-    def execute(self, sql, params=None, *args, **kwargs):
-        self._recorder.statements.append(sql)
-        return FakeCursor(self._recorder)
+    def execute(self, sql, *args, **kwargs):
+        self.statements.append(sql)
+        return RecordingCursor(self)
 
     def cursor(self, *args, **kwargs):
-        return FakeCursor(self._recorder)
+        return RecordingCursor(self)
 
     def fetchall(self):
         return []
@@ -98,230 +156,170 @@ class FakeRawConnection:
     def close(self):
         return None
 
+    def __enter__(self):
+        return self
 
-class FakeSnowflakeConnection(FakeRawConnection):
+    def __exit__(self, *exc):
+        return False
+
+
+class SnowflakeRaw(RecordingRaw):
     def autocommit(self, value):
         self.autocommit_calls = getattr(self, "autocommit_calls", []) + [value]
         return None
 
 
-def make_module(name, is_package=False):
-    module = types.ModuleType(name)
-    spec = importlib.machinery.ModuleSpec(name, None, is_package=is_package)
-    if is_package:
-        spec.submodule_search_locations = []
-        module.__path__ = []
-    module.__spec__ = spec
-    return module
+class FakeDriver:
+    def __init__(self, raw_cls=RecordingRaw):
+        self.calls = []
+        self.raws = []
+        self._raw_cls = raw_cls
 
-
-def make_connect(recorder, raw_cls=FakeRawConnection):
-    def connect(*args, **kwargs):
-        recorder.connect_calls.append((args, kwargs))
-        raw = raw_cls(recorder)
-        recorder.raws.append(raw)
+    def connect(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        raw = self._raw_cls()
+        self.raws.append(raw)
         return raw
-    return connect
 
 
-def install_driver(monkeypatch, adapter, recorder):
-    if adapter == "postgres":
-        mod = make_module("psycopg")
-        mod.connect = make_connect(recorder)
-        monkeypatch.setitem(sys.modules, "psycopg", mod)
-    elif adapter == "redshift":
-        mod = make_module("redshift_connector")
-        mod.connect = make_connect(recorder)
-        monkeypatch.setitem(sys.modules, "redshift_connector", mod)
-    elif adapter == "snowflake":
-        pkg = make_module("snowflake", is_package=True)
-        sub = make_module("snowflake.connector")
-        sub.connect = make_connect(recorder, FakeSnowflakeConnection)
-        pkg.connector = sub
-        monkeypatch.setitem(sys.modules, "snowflake", pkg)
-        monkeypatch.setitem(sys.modules, "snowflake.connector", sub)
-    elif adapter == "sqlserver":
-        mod = make_module("pyodbc")
-        mod.connect = make_connect(recorder)
-        monkeypatch.setitem(sys.modules, "pyodbc", mod)
-    elif adapter == "oracle":
-        mod = make_module("oracledb")
-        mod.connect = make_connect(recorder)
-        monkeypatch.setitem(sys.modules, "oracledb", mod)
-    else:
-        raise AssertionError("unknown adapter " + adapter)
+def install_module(monkeypatch, name, driver=None):
+    mod = types.ModuleType(name)
+    mod.__spec__ = importlib.machinery.ModuleSpec(name, None)
+    if driver is not None:
+        mod.connect = driver.connect
+    monkeypatch.setitem(sys.modules, name, mod)
+    return mod
 
 
-@pytest.fixture
-def repo_root(tmp_path, monkeypatch):
-    root = tmp_path / "repo"
-    log_dir = root / "gen" / "dmt-logging"
-    log_dir.mkdir(parents=True)
-    events_path = tmp_path / "events.jsonl"
-    src = (
-        "import json\n"
-        "LOG_PATH = " + repr(str(events_path)) + "\n"
-        "_STATE = {'id': 'fake-invocation-id'}\n"
-        "\n"
-        "def configure(*, fmt=None, level='info', stream=None, log_path=None):\n"
-        "    return None\n"
-        "\n"
-        "def log(level, event, msg, **fields):\n"
-        "    record = {'level': level, 'event': event, 'msg': msg, 'fields': fields}\n"
-        "    with open(LOG_PATH, 'a', encoding='utf-8') as fh:\n"
-        "        fh.write(json.dumps(record, default=repr) + '\\n')\n"
-        "    return None\n"
-        "\n"
-        "def register_secret(value):\n"
-        "    return None\n"
-        "\n"
-        "def redact(text):\n"
-        "    return text\n"
-        "\n"
-        "def invocation_id():\n"
-        "    return _STATE['id']\n"
-        "\n"
-        "def reset():\n"
-        "    return None\n"
-    )
-    (log_dir / "dmt_logging.py").write_text(src, encoding="utf-8")
-    monkeypatch.delitem(sys.modules, "dmt_logging", raising=False)
-    return root, events_path
-
-
-def read_events(events_path):
-    if not events_path.exists():
-        return []
-    out = []
-    for line in events_path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            out.append(json.loads(line))
-    return out
-
-
-def assert_unsupported_warning(events_path, message):
-    events = read_events(events_path)
-    matches = [
-        e for e in events
-        if e["event"] == "connect.timeout_unsupported" and e["msg"] == message
-    ]
-    assert matches, "no connect.timeout_unsupported event with message %r in %r" % (message, events)
-    assert all(e["level"] in ("warn", "warning") for e in matches)
-
-
-def safe_close(conn):
+def close_quietly(conn):
     try:
         conn.close()
     except Exception:
         pass
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
-def test_postgres_lock_and_statement_timeouts(monkeypatch, repo_root):
-    root, _ = repo_root
-    rec = Recorder()
-    install_driver(monkeypatch, "postgres", rec)
+def test_postgres_applies_lock_then_statement_timeout(tmp_path, monkeypatch):
+    repo_root, _ = make_repo_root(tmp_path)
+    driver = FakeDriver()
+    install_module(monkeypatch, "psycopg", driver)
     target = make_target("postgres", {"host": "h", "lock_timeout": 5, "statement_timeout": 1.5})
-    conn = connectors.connect(target, repo_root=str(root))
-    assert len(rec.connect_calls) == 1
-    assert rec.statements == ["SET lock_timeout = 5000", "SET statement_timeout = 1500"]
-    safe_close(conn)
+    conn = connectors.connect(target, repo_root=repo_root)
+    try:
+        assert len(driver.raws) == 1
+        assert driver.raws[0].statements == ["SET lock_timeout = 5000", "SET statement_timeout = 1500"]
+    finally:
+        close_quietly(conn)
 
 
-def test_snowflake_session_parameters(monkeypatch, repo_root):
-    root, _ = repo_root
-    rec = Recorder()
-    install_driver(monkeypatch, "snowflake", rec)
+def test_snowflake_session_parameters(tmp_path, monkeypatch):
+    repo_root, _ = make_repo_root(tmp_path)
+    driver = FakeDriver(SnowflakeRaw)
+    pkg = install_module(monkeypatch, "snowflake")
+    connector = install_module(monkeypatch, "snowflake.connector", driver)
+    pkg.__path__ = []
+    pkg.connector = connector
     target = make_target(
         "snowflake",
         {"account": "a", "user": "u", "password": "p", "lock_timeout": 2.5, "statement_timeout": 60},
     )
-    conn = connectors.connect(target, repo_root=str(root))
-    assert len(rec.connect_calls) == 1
-    _, kwargs = rec.connect_calls[0]
-    expected = {"QUERY_TAG": "dmt", "LOCK_TIMEOUT": 3, "STATEMENT_TIMEOUT_IN_SECONDS": 60}
-    params = kwargs["session_parameters"]
-    assert dict(params) == expected
-    assert list(params.keys()) == ["QUERY_TAG", "LOCK_TIMEOUT", "STATEMENT_TIMEOUT_IN_SECONDS"]
-    safe_close(conn)
+    conn = connectors.connect(target, repo_root=repo_root)
+    try:
+        assert len(driver.calls) == 1
+        _, kwargs = driver.calls[0]
+        params = kwargs["session_parameters"]
+        assert params == {"QUERY_TAG": "dmt", "LOCK_TIMEOUT": 3, "STATEMENT_TIMEOUT_IN_SECONDS": 60}
+        assert list(params.keys())[0] == "QUERY_TAG"
+    finally:
+        close_quietly(conn)
 
 
-def test_sqlserver_lock_timeout_and_raw_timeout(monkeypatch, repo_root):
-    root, _ = repo_root
-    rec = Recorder()
-    install_driver(monkeypatch, "sqlserver", rec)
+def test_sqlserver_lock_statement_and_raw_timeout(tmp_path, monkeypatch):
+    repo_root, _ = make_repo_root(tmp_path)
+    driver = FakeDriver()
+    install_module(monkeypatch, "pyodbc", driver)
     target = make_target(
         "sqlserver",
         {"server": "s", "user": "u", "password": "p", "lock_timeout": 1, "statement_timeout": 30.2},
     )
-    conn = connectors.connect(target, repo_root=str(root))
-    assert len(rec.raws) == 1
-    assert rec.statements == ["SET LOCK_TIMEOUT 1000"]
-    assert rec.raws[0].timeout == 31
-    safe_close(conn)
+    conn = connectors.connect(target, repo_root=repo_root)
+    try:
+        assert len(driver.raws) == 1
+        raw = driver.raws[0]
+        assert raw.statements == ["SET LOCK_TIMEOUT 1000"]
+        assert raw.timeout == 31
+    finally:
+        close_quietly(conn)
 
 
-def test_oracle_ddl_lock_timeout_and_call_timeout(monkeypatch, repo_root):
-    root, _ = repo_root
-    rec = Recorder()
-    install_driver(monkeypatch, "oracle", rec)
+def test_oracle_ddl_lock_timeout_and_call_timeout(tmp_path, monkeypatch):
+    repo_root, _ = make_repo_root(tmp_path)
+    driver = FakeDriver()
+    install_module(monkeypatch, "oracledb", driver)
     target = make_target(
         "oracle",
         {"user": "u", "password": "p", "dsn": "d", "lock_timeout": 10, "statement_timeout": 4},
     )
-    conn = connectors.connect(target, repo_root=str(root))
-    assert len(rec.raws) == 1
-    assert rec.statements == ["ALTER SESSION SET DDL_LOCK_TIMEOUT = 10"]
-    assert rec.raws[0].call_timeout == 4000
-    safe_close(conn)
+    conn = connectors.connect(target, repo_root=repo_root)
+    try:
+        assert len(driver.raws) == 1
+        raw = driver.raws[0]
+        assert raw.statements == ["ALTER SESSION SET DDL_LOCK_TIMEOUT = 10"]
+        assert raw.call_timeout == 4000
+    finally:
+        close_quietly(conn)
 
 
-def test_redshift_statement_timeout_and_lock_unsupported(monkeypatch, repo_root):
-    root, events_path = repo_root
-    rec = Recorder()
-    install_driver(monkeypatch, "redshift", rec)
+def test_redshift_statement_timeout_and_lock_unsupported(tmp_path, monkeypatch):
+    repo_root, log_path = make_repo_root(tmp_path)
+    driver = FakeDriver()
+    install_module(monkeypatch, "redshift_connector", driver)
     target = make_target(
         "redshift",
         {"host": "h", "user": "u", "password": "p", "lock_timeout": 5, "statement_timeout": 7},
     )
-    conn = connectors.connect(target, repo_root=str(root))
-    assert rec.statements == ["SET statement_timeout TO 7000"]
-    assert_unsupported_warning(events_path, "lock_timeout is not supported on redshift; ignored")
-    safe_close(conn)
+    conn = connectors.connect(target, repo_root=repo_root)
+    try:
+        assert len(driver.raws) == 1
+        assert driver.raws[0].statements == ["SET statement_timeout TO 7000"]
+        assert_unsupported_warning(log_path, "lock_timeout is not supported on redshift; ignored")
+    finally:
+        close_quietly(conn)
 
 
 @pytest.mark.parametrize(
-    "credentials, expected",
+    "credentials, message",
     [
         ({"host": "h", "lock_timeout": 0}, "lock_timeout must be a positive number of seconds"),
         ({"host": "h", "statement_timeout": "5"}, "statement_timeout must be a positive number of seconds"),
         ({"host": "h", "lock_timeout": True}, "lock_timeout must be a positive number of seconds"),
     ],
 )
-def test_postgres_invalid_timeouts_rejected_before_driver(monkeypatch, repo_root, credentials, expected):
-    root, _ = repo_root
-    rec = Recorder()
-    install_driver(monkeypatch, "postgres", rec)
+def test_invalid_timeouts_raise_before_driver(tmp_path, monkeypatch, credentials, message):
+    repo_root, _ = make_repo_root(tmp_path)
+    driver = FakeDriver()
+    install_module(monkeypatch, "psycopg", driver)
     target = make_target("postgres", credentials)
     with pytest.raises(connectors.ConnectionFailed) as excinfo:
-        connectors.connect(target, repo_root=str(root))
+        connectors.connect(target, repo_root=repo_root)
     exc = excinfo.value
-    message = getattr(exc, "message", None)
-    assert message == expected or str(exc) == expected, (message, str(exc))
-    assert rec.connect_calls == []
+    text = str(exc)
+    attr = getattr(exc, "message", None)
+    assert text == message or attr == message or text.endswith(message), (
+        "unexpected message " + repr(text)
+    )
+    assert driver.calls == []
 
 
-def test_duckdb_statement_timeout_unsupported(repo_root):
+def test_duckdb_statement_timeout_unsupported(tmp_path):
     pytest.importorskip("duckdb")
-    root, events_path = repo_root
+    repo_root, log_path = make_repo_root(tmp_path)
     target = make_target("duckdb", {"path": ":memory:", "statement_timeout": 3}, database=None)
-    conn = connectors.connect(target, repo_root=str(root))
+    conn = connectors.connect(target, repo_root=repo_root)
     try:
         rows = conn.query("SELECT 1 AS one")
-        assert [dict(r) if not isinstance(r, dict) else r for r in rows] == [{"one": 1}]
+        assert len(rows) == 1
+        assert field(rows[0], "one") == 1
+        assert rows == [{"one": 1}]
+        assert_unsupported_warning(log_path, "statement_timeout is not supported on duckdb; ignored")
     finally:
-        safe_close(conn)
-    assert_unsupported_warning(events_path, "statement_timeout is not supported on duckdb; ignored")
+        close_quietly(conn)

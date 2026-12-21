@@ -1,7 +1,10 @@
-# hotdocs-criterion: sha256:f18695298b4e472f849a2756c6968fe7754a2f8dfdc7d084c615571723975b5c
-"""CS-RI-002: on a postgres target, an orders row with an unknown customer_id
-is rejected by postgres with a foreign key violation."""
+# hotdocs-criterion: sha256:b888c482ca06ae2d69ce3772314231483467b0011705244bd1635688e4130fe3
+"""CS-RI-002: on a postgres target, a declared foreign key is enforced natively.
 
+Given the same project as CS-RI-001 (orders references customer) applied to a
+postgres target, inserting an orders row whose customer_id has no customer row
+is rejected by postgres with a foreign key violation.
+"""
 import json
 import os
 import uuid
@@ -15,6 +18,7 @@ DSN_VAR = "DMT_TEST_POSTGRES_DSN"
 
 
 def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
@@ -22,7 +26,7 @@ def _write(path, text):
 def _build_project(project_dir, dsn, schema):
     _write(
         os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\nconfig-version: 1\n",
+        "name: shop\n" + "config-version: 1\n",
     )
     _write(
         os.path.join(project_dir, "profiles.yml"),
@@ -34,10 +38,8 @@ def _build_project(project_dir, dsn, schema):
         + "      dsn: " + json.dumps(dsn) + "\n"
         + "      schema: " + json.dumps(schema) + "\n",
     )
-    models = os.path.join(project_dir, "models")
-    os.makedirs(models)
     _write(
-        os.path.join(models, "shop.yml"),
+        os.path.join(project_dir, "models", "shop.yml"),
         "version: 1\n"
         + "entities:\n"
         + "  - name: customer\n"
@@ -52,56 +54,61 @@ def _build_project(project_dir, dsn, schema):
         + "        primary_key: true\n"
         + "      - name: customer_id\n"
         + "        type: bigint\n"
-        + "        references: \"ref('customer')\"\n",
+        + "        references: \"ref('customer')\"\n"
+        + "      - name: amount\n"
+        + "        type: \"decimal(12,2)\"\n",
     )
 
 
-def _drop_schema(psycopg, dsn, schema):
-    try:
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
-    except Exception:
-        pass
+def _run(verb, project_dir, *args):
+    argv = [verb] + list(args) + ["--project-dir", project_dir, "--profiles-dir", project_dir]
+    return deploy_task.main(argv)
 
 
-def test_cs_ri_002_postgres_rejects_orphan_order(tmp_path, capsys):
+def test_cs_ri_002_postgres_rejects_orphan_order_with_fk_violation(tmp_path, capsys):
     dsn = os.environ.get(DSN_VAR)
     if not dsn:
         pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
 
-    schema = "dmt_ri_" + uuid.uuid4().hex[:12]
+    schema = "dmt_cs_ri_002_" + uuid.uuid4().hex[:12]
     project_dir = str(tmp_path / "project")
     os.makedirs(project_dir)
     _build_project(project_dir, dsn, schema)
 
     try:
-        code = deploy_task.main(
-            ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir]
-        )
+        code = _run("apply", project_dir)
         out = capsys.readouterr()
-        assert code == 0, "dmt apply failed: " + out.out + out.err
+        assert code == 0, "dmt apply failed:\n" + out.out + "\n" + out.err
 
         with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute(
-                "INSERT INTO " + schema + ".customer (id) VALUES (1)"
-            )
-            with pytest.raises(psycopg.Error) as excinfo:
-                conn.execute(
-                    "INSERT INTO " + schema + ".orders (id, customer_id) VALUES (1, 99)"
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT count(*) FROM information_schema.tables "
+                    "WHERE table_schema = %s AND table_name IN ('customer', 'orders')",
+                    [schema],
                 )
+                assert cur.fetchone()[0] == 2
+
+            with pytest.raises(psycopg.Error) as excinfo:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        'INSERT INTO "' + schema + '"."orders" (id, customer_id, amount) '
+                        "VALUES (1, 99, 5)"
+                    )
+
             err = excinfo.value
-            sqlstate = getattr(err, "sqlstate", None)
-            if sqlstate is None:
-                diag = getattr(err, "diag", None)
-                sqlstate = getattr(diag, "sqlstate", None) if diag is not None else None
-            assert sqlstate == "23503" or isinstance(
-                err, psycopg.errors.ForeignKeyViolation
+            assert isinstance(err, psycopg.errors.ForeignKeyViolation) or (
+                getattr(err, "sqlstate", None) == "23503"
             ), "expected a foreign key violation, got " + repr(err)
 
-            rows = conn.execute(
-                "SELECT COUNT(*) FROM " + schema + ".orders WHERE customer_id = 99"
-            ).fetchone()
-            assert rows[0] == 0
+            with conn.cursor() as cur:
+                cur.execute('SELECT count(*) FROM "' + schema + '"."orders"')
+                assert cur.fetchone()[0] == 0
     finally:
-        _drop_schema(psycopg, dsn, schema)
+        try:
+            with psycopg.connect(dsn, autocommit=True) as conn:
+                with conn.cursor() as cur:
+                    cur.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+        except Exception:
+            pass

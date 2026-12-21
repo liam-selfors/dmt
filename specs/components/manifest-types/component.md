@@ -53,3 +53,4 @@ None.
 - Initial draft.
 - Version 0.1.0a1 for the first alpha release (issue #15, A4).
 - Version 0.1.0a2. The version is stated in R-MAN-006 instead of the interface, so a release no longer changes what every dependent reads.
+- Version 0.1.0a3.

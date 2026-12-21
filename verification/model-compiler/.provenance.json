@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:a06d15d0c20076f90779ab971aec58f035d1abcea76b4eacfbcd1648efddba0c",
+  "spec_bundle_hash": "sha256:d4a94548f375a79a9eca4868327a81985b744dd71e558147d3871515619c6a54",
   "spec_bundle_parts": {
     "spec": "sha256:1776830565f402f5ade6ec91481258347a1eaf4cc78abbb10226abf708e387a2",
-    "dependency_code": "sha256:430e168d1ddec895c73515471aefa935187293593dad0a12bc2ce8a06497a3cd"
+    "dependency_code": "sha256:8a8e0e9a9933f33ab411818998e0503969c0d4fa6988f357f8e69f0583758a3a"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -52,7 +52,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T04:34:39Z",
+  "generated_at": "2026-12-21T17:19:37Z",
   "verification_run_id": "model-compiler-attempt-2",
   "verification_report": {
     "component_id": "comp-model-compiler",
@@ -73,13 +73,7 @@
         "id": "AC-COMP-003",
         "covers": "R-COMP-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-004",
@@ -181,13 +175,7 @@
         "id": "AC-COMP-020",
         "covers": "R-COMP-018",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-021",
@@ -199,49 +187,25 @@
         "id": "AC-COMP-022",
         "covers": "R-COMP-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-023",
         "covers": "R-COMP-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-024",
         "covers": "R-COMP-008",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-025",
         "covers": "R-COMP-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -267,11 +231,11 @@
       "R-COMP-020": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8362573099415205,
+    "mutation_score": 0.8070175438596491,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 171,
-    "mutation_killed": 143,
+    "mutation_killed": 138,
     "mutation_survivors": [
       "model_compiler.py:43: False -> True",
       "model_compiler.py:49: existing is not None -> existing is None",
@@ -280,7 +244,12 @@
       "model_compiler.py:78: True -> False",
       "model_compiler.py:391: _get(self.project, 'defaults') or {} -> _get(self.project, 'defaults') and {}",
       "model_compiler.py:399: subject_area is None -> subject_area is not None",
+      "model_compiler.py:402: owner_v is None -> owner_v is not None",
+      "model_compiler.py:51: os.path.realpath(f) == real -> os.path.realpath(f) != real",
+      "model_compiler.py:264: True -> False",
       "model_compiler.py:431: True -> False",
+      "model_compiler.py:569: en is None -> en is not None",
+      "model_compiler.py:610: not no_cols and len(rc) == len(child) -> not no_cols or len(rc) == len(child)",
       "model_compiler.py:239: 'type' not in c -> 'type' in c",
       "model_compiler.py:269: merged.get('description') or '' -> merged.get('description') and ''",
       "model_compiler.py:472: e.get('description') or '' -> e.get('description') and ''",
@@ -344,7 +313,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

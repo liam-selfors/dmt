@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:f88519654c8ff4bf5059adda887a84276f0375b577de3f9597025825eb3ccbe3",
+  "spec_bundle_hash": "sha256:ce4c0faa8213a09afa42bb90b41cffb1b7dc29edcbee9987947b41fb39102f77",
   "spec_bundle_parts": {
-    "spec": "sha256:00e1f08a5784e491608218fe141362766b8e8b0eff4ca82244d3b3d3b2062804",
-    "dependency_code": "sha256:0f3b6e2241bf31d3797c135e69e63bb4540165bc188527d579fe402468c07fe9"
+    "spec": "sha256:bbe27ccfb54fd1cc32d0315feda782894baabaefd61f37926a09546e377f11bf",
+    "dependency_code": "sha256:9790fcc9fe710d399323a7166df99c071a9758fba4893964ec4793e665d2264d"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T12:09:18Z",
+  "generated_at": "2026-12-21T17:37:56Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -215,13 +215,12 @@
       "R-DTASK-014": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.855072463768116,
+    "mutation_score": 0.8623188405797102,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 138,
-    "mutation_killed": 118,
+    "mutation_killed": 119,
     "mutation_survivors": [
-      "deploy_task.py:322: lowered in _SECRET_KEYS or any((part in lowered for part in _SECRET_PARTS)) -> lowered in _SECRET_KEYS and any((part in lowered for part in _SECRET_PARTS))",
       "deploy_task.py:543: _get(node, 'resource_type') == 'entity' and (select is None or uid in select) -> _get(node, 'resource_type') == 'entity' or (select is None or uid in select)",
       "deploy_task.py:172: _get(outcome, 'diagnostics') or [] -> _get(outcome, 'diagnostics') and []",
       "deploy_task.py:190: exc or None -> exc and None",
@@ -284,7 +283,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

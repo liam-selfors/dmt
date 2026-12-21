@@ -68,11 +68,13 @@ Components are a flat namespace; the layers below are for reading only.
 - Only task components and `dmt-cli` read `sys.argv`, write to
   `stdout`, or set an exit code.
 - Third-party packages allowed at run time: `PyYAML`, `Jinja2`,
-  `jsonschema`, `sqlglot`, `duckdb`, `psycopg`; and, imported lazily
-  inside `connectors` only, the cloud drivers `snowflake-connector-python`,
+  `jsonschema`, `sqlglot`, `duckdb`; and, imported lazily inside
+  `connectors` only, the optional drivers `psycopg` (the `postgres`
+  extra, D10), `snowflake-connector-python`,
   `google-cloud-bigquery`, `redshift_connector`, `databricks-sql-connector`,
   `pyodbc`, `oracledb`.
 
 ## Change log
 
 - Initial draft.
+- `psycopg` is an optional driver, no longer a runtime package (D10).

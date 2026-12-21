@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:306eee907fee33bbd1b30506563c57dd8a76366cfa9f0acc07083cb4cedfb423
+# hotdocs-criterion: sha256:50cba181c506b22afbf0bcdae403966accfe77dc17fac4eba8d29c7ea3749e60
+"""AC-CONN-004: query returns lower-cased dict rows; a driver error raises QueryError with sql."""
+
 import dataclasses
 import importlib.util
 import sys
@@ -22,7 +24,7 @@ def field(value, name):
 
 
 @dataclasses.dataclass
-class _LocalTargetConfig:
+class _FallbackTargetConfig:
     profile_name: str
     target_name: str
     type: str
@@ -38,31 +40,26 @@ def _target_config_class():
             p for p in Path(connectors.__file__).resolve().parents if p.name == "gen"
         )
     except StopIteration:
-        return _LocalTargetConfig
+        return _FallbackTargetConfig
     base = gen / "project-config"
     flat = base / "project_config.py"
     pkg = base / "project_config" / "__init__.py"
     path = flat if flat.is_file() else pkg
     if not path.is_file():
-        return _LocalTargetConfig
+        return _FallbackTargetConfig
     existing = sys.modules.get("project_config")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return getattr(existing, "TargetConfig", _LocalTargetConfig)
-        except OSError:
-            pass
-    try:
-        module = load_module(str(path), "project_config")
-    except Exception:
-        return _LocalTargetConfig
-    return getattr(module, "TargetConfig", _LocalTargetConfig)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return getattr(existing, "TargetConfig", _FallbackTargetConfig)
+    module = load_module(str(path), "project_config")
+    return getattr(module, "TargetConfig", _FallbackTargetConfig)
 
 
 def _duckdb_target():
     cls = _target_config_class()
     return cls(
-        profile_name="p",
+        profile_name="shop",
         target_name="dev",
         type="duckdb",
         schema="main",
@@ -72,19 +69,17 @@ def _duckdb_target():
     )
 
 
-def test_ac_conn_004_query_lowercases_keys_and_execute_raises_query_error(tmp_path):
-    pytest.importorskip("duckdb")
-    target = _duckdb_target()
-    conn = connectors.connect(target, repo_root=str(tmp_path))
+def test_ac_conn_004_query_rows_and_query_error():
+    conn = connectors.connect(_duckdb_target())
     try:
         rows = conn.query("SELECT 1 AS A, 'x' AS b")
-        assert isinstance(rows, list)
-        assert [dict(r) for r in rows] == [{"a": 1, "b": "x"}]
+        assert rows == [{"a": 1, "b": "x"}]
 
         with pytest.raises(connectors.QueryError) as excinfo:
             conn.execute("SELEC 1")
-        assert field(excinfo.value, "sql") == "SELEC 1"
-        message = field(excinfo.value, "message")
+        err = excinfo.value
+        assert field(err, "sql") == "SELEC 1"
+        message = field(err, "message")
         assert isinstance(message, str)
         assert message != ""
     finally:

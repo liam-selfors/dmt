@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:c95bf64dc56fa5d295284ca495106829549a78b5e8f27319bb54952553ac6b30
+# hotdocs-criterion: sha256:865c6a2b45436c6b5cd4fcaab2c12fe4f227127ddd6c8746f8658a3c0cbf1de9
+"""AC-CONN-008: connect calls each driver exactly as DriverCalls.md states."""
+
 import dataclasses
 import sys
 import types
@@ -19,25 +21,31 @@ class TargetConfig:
     credentials: dict
 
 
-def make_target(adapter_type, credentials):
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def make_target(adapter_type, credentials, database="db1"):
+    creds = dict(credentials)
+    creds.setdefault("connect_timeout", 9)
     return TargetConfig(
         profile_name="p",
         target_name="dev",
         type=adapter_type,
         schema="s",
-        database="db1",
+        database=database,
         threads=4,
-        credentials=dict(credentials),
+        credentials=creds,
     )
 
 
-class RawCursor:
+class FakeCursor:
     def __init__(self, raw):
         self.raw = raw
         self.description = None
 
     def execute(self, sql, *args, **kwargs):
-        self.raw.statements.append(sql)
+        self.raw.executed.append(sql)
         return self
 
     def fetchall(self):
@@ -53,15 +61,15 @@ class RawCursor:
 class RawConnection:
     def __init__(self):
         self.autocommit = None
-        self.statements = []
-        self.closed = False
+        self.executed = []
         self.description = None
+        self.closed = False
 
     def cursor(self):
-        return RawCursor(self)
+        return FakeCursor(self)
 
     def execute(self, sql, *args, **kwargs):
-        self.statements.append(sql)
+        self.executed.append(sql)
         return self
 
     def fetchall(self):
@@ -73,129 +81,148 @@ class RawConnection:
     def rollback(self):
         pass
 
+    def begin(self):
+        pass
+
     def close(self):
         self.closed = True
 
 
-class SnowflakeRawConnection(RawConnection):
+class SnowflakeRawConnection:
     def __init__(self):
         self.autocommit_calls = []
-        self.statements = []
+        self.executed = []
         self.closed = False
-        self.description = None
 
     def autocommit(self, value):
         self.autocommit_calls.append(value)
 
+    def cursor(self):
+        return FakeCursor(self)
 
-class Recorder:
-    def __init__(self, raw_cls=RawConnection):
-        self.raw_cls = raw_cls
-        self.calls = []
-        self.raws = []
+    def commit(self):
+        pass
 
-    def __call__(self, *args, **kwargs):
-        self.calls.append((args, kwargs))
-        raw = self.raw_cls()
-        self.raws.append(raw)
-        return raw
+    def rollback(self):
+        pass
 
-
-def _module(name, **attrs):
-    mod = types.ModuleType(name)
-    for key, value in attrs.items():
-        setattr(mod, key, value)
-    return mod
+    def close(self):
+        self.closed = True
 
 
 @pytest.fixture
-def drivers(monkeypatch):
-    fakes = {}
+def calls(monkeypatch):
+    recorded = []
 
-    # postgres
-    pg = Recorder()
-    fakes["psycopg"] = pg
-    monkeypatch.setitem(sys.modules, "psycopg", _module("psycopg", connect=pg))
+    def recorder(name, raw_factory):
+        def connect(*args, **kwargs):
+            raw = raw_factory()
+            recorded.append({"name": name, "args": args, "kwargs": kwargs, "raw": raw})
+            return raw
 
-    # redshift
-    rs = Recorder()
-    fakes["redshift_connector"] = rs
-    monkeypatch.setitem(
-        sys.modules, "redshift_connector", _module("redshift_connector", connect=rs)
-    )
+        return connect
 
-    # snowflake
-    sf = Recorder(SnowflakeRawConnection)
-    fakes["snowflake.connector"] = sf
-    sf_connector = _module("snowflake.connector", connect=sf)
-    sf_pkg = _module("snowflake", connector=sf_connector)
-    sf_pkg.__path__ = []
-    monkeypatch.setitem(sys.modules, "snowflake", sf_pkg)
-    monkeypatch.setitem(sys.modules, "snowflake.connector", sf_connector)
+    # psycopg
+    psycopg = types.ModuleType("psycopg")
+    psycopg.connect = recorder("psycopg", RawConnection)
+    monkeypatch.setitem(sys.modules, "psycopg", psycopg)
 
-    # databricks
-    db = Recorder()
-    fakes["databricks.sql"] = db
-    db_sql = _module("databricks.sql", connect=db)
-    db_pkg = _module("databricks", sql=db_sql)
-    db_pkg.__path__ = []
-    monkeypatch.setitem(sys.modules, "databricks", db_pkg)
-    monkeypatch.setitem(sys.modules, "databricks.sql", db_sql)
+    # redshift_connector
+    redshift = types.ModuleType("redshift_connector")
+    redshift.connect = recorder("redshift_connector", RawConnection)
+    monkeypatch.setitem(sys.modules, "redshift_connector", redshift)
 
-    # oracle
-    ora = Recorder()
-    fakes["oracledb"] = ora
-    monkeypatch.setitem(sys.modules, "oracledb", _module("oracledb", connect=ora))
+    # snowflake.connector
+    snowflake = types.ModuleType("snowflake")
+    snowflake.__path__ = []
+    snowflake_connector = types.ModuleType("snowflake.connector")
+    snowflake_connector.connect = recorder("snowflake.connector", SnowflakeRawConnection)
+    snowflake.connector = snowflake_connector
+    monkeypatch.setitem(sys.modules, "snowflake", snowflake)
+    monkeypatch.setitem(sys.modules, "snowflake.connector", snowflake_connector)
 
-    # bigquery
-    bq_calls = []
-    fakes["bigquery"] = bq_calls
+    # databricks.sql
+    databricks = types.ModuleType("databricks")
+    databricks.__path__ = []
+    databricks_sql = types.ModuleType("databricks.sql")
+    databricks_sql.connect = recorder("databricks.sql", RawConnection)
+    databricks.sql = databricks_sql
+    monkeypatch.setitem(sys.modules, "databricks", databricks)
+    monkeypatch.setitem(sys.modules, "databricks.sql", databricks_sql)
 
+    # oracledb
+    oracledb = types.ModuleType("oracledb")
+    oracledb.connect = recorder("oracledb", RawConnection)
+    monkeypatch.setitem(sys.modules, "oracledb", oracledb)
+
+    # google.cloud.bigquery
     class Client:
         def __init__(self, *args, **kwargs):
-            bq_calls.append(("Client", args, kwargs))
+            if not getattr(self, "_from_classmethod", False):
+                recorded.append({"name": "Client", "args": args, "kwargs": kwargs, "raw": self})
+            self.closed = False
 
         @classmethod
         def from_service_account_json(cls, *args, **kwargs):
-            bq_calls.append(("from_service_account_json", args, kwargs))
-            return object.__new__(cls)
+            inst = cls.__new__(cls)
+            inst._from_classmethod = True
+            inst.closed = False
+            recorded.append(
+                {"name": "Client.from_service_account_json", "args": args, "kwargs": kwargs, "raw": inst}
+            )
+            return inst
 
         @classmethod
         def from_service_account_info(cls, *args, **kwargs):
-            bq_calls.append(("from_service_account_info", args, kwargs))
-            return object.__new__(cls)
+            inst = cls.__new__(cls)
+            inst._from_classmethod = True
+            inst.closed = False
+            recorded.append(
+                {"name": "Client.from_service_account_info", "args": args, "kwargs": kwargs, "raw": inst}
+            )
+            return inst
 
         def close(self):
-            pass
+            self.closed = True
 
-    bq_mod = _module("google.cloud.bigquery", Client=Client)
-    cloud_pkg = _module("google.cloud", bigquery=bq_mod)
-    cloud_pkg.__path__ = []
-    google_pkg = _module("google", cloud=cloud_pkg)
-    google_pkg.__path__ = []
-    monkeypatch.setitem(sys.modules, "google", google_pkg)
-    monkeypatch.setitem(sys.modules, "google.cloud", cloud_pkg)
-    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", bq_mod)
+    google = types.ModuleType("google")
+    google.__path__ = []
+    google_cloud = types.ModuleType("google.cloud")
+    google_cloud.__path__ = []
+    bigquery = types.ModuleType("google.cloud.bigquery")
+    bigquery.Client = Client
+    google.cloud = google_cloud
+    google_cloud.bigquery = bigquery
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.cloud", google_cloud)
+    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", bigquery)
 
-    return fakes
-
-
-def _close(conn):
-    close = getattr(conn, "close", None)
-    if callable(close):
-        close()
+    return recorded
 
 
-def test_postgres_connect_kwargs(drivers):
-    target = make_target(
-        "postgres", {"host": "h", "user": "u", "password": "p", "connect_timeout": 9}
-    )
+def run_connect(target):
     conn = connectors.connect(target)
-    rec = drivers["psycopg"]
-    assert len(rec.calls) == 1
-    args, kwargs = rec.calls[0]
-    assert args == ()
-    assert kwargs == {
+    try:
+        assert field(conn, "adapter_type") == target.type
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return conn
+
+
+def only_call(calls, name):
+    matching = [c for c in calls if c["name"] == name]
+    assert len(matching) == 1, (name, calls)
+    return matching[0]
+
+
+def test_postgres_driver_call(calls):
+    run_connect(make_target("postgres", {"host": "h", "user": "u", "password": "p"}))
+    call = only_call(calls, "psycopg")
+    assert call["args"] == ()
+    assert call["kwargs"] == {
         "host": "h",
         "port": 5432,
         "user": "u",
@@ -205,26 +232,18 @@ def test_postgres_connect_kwargs(drivers):
         "connect_timeout": 9,
         "autocommit": True,
     }
-    _close(conn)
 
 
-def test_redshift_iam_connect_kwargs_and_autocommit(drivers):
-    target = make_target(
-        "redshift",
-        {
-            "iam": True,
-            "cluster_identifier": "c",
-            "db_user": "d",
-            "region": "r",
-            "connect_timeout": 9,
-        },
+def test_redshift_iam_driver_call(calls):
+    run_connect(
+        make_target(
+            "redshift",
+            {"iam": True, "cluster_identifier": "c", "db_user": "d", "region": "r"},
+        )
     )
-    conn = connectors.connect(target)
-    rec = drivers["redshift_connector"]
-    assert len(rec.calls) == 1
-    args, kwargs = rec.calls[0]
-    assert args == ()
-    assert kwargs == {
+    call = only_call(calls, "redshift_connector")
+    assert call["args"] == ()
+    assert call["kwargs"] == {
         "iam": True,
         "cluster_identifier": "c",
         "db_user": "d",
@@ -232,27 +251,19 @@ def test_redshift_iam_connect_kwargs_and_autocommit(drivers):
         "database": "db1",
         "timeout": 9,
     }
-    assert rec.raws[0].autocommit is True
-    _close(conn)
+    assert call["raw"].autocommit is True
 
 
-def test_snowflake_connect_kwargs(drivers):
-    target = make_target(
-        "snowflake",
-        {
-            "account": "a",
-            "user": "u",
-            "private_key_path": "/k.p8",
-            "role": "R",
-            "connect_timeout": 9,
-        },
+def test_snowflake_driver_call(calls):
+    run_connect(
+        make_target(
+            "snowflake",
+            {"account": "a", "user": "u", "private_key_path": "/k.p8", "role": "R"},
+        )
     )
-    conn = connectors.connect(target)
-    rec = drivers["snowflake.connector"]
-    assert len(rec.calls) == 1
-    args, kwargs = rec.calls[0]
-    assert args == ()
-    assert kwargs == {
+    call = only_call(calls, "snowflake.connector")
+    assert call["args"] == ()
+    assert call["kwargs"] == {
         "account": "a",
         "user": "u",
         "private_key_file": "/k.p8",
@@ -262,100 +273,71 @@ def test_snowflake_connect_kwargs(drivers):
         "autocommit": True,
         "session_parameters": {"QUERY_TAG": "dmt"},
     }
-    _close(conn)
 
 
-def test_databricks_connect_kwargs(drivers):
-    target = make_target(
-        "databricks",
-        {
-            "host": "x.cloud",
-            "http_path": "/sql",
-            "client_id": "i",
-            "client_secret": "s",
-            "connect_timeout": 9,
-        },
+def test_databricks_driver_call(calls):
+    run_connect(
+        make_target(
+            "databricks",
+            {"host": "x.cloud", "http_path": "/sql", "client_id": "i", "client_secret": "s"},
+        )
     )
-    conn = connectors.connect(target)
-    rec = drivers["databricks.sql"]
-    assert len(rec.calls) == 1
-    args, kwargs = rec.calls[0]
-    assert args == ()
-    assert kwargs == {
+    call = only_call(calls, "databricks.sql")
+    assert call["args"] == ()
+    assert call["kwargs"] == {
         "server_hostname": "x.cloud",
         "http_path": "/sql",
         "client_id": "i",
         "client_secret": "s",
         "catalog": "db1",
     }
-    _close(conn)
 
 
-def test_oracle_connect_kwargs(drivers):
-    target = make_target(
-        "oracle",
-        {
-            "user": "u",
-            "password": "p",
-            "host": "o",
-            "service_name": "S",
-            "connect_timeout": 9,
-        },
+def test_oracle_driver_call(calls):
+    run_connect(
+        make_target(
+            "oracle",
+            {"user": "u", "password": "p", "host": "o", "service_name": "S"},
+        )
     )
-    conn = connectors.connect(target)
-    rec = drivers["oracledb"]
-    assert len(rec.calls) == 1
-    args, kwargs = rec.calls[0]
-    assert args == ()
-    assert kwargs == {
+    call = only_call(calls, "oracledb")
+    assert call["args"] == ()
+    assert call["kwargs"] == {
         "user": "u",
         "password": "p",
         "dsn": "o:1521/S",
         "tcp_connect_timeout": 9,
     }
-    _close(conn)
 
 
-def test_bigquery_client_calls(drivers):
-    calls = drivers["bigquery"]
-
-    conn = connectors.connect(
+def test_bigquery_service_account_driver_call(calls):
+    run_connect(
         make_target(
             "bigquery",
-            {
-                "project": "P",
-                "location": "EU",
-                "method": "service-account",
-                "keyfile": "/k.json",
-                "connect_timeout": 9,
-            },
+            {"project": "P", "location": "EU", "method": "service-account", "keyfile": "/k.json"},
         )
     )
-    assert calls == [
-        ("from_service_account_json", ("/k.json",), {"project": "P", "location": "EU"})
-    ]
-    _close(conn)
+    call = only_call(calls, "Client.from_service_account_json")
+    assert call["args"] == ("/k.json",)
+    assert call["kwargs"] == {"project": "P", "location": "EU"}
+    assert [c for c in calls if c["name"] == "Client"] == []
 
-    del calls[:]
-    conn = connectors.connect(
+
+def test_bigquery_service_account_json_driver_call(calls):
+    run_connect(
         make_target(
             "bigquery",
-            {
-                "project": "P",
-                "method": "service-account-json",
-                "keyfile_json": {"k": 1},
-                "connect_timeout": 9,
-            },
+            {"project": "P", "method": "service-account-json", "keyfile_json": {"k": 1}},
         )
     )
-    assert calls == [
-        ("from_service_account_info", ({"k": 1},), {"project": "P", "location": None})
-    ]
-    _close(conn)
+    call = only_call(calls, "Client.from_service_account_info")
+    assert call["args"] == ({"k": 1},)
+    assert call["kwargs"] == {"project": "P", "location": None}
+    assert [c for c in calls if c["name"] == "Client"] == []
 
-    del calls[:]
-    conn = connectors.connect(
-        make_target("bigquery", {"project": "P", "connect_timeout": 9})
-    )
-    assert calls == [("Client", (), {"project": "P", "location": None})]
-    _close(conn)
+
+def test_bigquery_oauth_driver_call(calls):
+    run_connect(make_target("bigquery", {"project": "P"}))
+    call = only_call(calls, "Client")
+    assert call["args"] == ()
+    assert call["kwargs"] == {"project": "P", "location": None}
