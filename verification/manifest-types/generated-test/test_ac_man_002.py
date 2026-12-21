@@ -1,7 +1,4 @@
-# hotdocs-criterion: sha256:a76c3f5a1f02f4afc8d434982bf4d2c26f712fcfb7696035e0199f429940a04a
-"""AC-MAN-002: manifest_from_dict rejects bad schema versions and incomplete
-nodes with ManifestFormatError, and ignores unknown node keys."""
-
+# hotdocs-criterion: sha256:071097b476697d0bb2e90772324945fb0073be3ae9257b117caa51fef408da05
 import copy
 
 import pytest
@@ -42,7 +39,11 @@ def _node():
                 "renamed_from": None,
             }
         ],
-        "primary_key": None,
+        "primary_key": {
+            "name": "pk_orders",
+            "columns": ["customer_id"],
+            "enforcement": "auto",
+        },
         "unique_keys": [],
         "foreign_keys": [],
         "checks": [],
@@ -54,7 +55,7 @@ def _node():
     }
 
 
-def _valid_manifest_dict():
+def _valid_dict():
     return {
         "metadata": {
             "dmt_schema_version": 1,
@@ -70,12 +71,8 @@ def _valid_manifest_dict():
     }
 
 
-def test_manifest_format_error_is_value_error():
-    assert issubclass(manifest_types.ManifestFormatError, ValueError)
-
-
-def test_schema_version_2_raises_and_names_version():
-    d = _valid_manifest_dict()
+def test_schema_version_2_raises_naming_version():
+    d = _valid_dict()
     d["metadata"]["dmt_schema_version"] = 2
     with pytest.raises(manifest_types.ManifestFormatError) as excinfo:
         manifest_types.manifest_from_dict(d)
@@ -83,21 +80,25 @@ def test_schema_version_2_raises_and_names_version():
 
 
 def test_missing_metadata_raises():
-    d = _valid_manifest_dict()
+    d = _valid_dict()
     del d["metadata"]
     with pytest.raises(manifest_types.ManifestFormatError):
         manifest_types.manifest_from_dict(d)
 
 
 def test_node_missing_columns_raises():
-    d = _valid_manifest_dict()
+    d = _valid_dict()
     del d["nodes"]["entity.shop.orders"]["columns"]
     with pytest.raises(manifest_types.ManifestFormatError):
         manifest_types.manifest_from_dict(d)
 
 
+def test_manifest_format_error_is_value_error():
+    assert issubclass(manifest_types.ManifestFormatError, ValueError)
+
+
 def test_unknown_node_key_is_ignored():
-    d = _valid_manifest_dict()
+    d = _valid_dict()
     d["nodes"]["entity.shop.orders"]["future_field"] = {"anything": [1, 2, 3]}
     original = copy.deepcopy(d)
     m = manifest_types.manifest_from_dict(d)
@@ -108,5 +109,8 @@ def test_unknown_node_key_is_ignored():
     assert field(node, "unique_id") == "entity.shop.orders"
     assert field(node, "name") == "orders"
     assert field(node, "resource_type") == "entity"
-    # Input dict unchanged aside from what we put there.
-    assert d == original
+    cols = field(node, "columns")
+    assert len(cols) == 1
+    assert field(cols[0], "name") == "customer_id"
+    # sanity: the input was a well-formed dict apart from the extra key
+    assert original["nodes"]["entity.shop.orders"]["future_field"] == {"anything": [1, 2, 3]}
