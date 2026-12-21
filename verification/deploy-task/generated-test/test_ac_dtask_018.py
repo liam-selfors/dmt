@@ -1,5 +1,4 @@
-# hotdocs-criterion: sha256:b26d223583838e2f3acfaf5489863bf0d2e7472914cadf50ec5b663ac649325f
-import json
+# hotdocs-criterion: sha256:4dfc90cd7e5bc83b4594d0db23d39885f9901806725544696eebcd178810cd5c
 import os
 
 import pytest
@@ -7,28 +6,11 @@ import pytest
 import deploy_task
 
 
-DMT_PROJECT = "name: shop\nconfig-version: 1\n"
-
-
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def _profiles(db_path):
-    return (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n"
-    )
-
-
-BASE_COLUMNS = (
+BASE_MODEL = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
     "      - name: id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
@@ -38,72 +20,79 @@ BASE_COLUMNS = (
     "        type: string\n"
 )
 
-
-def _model(extra_columns=""):
-    return (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        + BASE_COLUMNS
-        + extra_columns
-    )
-
-
-NOTE_COLUMN = (
+NOTE_MODEL = BASE_MODEL + (
     "      - name: note\n"
     "        type: string\n"
     "        nullable: true\n"
 )
 
-MISSING_REF_COLUMN = (
+MISSING_REF_MODEL = BASE_MODEL + (
     "      - name: missing_id\n"
     "        type: bigint\n"
-    "        references: " + json.dumps("ref('missing_entity')") + "\n"
+    "        references: ref('missing_entity')\n"
 )
 
 
-def test_ac_dtask_018_plan_detailed_exitcode(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
+def _write(path, text):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
+
+def _make_project(tmp_path):
     project = tmp_path / "shop"
     project.mkdir()
+    (project / "models").mkdir()
+    _write(str(project / "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
+    db_path = str(tmp_path / "dev.duckdb")
+    profiles = (
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(db_path) + "\n"
+        "      schema: main\n"
+    )
+    _write(str(project / "profiles.yml"), profiles)
+    _write(str(project / "models" / "customer.yml"), BASE_MODEL)
+    return project
+
+
+def _run(capsys, argv):
+    capsys.readouterr()
+    code = deploy_task.main(argv)
+    captured = capsys.readouterr()
+    return code, captured.out + captured.err
+
+
+def test_ac_dtask_018_plan_detailed_exitcode(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("duckdb")
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    project = _make_project(tmp_path)
+    monkeypatch.chdir(str(project))
     d = str(project)
-    db_path = str(project / "dev.duckdb")
-    model_path = os.path.join(d, "models", "customer.yml")
+    model_path = str(project / "models" / "customer.yml")
 
-    _write(os.path.join(d, "dmt_project.yml"), DMT_PROJECT)
-    _write(os.path.join(d, "profiles.yml"), _profiles(db_path))
-    _write(model_path, _model())
+    code, out = _run(capsys, ["apply", "--project-dir", d])
+    assert code == 0, out
 
-    monkeypatch.chdir(d)
+    # First: no changes after apply.
+    code, out = _run(capsys, ["plan", "--project-dir", d, "--detailed-exitcode"])
+    assert code == 0, out
+    assert "No changes." in out
 
-    # Given: the project applied once
-    rc = deploy_task.main(["apply", "--project-dir", d])
-    out = capsys.readouterr()
-    assert rc == 0, out.out + out.err
+    # Second: a nullable column note is added.
+    _write(model_path, NOTE_MODEL)
+    code, out = _run(capsys, ["plan", "--project-dir", d, "--detailed-exitcode"])
+    assert code == 2, out
+    assert "Plan: " in out
 
-    # First: no changes
-    rc1 = deploy_task.main(["plan", "--project-dir", d, "--detailed-exitcode"])
-    out1 = capsys.readouterr()
-    assert rc1 == 0, out1.out + out1.err
-    assert "No changes." in out1.out
+    # Without --detailed-exitcode on the second state: 0.
+    code, out = _run(capsys, ["plan", "--project-dir", d])
+    assert code == 0, out
 
-    # Second: nullable string column note added
-    _write(model_path, _model(NOTE_COLUMN))
-    rc2 = deploy_task.main(["plan", "--project-dir", d, "--detailed-exitcode"])
-    out2 = capsys.readouterr()
-    assert rc2 == 2, out2.out + out2.err
-    assert "Plan: " in out2.out
-
-    # And: plain plan on the second state returns 0
-    rc2b = deploy_task.main(["plan", "--project-dir", d])
-    out2b = capsys.readouterr()
-    assert rc2b == 0, out2b.out + out2b.err
-
-    # Third: a column referencing ref('missing_entity') instead
-    _write(model_path, _model(MISSING_REF_COLUMN))
-    rc3 = deploy_task.main(["plan", "--project-dir", d, "--detailed-exitcode"])
-    out3 = capsys.readouterr()
-    assert rc3 == 1, out3.out + out3.err
+    # Third: a column referencing a missing entity is added instead.
+    _write(model_path, MISSING_REF_MODEL)
+    code, out = _run(capsys, ["plan", "--project-dir", d, "--detailed-exitcode"])
+    assert code == 1, out

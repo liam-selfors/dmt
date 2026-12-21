@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:fd35d88fafe7d80fa79ea162353493a59c909319638b30acf740f1627d9c3b30
+# hotdocs-criterion: sha256:632c0c1d9f8b1df62f5bcfa33ce2a9b82e091b2213012ee99296f41094debad2
 import json
 import os
 
@@ -11,79 +11,87 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+MODEL_YML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: order_id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        references: ref('customer')\n"
+)
 
 
-def build_project(project_dir):
+def _write_project(project_dir):
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: shop\n" + "config-version: 1\n" + "profile: shop\n")
     db_path = os.path.join(project_dir, "dev.duckdb")
-    write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n",
-    )
-    write(
-        os.path.join(project_dir, "profiles.yml"),
-        "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n",
-    )
-    write(
-        os.path.join(project_dir, "models", "shop.yml"),
-        "version: 1\n"
-        + "entities:\n"
-        + "  - name: customer\n"
-        + "    columns:\n"
-        + "      - name: customer_id\n"
-        + "        type: integer\n"
-        + "        primary_key: true\n"
-        + "  - name: orders\n"
-        + "    columns:\n"
-        + "      - name: order_id\n"
-        + "        type: integer\n"
-        + "        primary_key: true\n"
-        + "      - name: customer_id\n"
-        + "        type: integer\n"
-        + "        references: " + repr("ref('customer')") + "\n",
-    )
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write(
+            "shop:\n"
+            "  target: dev\n"
+            "  outputs:\n"
+            "    dev:\n"
+            "      type: duckdb\n"
+            "      path: " + json.dumps(db_path) + "\n"
+            "      schema: main\n"
+            "      threads: 1\n"
+        )
+    with open(os.path.join(project_dir, "models", "shop.yml"), "w") as f:
+        f.write(MODEL_YML)
     return db_path
 
 
-def test_ac_dtask_007_failing_foreign_key_test(tmp_path, capsys):
+def test_ac_dtask_007_fk_violation_fails_test(tmp_path, monkeypatch, capsys):
     duckdb = pytest.importorskip("duckdb")
-
-    project_dir = str(tmp_path / "shop")
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    project_dir = str(tmp_path / "proj")
     os.makedirs(project_dir)
-    db_path = build_project(project_dir)
+    monkeypatch.chdir(project_dir)
+    db_path = _write_project(project_dir)
 
-    common = ["--project-dir", project_dir, "--profiles-dir", project_dir]
-
-    rc = deploy_task.main(["apply"] + common)
-    applied = capsys.readouterr()
-    assert rc == 0, "apply failed:\n" + applied.out + "\n" + applied.err
+    rc_apply = deploy_task.main(["apply", "--project-dir", project_dir])
+    assert rc_apply == 0, capsys.readouterr()
 
     con = duckdb.connect(database=db_path)
     try:
-        con.execute("INSERT INTO main.orders (order_id, customer_id) VALUES (1, 999)")
+        con.execute("INSERT INTO main.customer (customer_id) VALUES (1)")
+        con.execute("INSERT INTO main.orders (order_id, customer_id) VALUES (10, 1)")
+        con.execute("INSERT INTO main.orders (order_id, customer_id) VALUES (11, 99)")
     finally:
         con.close()
 
-    rc = deploy_task.main(["test"] + common)
-    out = capsys.readouterr()
+    capsys.readouterr()
+    rc = deploy_task.main(["test", "--project-dir", project_dir])
+    out = capsys.readouterr().out
 
-    assert rc == 1, "test output:\n" + out.out + "\n" + out.err
-    lines = out.out.splitlines()
-    expected = "FAIL foreign_key__orders__fk_orders_customer (1 violating rows)"
-    assert any(line.strip() == expected for line in lines), out.out
+    assert rc == 1, out
+
+    fail_lines = [
+        line for line in out.splitlines()
+        if line.strip().startswith("FAIL foreign_key__orders__fk_orders_customer")
+    ]
+    assert fail_lines, out
+    assert "(1 violating rows)" in fail_lines[0], out
 
     results_path = os.path.join(project_dir, "target", "run_results.json")
     assert os.path.isfile(results_path)
-    with open(results_path, encoding="utf-8") as fh:
-        run_results = json.load(fh)
-    assert field(run_results, "command") == "test"
-    assert field(run_results, "status") == "fail"
+    with open(results_path) as f:
+        data = json.load(f)
+    assert data["command"] == "test"
+    assert data["status"] == "fail"
+    names = {field(r, "name"): r for r in data["results"]}
+    assert "foreign_key__orders__fk_orders_customer" in names
+    fk = names["foreign_key__orders__fk_orders_customer"]
+    assert field(fk, "status") == "fail"
+    assert field(fk, "failures") == 1

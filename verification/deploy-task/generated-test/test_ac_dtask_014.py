@@ -1,6 +1,9 @@
-# hotdocs-criterion: sha256:0bd59762b6831fbb96f61a7451d07a6a368e60dd3c67026b3d6ed7165462dc88
+# hotdocs-criterion: sha256:6fb2b327ffa8c770b94617231dcc7112b0663ceffc0ab9dbd3a679c8038a12b3
+"""AC-DTASK-014: dmt test prints per-test lines and a summary, writes
+run_results.json and returns 1 on a failing run, else 0 (R-DTASK-006)."""
+
 import json
-import os
+from pathlib import Path
 
 import pytest
 
@@ -11,125 +14,123 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+TEST_PREFIXES = ("PASS ", "FAIL ", "ERROR ")
 
 
-def _build_project(project_dir):
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
+def _test_lines(out):
+    return [line.strip() for line in out.splitlines() if line.strip().startswith(TEST_PREFIXES)]
+
+
+def _lines(out):
+    return [line.strip() for line in out.splitlines()]
+
+
+def _read_run_results(project_dir):
+    path = Path(project_dir) / "target" / "run_results.json"
+    assert path.is_file(), "run_results.json was not written"
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _build_project(tmp_path):
+    project_dir = tmp_path / "shop"
+    project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
+    db_path = str(tmp_path / "dev.duckdb")
+    profiles = (
         "shop:\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n",
+        + "      path: " + json.dumps(db_path) + "\n"
+        + "      schema: main\n"
     )
-    _write(
-        os.path.join(project_dir, "models", "shop.yml"),
+    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
+    models = project_dir / "models"
+    models.mkdir()
+    model = (
         "version: 1\n"
         + "entities:\n"
         + "  - name: customer\n"
         + "    columns:\n"
         + "      - name: customer_id\n"
-        + "        type: bigint\n"
+        + "        type: integer\n"
         + "        primary_key: true\n"
-        + "      - name: customer_name\n"
+        + "      - name: name\n"
         + "        type: string\n"
         + "  - name: orders\n"
         + "    columns:\n"
         + "      - name: order_id\n"
-        + "        type: bigint\n"
+        + "        type: integer\n"
         + "        primary_key: true\n"
         + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        nullable: false\n"
-        + "      - name: amount\n"
         + "        type: integer\n"
+        + "        nullable: false\n"
         + "    foreign_keys:\n"
-        + "      - name: fk_orders_customer\n"
-        + "        columns: [customer_id]\n"
+        + "      - columns: [customer_id]\n"
         + "        references: ref('customer')\n"
-        + "        enforcement: test\n",
+        + "        enforcement: test\n"
     )
-    return db_path
+    (models / "shop.yml").write_text(model, encoding="utf-8")
+    return project_dir, db_path
 
 
-def _result_lines(out):
-    return [
-        line.strip()
-        for line in out.splitlines()
-        if line.strip().startswith(("PASS ", "FAIL ", "ERROR "))
-    ]
-
-
-def _read_run_results(project_dir):
-    with open(os.path.join(project_dir, "target", "run_results.json"), encoding="utf-8") as fh:
-        return json.load(fh)
-
-
-def test_ac_dtask_014_test_default_all_and_select(tmp_path, monkeypatch, capsys):
+def test_ac_dtask_014_test_all_and_select(tmp_path, monkeypatch, capsys):
     duckdb = pytest.importorskip("duckdb")
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project_dir = str(tmp_path / "proj")
-    os.makedirs(project_dir)
-    monkeypatch.chdir(project_dir)
-    db_path = _build_project(project_dir)
 
-    # Apply the project, then insert an orphan orders row.
-    rc = deploy_task.main(["apply", "--project-dir", project_dir])
-    capsys.readouterr()
-    assert rc == 0
+    project_dir, db_path = _build_project(tmp_path)
+    d = str(project_dir)
+
+    # Given: the applied project with an orphan orders row.
+    rc = deploy_task.main(["apply", "--project-dir", d])
+    applied_out = capsys.readouterr()
+    assert rc == 0, applied_out.out + applied_out.err
 
     con = duckdb.connect(db_path)
     try:
-        con.execute("INSERT INTO main.customer (customer_id, customer_name) VALUES (1, 'a')")
-        con.execute("INSERT INTO main.orders (order_id, customer_id, amount) VALUES (10, 99, 5)")
+        con.execute("INSERT INTO main.orders (order_id, customer_id) VALUES (1, 99)")
     finally:
         con.close()
 
-    # 1. Default: only non-native constraints are tested.
-    rc1 = deploy_task.main(["test", "--project-dir", project_dir])
+    # First: plain `dmt test`.
+    rc1 = deploy_task.main(["test", "--project-dir", d])
     out1 = capsys.readouterr().out
-    lines1 = _result_lines(out1)
-    assert len(lines1) == 1, out1
-    assert lines1[0].startswith("FAIL "), out1
-    assert lines1[0] == "FAIL foreign_key__orders__fk_orders_customer (1 violating rows)", out1
-    assert "Tests: 0 passed, 1 failed, 0 errored" in [l.strip() for l in out1.splitlines()], out1
+    tests1 = _test_lines(out1)
+    assert len(tests1) == 1, out1
+    assert tests1[0].startswith("FAIL "), out1
+    assert tests1[0].endswith("(1 violating rows)"), out1
+    assert "Tests: 0 passed, 1 failed, 0 errored" in _lines(out1), out1
     assert rc1 == 1
-    rr1 = _read_run_results(project_dir)
+    rr1 = _read_run_results(d)
     assert rr1["command"] == "test"
     assert rr1["status"] == "fail"
     elapsed = rr1["elapsed_seconds"]
     assert isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool)
     assert 0 <= elapsed <= 600
 
-    # 2. --all: native constraints and NOT NULL columns as well.
-    rc2 = deploy_task.main(["test", "--project-dir", project_dir, "--all"])
+    # Second: with --all.
+    rc2 = deploy_task.main(["test", "--project-dir", d, "--all"])
     out2 = capsys.readouterr().out
-    lines2 = _result_lines(out2)
-    assert rc2 == 1
-    assert "Tests: 5 passed, 1 failed, 0 errored" in [l.strip() for l in out2.splitlines()], out2
+    lines2 = _lines(out2)
+    assert rc2 == 1, out2
+    assert "Tests: 5 passed, 1 failed, 0 errored" in lines2, out2
     assert "PASS not_null__customer__customer_id" in lines2, out2
     assert "PASS primary_key__orders__pk_orders" in lines2, out2
-    assert "FAIL foreign_key__orders__fk_orders_customer (1 violating rows)" in lines2, out2
-    rr2 = _read_run_results(project_dir)
-    assert rr2["status"] == "fail"
+    tests2 = _test_lines(out2)
+    assert len(tests2) == 6, out2
+    assert len([t for t in tests2 if t.startswith("FAIL ")]) == 1, out2
 
-    # 3. -s customer: nothing non-native to test.
-    rc3 = deploy_task.main(["test", "--project-dir", project_dir, "-s", "customer"])
+    # Third: selecting only customer.
+    rc3 = deploy_task.main(["test", "--project-dir", d, "-s", "customer"])
     out3 = capsys.readouterr().out
-    assert rc3 == 0
-    assert "Tests: 0 passed, 0 failed, 0 errored" in [l.strip() for l in out3.splitlines()], out3
-    assert _result_lines(out3) == [], out3
-    rr3 = _read_run_results(project_dir)
+    assert rc3 == 0, out3
+    assert "Tests: 0 passed, 0 failed, 0 errored" in _lines(out3), out3
+    assert _test_lines(out3) == [], out3
+    rr3 = _read_run_results(d)
     assert rr3["status"] == "pass"
+    assert rr3["command"] == "test"

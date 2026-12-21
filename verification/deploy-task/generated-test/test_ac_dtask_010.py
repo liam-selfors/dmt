@@ -1,5 +1,5 @@
-# hotdocs-criterion: sha256:3f18083c1c92cadd5fd81c47d477f8423379d013d2cc8477a8aae16cee651531
-"""AC-DTASK-010: run_results builds the RunResults dict (covers R-DTASK-008)."""
+# hotdocs-criterion: sha256:f54ad897230961e0877abb6fc9d27be4c9aeb1cfe7fd6ba610d91be6e4e3e4a1
+"""AC-DTASK-010: run_results builds the RunResults dict (R-DTASK-008)."""
 
 import deploy_task
 
@@ -8,7 +8,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def test_ac_dtask_010_run_results_builds_dict():
+def test_run_results_builds_run_results_dict():
     results = [{"index": 1}]
 
     out = deploy_task.run_results("apply", "success", results, 1.5)
@@ -21,4 +21,8 @@ def test_ac_dtask_010_run_results_builds_dict():
     assert field(out, "command") == "apply"
     assert field(out, "status") == "success"
     assert field(out, "elapsed_seconds") == 1.5
-    assert field(out, "results") == [{"index": 1}]
+
+    got_results = list(field(out, "results"))
+    assert len(got_results) == 1
+    assert field(got_results[0], "index") == 1
+    assert got_results == [{"index": 1}]

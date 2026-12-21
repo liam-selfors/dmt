@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:0fdeffa111fc60311a4c735e1082173cef0ca4031b29e9f051367be4b194c3ee
+# hotdocs-criterion: sha256:b5fa006ddce8b86241d666d812626d3b9ec3baec4442e87715182d27611525b4
 import re
 
 import pytest
@@ -6,54 +6,64 @@ import pytest
 import deploy_task
 
 
-PROJECT_DIR_HELP = "Directory holding dmt_project.yml (default: the current directory)"
+PROJECT_DIR = "Directory holding dmt_project.yml (default: the current directory)"
 
-HELP = {
-    "--select": "Include the entities these selectors match (repeatable)",
-    "--exclude": "Leave out the entities these selectors match (repeatable)",
-    "--state": "Read the previous manifest from DIR/manifest.json instead of the audit table",
-    "--offline": "Plan against an empty catalog without connecting",
-    "--detailed-exitcode": "Exit 2 when the plan has changes and 0 when it has none (1 still means an error)",
-    "--preflight": "Count existing rows that violate each constraint the plan would enforce, and stop before applying if any do",
-    "--skip-convergence-check": "Do not re-plan after a successful apply to confirm nothing is left to change",
-    "--allow-destructive": "Allow steps that drop or rebuild objects or narrow types",
-    "--plan": "Apply this saved plan.json, refused when it is stale",
-    "--break-lock": "Release a stale deploy lock before applying",
-    "--all": "Also test constraints the target enforces natively, and NOT NULL columns",
-    "--sample-size": "Violating rows to report per failing test (default: 5)",
-    "--fixtures": "Run the project's constraint fixtures instead of the integrity tests",
+SELECT = "Include the entities these selectors match (repeatable)"
+EXCLUDE = "Leave out the entities these selectors match (repeatable)"
+STATE = "Read the previous manifest from DIR/manifest.json instead of the audit table"
+OFFLINE = "Plan against an empty catalog without connecting"
+DETAILED = "Exit 2 when the plan has changes and 0 when it has none (1 still means an error)"
+PREFLIGHT = (
+    "Count existing rows that violate each constraint the plan would enforce, "
+    "and stop before applying if any do"
+)
+SKIP_CONV = "Do not re-plan after a successful apply to confirm nothing is left to change"
+ALLOW_DESTRUCTIVE = "Allow steps that drop or rebuild objects or narrow types"
+PLAN_FILE = "Apply this saved plan.json, refused when it is stale"
+BREAK_LOCK = "Release a stale deploy lock before applying"
+ALL = "Also test constraints the target enforces natively, and NOT NULL columns"
+SAMPLE_SIZE = "Violating rows to report per failing test (default: 5)"
+FIXTURES = "Run the project's constraint fixtures instead of the integrity tests"
+
+
+EXPECTED = {
+    "debug": [PROJECT_DIR],
+    "plan": [
+        PROJECT_DIR, SELECT, EXCLUDE, STATE, OFFLINE, DETAILED, PREFLIGHT, SAMPLE_SIZE,
+    ],
+    "apply": [
+        PROJECT_DIR, SELECT, EXCLUDE, STATE, ALLOW_DESTRUCTIVE, PLAN_FILE, BREAK_LOCK,
+        PREFLIGHT, SAMPLE_SIZE, SKIP_CONV,
+    ],
+    "test": [PROJECT_DIR, SELECT, EXCLUDE, ALL, SAMPLE_SIZE, FIXTURES],
+    "unlock": [PROJECT_DIR],
 }
 
-VERB_ARGS = {
-    "debug": [],
-    "plan": ["--select", "--exclude", "--state", "--offline", "--detailed-exitcode",
-             "--preflight", "--sample-size"],
-    "apply": ["--select", "--exclude", "--state", "--allow-destructive", "--plan",
-              "--break-lock", "--preflight", "--sample-size", "--skip-convergence-check"],
-    "test": ["--select", "--exclude", "--all", "--sample-size", "--fixtures"],
-    "unlock": [],
-}
 
-CASES = [(v, [v, "--help"]) for v in ["debug", "plan", "apply", "test", "unlock"]]
-CASES.append(("test", ["test", "-h"]))
-
-
-def normalize(text):
+def _norm(text):
     return re.sub(r"\s+", " ", text)
 
 
-@pytest.mark.parametrize("verb,argv", CASES, ids=[" ".join(a) for _, a in CASES])
-def test_ac_dtask_017_help_text_per_verb(verb, argv, monkeypatch, capsys):
+CASES = [([verb, "--help"], verb) for verb in ["debug", "plan", "apply", "test", "unlock"]]
+CASES.append((["test", "-h"], "test"))
+
+
+@pytest.mark.parametrize("argv,verb", CASES, ids=[" ".join(c[0]) for c in CASES])
+def test_ac_dtask_017_help_text(argv, verb, monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("COLUMNS", "200")
+    monkeypatch.chdir(tmp_path)
+
     try:
         rc = deploy_task.main(list(argv))
     except SystemExit as exc:  # pragma: no cover - failure path
         pytest.fail("main raised SystemExit(" + repr(exc.code) + ") for " + repr(argv))
-    out = capsys.readouterr().out
+
+    captured = capsys.readouterr()
     assert rc == 0, "main returned " + repr(rc) + " for " + repr(argv)
-    flat = normalize(out)
-    expected = [PROJECT_DIR_HELP] + [HELP[a] for a in VERB_ARGS[verb]]
-    for text in expected:
-        assert normalize(text) in flat, (
-            "help for " + repr(argv) + " lacks " + repr(text) + "; stdout was:\n" + out
+
+    out = _norm(captured.out)
+    for text in EXPECTED[verb]:
+        assert _norm(text) in out, (
+            "help text " + repr(text) + " missing from stdout of " + repr(argv)
+            + ":\n" + captured.out
         )

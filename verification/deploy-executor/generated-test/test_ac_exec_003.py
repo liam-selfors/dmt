@@ -1,18 +1,10 @@
-# hotdocs-criterion: sha256:1d7eb6fc6268910b8a9e321322d1f3d6943afb68bbd4752afd75c3eaef025342
-"""AC-EXEC-003: a lock held by another invocation blocks apply; break_lock clears it.
-
-Given a DuckDB connection where a lock row for "shop/dev" from another
-invocation, holder "ops@host", acquired one hour ago, exists
-When apply is called; then with break_lock True
-Then the first raises LockHeld with holder "ops@host" and leaves exactly the
-other row; the second succeeds and afterwards no lock row remains.
-"""
-
+# hotdocs-criterion: sha256:d2110670d56609ab5d4f685d363f8c3b4c42ee4fd9d36040c8fcfc5e4867ab95
 import importlib.util
+import inspect
 import json
 import os
 import sys
-import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -23,9 +15,9 @@ duckdb = pytest.importorskip("duckdb")
 
 
 AUDIT_SCHEMA = "dmt_meta"
-OTHER_INVOCATION = str(uuid.uuid4())
-OTHER_HOLDER = "ops@host"
 LOCK_NAME = "shop/dev"
+OTHER_INVOCATION = "11111111-2222-3333-4444-555555555555"
+OTHER_HOLDER = "ops@host"
 
 
 def field(value, name):
@@ -41,30 +33,24 @@ def load_module(path, module_name):
 
 
 def _gen_dir():
-    return next(
-        p for p in Path(deploy_executor.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(deploy_executor.__file__).resolve().parents if p.name == "gen")
 
 
 def _dependency(slug):
-    """Load a dependency the same way the real loader does (tool root copy),
-    reusing an already-loaded module of the same file so classes are shared."""
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
-    path = path.resolve()
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
 class DuckConnection:
-    """Stand-in for connectors.Connection over a raw DuckDB connection,
-    with the documented method signatures and return shapes."""
+    """A connection with the documented connectors Connection interface."""
 
     adapter_type = "duckdb"
 
@@ -75,18 +61,16 @@ class DuckConnection:
         if params is None:
             self.raw.execute(sql)
         else:
-            self.raw.execute(sql, list(params))
-        return None
+            self.raw.execute(sql, params)
 
     def query(self, sql, params=None):
         if params is None:
             self.raw.execute(sql)
         else:
-            self.raw.execute(sql, list(params))
-        if self.raw.description is None:
-            return []
-        cols = [d[0].lower() for d in self.raw.description]
-        return [dict(zip(cols, row)) for row in self.raw.fetchall()]
+            self.raw.execute(sql, params)
+        description = self.raw.description or []
+        names = [d[0].lower() for d in description]
+        return [dict(zip(names, row)) for row in self.raw.fetchall()]
 
     def begin(self):
         self.raw.begin()
@@ -103,25 +87,40 @@ class DuckConnection:
     def __enter__(self):
         return self
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(self, *exc):
         self.close()
         return False
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.1.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": str(uuid.uuid4()),
-    }
+def _make_dialect():
+    dialect_core = _dependency("dialect-core")
+    base_cls = dialect_core.BaseDialect
+    candidate = None
+    try:
+        duck = _dependency("dialect-duckdb")
+        for _name, obj in vars(duck).items():
+            if (
+                inspect.isclass(obj)
+                and issubclass(obj, base_cls)
+                and obj is not base_cls
+                and getattr(obj, "__module__", None) == duck.__name__
+            ):
+                candidate = obj
+                break
+    except Exception:
+        candidate = None
+    cls = candidate or base_cls
+    try:
+        return cls(quoting=False)
+    except TypeError:
+        return cls()
 
 
-def _manifest():
+def _make_manifest():
     manifest_types = _dependency("manifest-types")
     return manifest_types.manifest_from_dict(
         {
-            "metadata": _metadata(),
+            "metadata": manifest_types.new_metadata(),
             "project_name": "shop",
             "target_name": "dev",
             "adapter_type": "duckdb",
@@ -131,84 +130,63 @@ def _manifest():
     )
 
 
-def _plan(tmp_path):
+def _make_plan(tmp_path):
+    manifest_types = _dependency("manifest-types")
     migration_planner = _dependency("migration-planner")
-    plan_path = tmp_path / "plan.json"
-    plan_path.write_text(
-        json.dumps(
-            {
-                "metadata": _metadata(),
-                "project_name": "shop",
-                "target_name": "dev",
-                "adapter_type": "duckdb",
-                "steps": [],
-                "summary": {"additive": 0, "safe": 0, "destructive": 0},
-                "has_destructive": False,
-                "enforcement": {},
-                "warnings": [],
-                "unmanaged": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-    return migration_planner.read_plan(str(plan_path))
-
-
-def _dialect():
-    dialect_core = _dependency("dialect-core")
-    return dialect_core.BaseDialect()
-
-
-def _seed(conn):
-    conn.execute("CREATE SCHEMA IF NOT EXISTS " + AUDIT_SCHEMA)
-    conn.execute(
-        "CREATE TABLE " + AUDIT_SCHEMA + ".dmt_audit ("
-        "invocation_id VARCHAR(36) NOT NULL, "
-        "project_name VARCHAR(256), "
-        "target_name VARCHAR(256), "
-        "status VARCHAR(16), "
-        "started_at TIMESTAMP WITH TIME ZONE, "
-        "finished_at TIMESTAMP WITH TIME ZONE, "
-        "dmt_version VARCHAR(32), "
-        "steps_total INTEGER, "
-        "steps_succeeded INTEGER, "
-        "manifest_json VARCHAR, "
-        "CONSTRAINT pk_dmt_audit PRIMARY KEY (invocation_id))"
-    )
-    conn.execute(
-        "CREATE TABLE " + AUDIT_SCHEMA + ".dmt_deploy_lock ("
-        "lock_name VARCHAR(512) NOT NULL, "
-        "invocation_id VARCHAR(36) NOT NULL, "
-        "holder VARCHAR(256), "
-        "acquired_at TIMESTAMP WITH TIME ZONE NOT NULL)"
-    )
-    conn.execute(
-        "INSERT INTO " + AUDIT_SCHEMA + ".dmt_deploy_lock "
-        "(lock_name, invocation_id, holder, acquired_at) "
-        "VALUES (?, ?, ?, CURRENT_TIMESTAMP - INTERVAL '1 hour')",
-        [LOCK_NAME, OTHER_INVOCATION, OTHER_HOLDER],
-    )
+    plan_dict = {
+        "metadata": manifest_types.new_metadata(),
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "steps": [],
+        "summary": {"additive": 0, "safe": 0, "destructive": 0},
+        "has_destructive": False,
+        "enforcement": {},
+        "warnings": [],
+        "unmanaged": [],
+    }
+    path = os.path.join(str(tmp_path), "plan.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(plan_dict, fh)
+    return migration_planner.read_plan(path)
 
 
 def _lock_rows(conn):
     return conn.query(
-        "SELECT lock_name, invocation_id, holder, acquired_at FROM "
+        "SELECT lock_name, invocation_id, holder FROM "
         + AUDIT_SCHEMA
-        + ".dmt_deploy_lock"
+        + ".dmt_deploy_lock ORDER BY invocation_id"
     )
 
 
 def test_ac_exec_003_lock_held_then_break_lock(tmp_path):
     conn = DuckConnection()
     try:
-        _seed(conn)
-        dialect = _dialect()
-        manifest = _manifest()
+        conn.execute("CREATE SCHEMA IF NOT EXISTS " + AUDIT_SCHEMA)
+        conn.execute(
+            "CREATE TABLE "
+            + AUDIT_SCHEMA
+            + ".dmt_deploy_lock (lock_name VARCHAR(512) NOT NULL, "
+            + "invocation_id VARCHAR(36) NOT NULL, holder VARCHAR(256), "
+            + "acquired_at TIMESTAMP WITH TIME ZONE NOT NULL)"
+        )
+        hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).replace(microsecond=0)
+        acquired_text = hour_ago.strftime("%Y-%m-%d %H:%M:%S") + "+00"
+        conn.execute(
+            "INSERT INTO "
+            + AUDIT_SCHEMA
+            + ".dmt_deploy_lock (lock_name, invocation_id, holder, acquired_at) VALUES ("
+            + "?, ?, ?, CAST(" + repr(acquired_text) + " AS TIMESTAMP WITH TIME ZONE))",
+            [LOCK_NAME, OTHER_INVOCATION, OTHER_HOLDER],
+        )
 
-        # First apply: the other invocation's lock blocks it.
+        dialect = _make_dialect()
+        manifest = _make_manifest()
+
+        # First call: the lock is held by the other invocation.
         with pytest.raises(deploy_executor.LockHeld) as excinfo:
             deploy_executor.apply(
-                _plan(tmp_path),
+                _make_plan(tmp_path),
                 conn,
                 dialect,
                 manifest=manifest,
@@ -218,14 +196,14 @@ def test_ac_exec_003_lock_held_then_break_lock(tmp_path):
         assert field(excinfo.value, "acquired_at") is not None
 
         rows = _lock_rows(conn)
-        assert len(rows) == 1, rows
+        assert len(rows) == 1
         assert rows[0]["lock_name"] == LOCK_NAME
         assert rows[0]["invocation_id"] == OTHER_INVOCATION
         assert rows[0]["holder"] == OTHER_HOLDER
 
-        # Second apply with break_lock: succeeds and leaves no lock row.
+        # Second call: break_lock clears the other row and the apply succeeds.
         result = deploy_executor.apply(
-            _plan(tmp_path),
+            _make_plan(tmp_path),
             conn,
             dialect,
             manifest=manifest,
@@ -234,7 +212,9 @@ def test_ac_exec_003_lock_held_then_break_lock(tmp_path):
         )
         assert field(result, "status") == "success"
 
-        rows = _lock_rows(conn)
-        assert rows == [], rows
+        assert _lock_rows(conn) == []
     finally:
-        conn.close()
+        try:
+            conn.close()
+        except Exception:
+            pass

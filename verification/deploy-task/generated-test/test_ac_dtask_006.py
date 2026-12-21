@@ -1,15 +1,28 @@
-# hotdocs-criterion: sha256:eb119ed34af514cce0319e1910e40db8f32e880e783c15215195ff9a05a4408c
+# hotdocs-criterion: sha256:dbb796d3cdf94d1de34daaf72eeae84ba30ec2bf7182204e4c298ffb35e2e8cf
+"""AC-DTASK-006: `dmt apply --plan FILE` refuses a stale saved plan.
+
+Given an applied project, a plan saved by main(["plan", ...]), and then a
+new column added to the model, main(["apply", "--project-dir", dir,
+"--plan", "target/plan.json"]) returns 2 and prints
+"plan is stale: re-run dmt plan".
+"""
+
 import os
 
 import pytest
 
 import deploy_task
 
-
 pytest.importorskip("duckdb")
 
 
-MODEL_BEFORE = (
+PROJECT_YML = (
+    "name: shop\n"
+    "config-version: 1\n"
+    "profile: shop\n"
+)
+
+MODEL_V1 = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -21,10 +34,22 @@ MODEL_BEFORE = (
     "        type: string\n"
 )
 
-MODEL_AFTER = MODEL_BEFORE + (
+MODEL_V2 = MODEL_V1 + (
     "      - name: email\n"
     "        type: string\n"
 )
+
+
+def _profiles_yml(db_path):
+    return (
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(db_path) + "\n"
+        "      schema: main\n"
+    )
 
 
 def _write(path, text):
@@ -33,53 +58,45 @@ def _write(path, text):
         fh.write(text)
 
 
-def _make_project(project_dir):
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
-    )
+def test_apply_refuses_stale_saved_plan(tmp_path, capsys, monkeypatch):
+    project_dir = str((tmp_path / "project").resolve())
+    os.makedirs(project_dir, exist_ok=True)
     db_path = os.path.join(project_dir, "dev.duckdb")
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
-        "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n",
-    )
-    _write(os.path.join(project_dir, "models", "customer.yml"), MODEL_BEFORE)
 
+    _write(os.path.join(project_dir, "dmt_project.yml"), PROJECT_YML)
+    _write(os.path.join(project_dir, "profiles.yml"), _profiles_yml(db_path))
+    model_path = os.path.join(project_dir, "models", "customer.yml")
+    _write(model_path, MODEL_V1)
 
-def test_ac_dtask_006_stale_saved_plan_is_refused(tmp_path, monkeypatch, capsys):
-    project_dir = str(tmp_path / "proj")
-    os.makedirs(project_dir)
-    _make_project(project_dir)
     monkeypatch.chdir(project_dir)
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
 
     common = ["--project-dir", project_dir, "--profiles-dir", project_dir]
 
-    # Given: an applied project
+    # Given that applied project
     rc = deploy_task.main(["apply"] + common)
     out = capsys.readouterr()
-    assert rc == 0, out.out + out.err
+    assert rc == 0, "initial apply failed: " + out.out + out.err
 
-    # and a plan saved by `dmt plan`
+    # a plan saved by main(["plan", ...])
     rc = deploy_task.main(["plan"] + common)
     out = capsys.readouterr()
-    assert rc == 0, out.out + out.err
-    assert os.path.isfile(os.path.join(project_dir, "target", "plan.json"))
+    assert rc in (0, 2), "plan failed: " + out.out + out.err
+    plan_path = os.path.join(project_dir, "target", "plan.json")
+    assert os.path.isfile(plan_path), "plan did not write target/plan.json"
 
     # and then a new column added to the model
-    _write(os.path.join(project_dir, "models", "customer.yml"), MODEL_AFTER)
+    _write(model_path, MODEL_V2)
 
-    # When
-    rc = deploy_task.main(["apply"] + common + ["--plan", "target/plan.json"])
+    # When apply runs with the saved plan
+    rc = deploy_task.main(
+        ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir,
+         "--plan", "target/plan.json"]
+    )
     out = capsys.readouterr()
+    combined = out.out + out.err
 
-    # Then
-    assert rc == 2, out.out + out.err
-    assert "plan is stale: re-run dmt plan" in (out.out + out.err)
+    # Then it returns 2 and prints the staleness message
+    assert rc == 2, "expected refusal (2), got " + repr(rc) + ": " + combined
+    assert "plan is stale: re-run dmt plan" in combined, combined

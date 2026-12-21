@@ -1,11 +1,15 @@
-# hotdocs-criterion: sha256:dd2b84745e366510f7adc77ad75eb1aa8337010df15df20bb3fe30f4ff695692
+# hotdocs-criterion: sha256:f615772efdb695d99a8a8ab7c30fbe7ede0bc63a4528060651369835bad3ecfc
 import importlib.util
+import inspect
 import io
 import json
+import os
 import sys
 import time
 import types
 from pathlib import Path
+
+import pytest
 
 import deploy_executor
 
@@ -22,23 +26,145 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(p for p in Path(deploy_executor.__file__).resolve().parents if p.name == "gen")
+_SIGNATURES = {
+    "dmt-logging": ("configure", "log", "register_secret", "redact", "reset", "invocation_id"),
+    "connectors": ("connect", "driver_for", "Connection", "QueryError"),
+    "dialect-core": ("BaseDialect", "resolve_enforcement", "sql_string"),
+    "migration-planner": ("read_plan", "group_steps", "plan_to_dict"),
+    "manifest-types": ("manifest_from_dict", "new_metadata", "manifest_to_dict"),
+    "project-config": ("TargetConfig",),
+}
 
 
-def load_dep(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+def _has_signature(mod, slug):
+    names = _SIGNATURES.get(slug, ())
+    if not names:
+        return False
+    try:
+        return all(hasattr(mod, n) for n in names)
+    except Exception:
+        return False
+
+
+def _start_paths():
+    starts = []
+    try:
+        starts.append(Path(inspect.getfile(deploy_executor.apply)).resolve())
+    except Exception:
+        pass
+    f = getattr(deploy_executor, "__file__", None)
+    if f:
+        starts.append(Path(f).resolve())
+    starts.append(Path(__file__).resolve())
+    starts.append(Path(os.getcwd()).resolve())
+    return starts
+
+
+def _ancestors():
+    seen = []
+    for s in _start_paths():
+        for p in [s] + list(s.parents):
+            if p not in seen:
+                seen.append(p)
+    return seen
+
+
+def _module_file_in(base, module_name):
     flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    if flat.is_file():
+        return flat
+    pkg = base / module_name / "__init__.py"
+    if pkg.is_file():
+        return pkg
+    return None
+
+
+def _from_executor_globals(slug):
+    for value in list(vars(deploy_executor).values()):
+        if isinstance(value, types.ModuleType) and _has_signature(value, slug):
+            return value
+    return None
+
+
+def _from_sys_modules(slug):
+    module_name = slug.replace("-", "_")
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
+    if existing is not None and _has_signature(existing, slug):
+        return existing
+    for mod in list(sys.modules.values()):
+        if not isinstance(mod, types.ModuleType):
+            continue
+        mf = getattr(mod, "__file__", None) or ""
+        if module_name in mf and _has_signature(mod, slug):
+            return mod
+    return None
+
+
+def _from_filesystem(slug):
+    module_name = slug.replace("-", "_")
+    for p in _ancestors():
+        for base in (p / "gen" / slug, p / slug if p.name == "gen" else None):
+            if base is None:
+                continue
+            try:
+                path = _module_file_in(base, module_name)
+            except OSError:
+                path = None
+            if path is not None:
+                return load_module(str(path), module_name)
+    # bounded walk below the closest few ancestors
+    for p in _ancestors()[:6]:
         try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
+            base_depth = len(p.parts)
+            for root, dirs, files in os.walk(str(p)):
+                rp = Path(root)
+                if len(rp.parts) - base_depth >= 4:
+                    dirs[:] = []
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__")]
+                if rp.name == slug:
+                    path = _module_file_in(rp, module_name)
+                    if path is not None:
+                        return load_module(str(path), module_name)
         except OSError:
+            continue
+    return None
+
+
+def _dep(slug):
+    for finder in (_from_executor_globals, _from_sys_modules, _from_filesystem):
+        try:
+            mod = finder(slug)
+        except Exception:
+            mod = None
+        if mod is not None:
+            return mod
+    return None
+
+
+def _require(slug):
+    mod = _dep(slug)
+    if mod is None:
+        try:
+            deploy_executor.audit_nodes("dmt_meta")
+        except Exception:
             pass
-    return load_module(str(path), module_name)
+        mod = _dep(slug)
+    if mod is None:
+        pytest.fail("could not locate dependency " + slug)
+    return mod
+
+
+class Slow:
+    def __init__(self, inner):
+        self._inner = inner
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def execute(self, sql, params=None):
+        if sql.startswith("CREATE TABLE core."):
+            time.sleep(0.05)
+        return self._inner.execute(sql, params)
 
 
 def _target_config():
@@ -48,34 +174,16 @@ def _target_config():
         type="duckdb",
         schema="main",
         database=None,
-        threads=4,
+        threads=1,
         credentials={"path": ":memory:"},
     )
-    try:
-        project_config = load_dep("project-config")
-        cls = getattr(project_config, "TargetConfig")
-        return cls(**values)
-    except Exception:
-        return types.SimpleNamespace(**values)
-
-
-class Slow:
-    def __init__(self, inner):
-        object.__setattr__(self, "_inner", inner)
-
-    def __getattr__(self, name):
-        return getattr(self._inner, name)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return self._inner.__exit__(*exc)
-
-    def execute(self, sql, params=None):
-        if sql.lstrip().startswith("CREATE TABLE core."):
-            time.sleep(0.05)
-        return self._inner.execute(sql, params)
+    project_config = _dep("project-config")
+    if project_config is not None and hasattr(project_config, "TargetConfig"):
+        try:
+            return project_config.TargetConfig(**values)
+        except Exception:
+            pass
+    return types.SimpleNamespace(**values)
 
 
 def _node(name):
@@ -119,12 +227,12 @@ def _node(name):
     }
 
 
-def _step(index, phase, kind, classification, unique_id, relation_key, sql, description):
+def _step(index, phase, kind, unique_id, relation_key, sql, description):
     return {
         "index": index,
         "phase": phase,
         "kind": kind,
-        "classification": classification,
+        "classification": "additive",
         "unique_id": unique_id,
         "relation_key": relation_key,
         "sql": sql,
@@ -133,21 +241,33 @@ def _step(index, phase, kind, classification, unique_id, relation_key, sql, desc
     }
 
 
-def test_ac_exec_009_transactional_error_rolls_back(tmp_path):
-    connectors = load_dep("connectors")
-    dialect_core = load_dep("dialect-core")
-    migration_planner = load_dep("migration-planner")
-    manifest_types = load_dep("manifest-types")
-    dmt_logging = load_dep("dmt-logging")
+@pytest.fixture
+def logging_mod():
+    mod = _require("dmt-logging")
+    mod.reset()
+    yield mod
+    mod.reset()
 
-    manifest = manifest_types.manifest_from_dict({
-        "metadata": manifest_types.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.a": _node("a"), "entity.shop.b": _node("b")},
-    })
+
+def test_ac_exec_009_transactional_error_rolls_back(tmp_path, logging_mod):
+    connectors = _require("connectors")
+    dialect_core = _require("dialect-core")
+    planner = _require("migration-planner")
+    manifest_types = _require("manifest-types")
+
+    buf = io.StringIO()
+    logging_mod.configure(fmt="json", level="debug", stream=buf)
+
+    manifest = manifest_types.manifest_from_dict(
+        {
+            "metadata": manifest_types.new_metadata(),
+            "project_name": "shop",
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {"entity.shop.a": _node("a"), "entity.shop.b": _node("b")},
+        }
+    )
 
     plan_dict = {
         "metadata": manifest_types.new_metadata(),
@@ -155,14 +275,14 @@ def test_ac_exec_009_transactional_error_rolls_back(tmp_path):
         "target_name": "dev",
         "adapter_type": "duckdb",
         "steps": [
-            _step(1, "create_table", "create_table", "additive", "entity.shop.a",
-                  "core.a", "CREATE TABLE core.a (\n  id INTEGER\n)", "create table core.a"),
-            _step(2, "create_table", "create_table", "additive", "entity.shop.b",
-                  "core.b", "CREATE TABLE core.b (\n  id INTEGER\n)", "create table core.b"),
-            _step(3, "metadata", "custom", "safe", "entity.shop.b",
-                  "core.b", "SELECT * FROM core.missing_xyz", "select missing"),
+            _step(1, "create_table", "create_table", "entity.shop.a", "core.a",
+                  "CREATE TABLE core.a (\n  id INTEGER\n)", "create table core.a"),
+            _step(2, "create_table", "create_table", "entity.shop.b", "core.b",
+                  "CREATE TABLE core.b (\n  id INTEGER\n)", "create table core.b"),
+            _step(3, "metadata", "comment_table", "entity.shop.b", "core.b",
+                  "SELECT * FROM core.missing_xyz", "query missing table"),
         ],
-        "summary": {"additive": 2, "safe": 1, "destructive": 0},
+        "summary": {"additive": 3, "safe": 0, "destructive": 0},
         "has_destructive": False,
         "enforcement": {"entity.shop.a": {}, "entity.shop.b": {}},
         "warnings": [],
@@ -170,42 +290,36 @@ def test_ac_exec_009_transactional_error_rolls_back(tmp_path):
     }
     plan_path = tmp_path / "plan.json"
     plan_path.write_text(json.dumps(plan_dict), encoding="utf-8")
-    plan = migration_planner.read_plan(str(plan_path))
-
-    dialect = dialect_core.BaseDialect()
-    assert dialect.capabilities.transactional_ddl is True
+    plan = planner.read_plan(str(plan_path))
 
     con = connectors.connect(_target_config())
     try:
         con.execute("CREATE SCHEMA IF NOT EXISTS core")
-        con.execute("CREATE SCHEMA IF NOT EXISTS dmt_meta")
         slow = Slow(con)
+        dialect = dialect_core.BaseDialect()
+        assert dialect.capabilities.transactional_ddl is True
 
-        buf = io.StringIO()
-        dmt_logging.reset()
-        dmt_logging.configure(fmt="json", level="debug", stream=buf)
-        try:
-            result = deploy_executor.apply(
-                plan, slow, dialect, manifest=manifest, audit_schema="dmt_meta"
-            )
-        finally:
-            dmt_logging.reset()
+        result = deploy_executor.apply(
+            plan, slow, dialect, manifest=manifest, audit_schema="dmt_meta"
+        )
 
         assert field(result, "status") == "error"
-        steps = field(result, "steps")
+        steps = sorted(field(result, "steps"), key=lambda s: field(s, "index"))
         assert len(steps) == 3
-        by_index = {field(s, "index"): s for s in steps}
-        for i in (1, 2):
-            d = field(by_index[i], "duration_ms")
-            assert 40 <= d <= 5000, (i, d)
-        assert field(by_index[3], "status") == "error"
+        for s in steps[:2]:
+            d = field(s, "duration_ms")
+            assert 40 <= d <= 5000, d
+        assert field(steps[2], "status") == "error"
 
         records = []
         for line in buf.getvalue().splitlines():
             line = line.strip()
             if not line:
                 continue
-            records.append(json.loads(line))
+            try:
+                records.append(json.loads(line))
+            except ValueError:
+                continue
         errors = [r for r in records if r.get("event") == "apply.step.error"]
         assert len(errors) == 1, errors
         rec = errors[0]
@@ -221,12 +335,14 @@ def test_ac_exec_009_transactional_error_rolls_back(tmp_path):
             [inv],
         )
         assert len(rows) == 1
-        row = rows[0]
-        assert row["status"] == "error"
-        assert row["steps_total"] == 3
-        assert row["steps_succeeded"] == 0
+        assert rows[0]["status"] == "error"
+        assert rows[0]["steps_total"] == 3
+        assert rows[0]["steps_succeeded"] == 0
     finally:
-        con.close()
+        try:
+            con.close()
+        except Exception:
+            pass
 
 
 def test_ac_exec_009_audit_nodes_nullability():
@@ -241,8 +357,8 @@ def test_ac_exec_009_audit_nodes_nullability():
     for table, required in not_null.items():
         cols = field(by_name[table], "columns")
         names = [field(c, "name") for c in cols]
-        for name in required:
-            assert name in names, (table, name)
+        for r in required:
+            assert r in names, (table, r)
         for c in cols:
             name = field(c, "name")
             expected = name not in required
