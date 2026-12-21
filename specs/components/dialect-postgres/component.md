@@ -53,3 +53,4 @@ None.
 
 - Initial draft.
 - `NOT VALID` and `VALIDATE CONSTRAINT` for `constraint_validation: deferred`: `not_valid` capability, `validate_constraint` without a statement timeout, `is_validated` in introspection (R-PG-001, R-PG-007, R-PG-011, AC-PG-001, AC-PG-011, AC-PG-012, liam-selfors/dmt#7).
+- The introspection queries sort their rows, as the committed code did and no criterion checked, so `dmt import` writes the same files on every run (R-PG-007, AC-PG-013).
