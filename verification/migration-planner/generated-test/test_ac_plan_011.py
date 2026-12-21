@@ -1,10 +1,6 @@
-# hotdocs-criterion: sha256:56e0377188bcbc1bfc3f0d787677fe2118e04425b0fbf11482f3cff0302b8cb6
-"""AC-PLAN-011: index_blocks_alter drops and re-creates a table's indexes
-around blocked alterations (R-PLAN-010)."""
-
+# hotdocs-criterion: sha256:fad0acfe250d0ecc3f85fa6cb24172f3fbc2eb229849193e11dbb53a6cc368e5
 import dataclasses
 import importlib.util
-import inspect
 import os
 import re
 import sys
@@ -25,255 +21,268 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dirs():
+def _gen_candidates():
     starts = []
-    try:
-        starts.append(Path(migration_planner.__file__).resolve())
-    except Exception:
-        pass
-    starts.append(Path(__file__).resolve())
-    starts.append(Path(os.getcwd()).resolve() / "x")
-    found = []
+    for f in (getattr(migration_planner, "__file__", None), __file__):
+        if f:
+            starts.append(Path(f).resolve())
+    starts.append(Path(os.getcwd()).resolve())
+    seen = []
     for start in starts:
-        for p in start.parents:
-            if p.name == "gen" and p not in found:
-                found.append(p)
-            cand = p / "gen"
-            if cand.is_dir() and cand not in found:
-                found.append(cand)
-    return found
+        for p in [start] + list(start.parents):
+            if p not in seen:
+                seen.append(p)
+    return seen
 
 
-_CACHE = {}
+def _gen_dir():
+    for p in _gen_candidates():
+        if p.name == "gen" and (p / "dialect-core").is_dir():
+            return p
+    for p in _gen_candidates():
+        if (p / "gen" / "dialect-core").is_dir():
+            return p / "gen"
+    raise AssertionError("cannot locate gen/dialect-core")
 
 
-def _load_dep(slug):
-    if slug in _CACHE:
-        return _CACHE[slug]
+def _dep_path(slug):
     module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
+    flat = base / (module_name + ".py")
+    return flat if flat.is_file() else base / module_name / "__init__.py"
+
+
+_DEPS = {}
+
+
+def _dep(slug):
+    if slug in _DEPS:
+        return _DEPS[slug]
+    module_name = slug.replace("-", "_")
+    path = _dep_path(slug)
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        _CACHE[slug] = existing
-        return existing
-    for gen in _gen_dirs():
-        base = gen / slug
-        flat = base / (module_name + ".py")
-        pkg = base / module_name / "__init__.py"
-        path = flat if flat.is_file() else pkg
-        if path.is_file():
-            mod = load_module(str(path), module_name)
-            _CACHE[slug] = mod
-            return mod
-    raise AssertionError("cannot locate dependency " + slug)
+    module = None
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            module = existing
+    if module is None:
+        module = load_module(str(path), module_name)
+    _DEPS[slug] = module
+    return module
 
 
-def _base_dialect_cls():
-    return _load_dep("dialect-core").BaseDialect
+def _dialect_core():
+    return _dep("dialect-core")
 
 
-def _dx_cls():
-    if "Dx" in _CACHE:
-        return _CACHE["Dx"]
-    BaseDialect = _base_dialect_cls()
-
-    class Dx(BaseDialect):
-        """BaseDialect with index_blocks_alter true, every other capability equal."""
-
-        @property
-        def capabilities(self):
-            cached = self.__dict__.get("_dx_caps")
-            if cached is None:
-                base_caps = self.__dict__.get("_dx_base_caps")
-                if base_caps is None:
-                    base_caps = BaseDialect().capabilities
-                cached = dataclasses.replace(base_caps, index_blocks_alter=True)
-                self.__dict__["_dx_caps"] = cached
-            return cached
-
-        @capabilities.setter
-        def capabilities(self, value):
-            self.__dict__["_dx_base_caps"] = value
-            self.__dict__.pop("_dx_caps", None)
-
-    _CACHE["Dx"] = Dx
-    return Dx
+def _manifest_types():
+    return _dep("manifest-types")
 
 
-def _column(name, type_, physical=None, renamed_from=None):
-    meta = {"physical_type": physical} if physical is not None else {}
+def _make_dx():
+    base_cls = _dialect_core().BaseDialect
+    new_caps = dataclasses.replace(base_cls().capabilities, index_blocks_alter=True)
+
+    class Dx(base_cls):
+        capabilities = new_caps
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            try:
+                self.capabilities = new_caps
+            except AttributeError:
+                pass
+
+    dx = Dx()
+    assert dx.capabilities.index_blocks_alter is True
+    return dx
+
+
+def _column(name, type_text, renamed_from=None):
     return {
-        "name": name, "type": type_, "nullable": True, "default": None,
-        "identity": False, "description": "", "classification": None,
-        "tags": [], "accepted_values": None, "meta": meta,
-        "renamed_from": renamed_from,
+        "name": name, "type": type_text, "nullable": True, "default": None,
+        "identity": False, "description": "", "classification": None, "tags": [],
+        "accepted_values": None, "meta": {}, "renamed_from": renamed_from,
     }
 
 
-def _index(name, columns):
-    return {"name": name, "columns": list(columns), "unique": False}
-
-
-def _node(unique_id, resource_type, package, name, columns, indexes, path):
+def _entity(name, columns, indexes):
     return {
-        "unique_id": unique_id, "resource_type": resource_type, "package": package,
+        "unique_id": "entity.shop." + name, "resource_type": "entity", "package": "shop",
         "name": name, "database": None, "schema": "core", "source_name": None,
-        "description": "", "subject_area": None, "tags": [], "owner": None,
-        "meta": {}, "columns": columns, "primary_key": None, "unique_keys": [],
-        "foreign_keys": [], "checks": [], "indexes": indexes, "physical": {},
-        "grants": [], "renamed_from": None, "original_file_path": path,
+        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
+        "columns": columns, "primary_key": None, "unique_keys": [], "foreign_keys": [],
+        "checks": [], "indexes": indexes, "physical": {}, "grants": [], "renamed_from": None,
+        "original_file_path": "models/" + name + ".yml",
     }
 
 
-def _manifest(project_name, nodes):
-    mt = _load_dep("manifest-types")
-    return mt.manifest_from_dict({
+def _manifest():
+    mt = _manifest_types()
+    orders = _entity(
+        "orders",
+        [_column("id", "integer"), _column("memo", "integer", renamed_from="note")],
+        [
+            {"name": "ix_note", "columns": ["memo"], "unique": False},
+            {"name": "ix_new", "columns": ["id"], "unique": False},
+        ],
+    )
+    items = _entity(
+        "items",
+        [_column("id", "integer"), _column("sku", "integer"), _column("qty", "integer")],
+        [{"name": "ix_sku", "columns": ["sku"], "unique": False}],
+    )
+    d = {
         "metadata": mt.new_metadata(),
-        "project_name": project_name, "target_name": "dev",
-        "adapter_type": "duckdb",
+        "project_name": "shop", "target_name": "dev", "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in nodes},
-    })
+        "nodes": {"entity.shop.orders": orders, "entity.shop.items": items},
+    }
+    return mt.manifest_from_dict(d)
 
 
-def _desired():
-    orders = _node(
-        "entity.shop.orders", "entity", "shop", "orders",
-        [_column("id", "integer"),
-         _column("memo", "string", renamed_from="note")],
-        [_index("ix_note", ["memo"]), _index("ix_new", ["id"])],
-        "models/orders.yml",
-    )
-    items = _node(
-        "entity.shop.items", "entity", "shop", "items",
-        [_column("id", "integer"), _column("sku", "string"),
-         _column("qty", "integer")],
-        [_index("ix_sku", ["sku"])],
-        "models/items.yml",
-    )
-    return _manifest("shop", [orders, items])
+def _col_row(table, name, pos):
+    return {
+        "table_schema": "core", "table_name": table, "column_name": name,
+        "ordinal_position": pos, "data_type": "INTEGER", "is_nullable": "YES",
+        "column_default": None, "comment": None, "is_identity": "NO",
+    }
+
+
+def _ix_row(table, name, col):
+    return {
+        "table_schema": "core", "table_name": table, "index_name": name,
+        "is_unique": False, "column_name": col, "ordinal_position": 1,
+    }
 
 
 def _catalog():
-    orders = _node(
-        "table.core.orders", "table", None, "orders",
-        [_column("id", "integer", "INTEGER"),
-         _column("note", "string", "VARCHAR"),
-         _column("legacy", "string", "VARCHAR")],
-        [_index("ix_note", ["note"]), _index("ix_old", ["legacy"])],
-        None,
-    )
-    items = _node(
-        "table.core.items", "table", None, "items",
-        [_column("id", "integer", "INTEGER"),
-         _column("sku", "string", "VARCHAR")],
-        [_index("ix_sku", ["sku"])],
-        None,
-    )
-    return _manifest(None, [orders, items])
+    rows = {
+        "tables": [
+            {"table_schema": "core", "table_name": "orders", "comment": None},
+            {"table_schema": "core", "table_name": "items", "comment": None},
+        ],
+        "columns": [
+            _col_row("orders", "id", 1),
+            _col_row("orders", "note", 2),
+            _col_row("orders", "legacy", 3),
+            _col_row("items", "id", 1),
+            _col_row("items", "sku", 2),
+        ],
+        "indexes": [
+            _ix_row("orders", "ix_note", "note"),
+            _ix_row("orders", "ix_old", "legacy"),
+            _ix_row("items", "ix_sku", "sku"),
+        ],
+    }
+    return _dialect_core().BaseDialect().build_catalog(rows)
 
 
-def _run_plan(dialect):
-    kwargs = {}
-    try:
-        params = inspect.signature(migration_planner.plan).parameters
-    except (TypeError, ValueError):
-        params = {}
-    if "allow_destructive" in params:
-        kwargs["allow_destructive"] = True
-    return migration_planner.plan(_desired(), _catalog(), dialect, **kwargs)
-
-
-_CREATE_INDEX = re.compile(
-    r"^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+\"?([A-Za-z0-9_]+)\"?\s+ON\s+.*\((.*)\)\s*$",
-    re.IGNORECASE | re.DOTALL,
-)
-_DROP_INDEX = re.compile(
-    r"^\s*DROP\s+INDEX\s+(?:IF\s+EXISTS\s+)?(?:\"?[A-Za-z0-9_]+\"?\.)*\"?([A-Za-z0-9_]+)\"?",
-    re.IGNORECASE,
-)
-
-
-def _classify(step):
-    """(op, name, cols, phase) of a step, from its SQL."""
+def _index_name(step):
     sql = field(step, "sql")
-    phase = field(step, "phase")
-    m = _CREATE_INDEX.match(sql)
-    if m:
-        cols = [c.strip().strip('"') for c in m.group(2).split(",")]
-        return ("create_index", m.group(1), cols, phase)
-    m = _DROP_INDEX.match(sql)
-    if m:
-        return ("drop_index", m.group(1), None, phase)
-    up = sql.upper()
-    if "RENAME COLUMN" in up:
-        return ("rename_column", None, None, phase)
-    if "DROP COLUMN" in up:
-        return ("drop_column", None, None, phase)
-    if "ADD COLUMN" in up:
-        return ("add_column", None, None, phase)
-    return (field(step, "kind"), None, None, phase)
+    kind = field(step, "kind")
+    if kind == "drop_index":
+        m = re.search(r"DROP\s+INDEX\s+(?:IF\s+EXISTS\s+)?(?:\S+\.)?([^\s.]+)\s*$", sql)
+    else:
+        m = re.search(r"INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(\S+)\s+ON\s", sql)
+    assert m, sql
+    return m.group(1).strip('"')
 
 
-def _table_steps(p, relation_key):
-    steps = [s for s in field(p, "steps") if field(s, "relation_key") == relation_key]
-    steps.sort(key=lambda s: field(s, "index"))
-    return steps
+def _index_cols(step):
+    m = re.search(r"\(([^()]*)\)\s*$", field(step, "sql"))
+    assert m, field(step, "sql")
+    return [c.strip().strip('"') for c in m.group(1).split(",")]
 
 
-def test_index_blocks_alter_drops_and_recreates_indexes():
-    p = _run_plan(_dx_cls()())
-    orders = [_classify(s) for s in _table_steps(p, "core.orders")]
-    shape = [(op, phase) for op, _n, _c, phase in orders]
-    assert shape == [
-        ("drop_index", "drop_constraint"),
-        ("drop_index", "drop_constraint"),
-        ("rename_column", "rename"),
-        ("create_index", "index"),
-        ("create_index", "index"),
-        ("drop_column", "drop"),
-    ], orders
+def _steps_for(p, relation_key):
+    return [s for s in field(p, "steps") if field(s, "relation_key") == relation_key]
 
-    drops = sorted(n for op, n, _c, _p in orders if op == "drop_index")
-    assert drops == ["ix_note", "ix_old"], orders
 
-    creates = {n: c for op, n, c, _p in orders if op == "create_index"}
-    assert sorted(creates) == ["ix_new", "ix_note"], orders
-    assert creates["ix_note"] == ["memo"], orders
-    assert creates["ix_new"] == ["id"], orders
+def _run(dialect):
+    return migration_planner.plan(_manifest(), _catalog(), dialect)
 
-    drop_col_sql = [field(s, "sql") for s in _table_steps(p, "core.orders")
-                    if _classify(s)[0] == "drop_column"]
-    assert len(drop_col_sql) == 1 and "legacy" in drop_col_sql[0]
 
-    items = [_classify(s) for s in _table_steps(p, "core.items")]
-    assert [op for op, _n, _c, _p in items] == ["add_column"], items
-    items_sql = [field(s, "sql") for s in _table_steps(p, "core.items")]
-    assert "qty" in items_sql[0]
+def _assert_items_only_add_column(p):
+    items = _steps_for(p, "core.items")
+    assert [field(s, "kind") for s in items] == ["add_column"], [
+        (field(s, "kind"), field(s, "sql")) for s in items
+    ]
+    assert "qty" in field(items[0], "sql")
+
+
+def test_dx_drops_and_recreates_orders_indexes_around_alters():
+    p = _run(_make_dx())
+    orders = _steps_for(p, "core.orders")
+    shape = [(field(s, "phase"), field(s, "kind")) for s in orders]
+    assert len(orders) == 6, [(field(s, "phase"), field(s, "kind"), field(s, "sql")) for s in orders]
+
+    drops = orders[0:2]
+    for s in drops:
+        assert field(s, "kind") == "drop_index", shape
+        assert field(s, "phase") == "drop_constraint", shape
+    assert sorted(_index_name(s) for s in drops) == ["ix_note", "ix_old"]
+
+    rename = orders[2]
+    assert field(rename, "kind") == "rename_column", shape
+    assert re.search(r"RENAME\s+COLUMN\s+\"?note\"?\s+TO\s+\"?memo\"?", field(rename, "sql"))
+
+    adds = orders[3:5]
+    for s in adds:
+        assert field(s, "kind") == "add_index", shape
+        assert field(s, "phase") == "index", shape
+    by_name = {_index_name(s): s for s in adds}
+    assert sorted(by_name) == ["ix_new", "ix_note"]
+    assert _index_cols(by_name["ix_note"]) == ["memo"]
+    assert _index_cols(by_name["ix_new"]) == ["id"]
+
+    drop_col = orders[5]
+    assert field(drop_col, "kind") == "drop_column", shape
+    assert re.search(r"DROP\s+COLUMN\s+\"?legacy\"?", field(drop_col, "sql"))
+
+    index_steps = [s for s in orders if field(s, "kind") in ("add_index", "drop_index")]
+    assert len(index_steps) == 4
+
+    _assert_items_only_add_column(p)
 
 
 def test_base_dialect_index_steps_come_from_diff():
-    p = _run_plan(_base_dialect_cls()())
-    orders = [_classify(s) for s in _table_steps(p, "core.orders")]
-    index_steps = [(op, n, c, ph) for op, n, c, ph in orders
-                   if op in ("drop_index", "create_index")]
+    p = _run(_dialect_core().BaseDialect())
+    orders = _steps_for(p, "core.orders")
+    detail = [(field(s, "phase"), field(s, "kind"), field(s, "sql")) for s in orders]
 
-    drops = [(n, ph) for op, n, _c, ph in index_steps if op == "drop_index"]
-    assert sorted(drops) == [("ix_note", "drop_constraint"), ("ix_old", "drop")], orders
+    index_steps = [s for s in orders if field(s, "kind") in ("add_index", "drop_index")]
+    found = sorted((field(s, "kind"), _index_name(s), field(s, "phase")) for s in index_steps)
+    assert found == sorted([
+        ("drop_index", "ix_note", "drop_constraint"),
+        ("add_index", "ix_note", "index"),
+        ("add_index", "ix_new", "index"),
+        ("drop_index", "ix_old", "drop"),
+    ]), detail
 
-    creates = {n: (c, ph) for op, n, c, ph in index_steps if op == "create_index"}
-    assert sorted(creates) == ["ix_new", "ix_note"], orders
-    assert creates["ix_note"] == (["memo"], "index"), orders
-    assert creates["ix_new"] == (["id"], "index"), orders
-    assert len(index_steps) == 4, orders
+    for s in index_steps:
+        if field(s, "kind") == "add_index" and _index_name(s) == "ix_note":
+            assert _index_cols(s) == ["memo"]
+        if field(s, "kind") == "add_index" and _index_name(s) == "ix_new":
+            assert _index_cols(s) == ["id"]
 
-    ops = [op for op, _n, _c, _p in orders]
-    assert "rename_column" in ops, orders
-    rename_pos = ops.index("rename_column")
-    pos = {(op, n): i for i, (op, n, _c, _p) in enumerate(orders)
-           if op in ("drop_index", "create_index")}
-    assert pos[("drop_index", "ix_note")] < rename_pos
-    assert pos[("drop_index", "ix_old")] > rename_pos
-    assert pos[("create_index", "ix_note")] > rename_pos
-    assert pos[("create_index", "ix_new")] > rename_pos
-    assert pos[("drop_index", "ix_old")] > pos[("create_index", "ix_note")]
-    assert pos[("drop_index", "ix_old")] > pos[("create_index", "ix_new")]
+    kinds = [field(s, "kind") for s in orders]
+    assert "rename_column" in kinds, detail
+    rename_pos = kinds.index("rename_column")
+    positions = {}
+    for i, s in enumerate(orders):
+        if field(s, "kind") in ("add_index", "drop_index"):
+            positions[(field(s, "kind"), _index_name(s))] = i
+    assert positions[("drop_index", "ix_note")] < rename_pos
+    assert positions[("drop_index", "ix_old")] > rename_pos
+    assert positions[("add_index", "ix_note")] > rename_pos
+    assert positions[("add_index", "ix_new")] > rename_pos
+    assert positions[("add_index", "ix_note")] < positions[("drop_index", "ix_old")]
+    assert positions[("add_index", "ix_new")] < positions[("drop_index", "ix_old")]
+
+    for s in orders[:rename_pos]:
+        if field(s, "kind") == "drop_index":
+            assert _index_name(s) != "ix_old", detail
+
+    _assert_items_only_add_column(p)

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:d229d4e6325a3184a4cedc460f9aa52fa615f519cfa573fb6d33b9a7fe25fe6a
+# hotdocs-criterion: sha256:6c0d2ba1223d2178c90d07f65c8380d0bc211cb8aa3781952702527f83705f29
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,30 +19,31 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _column(name, type_, nullable, physical=None):
+def _column(name, type_text, physical=None):
     meta = {}
     if physical is not None:
-        meta = {"physical_type": physical}
+        meta["physical_type"] = physical
     return {
         "name": name,
-        "type": type_,
-        "nullable": nullable,
+        "type": type_text,
+        "nullable": True,
         "default": None,
         "identity": False,
         "description": "",
@@ -109,44 +110,66 @@ def _table(name, columns):
 
 
 def _manifest(mt, project_name, nodes):
-    return mt.manifest_from_dict({
-        "metadata": mt.new_metadata(),
-        "project_name": project_name,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {field(n, "unique_id"): n for n in nodes},
-    })
+    return mt.manifest_from_dict(
+        {
+            "metadata": mt.new_metadata(),
+            "project_name": project_name,
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {n["unique_id"]: n for n in nodes},
+        }
+    )
 
 
-def test_ac_plan_006_select_skips_drop_table_and_plans_only_selected():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
+def test_ac_plan_006_select_skips_drop_table_and_warns():
+    mt = _load_dependency("manifest-types")
+    dc = _load_dependency("dialect-core")
 
-    x_cols = [_column("id", "bigint", False)]
-    y_old_cols = [_column("id", "bigint", False)]
-    y_new_cols = [_column("id", "bigint", False), _column("note", "string", True)]
-
-    manifest = _manifest(mt, "shop", [_entity("y", y_new_cols)])
-    previous = _manifest(mt, "shop", [_entity("x", x_cols), _entity("y", y_old_cols)])
-    catalog = _manifest(mt, None, [
-        _table("x", [_column("id", "bigint", False, "BIGINT")]),
-        _table("y", [_column("id", "bigint", False, "BIGINT")]),
-    ])
+    manifest = _manifest(
+        mt,
+        "shop",
+        [
+            _entity(
+                "y",
+                [_column("id", "bigint"), _column("name", "string")],
+            )
+        ],
+    )
+    previous = _manifest(
+        mt,
+        "shop",
+        [
+            _entity("x", [_column("id", "bigint")]),
+            _entity("y", [_column("id", "bigint")]),
+        ],
+    )
+    catalog = _manifest(
+        mt,
+        None,
+        [
+            _table("x", [_column("id", "bigint", "BIGINT")]),
+            _table("y", [_column("id", "bigint", "BIGINT")]),
+        ],
+    )
 
     dialect = dc.BaseDialect()
 
     p = migration_planner.plan(
-        manifest, catalog, dialect, previous=previous, select=["entity.shop.y"]
+        manifest,
+        catalog,
+        dialect,
+        previous=previous,
+        select=["entity.shop.y"],
     )
 
     steps = list(field(p, "steps"))
-    assert steps, "expected at least one step for the add_column change"
-    for s in steps:
-        assert field(s, "kind") == "add_column", field(s, "kind")
-        assert field(s, "unique_id") == "entity.shop.y"
-        assert field(s, "relation_key") == "core.y"
-        assert field(s, "kind") != "drop_table"
+    assert steps, "expected at least one step (add_column on core.y)"
+    for step in steps:
+        assert field(step, "kind") == "add_column", step
+        assert field(step, "unique_id") == "entity.shop.y", step
+        assert field(step, "relation_key") == "core.y", step
+        assert field(step, "kind") != "drop_table"
 
     groups = migration_planner.group_steps(steps)
     assert len(groups) == 1
@@ -154,4 +177,6 @@ def test_ac_plan_006_select_skips_drop_table_and_plans_only_selected():
     assert field(groups[0], "unique_id") == "entity.shop.y"
 
     warnings = list(field(p, "warnings"))
-    assert any("drop_table changes are skipped when selecting" in w for w in warnings), warnings
+    assert any(
+        "drop_table changes are skipped when selecting" in w for w in warnings
+    ), warnings

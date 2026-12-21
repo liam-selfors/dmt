@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:b3a35dcfec14c479e336febee889f692347c14b7816ce0d404631c47ee847d30
+# hotdocs-criterion: sha256:3d252afddfcb70fe2ee90075e26b9cb377de4add20cf31a8390cb5a86569f67e
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -32,125 +33,94 @@ def _load_dep(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-def _column(name, type_text, nullable=False):
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": nullable,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
-
-
-def _node(name, schema, columns, *, description="", primary_key=None,
-          foreign_keys=None, indexes=None):
-    return {
-        "unique_id": "entity.shop." + name,
-        "resource_type": "entity",
-        "package": "shop",
-        "name": name,
-        "database": None,
-        "schema": schema,
-        "source_name": None,
-        "description": description,
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": primary_key,
-        "unique_keys": [],
-        "foreign_keys": foreign_keys or [],
-        "checks": [],
-        "indexes": indexes or [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/" + name + ".yml",
-    }
-
-
-def _build_inputs(mt):
-    customer = _node(
-        "customer",
-        "core",
-        [_column("customer_id", "bigint")],
-        primary_key={"name": "pk_customer", "columns": ["customer_id"],
-                     "enforcement": "auto"},
+def _build(mt):
+    customer = mt.Node(
+        unique_id="entity.shop.customer",
+        resource_type="entity",
+        package="shop",
+        name="customer",
+        database=None,
+        schema="core",
+        description="",
+        columns=[mt.Column(name="customer_id", type="bigint", nullable=False)],
+        primary_key=mt.KeyConstraint(name="pk_customer", columns=["customer_id"]),
+        original_file_path="models/customer.yml",
     )
-    orders = _node(
-        "orders",
-        "core",
-        [_column("order_id", "bigint"), _column("customer_id", "bigint")],
-        primary_key={"name": "pk_orders", "columns": ["order_id"],
-                     "enforcement": "auto"},
-        foreign_keys=[{
-            "name": "fk_orders_customer",
-            "columns": ["customer_id"],
-            "ref_unique_id": "entity.shop.customer",
-            "referenced_columns": ["customer_id"],
-            "on_delete": "no_action",
-            "on_update": "no_action",
-            "cardinality": "many_to_one",
-            "optional": False,
-            "enforcement": "auto",
-        }],
-        indexes=[{"name": "ix_orders_c", "columns": ["customer_id"],
-                  "unique": False}],
+    orders = mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database=None,
+        schema="core",
+        description="",
+        columns=[
+            mt.Column(name="order_id", type="bigint", nullable=False),
+            mt.Column(name="customer_id", type="bigint", nullable=False),
+        ],
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["order_id"]),
+        foreign_keys=[
+            mt.ForeignKey(
+                name="fk_orders_customer",
+                columns=["customer_id"],
+                ref_unique_id="entity.shop.customer",
+                referenced_columns=["customer_id"],
+            )
+        ],
+        indexes=[mt.Index(name="ix_orders_c", columns=["customer_id"], unique=False)],
+        original_file_path="models/orders.yml",
     )
-    region = _node(
-        "region",
-        "sales",
-        [_column("region_id", "bigint")],
+    region = mt.Node(
+        unique_id="entity.shop.region",
+        resource_type="entity",
+        package="shop",
+        name="region",
+        database=None,
+        schema="sales",
         description="R",
-        primary_key={"name": "pk_region", "columns": ["region_id"],
-                     "enforcement": "auto"},
+        columns=[mt.Column(name="region_id", type="integer", nullable=False)],
+        original_file_path="models/region.yml",
     )
-    manifest = mt.manifest_from_dict({
-        "metadata": mt.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
+    manifest = mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={
             "entity.shop.orders": orders,
             "entity.shop.customer": customer,
             "entity.shop.region": region,
         },
-    })
-    catalog = mt.manifest_from_dict({
-        "metadata": mt.new_metadata(),
-        "project_name": None,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {},
-    })
+    )
+    catalog = mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=None,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={},
+    )
     return manifest, catalog
 
 
-def _first_line(sql):
-    return sql.split("\n")[0].strip()
+def _index_of(sqls, prefix):
+    matches = [i for i, s in enumerate(sqls) if s.startswith(prefix)]
+    assert len(matches) == 1, (prefix, sqls)
+    return matches[0]
 
 
 def test_ac_plan_002_phase_order_for_new_tables():
     mt = _load_dep("manifest-types")
     dc = _load_dep("dialect-core")
-    manifest, catalog = _build_inputs(mt)
-    dialect = dc.BaseDialect(quoting=False)
+    manifest, catalog = _build(mt)
 
-    p = migration_planner.plan(manifest, catalog, dialect)
+    p = migration_planner.plan(manifest, catalog, dc.BaseDialect())
     steps = list(field(p, "steps"))
 
     assert len(steps) == 7, [field(s, "sql") for s in steps]
@@ -159,49 +129,32 @@ def test_ac_plan_002_phase_order_for_new_tables():
         assert field(s, "classification") == "additive"
 
     phases = [field(s, "phase") for s in steps]
+    sqls = [field(s, "sql") for s in steps]
+
+    assert phases[0] == "create_schema"
+    assert phases[1] == "create_schema"
+    assert sqls[0] == "CREATE SCHEMA IF NOT EXISTS core"
+    assert sqls[1] == "CREATE SCHEMA IF NOT EXISTS sales"
+
+    assert phases[2:] == ["create_table"] * 5
     assert "index" not in phases
     assert "metadata" not in phases
 
-    # create_schema core, then create_schema sales
-    for s, schema in zip(steps[:2], ["core", "sales"]):
-        assert field(s, "phase") == "create_schema"
-        assert field(s, "kind") == "create_schema"
-        assert field(s, "sql").strip() == "CREATE SCHEMA IF NOT EXISTS " + schema
+    i_customer = _index_of(sqls, "CREATE TABLE core.customer (")
+    i_orders = _index_of(sqls, "CREATE TABLE core.orders (")
+    i_index = _index_of(sqls, "CREATE INDEX ix_orders_c ON core.orders")
+    i_region = _index_of(sqls, "CREATE TABLE sales.region (")
+    i_comment = _index_of(sqls, "COMMENT ON TABLE sales.region IS")
 
-    # five create_table-phase steps, one statement each
-    rest = steps[2:]
-    for s in rest:
-        assert field(s, "phase") == "create_table"
-    sqls = [field(s, "sql") for s in rest]
-    for sql in sqls:
-        assert isinstance(sql, str)
-
-    def position(pred):
-        hits = [i for i, sql in enumerate(sqls) if pred(sql)]
-        assert len(hits) == 1, (hits, sqls)
-        return hits[0]
-
-    i_customer = position(
-        lambda sql: _first_line(sql).startswith("CREATE TABLE core.customer"))
-    i_orders = position(
-        lambda sql: _first_line(sql).startswith("CREATE TABLE core.orders"))
-    i_index = position(
-        lambda sql: _first_line(sql).startswith("CREATE INDEX ix_orders_c"))
-    i_region = position(
-        lambda sql: _first_line(sql).startswith("CREATE TABLE sales.region"))
-    i_comment = position(
-        lambda sql: _first_line(sql).startswith("COMMENT ON TABLE sales.region"))
-
-    assert "ON core.orders" in sqls[i_index]
-    assert "'R'" in sqls[i_comment]
+    for i in (i_customer, i_orders, i_index, i_region, i_comment):
+        assert i >= 2
 
     assert i_customer < i_orders
     assert i_index == i_orders + 1
     assert i_comment == i_region + 1
-    assert sorted([i_customer, i_orders, i_index, i_region, i_comment]) == [0, 1, 2, 3, 4]
 
-    assert field(rest[i_customer], "unique_id") == "entity.shop.customer"
-    assert field(rest[i_orders], "unique_id") == "entity.shop.orders"
-    assert field(rest[i_index], "unique_id") == "entity.shop.orders"
-    assert field(rest[i_region], "unique_id") == "entity.shop.region"
-    assert field(rest[i_comment], "unique_id") == "entity.shop.region"
+    assert field(steps[i_customer], "unique_id") == "entity.shop.customer"
+    assert field(steps[i_orders], "unique_id") == "entity.shop.orders"
+    assert field(steps[i_index], "unique_id") == "entity.shop.orders"
+    assert field(steps[i_region], "unique_id") == "entity.shop.region"
+    assert field(steps[i_comment], "unique_id") == "entity.shop.region"

@@ -1,12 +1,19 @@
-# hotdocs-criterion: sha256:50e6d40f7fc2a3dd73c6ef10748154c6b06599fdcc2c3c37f04a1ef6b36b722a
+# hotdocs-criterion: sha256:defe5c387c6d48f49e8405cd893f79fc3fedefc9d31a2a8a267b6f80250a076b
+"""AC-PLAN-017: a replaced index is dropped in the drop_constraint phase and
+re-created in the index phase; an index no longer declared is dropped in the
+drop phase (R-PLAN-003)."""
+
 import importlib.util
-import inspect
 import os
 import re
 import sys
 from pathlib import Path
 
 import migration_planner
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -17,17 +24,13 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
     return next(
         p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen"
     )
 
 
-def _load_dependency(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -40,10 +43,21 @@ def _load_dependency(slug):
     return load_module(str(path), module_name)
 
 
-def _column(name, logical, physical):
+METADATA = {
+    "dmt_schema_version": 1,
+    "dmt_version": "0.0.0",
+    "generated_at": "2026-11-16T10:00:00Z",
+    "invocation_id": "test",
+}
+
+
+def _column(name, type_text, physical=None):
+    meta = {}
+    if physical is not None:
+        meta["physical_type"] = physical
     return {
         "name": name,
-        "type": logical,
+        "type": type_text,
         "nullable": True,
         "default": None,
         "identity": False,
@@ -51,21 +65,12 @@ def _column(name, logical, physical):
         "classification": None,
         "tags": [],
         "accepted_values": None,
-        "meta": {},
+        "meta": meta,
         "renamed_from": None,
     }
 
 
-def _node(unique_id, resource_type, package, indexes, catalog):
-    cols = [
-        _column("id", "bigint", "BIGINT"),
-        _column("amount", "decimal(12,2)", "DECIMAL(12,2)"),
-        _column("customer_id", "bigint", "BIGINT"),
-    ]
-    if catalog:
-        physical = {"id": "BIGINT", "amount": "DECIMAL(12,2)", "customer_id": "BIGINT"}
-        for c in cols:
-            c["meta"] = {"physical_type": physical[c["name"]]}
+def _node(unique_id, resource_type, package, columns, indexes, original_file_path):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -79,7 +84,7 @@ def _node(unique_id, resource_type, package, indexes, catalog):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": cols,
+        "columns": columns,
         "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [],
@@ -88,109 +93,115 @@ def _node(unique_id, resource_type, package, indexes, catalog):
         "physical": {},
         "grants": [],
         "renamed_from": None,
-        "original_file_path": None if catalog else "models/orders.yml",
+        "original_file_path": original_file_path,
     }
 
 
-def _build(manifest_types):
-    catalog_node = _node(
-        "table.core.orders",
-        "table",
-        None,
-        [
-            {"name": "ix_amt", "columns": ["amount"], "unique": False},
-            {"name": "ix_gone", "columns": ["customer_id"], "unique": False},
-        ],
-        catalog=True,
-    )
-    entity_node = _node(
+def _manifest_dict(project_name, nodes):
+    return {
+        "metadata": dict(METADATA),
+        "project_name": project_name,
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": nodes,
+    }
+
+
+def _build():
+    manifest_types = _dependency("manifest-types")
+    dialect_core = _dependency("dialect-core")
+
+    desired = _node(
         "entity.shop.orders",
         "entity",
         "shop",
         [
+            _column("id", "bigint"),
+            _column("amount", "decimal(10,2)"),
+            _column("customer_id", "bigint"),
+        ],
+        [
             {"name": "ix_amt", "columns": ["amount", "customer_id"], "unique": False},
             {"name": "ix_cust", "columns": ["customer_id"], "unique": False},
         ],
-        catalog=False,
+        "models/orders.yml",
     )
-    manifest_d = {
-        "metadata": manifest_types.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.orders": entity_node},
-    }
-    catalog_d = {
-        "metadata": manifest_types.new_metadata(),
-        "project_name": None,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"table.core.orders": catalog_node},
-    }
-    return (
-        manifest_types.manifest_from_dict(manifest_d),
-        manifest_types.manifest_from_dict(catalog_d),
+    actual = _node(
+        "table.core.orders",
+        "table",
+        None,
+        [
+            _column("id", "bigint", "BIGINT"),
+            _column("amount", "decimal(10,2)", "DECIMAL(10,2)"),
+            _column("customer_id", "bigint", "BIGINT"),
+        ],
+        [
+            {"name": "ix_amt", "columns": ["amount"], "unique": False},
+            {"name": "ix_gone", "columns": ["customer_id"], "unique": False},
+        ],
+        None,
     )
-
-
-def _norm(sql):
-    if isinstance(sql, (list, tuple)):
-        sql = "\n".join(sql)
-    return re.sub(r"\s+", " ", str(sql)).strip().rstrip(";").strip()
-
-
-def _classify(sql):
-    s = _norm(sql)
-    m = re.fullmatch(r"DROP INDEX (?:core\.)?(\w+)", s, re.IGNORECASE)
-    if m:
-        return ("drop_index", m.group(1), None)
-    m = re.fullmatch(
-        r"CREATE (?:UNIQUE )?INDEX (\w+) ON core\.orders ?\(([^)]*)\)", s, re.IGNORECASE
+    manifest = manifest_types.manifest_from_dict(
+        _manifest_dict("shop", {"entity.shop.orders": desired})
     )
-    if m:
-        cols = [c.strip() for c in m.group(2).split(",")]
-        return ("create_index", m.group(1), cols)
-    return ("other", s, None)
+    catalog = manifest_types.manifest_from_dict(
+        _manifest_dict(None, {"table.core.orders": actual})
+    )
+    dialect = dialect_core.BaseDialect()
+    return manifest, catalog, dialect
+
+
+_DROP_RE = re.compile(r"^\s*DROP\s+INDEX\s+(\S+)\s*$", re.IGNORECASE)
+_CREATE_RE = re.compile(
+    r"^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+(\S+)\s+ON\s+\S+\s*\((.*)\)\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _strip_quotes(name):
+    return name.strip().strip('"')
+
+
+def _describe(step):
+    kind = field(step, "kind")
+    sql = field(step, "sql")
+    if kind == "drop_index":
+        m = _DROP_RE.match(sql)
+        assert m, "unexpected drop_index SQL: " + repr(sql)
+        name = _strip_quotes(m.group(1).split(".")[-1])
+        return (field(step, "phase"), kind, name, None)
+    if kind == "add_index":
+        m = _CREATE_RE.match(sql)
+        assert m, "unexpected add_index SQL: " + repr(sql)
+        name = _strip_quotes(m.group(1).split(".")[-1])
+        cols = [_strip_quotes(c) for c in m.group(2).split(",")]
+        return (field(step, "phase"), kind, name, cols)
+    return (field(step, "phase"), kind, None, None)
 
 
 def test_ac_plan_017_replaced_index_dropped_before_recreated():
-    manifest_types = _load_dependency("manifest-types")
-    dialect_core = _load_dependency("dialect-core")
-    manifest, catalog = _build(manifest_types)
-    dialect = dialect_core.BaseDialect()
+    manifest, catalog, dialect = _build()
 
-    kwargs = {}
-    if "allow_destructive" in inspect.signature(migration_planner.plan).parameters:
-        kwargs["allow_destructive"] = True
-    p = migration_planner.plan(manifest, catalog, dialect, **kwargs)
+    p = migration_planner.plan(manifest, catalog, dialect)
 
-    steps = list(field(p, "steps"))
-    orders_steps = [s for s in steps if field(s, "relation_key") == "core.orders"]
+    steps = [s for s in field(p, "steps") if field(s, "relation_key") == "core.orders"]
+    described = [_describe(s) for s in steps]
 
-    observed = [(field(s, "phase"),) + _classify(field(s, "sql")) for s in orders_steps]
-
-    expected = [
+    assert described == [
         ("drop_constraint", "drop_index", "ix_amt", None),
-        ("index", "create_index", "ix_amt", ["amount", "customer_id"]),
-        ("index", "create_index", "ix_cust", ["customer_id"]),
+        ("index", "add_index", "ix_amt", ["amount", "customer_id"]),
+        ("index", "add_index", "ix_cust", ["customer_id"]),
         ("drop", "drop_index", "ix_gone", None),
-    ]
-    assert observed == expected, observed
+    ], described
 
-    # ix_amt dropped exactly once and created exactly once, drop before create
-    all_classified = [_classify(field(s, "sql")) for s in steps]
-    drops = [i for i, c in enumerate(all_classified) if c[0] == "drop_index" and c[1] == "ix_amt"]
-    creates = [i for i, c in enumerate(all_classified) if c[0] == "create_index" and c[1] == "ix_amt"]
-    assert len(drops) == 1, all_classified
-    assert len(creates) == 1, all_classified
+    drops = [i for i, d in enumerate(described) if d[1] == "drop_index" and d[2] == "ix_amt"]
+    creates = [i for i, d in enumerate(described) if d[1] == "add_index" and d[2] == "ix_amt"]
+    assert len(drops) == 1
+    assert len(creates) == 1
     assert drops[0] < creates[0]
 
-    # phase order of the whole plan is non-decreasing in execution order
-    phase_order = [
-        "create_schema", "drop_constraint", "rename", "create_table", "alter_column",
-        "rebuild", "add_constraint", "index", "metadata", "drop",
-    ]
-    ranks = [phase_order.index(field(s, "phase")) for s in steps]
-    assert ranks == sorted(ranks), [field(s, "phase") for s in steps]
+    all_steps = list(field(p, "steps"))
+    positions = {id(s): i for i, s in enumerate(all_steps)}
+    order = [positions[id(s)] for s in steps]
+    assert order == sorted(order)

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:0e3f24a820c18844f07e92f9076ed74c5d84dbb67d9ce637088a8e106175a27d",
+  "spec_bundle_hash": "sha256:ae0147c9ca07fd47245c509a79ce1f1ce337f1c7e2ec9ba0c71cc6b14cb0b24d",
   "spec_bundle_parts": {
-    "spec": "sha256:4ecbf0e9b0b04ae69465fca7577d4f224925f0e191dc95d5c5d1c937416a7bee",
-    "dependency_code": "sha256:e577b26589e441a343193d5b7899a9ecaa085706d0a3978df388cca8c6a3cd28"
+    "spec": "sha256:7ccddec288412f0198b73162e200a1f5864e8bdcd81649f57901ffb8ae1523dc",
+    "dependency_code": "sha256:d486c0a08554c32e5afa7245d837fc7a4b54608986d98e365f66905553a41e0a"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:23:37Z",
+  "generated_at": "2026-12-21T05:11:54Z",
   "verification_run_id": "migration-planner-attempt-1",
   "verification_report": {
     "component_id": "comp-migration-planner",
@@ -105,7 +105,13 @@
         "id": "AC-PLAN-011",
         "covers": "R-PLAN-010",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-PLAN-012",
@@ -141,6 +147,42 @@
         "id": "AC-PLAN-017",
         "covers": "R-PLAN-003",
         "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-PLAN-018",
+        "covers": "R-PLAN-013",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-PLAN-019",
+        "covers": "R-PLAN-013",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-PLAN-020",
+        "covers": "R-PLAN-014",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-PLAN-021",
+        "covers": "R-PLAN-015",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-PLAN-022",
+        "covers": "R-PLAN-004",
+        "kind": "generated-test",
         "result": "pass"
       }
     ],
@@ -156,27 +198,31 @@
       "R-PLAN-009": "pass",
       "R-PLAN-010": "pass",
       "R-PLAN-011": "pass",
-      "R-PLAN-012": "pass"
+      "R-PLAN-012": "pass",
+      "R-PLAN-013": "pass",
+      "R-PLAN-014": "pass",
+      "R-PLAN-015": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8571428571428571,
+    "mutation_score": 0.8859649122807017,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 84,
-    "mutation_killed": 72,
+    "mutation_mutants": 114,
+    "mutation_killed": 101,
     "mutation_survivors": [
-      "migration_planner.py:154: item is fk or item == fk -> item is fk and item == fk",
-      "migration_planner.py:162: uid in vals and (_get(fk, 'name') in vals or fk in vals) -> uid in vals or (_get(fk, 'name') in vals or fk in vals)",
-      "migration_planner.py:165: False -> True",
-      "migration_planner.py:154: item is fk -> item is not fk",
-      "migration_planner.py:154: item == fk -> item != fk",
-      "migration_planner.py:155: True -> False",
-      "migration_planner.py:162: fk in vals -> fk not in vals",
-      "migration_planner.py:176: False -> True",
-      "migration_planner.py:255: c['constraint_kind'] == 'foreign_key' -> c['constraint_kind'] != 'foreign_key'",
-      "migration_planner.py:279: _get(x, 'name').lower() in names -> _get(x, 'name').lower() not in names",
-      "migration_planner.py:461: p[0] or '' -> p[0] and ''",
-      "migration_planner.py:461: p[1] or '' -> p[1] and ''"
+      "migration_planner.py:68: False -> True",
+      "migration_planner.py:172: _g(item, 'child') or _g(item, 'unique_id') -> _g(item, 'child') and _g(item, 'unique_id')",
+      "migration_planner.py:207: False -> True",
+      "migration_planner.py:255: validation == 'deferred' and (not caps.not_valid) -> validation == 'deferred' or not caps.not_valid",
+      "migration_planner.py:102: base and os.path.isdir(base) -> base or os.path.isdir(base)",
+      "migration_planner.py:476: e['phase'] == 'add_constraint' -> e['phase'] != 'add_constraint'",
+      "migration_planner.py:219: False -> True",
+      "migration_planner.py:291: manifest.nodes[uid].schema or '' -> manifest.nodes[uid].schema and ''",
+      "migration_planner.py:510: _g(cs, 'unmanaged') or [] -> _g(cs, 'unmanaged') and []",
+      "migration_planner.py:497: _g(cs, 'warnings') or [] -> _g(cs, 'warnings') and []",
+      "migration_planner.py:507: s.classification == 'destructive' -> s.classification != 'destructive'",
+      "migration_planner.py:348: c['constraint_kind'] == 'foreign_key' -> c['constraint_kind'] != 'foreign_key'",
+      "migration_planner.py:394: k == 'grant' -> k != 'grant'"
     ],
     "assets": [
       {
@@ -220,7 +266,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
