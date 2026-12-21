@@ -56,8 +56,9 @@ this file, the glossary and the interfaces of the realizing components:
   mappings, whose `name` is optional) and `unique_keys` (a list of
   `{columns: [<column>, ...]}` mappings). A model file may also have
   `domains`, a list of `{name: <domain>, type: <type>, checks:
-  [{expression: "value >= 0"}, ...]}` mappings, where `value` stands for
-  the column; a column then has `domain: <domain>` in place of `type`.
+  ["{column} >= 0", ...]}` mappings, where the token `{column}` stands
+  for the column; a column then has `domain: <domain>` in place of
+  `type`.
   No other keys are valid.
 - A command written `dmt <verb> <args>` is run by calling the `main` of
   the realizing component that owns the verb with
@@ -217,8 +218,8 @@ Kind: generated-test
 
 ```gherkin
 Given, for each of a duckdb target and a postgres target, a project with
-  the domain "percent" (integer, with the checks "value >= 0" and
-  "value <= 100") and the entity "score" with columns id bigint primary
+  the domain "percent" (integer, with the checks "{column} >= 0"
+  and "{column} <= 100") and the entity "score" with columns id bigint primary
   key, n bigint, and share of the domain percent, and the entity checks
   ck_a "n >= 0" and ck_b "n <= 100"
 When "dmt apply" runs, then "dmt plan --detailed-exitcode"
