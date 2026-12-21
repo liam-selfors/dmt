@@ -10,7 +10,7 @@ Then the diagnostics hold one E211 naming zz and one E211 naming yy, and no othe
 Given a source table with no columns and primary_key [zz]
 When compile_project runs
 Then it is ok and the source node's primary key columns are ["zz"]
-Given a dmt_project.yml with models {"shop": {"off": {"+enabled": 0}}} and an entity in models/off/ and another in models/
+Given a dmt_project.yml with models {"shop": {"legacy": {"+enabled": 0}}} and an entity in models/legacy/ and another in models/
 When compile_project runs
 Then the manifest holds only the entity in models/
 Given an entity with columns [{name: a, type: int}, {name: A, type: integr}]
