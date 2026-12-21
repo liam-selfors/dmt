@@ -1,7 +1,4 @@
-# hotdocs-criterion: sha256:f10440151bbd757130ead5d9fc7ce37cf9c56f9db147be33e16d59975865ee20
-"""AC-DCORE-015: BaseDialect.add_constraint_warning returns None for any
-kind and mode (R-DCORE-005)."""
-
+# hotdocs-criterion: sha256:d90e80e81bf0bdd27be2048bfab24d9bd12cd0eb42bd1cddf9bcee523789fb44
 import importlib.util
 import os
 import sys
@@ -18,25 +15,32 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types():
+def _dependency_path(slug):
+    module_name = slug.replace("-", "_")
     gen = next(
         p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
     )
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat, module_name
+    return base / module_name / "__init__.py", module_name
+
+
+def _load_dependency(slug):
+    path, module_name = _dependency_path(slug)
+    existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
         if existing_file and os.path.realpath(existing_file) == os.path.realpath(
             str(path)
         ):
             return existing
-    return load_module(str(path), "manifest_types")
+    return load_module(str(path), module_name)
 
 
 def _build_node():
-    mt = _manifest_types()
+    mt = _load_dependency("manifest-types")
     column = mt.Column(
         name="amount",
         type="bigint",
@@ -80,13 +84,13 @@ def _build_node():
 
 
 def test_ac_dcore_015_add_constraint_warning_returns_none():
-    dialect = dialect_core.BaseDialect()
     node, check, pk = _build_node()
+    dialect = dialect_core.BaseDialect()
 
-    check_result = dialect.add_constraint_warning(node, "check", check, "native")
-    pk_result = dialect.add_constraint_warning(
+    check_warning = dialect.add_constraint_warning(node, "check", check, "native")
+    pk_warning = dialect.add_constraint_warning(
         node, "primary_key", pk, "informational"
     )
 
-    assert check_result is None
-    assert pk_result is None
+    assert check_warning is None
+    assert pk_warning is None

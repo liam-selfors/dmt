@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:73fb0cc91b8d56bb4a7e7643395365af97e6654277e7d99502904e94af0159c1
+# hotdocs-criterion: sha256:3667351a5f04b3493d66077901c18fd1357b9f13f2db01f23ad7ffb4086b5ed3
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -20,9 +19,7 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(
-        p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
 
 
 def _load_dep(slug):
@@ -33,42 +30,69 @@ def _load_dep(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _build(mt, physical, a_type):
-    return mt.Node(
-        unique_id="entity.shop.t",
-        resource_type="entity",
-        package="shop",
-        name="t",
-        database=None,
-        schema="core",
-        columns=[
-            mt.Column(name="a", type=a_type, nullable=True),
-            mt.Column(name="b", type="string", nullable=True),
-        ],
-        physical=physical,
-        original_file_path="models/t.yml",
-    )
+def _column(name, type_text, physical_type=None):
+    meta = {}
+    if physical_type is not None:
+        meta = {"physical_type": physical_type}
+    return {
+        "name": name,
+        "type": type_text,
+        "nullable": True,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": meta,
+        "renamed_from": None,
+    }
 
 
-def _manifest(mt, nodes, project_name="shop"):
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=project_name,
-        target_name="dev",
-        adapter_type="snowflake",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes=nodes,
-    )
+def _node(unique_id, resource_type, package, columns, physical, original_file_path):
+    return {
+        "unique_id": unique_id,
+        "resource_type": resource_type,
+        "package": package,
+        "name": "t",
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": physical,
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": original_file_path,
+    }
 
 
-def test_physical_options_change_produces_only_rebuild_table():
+def _manifest(mt, project_name, nodes):
+    return mt.manifest_from_dict({
+        "metadata": mt.new_metadata(),
+        "project_name": project_name,
+        "target_name": "dev",
+        "adapter_type": "snowflake",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": nodes,
+    })
+
+
+def test_ac_diff_011_physical_options_change_rebuilds_table():
     mt = _load_dep("manifest-types")
     dc = _load_dep("dialect-core")
 
@@ -78,55 +102,51 @@ def test_physical_options_change_produces_only_rebuild_table():
     dialect = FakeSnowflakeDialect()
     dialect.name = "snowflake"
     dialect.variant = None
+    try:
+        dialect.capabilities.dialect = "snowflake"
+    except Exception:
+        pass
 
-    desired_node = _build(
-        mt,
+    uid = "entity.shop.t"
+
+    previous_node = _node(
+        uid, "entity", "shop",
+        [_column("a", "integer"), _column("b", "integer")],
+        {"snowflake": {"cluster_by": ["a"]}},
+        "models/t.yml",
+    )
+    desired_node = _node(
+        uid, "entity", "shop",
+        [_column("a", "integer"), _column("b", "bigint")],
         {"snowflake": {"cluster_by": ["b"]}, "bigquery": {"x": 1}},
-        "bigint",
+        "models/t.yml",
     )
-    previous_node = _build(mt, {"snowflake": {"cluster_by": ["a"]}}, "integer")
-
-    catalog_node = mt.Node(
-        unique_id="table.core.t",
-        resource_type="table",
-        package=None,
-        name="t",
-        database=None,
-        schema="core",
-        columns=[
-            mt.Column(
-                name="a",
-                type="integer",
-                nullable=True,
-                meta={"physical_type": "INTEGER"},
-            ),
-            mt.Column(
-                name="b",
-                type="string",
-                nullable=True,
-                meta={"physical_type": "VARCHAR"},
-            ),
-        ],
-        physical={},
-        original_file_path=None,
+    catalog_node = _node(
+        "table.core.t", "table", None,
+        [_column("a", "integer", "INTEGER"), _column("b", "integer", "INTEGER")],
+        {},
+        None,
     )
 
-    manifest = _manifest(mt, {"entity.shop.t": desired_node})
-    previous = _manifest(mt, {"entity.shop.t": previous_node})
-    catalog = _manifest(mt, {"table.core.t": catalog_node}, project_name=None)
+    previous = _manifest(mt, "shop", {uid: previous_node})
+    manifest = _manifest(mt, "shop", {uid: desired_node})
+    catalog = _manifest(mt, None, {"table.core.t": catalog_node})
 
-    modes = {"entity.shop.t": {}}
-
-    result = diff_engine.diff(manifest, catalog, dialect, modes, previous=previous)
+    result = diff_engine.diff(
+        manifest,
+        catalog,
+        dialect,
+        {uid: {}},
+        previous=previous,
+        repo_root=str(_gen_dir().parent),
+    )
 
     changes = field(result, "changes")
     for_t = [
-        c
-        for c in changes
-        if field(c, "relation_key") == "core.t"
-        or field(c, "unique_id") == "entity.shop.t"
+        c for c in changes
+        if field(c, "relation_key") == "core.t" or field(c, "unique_id") == uid
     ]
-    assert len(for_t) == 1, for_t
+    assert len(for_t) == 1, [(field(c, "kind"), field(c, "message")) for c in for_t]
     change = for_t[0]
     assert field(change, "kind") == "rebuild_table"
     assert field(change, "classification") == "destructive"

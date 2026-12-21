@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:97cfac5d8a16d317d253d3dfff79348a590fda915052a9e910f95ce3859f2306
+# hotdocs-criterion: sha256:33eb222cab653a0573c2de9480dbb329aac03fcdc7abf84b353e0b4fc2b5d819
 import importlib.util
 import sys
 from pathlib import Path
@@ -15,21 +15,25 @@ def load_module(path, module_name):
 
 
 def _load_manifest_types():
-    gen = next(p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "manifest_types")
 
 
-def _node(name, tags):
+def _node(unique_id, name, tags=None):
     return {
-        "unique_id": "entity.shop." + name,
+        "unique_id": unique_id,
         "resource_type": "entity",
         "package": "shop",
         "name": name,
@@ -38,7 +42,7 @@ def _node(name, tags):
         "source_name": None,
         "description": "",
         "subject_area": None,
-        "tags": list(tags),
+        "tags": list(tags or []),
         "owner": None,
         "meta": {},
         "columns": [],
@@ -57,19 +61,24 @@ def _node(name, tags):
 def _manifest():
     mt = _load_manifest_types()
     d = {
-        "metadata": mt.new_metadata(),
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0a1",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "test-invocation",
+        },
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
-            "entity.shop.customer": _node("customer", ["pii"]),
+            "entity.shop.customer": _node("entity.shop.customer", "customer"),
         },
     }
     return mt.manifest_from_dict(d)
 
 
-def test_ac_sel_007_unmatched_atom_contributes_empty_set():
+def test_ac_sel_007_atom_matching_nothing_contributes_empty_set():
     manifest = _manifest()
     result = selector_engine.select(manifest, ["tag:nothing customer"])
     assert list(result) == ["entity.shop.customer"]

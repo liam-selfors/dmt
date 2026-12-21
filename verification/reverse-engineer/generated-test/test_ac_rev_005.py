@@ -1,5 +1,9 @@
-# hotdocs-criterion: sha256:29b425729b6f021e8dd1a806326c6a46c4c86a68df261c4d70dd7f996c927e4f
+# hotdocs-criterion: sha256:b4d552cead53b45f630b172523f6576c15a6b1fb326ea77050efacce4410499f
+"""AC-REV-005: two tables whose names fold to the same name, even in
+different schemas, make to_model_files raise ReverseEngineerError naming both."""
+
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -16,11 +20,15 @@ def load_module(path, module_name):
     return module
 
 
-def _load_manifest_types():
-    gen = next(
-        p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
-    )
-    base = gen / "manifest-types"
+def _gen_dir():
+    for p in Path(reverse_engineer.__file__).resolve().parents:
+        if p.name == "gen":
+            return p
+    return Path(os.getcwd()) / "gen"
+
+
+def _manifest_types():
+    base = _gen_dir() / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
@@ -31,9 +39,25 @@ def _load_manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _table_node(schema, name):
+def _column(name, type_text, nullable):
     return {
-        "unique_id": "table." + schema + "." + name,
+        "name": name,
+        "type": type_text,
+        "nullable": nullable,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+
+
+def _table_node(unique_id, schema, name):
+    return {
+        "unique_id": unique_id,
         "resource_type": "table",
         "package": None,
         "name": name,
@@ -46,22 +70,11 @@ def _table_node(schema, name):
         "owner": None,
         "meta": {},
         "columns": [
-            {
-                "name": "order_id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
+            _column("order_id", "bigint", False),
+            _column("amount", "decimal(12,2)", True),
         ],
         "primary_key": {
-            "name": "pk_" + name,
+            "name": "pk_" + schema + "_" + name,
             "columns": ["order_id"],
             "enforcement": "auto",
         },
@@ -77,24 +90,22 @@ def _table_node(schema, name):
 
 
 def _catalog():
-    mt = _load_manifest_types()
-    core = _table_node("core", "orders")
-    sales = _table_node("sales", "orders")
-    d = {
+    mt = _manifest_types()
+    data = {
         "metadata": mt.new_metadata(),
         "project_name": None,
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
-            core["unique_id"]: core,
-            sales["unique_id"]: sales,
+            "table.core.orders": _table_node("table.core.orders", "core", "orders"),
+            "table.sales.orders": _table_node("table.sales.orders", "sales", "orders"),
         },
     }
-    return mt.manifest_from_dict(d)
+    return mt.manifest_from_dict(data)
 
 
-def test_ac_rev_005_same_table_name_in_two_schemas_raises():
+def test_same_table_name_in_two_schemas_raises():
     catalog = _catalog()
     with pytest.raises(reverse_engineer.ReverseEngineerError) as excinfo:
         reverse_engineer.to_model_files(catalog)
@@ -103,7 +114,5 @@ def test_ac_rev_005_same_table_name_in_two_schemas_raises():
     assert "sales.orders" in message
 
 
-def test_ac_rev_005_error_is_value_error():
-    catalog = _catalog()
-    with pytest.raises(ValueError):
-        reverse_engineer.to_model_files(catalog)
+def test_error_is_a_value_error():
+    assert issubclass(reverse_engineer.ReverseEngineerError, ValueError)

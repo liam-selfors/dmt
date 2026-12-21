@@ -1,5 +1,5 @@
-# hotdocs-criterion: sha256:d01d371fd8770806d0e73da01e509e1681241f7a210fc74dabea71e8cbe75c1c
-"""AC-INIT-004: init into a directory that already holds README.md skips it.
+# hotdocs-criterion: sha256:90c02ec019750ed659da6302b86e6f2db26d8a0492c945a1b8e0da8e8a18eb7b
+"""AC-INIT-004: init into a directory that already holds README.md.
 
 Given a directory that already holds README.md
 When main(["init", "shop", "--dir", dir]) runs
@@ -10,16 +10,15 @@ Then it returns 0, prints "Skipped README.md (exists)" and
 import dmt_init
 
 
-def test_ac_init_004_existing_readme_is_skipped(tmp_path, monkeypatch, capsys):
-    work = tmp_path / "work"
-    work.mkdir()
-    monkeypatch.chdir(work)
+ORIGINAL_README = "# My own README\n\nHand-written content that must survive.\n"
 
+
+def test_ac_init_004_existing_readme_is_skipped_and_unchanged(tmp_path, capsys):
     project_dir = tmp_path / "shop_project"
     project_dir.mkdir()
     readme = project_dir / "README.md"
-    original = b"# My own README\n\nHand-written content that must survive.\n"
-    readme.write_bytes(original)
+    readme.write_bytes(ORIGINAL_README.encode("utf-8"))
+    original_bytes = readme.read_bytes()
 
     rc = dmt_init.main(["init", "shop", "--dir", str(project_dir)])
 
@@ -34,14 +33,12 @@ def test_ac_init_004_existing_readme_is_skipped(tmp_path, monkeypatch, capsys):
     assert "Skipped README.md (exists)" in out, out
     assert "Created dmt_project.yml" in out, out
 
-    # README.md is byte-for-byte unchanged.
-    assert readme.read_bytes() == original
+    # README.md is unchanged, byte for byte.
+    assert readme.is_file()
+    assert readme.read_bytes() == original_bytes
 
-    # The project file the output claims was created actually exists.
+    # README.md was not reported as created.
+    assert "Created README.md" not in out, out
+
+    # The non-existing files were actually created.
     assert (project_dir / "dmt_project.yml").is_file()
-
-    # README.md was skipped, never reported as created.
-    for line in out.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("Created"):
-            assert not stripped.endswith("README.md"), out

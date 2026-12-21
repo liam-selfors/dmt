@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:2779f3a170fa3b9f09f19d088d50c7d6bfc2d076171bc0a4f74581b531a30868
+# hotdocs-criterion: sha256:5df590a8609b89b6443e0861b1d8b044bd07bc896f1a30c5813cdd584eb1db12
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -20,69 +21,102 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_project_config_module():
+def _project_config_module():
     gen = next(
-        p for p in Path(model_file_loader.__file__).resolve().parents if p.name == "gen"
+        p
+        for p in Path(model_file_loader.__file__).resolve().parents
+        if p.name == "gen"
     )
     base = gen / "project-config"
-    flat = base / "project_config.py"
-    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
+    if (base / "project_config.py").is_file():
+        path = base / "project_config.py"
+    else:
+        path = base / "project_config" / "__init__.py"
     existing = sys.modules.get("project_config")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
+    existing_file = getattr(existing, "__file__", None) if existing else None
+    if existing_file and Path(existing_file).resolve() == path.resolve():
+        return existing
     return load_module(str(path), "project_config")
 
 
-def _write_minimal_project(directory, name):
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / "dmt_project.yml").write_text(
-        "name: " + name + "\n" + "config-version: 1\n"
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _minimal_project(directory, name):
+    _write(
+        directory / "dmt_project.yml",
+        "name: " + name + "\n" + "config-version: 1\n",
     )
 
 
-def _write_model(path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("version: 1\n" + "entities: []\n")
+MODEL_FILE = "version: 1\nentities: []\n"
 
 
-def test_ac_load_002_installed_packages_discovery(tmp_path):
-    proj = tmp_path / "shop"
-    _write_minimal_project(proj, "shop")
-    _write_model(proj / "models" / "a.yml")
+def _is_under(path, directory):
+    real = os.path.realpath(str(path))
+    root = os.path.realpath(str(directory))
+    return real == root or real.startswith(root + os.sep)
 
-    core = proj / "dmt_packages" / "core_dims"
-    _write_minimal_project(core, "core_dims")
-    _write_model(core / "models" / "date.yml")
 
-    junk = proj / "dmt_packages" / "junk"
-    junk.mkdir(parents=True, exist_ok=True)
-    # A model-looking file inside junk, which must not be discovered.
-    _write_model(junk / "models" / "junk.yml")
+def test_ac_load_002_installed_packages_discovered_and_duplicates_rejected(tmp_path):
+    project_dir = tmp_path / "proj"
+    packages_dir = project_dir / "dmt_packages"
+    core_dir = packages_dir / "core_dims"
+    unconfigured_dir = packages_dir / "junk"
+    other_dir = packages_dir / "other"
 
-    project_config = _load_project_config_module()
-    project = project_config.load_project(str(proj))
+    # Given: minimal project "shop" with models/a.yml
+    _minimal_project(project_dir, "shop")
+    _write(project_dir / "models" / "a.yml", MODEL_FILE)
 
-    refs = model_file_loader.discover(project)
-    refs = list(refs)
+    # a minimal project "core_dims" at dmt_packages/core_dims/ with models/date.yml
+    _minimal_project(core_dir, "core_dims")
+    _write(core_dir / "models" / "date.yml", MODEL_FILE)
+
+    # dmt_packages/junk/ with no dmt_project.yml
+    unconfigured_dir.mkdir(parents=True)
+    _write(unconfigured_dir / "models" / "stray.yml", MODEL_FILE)
+
+    project_config = _project_config_module()
+    project = project_config.load_project(str(project_dir))
+
+    # When: discover is called
+    refs = list(model_file_loader.discover(project))
+
+    # Then: the first result ends with a ref of package "core_dims" for models/date.yml
     assert refs, "discover returned no refs"
-
     last = refs[-1]
     assert field(last, "package") == "core_dims"
     assert field(last, "rel_path") == "models/date.yml"
+    assert os.path.realpath(field(last, "path")) == os.path.realpath(
+        str(core_dir / "models" / "date.yml")
+    )
 
-    for ref in refs:
-        ref_path = str(field(ref, "path")).replace("\\", "/")
-        assert "/dmt_packages/junk/" not in ref_path
-        assert field(ref, "package") != "junk"
+    # the root project's file is present too
+    assert any(
+        field(r, "package") == "shop" and field(r, "rel_path") == "models/a.yml"
+        for r in refs
+    )
 
-    other = proj / "dmt_packages" / "other"
-    _write_minimal_project(other, "core_dims")
+    # ... and nothing from junk
+    for r in refs:
+        assert not _is_under(field(r, "path"), unconfigured_dir)
+        assert field(r, "package") in ("shop", "core_dims")
+    assert not any(
+        os.path.basename(field(r, "path")) == "stray.yml" for r in refs
+    )
 
+    # When: again after adding a minimal project "core_dims" at dmt_packages/other/
+    _minimal_project(other_dir, "core_dims")
+    project_again = project_config.load_project(str(project_dir))
+
+    # Then: the second raises LoadError
     with pytest.raises(model_file_loader.LoadError) as excinfo:
-        model_file_loader.discover(project)
+        model_file_loader.discover(project_again)
 
+    # R-LOAD-002: the error names both directories
     text = str(excinfo.value)
-    assert "other" in text
     assert "core_dims" in text
+    assert "other" in text

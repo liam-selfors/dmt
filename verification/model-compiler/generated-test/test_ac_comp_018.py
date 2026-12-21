@@ -1,9 +1,16 @@
-# hotdocs-criterion: sha256:8d07b7f1813fdc44e41727fe8784eb961604c7eeeac6b1358a1021486c91913d
+# hotdocs-criterion: sha256:f4808c4b3f01f734dd5d9b991b0d70075483d9b428ffc4d39f38a3b295928c3c
+"""AC-COMP-018: source tables become `source` nodes with parsed column
+types and their declared primary key (named pk_<table>)."""
+
 import importlib.util
 import sys
 from pathlib import Path
 
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,26 +21,22 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
-    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def _load_dep(slug):
+def load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
 
 
@@ -41,8 +44,8 @@ MODEL_YAML = (
     "version: 1\n"
     "sources:\n"
     "  - name: erp\n"
-    "    database: lake\n"
     "    schema: erp_raw\n"
+    "    database: lake\n"
     "    tables:\n"
     "      - name: regions\n"
     "        columns:\n"
@@ -54,16 +57,18 @@ MODEL_YAML = (
 )
 
 
-def test_ac_comp_018_source_table_becomes_source_node(tmp_path):
-    project_dir = tmp_path / "proj"
-    (project_dir / "models").mkdir(parents=True)
-    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    (project_dir / "models" / "erp.yml").write_text(MODEL_YAML)
+def test_ac_comp_018_source_table_node(tmp_path):
+    project_config = load_dep("project-config")
+    model_file_loader = load_dep("model-file-loader")
 
-    project_config = _load_dep("project-config")
-    model_file_loader = _load_dep("model-file-loader")
+    proj_dir = tmp_path / "shop"
+    (proj_dir / "models").mkdir(parents=True)
+    (proj_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    (proj_dir / "models" / "erp.yml").write_text(MODEL_YAML, encoding="utf-8")
 
-    project = project_config.load_project(str(project_dir))
+    project = project_config.load_project(str(proj_dir))
     target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
@@ -73,40 +78,32 @@ def test_ac_comp_018_source_table_becomes_source_node(tmp_path):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
-    defaults = field(project, "defaults")
-    if defaults.get("schema") is None:
-        defaults["schema"] = "main"
-    if defaults.get("audit_schema") is None:
-        defaults["audit_schema"] = "main"
 
     docs = model_file_loader.load_all(project, target=target)
     assert len(docs) == 1
 
     result = model_compiler.compile_documents(docs, project, target)
+
     diagnostics = field(result, "diagnostics")
-    assert field(result, "ok") is True, [str(d) for d in diagnostics]
+    assert result.ok, [str(d) for d in diagnostics]
     manifest = field(result, "manifest")
     assert manifest is not None
 
     nodes = field(manifest, "nodes")
     uid = "source.shop.erp.regions"
-    assert uid in nodes, list(nodes)
+    assert uid in nodes, sorted(nodes)
     node = nodes[uid]
 
-    assert field(node, "unique_id") == uid
     assert field(node, "resource_type") == "source"
     assert field(node, "source_name") == "erp"
     assert field(node, "schema") == "erp_raw"
     assert field(node, "database") == "lake"
-    assert field(node, "name") == "regions"
 
     columns = field(node, "columns")
     assert [field(c, "name") for c in columns] == ["region_id", "name"]
-    assert [field(c, "type") for c in columns] == ["integer", "string(50)"]
+    assert [str(field(c, "type")) for c in columns] == ["integer", "string(50)"]
 
     pk = field(node, "primary_key")
     assert pk is not None
     assert field(pk, "name") == "pk_regions"
     assert list(field(pk, "columns")) == ["region_id"]
-
-    assert list(field(node, "foreign_keys")) == []

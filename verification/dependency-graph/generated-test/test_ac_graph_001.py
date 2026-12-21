@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:362e13cf163fb8ba47bfd11b63d62857c0c112c49ac25c76d4a0a60dea98e2fa
+# hotdocs-criterion: sha256:065a27a0fe31caaba16ecd9a34b3644e606e4bfdb28fca8c3a1e6063b21ac985
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,12 +24,10 @@ def _load_manifest_types():
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "manifest_types")
 
 
@@ -47,7 +45,7 @@ def _fk(name, column, ref, ref_column):
     }
 
 
-def _column(name):
+def _col(name):
     return {
         "name": name,
         "type": "bigint",
@@ -63,7 +61,7 @@ def _column(name):
     }
 
 
-def _node(name, columns, foreign_keys):
+def _node(name, columns, pk_column, foreign_keys):
     return {
         "unique_id": "entity.s." + name,
         "resource_type": "entity",
@@ -77,10 +75,10 @@ def _node(name, columns, foreign_keys):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [_column(c) for c in columns],
+        "columns": [_col(c) for c in columns],
         "primary_key": {
             "name": "pk_" + name,
-            "columns": [columns[0]],
+            "columns": [pk_column],
             "enforcement": "auto",
         },
         "unique_keys": [],
@@ -94,27 +92,31 @@ def _node(name, columns, foreign_keys):
     }
 
 
-def _build_manifest():
+def _manifest():
     mt = _load_manifest_types()
     orders = _node(
         "orders",
-        ["order_id", "billing_customer_id", "shipping_customer_id", "product_id"],
+        ["order_id", "customer_id", "billing_customer_id", "product_id"],
+        "order_id",
         [
-            _fk("fk_orders_billing_customer", "billing_customer_id",
-                "entity.s.customer", "customer_id"),
-            _fk("fk_orders_shipping_customer", "shipping_customer_id",
-                "entity.s.customer", "customer_id"),
+            _fk("fk_orders_customer", "customer_id", "entity.s.customer", "customer_id"),
+            _fk(
+                "fk_orders_billing_customer",
+                "billing_customer_id",
+                "entity.s.customer",
+                "customer_id",
+            ),
             _fk("fk_orders_product", "product_id", "entity.s.product", "product_id"),
         ],
     )
-    customer = _node("customer", ["customer_id"], [])
-    product = _node("product", ["product_id"], [])
+    customer = _node("customer", ["customer_id"], "customer_id", [])
+    product = _node("product", ["product_id"], "product_id", [])
     d = {
         "metadata": {
             "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
+            "dmt_version": "0.1.0a1",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
+            "invocation_id": "test-invocation",
         },
         "project_name": "s",
         "target_name": "dev",
@@ -130,14 +132,14 @@ def _build_manifest():
 
 
 def test_ac_graph_001_parents_and_children():
-    m = _build_manifest()
+    m = _manifest()
 
     assert list(dependency_graph.parents(m, "entity.s.orders")) == [
         "entity.s.customer",
         "entity.s.product",
     ]
     assert list(dependency_graph.children(m, "entity.s.customer")) == [
-        "entity.s.orders"
+        "entity.s.orders",
     ]
     assert list(dependency_graph.parents(m, "entity.s.customer")) == []
 

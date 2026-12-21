@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:23ba16d8c0d75950d57af5d2d7d011586d6575d40762a783ac2638704fa2bfdc
+# hotdocs-criterion: sha256:f88bf182c7f051171109579ce8a7ca56710bd659809b5ea955316e7883b5f51d
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -22,12 +21,10 @@ def load_module(path, module_name):
 
 
 def _gen_dir():
-    return next(
-        p for p in Path(dialect_tsql.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(dialect_tsql.__file__).resolve().parents if p.name == "gen")
 
 
-def _dep(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -35,148 +32,84 @@ def _dep(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
 def _node(mt):
     columns = [
-        mt.Column(
-            name="order_id",
-            type="integer",
-            nullable=False,
-            default=None,
-            identity=False,
-            description="",
-            classification=None,
-            tags=[],
-            accepted_values=None,
-            meta={},
-            renamed_from=None,
-        ),
-        mt.Column(
-            name="order_code",
-            type="string(20)",
-            nullable=False,
-            default=None,
-            identity=False,
-            description="",
-            classification=None,
-            tags=[],
-            accepted_values=None,
-            meta={},
-            renamed_from=None,
-        ),
-        mt.Column(
-            name="customer_id",
-            type="bigint",
-            nullable=False,
-            default=None,
-            identity=False,
-            description="",
-            classification=None,
-            tags=[],
-            accepted_values=None,
-            meta={},
-            renamed_from=None,
-        ),
-        mt.Column(
-            name="amount",
-            type="decimal(10,2)",
-            nullable=True,
-            default=None,
-            identity=False,
-            description="",
-            classification=None,
-            tags=[],
-            accepted_values=None,
-            meta={},
-            renamed_from=None,
-        ),
+        mt.Column(name="id", type="bigint", nullable=False),
+        mt.Column(name="customer_id", type="bigint", nullable=True),
+        mt.Column(name="code", type="string(20)", nullable=True),
+        mt.Column(name="amount", type="decimal(10,2)", nullable=True),
     ]
     return mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
-        database=None,
         schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
         columns=columns,
-        primary_key=mt.KeyConstraint(
-            name="pk_orders", columns=["order_id"], enforcement="auto"
-        ),
-        unique_keys=[
-            mt.KeyConstraint(
-                name="uq_orders_code", columns=["order_code"], enforcement="auto"
-            )
-        ],
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"], enforcement="auto"),
+        unique_keys=[mt.KeyConstraint(name="uq_orders_code", columns=["code"], enforcement="auto")],
         foreign_keys=[
             mt.ForeignKey(
                 name="fk_orders_customer",
                 columns=["customer_id"],
                 ref_unique_id="entity.shop.customer",
                 referenced_columns=["customer_id"],
-                on_delete="no_action",
-                on_update="no_action",
-                cardinality="many_to_one",
-                optional=False,
                 enforcement="auto",
             )
         ],
-        checks=[
-            mt.Check(name="ck_orders_1", expression="amount >= 0", enforcement="auto")
-        ],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
+        checks=[mt.Check(name="ck_orders_amount", expression="amount >= 0", enforcement="auto")],
         original_file_path="models/orders.yml",
     )
 
 
-NAMES = ["pk_orders", "uq_orders_code", "fk_orders_customer", "ck_orders_1"]
-
 EXPECTED = {
-    None: ["native", "native", "native", "native"],
-    "synapse": ["informational", "informational", "test", "test"],
-    "fabric": ["informational", "informational", "informational", "test"],
+    None: {
+        "pk_orders": "native",
+        "uq_orders_code": "native",
+        "fk_orders_customer": "native",
+        "ck_orders_amount": "native",
+    },
+    "synapse": {
+        "pk_orders": "informational",
+        "uq_orders_code": "informational",
+        "fk_orders_customer": "test",
+        "ck_orders_amount": "test",
+    },
+    "fabric": {
+        "pk_orders": "informational",
+        "uq_orders_code": "informational",
+        "fk_orders_customer": "informational",
+        "ck_orders_amount": "test",
+    },
 }
 
 
 @pytest.mark.parametrize("variant", [None, "synapse", "fabric"])
-def test_resolve_enforcement_auto_modes_per_variant(variant):
-    mt = _dep("manifest-types")
-    core = _dep("dialect-core")
+def test_auto_enforcement_resolves_per_variant(variant):
     d = dialect_tsql.dialect() if variant is None else dialect_tsql.dialect(variant)
-    assert field(d, "name") == "tsql"
     assert field(d, "variant") == (variant or "sqlserver")
-
+    dc = _dependency("dialect-core")
+    mt = _dependency("manifest-types")
     node = _node(mt)
-    resolved = core.resolve_enforcement(node, field(d, "capabilities"))
-    modes = field(resolved, "modes")
-    got = [modes[n] for n in NAMES]
-    assert got == EXPECTED[variant]
-    kinds = field(resolved, "kinds")
+    resolved = dc.resolve_enforcement(node, field(d, "capabilities"))
+    modes = dict(field(resolved, "modes"))
+    assert modes == EXPECTED[variant]
+    kinds = dict(field(resolved, "kinds"))
     assert kinds["pk_orders"] == "primary_key"
     assert kinds["uq_orders_code"] == "unique"
     assert kinds["fk_orders_customer"] == "foreign_key"
-    assert kinds["ck_orders_1"] == "check"
-    assert list(field(resolved, "errors")) == []
+    assert kinds["ck_orders_amount"] == "check"
 
 
-def test_unknown_variant_azuresql_raises_value_error_listing_variants():
-    with pytest.raises(ValueError) as excinfo:
+def test_unknown_variant_raises_value_error_naming_variants():
+    with pytest.raises(ValueError) as info:
         dialect_tsql.dialect("azuresql")
-    message = str(excinfo.value)
+    message = str(info.value)
     assert "sqlserver" in message
     assert "synapse" in message
     assert "fabric" in message

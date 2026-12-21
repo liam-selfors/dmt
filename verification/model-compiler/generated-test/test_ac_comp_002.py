@@ -1,9 +1,13 @@
-# hotdocs-criterion: sha256:f2983adc93ceb1fd67489c675ca1864b45f94249244aa036de420c4677a7a878
+# hotdocs-criterion: sha256:aaac53726c049e4d320775f276338063deaa18ef4da417e7a51cef00aeb7572e
 import importlib.util
 import sys
 from pathlib import Path
 
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,42 +18,27 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _dep_path(slug):
-    module_name = slug.replace("-", "_")
-    gen = next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    if flat.is_file():
-        return flat, module_name
-    return base / module_name / "__init__.py", module_name
+def _gen_dir():
+    return next(
+        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+    )
 
 
 def _project_config():
-    path, module_name = _dep_path("project-config")
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and Path(f).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), module_name)
+    base = _gen_dir() / "project-config"
+    flat = base / "project_config.py"
+    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
+    existing = sys.modules.get("project_config")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(str(path), "project_config")
 
 
-PROFILES = (
-    "shop:\n"
-    "  target: dev\n"
-    "  outputs:\n"
-    "    dev:\n"
-    "      type: duckdb\n"
-    "      schema: main\n"
-    "      path: dev.duckdb\n"
-)
-
-
-def _entity_file(name, schema):
+def _entity_yaml(name, schema):
     return (
         "version: 1\n"
         "entities:\n"
@@ -61,50 +50,71 @@ def _entity_file(name, schema):
     )
 
 
-def _compile(tmp_dir, a_name, a_schema, b_name, b_schema):
-    proj = Path(tmp_dir)
-    proj.mkdir(parents=True, exist_ok=True)
-    (proj / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    (proj / "profiles.yml").write_text(PROFILES)
-    models = proj / "models"
-    models.mkdir(exist_ok=True)
-    (models / "a.yml").write_text(_entity_file(a_name, a_schema))
-    (models / "b.yml").write_text(_entity_file(b_name, b_schema))
+def _make_project(root, a_name, a_schema, b_name, b_schema):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    models = root / "models"
+    models.mkdir()
+    (models / "a.yml").write_text(_entity_yaml(a_name, a_schema))
+    (models / "b.yml").write_text(_entity_yaml(b_name, b_schema))
+    return root
+
+
+def _compile(root):
     pc = _project_config()
-    project = pc.load_project(str(proj))
-    target = pc.load_target(project, profiles_dir=str(proj))
+    project = pc.load_project(str(root.resolve()))
+    target = pc.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=4,
+        credentials={"path": str(root / "dev.duckdb")},
+    )
     return model_compiler.compile_project(project, target)
 
 
-def _assert_e201_at_b(result):
-    assert field(result, "ok") is False
+def _has_e201_at_b(result):
+    for d in field(result, "diagnostics"):
+        if (
+            field(d, "code") == "E201"
+            and field(d, "path") == "models/b.yml"
+            and field(d, "severity") == "error"
+        ):
+            return True
+    return False
+
+
+def _describe(result):
+    return [str(d) for d in field(result, "diagnostics")]
+
+
+def test_case_differing_names_same_schema_is_e201(tmp_path):
+    root = _make_project(tmp_path / "p1", "Customer", "core", "customer", "core")
+    result = _compile(root)
+    assert field(result, "ok") is False, _describe(result)
+    assert _has_e201_at_b(result), _describe(result)
     assert field(result, "manifest") is None
-    diags = field(result, "diagnostics")
-    matches = [
-        d for d in diags
-        if field(d, "code") == "E201" and field(d, "path") == "models/b.yml"
-    ]
-    assert matches, [str(d) for d in diags]
-    assert all(field(d, "severity") == "error" for d in matches)
 
 
-def test_same_name_differing_case_same_schema_is_e201(tmp_path):
-    result = _compile(tmp_path / "p1", "Customer", "core", "customer", "core")
-    _assert_e201_at_b(result)
-
-
-def test_same_unique_id_different_schema_is_e201(tmp_path):
-    result = _compile(tmp_path / "p2", "client", "core", "Client", "sales")
-    _assert_e201_at_b(result)
+def test_same_name_different_schema_is_still_e201(tmp_path):
+    root = _make_project(tmp_path / "p2", "client", "core", "Client", "sales")
+    result = _compile(root)
+    assert field(result, "ok") is False, _describe(result)
+    assert _has_e201_at_b(result), _describe(result)
+    assert field(result, "manifest") is None
 
 
 def test_distinct_names_compile_ok(tmp_path):
-    result = _compile(tmp_path / "p3", "client", "core", "account", "sales")
-    diags = field(result, "diagnostics")
-    assert field(result, "ok") is True, [str(d) for d in diags]
+    root = _make_project(tmp_path / "p3", "client", "core", "account", "sales")
+    result = _compile(root)
+    assert field(result, "ok") is True, _describe(result)
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
     assert "entity.shop.client" in nodes
     assert "entity.shop.account" in nodes
-    assert not any(field(d, "code") == "E201" for d in diags)
+    assert not any(
+        field(d, "code") == "E201" for d in field(result, "diagnostics")
+    )

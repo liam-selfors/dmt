@@ -1,12 +1,17 @@
-# hotdocs-criterion: sha256:b44739b628247f02d0b42d50a4675269e7ea2d7ecb0d1e6a41de0fe26c7c00b7
+# hotdocs-criterion: sha256:e976181df7083e062263eac00eb5e9c7e9562a5c6187299b15698a286256bdb0
+"""AC-TSQL-002: render_type / logical_type follow the variant's column of TSQLMapping.md.
+
+Covers: R-TSQL-002
+"""
+
 import pytest
 
 import dialect_tsql
 
 
-TYPES = ["string", "string(5000)", "timestamp_tz", "boolean", "uuid", "json"]
-
 UNSUPPORTED = object()
+
+LOGICAL_INPUTS = ["string", "string(5000)", "timestamp_tz", "boolean", "uuid", "json"]
 
 EXPECTED = {
     "sqlserver": [
@@ -36,43 +41,44 @@ EXPECTED = {
 }
 
 
-def _norm_physical(text):
-    return "".join(str(text).split()).upper()
-
-
-def _is_unsupported(exc):
+def _is_unsupported_operation(exc):
     return any(cls.__name__ == "UnsupportedOperation" for cls in type(exc).__mro__)
 
 
 CASES = [
-    (variant, type_text, expected)
-    for variant, values in EXPECTED.items()
-    for type_text, expected in zip(TYPES, values)
+    (variant, logical, expected)
+    for variant, outputs in EXPECTED.items()
+    for logical, expected in zip(LOGICAL_INPUTS, outputs)
 ]
 
 
-@pytest.mark.parametrize("variant,type_text,expected", CASES)
-def test_render_type_per_variant(variant, type_text, expected):
+@pytest.mark.parametrize(
+    "variant,logical,expected",
+    CASES,
+    ids=[v + "-" + l for v, l, _ in CASES],
+)
+def test_render_type_per_variant(variant, logical, expected):
     d = dialect_tsql.dialect(variant)
     if expected is UNSUPPORTED:
-        with pytest.raises(Exception) as excinfo:
-            d.render_type(type_text)
-        assert _is_unsupported(excinfo.value), (
-            "expected UnsupportedOperation, got " + repr(excinfo.value)
+        with pytest.raises(ValueError) as info:
+            d.render_type(logical)
+        assert _is_unsupported_operation(info.value), (
+            "expected UnsupportedOperation, got " + type(info.value).__name__
         )
-        assert isinstance(excinfo.value, ValueError)
     else:
-        result = d.render_type(type_text)
-        assert _norm_physical(result) == _norm_physical(expected)
+        result = d.render_type(logical)
+        assert isinstance(result, str)
+        assert result.strip() == expected
 
 
-def test_default_variant_is_sqlserver_mapping():
+def test_default_variant_is_sqlserver_for_render_type():
     d = dialect_tsql.dialect()
-    assert _norm_physical(d.render_type("string")) == "NVARCHAR(MAX)"
+    got = [d.render_type(t).strip() for t in LOGICAL_INPUTS]
+    assert got == EXPECTED["sqlserver"]
 
 
 @pytest.mark.parametrize("variant", ["sqlserver", "synapse", "fabric"])
 def test_logical_type(variant):
     d = dialect_tsql.dialect(variant)
-    assert "".join(str(d.logical_type("NVARCHAR(20)")).split()) == "string(20)"
+    assert str(d.logical_type("NVARCHAR(20)")).strip() == "string(20)"
     assert str(d.logical_type("DATETIME2(7)")).strip() == "timestamp"

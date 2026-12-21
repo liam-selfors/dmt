@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:b478272e4b61f025bbf7a852849763146702ed91a4af09de10f385f93658d23c",
+  "spec_bundle_hash": "sha256:dad73f0fae5c6ead5f556d4ae4bd8174b1c3b910efd279f91d3cedc7411bcd96",
   "spec_bundle_parts": {
-    "spec": "sha256:b76b30bf82dd584b8211b9c07e67c3d3669db89dcb3b9302c5144de69743dec6",
-    "dependency_code": "sha256:e7939b3fc71d535e74feea251fee4436c1a9955081b0d120237ff1ffee0c4546"
+    "spec": "sha256:15f5fecd2a4edec798742cb3724293810f8bd592d133786c3df6ced294803476",
+    "dependency_code": "sha256:e9cf8d732f2bf946bd87e0052b34dc68ea11fb906073e847b938138abaeabc6e"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -30,13 +30,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@4.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-09T03:44:03Z",
+  "generated_at": "2026-12-21T02:15:37Z",
   "verification_run_id": "dialect-bigquery-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-bigquery",
@@ -45,157 +45,79 @@
         "id": "AC-BQ-001",
         "covers": "R-BQ-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-002",
         "covers": "R-BQ-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-003",
         "covers": "R-BQ-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-004",
         "covers": "R-BQ-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-005",
         "covers": "R-BQ-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-006",
         "covers": "R-BQ-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-007",
         "covers": "R-BQ-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-008",
         "covers": "R-BQ-007",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-009",
         "covers": "R-BQ-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-010",
         "covers": "R-BQ-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-011",
         "covers": "R-BQ-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-012",
         "covers": "R-BQ-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-BQ-013",
         "covers": "R-BQ-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -210,15 +132,52 @@
     "interface_drift": false,
     "mutation_score": 0.8785714285714286,
     "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 140,
+    "mutation_killed": 123,
+    "mutation_survivors": [
+      "dialect_bigquery.py:149: not isinstance(v, dict) or not isinstance(v.get('field'), str) -> not isinstance(v, dict) and (not isinstance(v.get('field'), str))",
+      "dialect_bigquery.py:164: isinstance(v, dict) and all((isinstance(k, str) and isinstance(x, str) for k, x in v.items())) -> isinstance(v, dict) or all((isinstance(k, str) and isinstance(x, str) for k, x in v.items()))",
+      "dialect_bigquery.py:194: isinstance(value, str) and len(value) >= 2 and (value[0] == '\"') and (value[-1] == '\"') -> isinstance(value, str) or len(value) >= 2 or value[0] == '\"' or (value[-1] == '\"')",
+      "dialect_bigquery.py:514: name == 'BigQueryDialect' -> name != 'BigQueryDialect'",
+      "dialect_bigquery.py:44: existing is not None -> existing is None",
+      "dialect_bigquery.py:45: os.path.realpath(existing_file) == real -> os.path.realpath(existing_file) != real",
+      "dialect_bigquery.py:150: False -> True",
+      "dialect_bigquery.py:153: isinstance(r, dict) and all((_is_int(r.get(key)) for key in ('start', 'end', 'interval'))) -> isinstance(r, dict) or all((_is_int(r.get(key)) for key in ('start', 'end', 'interval')))",
+      "dialect_bigquery.py:218: False -> True",
+      "dialect_bigquery.py:259: low.startswith('struct<') and low.endswith('>') -> low.startswith('struct<') or low.endswith('>')",
+      "dialect_bigquery.py:289: norm.startswith('STRUCT<') and norm.endswith('>') -> norm.startswith('STRUCT<') or norm.endswith('>')",
+      "dialect_bigquery.py:371: True -> False",
+      "dialect_bigquery.py:25: \"no 'gen' directory above \" + here -> \"no 'gen' directory above \" - here",
+      "dialect_bigquery.py:165: isinstance(k, str) and isinstance(x, str) -> isinstance(k, str) or isinstance(x, str)",
+      "dialect_bigquery.py:429: _g(g, 'to') or [] -> _g(g, 'to') and []",
+      "dialect_bigquery.py:98: True -> False",
+      "dialect_bigquery.py:274: p - s -> p + s"
+    ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
+          "packages": {
+            "attrs": "26.1.0",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0"
+          }
         },
         "lockfile_sha256": null
       }
@@ -237,11 +196,11 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
-    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "flagged": false,
     "matches": [],
     "allowed": [
@@ -258,14 +217,15 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
+    "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -276,10 +236,25 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
+        "packages": {
+          "attrs": "26.1.0",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0"
+        }
       },
       "lockfile_sha256": null
     }

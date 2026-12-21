@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:c352c7b8fd3d56ebccba19d1dd695746276e4f1c537410d912fd9e7ba776939e
+# hotdocs-criterion: sha256:13f6852ad62212546e1a538b8c4e1983d33cf77970f721eea250cee03caa97d7
+"""AC-SEL-006: state:modified includes new and modified nodes; state:new only new nodes."""
+
+import copy
 import importlib.util
 import sys
 from pathlib import Path
@@ -29,7 +32,7 @@ def _load_manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_="bigint", nullable=True):
+def _column(name, type_, nullable=True):
     return {
         "name": name,
         "type": type_,
@@ -45,7 +48,7 @@ def _column(name, type_="bigint", nullable=True):
     }
 
 
-def _node(name, columns, description=""):
+def _node(name, columns, foreign_keys=None):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
@@ -54,15 +57,15 @@ def _node(name, columns, description=""):
         "database": None,
         "schema": "core",
         "source_name": None,
-        "description": description,
+        "description": "",
         "subject_area": None,
         "tags": [],
         "owner": None,
         "meta": {},
         "columns": columns,
-        "primary_key": None,
+        "primary_key": {"name": "pk_" + name, "columns": [columns[0]["name"]], "enforcement": "auto"},
         "unique_keys": [],
-        "foreign_keys": [],
+        "foreign_keys": foreign_keys or [],
         "checks": [],
         "indexes": [],
         "physical": {},
@@ -72,43 +75,58 @@ def _node(name, columns, description=""):
     }
 
 
-def _manifest(mt, nodes):
-    d = {
-        "metadata": mt.new_metadata(),
+def _manifest_dict(nodes):
+    return {
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0a1",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
+        },
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {n["unique_id"]: n for n in nodes},
     }
-    return mt.manifest_from_dict(d)
+
+
+def _orders_fk():
+    return {
+        "name": "fk_orders_customer",
+        "columns": ["customer_id"],
+        "ref_unique_id": "entity.shop.customer",
+        "referenced_columns": ["customer_id"],
+        "on_delete": "no_action",
+        "on_update": "no_action",
+        "cardinality": "many_to_one",
+        "optional": False,
+        "enforcement": "auto",
+    }
 
 
 def test_ac_sel_006_state_modified_and_new():
     mt = _load_manifest_types()
 
-    previous = _manifest(
-        mt,
-        [
-            _node("customer", [_column("customer_id", nullable=False)]),
-            _node("orders", [_column("order_id", nullable=False)]),
-        ],
+    customer = _node("customer", [_column("customer_id", "bigint", False), _column("name", "string")])
+    orders_prev = _node(
+        "orders",
+        [_column("order_id", "bigint", False), _column("customer_id", "bigint", False)],
+        [_orders_fk()],
     )
-    current = _manifest(
-        mt,
+    orders_cur = _node(
+        "orders",
         [
-            _node("customer", [_column("customer_id", nullable=False)]),
-            _node(
-                "orders",
-                [
-                    _column("order_id", nullable=False),
-                    _column("amount", type_="decimal(18,2)"),
-                ],
-                description="orders changed",
-            ),
-            _node("refund", [_column("refund_id", nullable=False)]),
+            _column("order_id", "bigint", False),
+            _column("customer_id", "bigint", False),
+            _column("amount", "decimal(18,2)"),
         ],
+        [_orders_fk()],
     )
+    refund = _node("refund", [_column("refund_id", "bigint", False), _column("order_id", "bigint")])
+
+    previous = mt.manifest_from_dict(_manifest_dict([copy.deepcopy(customer), orders_prev]))
+    current = mt.manifest_from_dict(_manifest_dict([copy.deepcopy(customer), orders_cur, refund]))
 
     modified = selector_engine.select(current, ["state:modified"], previous=previous)
     new = selector_engine.select(current, ["state:new"], previous=previous)

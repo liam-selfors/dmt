@@ -1,9 +1,17 @@
-# hotdocs-criterion: sha256:dc05cffa60082a886aeb8c8b3c0a000fd9d1460e5386e20a79ab5ffd8f937559
+# hotdocs-criterion: sha256:76a34ed6d80ba0123878b6183c62c75d9653aef710b0371af92403c87152b62c
+"""AC-COMP-005: template columns are appended after the entity's own, in list
+order; a template column clashing with an existing column is E218."""
+
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,56 +22,30 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
     return next(
         p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
     )
 
 
-def _dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-def _escape(segment):
-    return str(segment).replace("~", "~0").replace("/", "~1")
-
-
-def _positions(data):
-    positions = {}
-    counter = [1]
-
-    def walk(value, pointer):
-        positions[pointer] = counter[0]
-        counter[0] += 1
-        if isinstance(value, dict):
-            for k, v in value.items():
-                walk(v, pointer + "/" + _escape(k))
-        elif isinstance(value, list):
-            for i, v in enumerate(value):
-                walk(v, pointer + "/" + str(i))
-
-    walk(data, "")
-    return positions
-
-
-def _project(tmp_path):
-    pc = _dep("project-config")
-    return pc.ProjectConfig(
+def _project(project_config, project_dir):
+    return project_config.ProjectConfig(
         name="shop",
         version="0.1.0",
-        project_dir=str(tmp_path),
+        project_dir=str(project_dir),
         profile="shop",
         model_paths=["models"],
         fixture_paths=["fixtures"],
@@ -72,10 +54,11 @@ def _project(tmp_path):
         vars={},
         cli_vars={},
         defaults={
-            "schema": None,
+            "schema": "main",
             "enforcement": "auto",
             "strict_constraints": False,
-            "audit_schema": None,
+            "audit_schema": "main",
+            "constraint_validation": "immediate",
         },
         models={},
         lint={},
@@ -85,73 +68,109 @@ def _project(tmp_path):
     )
 
 
-def _target(tmp_path):
-    pc = _dep("project-config")
-    return pc.TargetConfig(
+def _target(project_config):
+    return project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
         schema="main",
         database=None,
         threads=4,
-        credentials={"path": str(tmp_path / "dev.duckdb")},
+        credentials={"path": "dev.duckdb"},
     )
 
 
-def _doc(tmp_path, data):
-    mfl = _dep("model-file-loader")
-    models = tmp_path / "models"
+TEMPLATE = {
+    "name": "audit",
+    "columns": [
+        {"name": "created_at", "type": "timestamp"},
+        {"name": "updated_at", "type": "timestamp"},
+    ],
+}
+
+FIRST = {
+    "name": "orders",
+    "schema": "main",
+    "templates": ["audit"],
+    "columns": [{"name": "id", "type": "bigint"}],
+}
+
+SECOND = {
+    "name": "events",
+    "schema": "main",
+    "templates": ["audit"],
+    "columns": [{"name": "created_at", "type": "timestamp"}],
+}
+
+
+def _positions(n_entities):
+    positions = {
+        "": 1,
+        "/version": 1,
+        "/templates": 2,
+        "/templates/0": 3,
+        "/templates/0/name": 3,
+        "/templates/0/columns": 4,
+        "/templates/0/columns/0": 5,
+        "/templates/0/columns/0/name": 5,
+        "/templates/0/columns/0/type": 6,
+        "/templates/0/columns/1": 7,
+        "/templates/0/columns/1/name": 7,
+        "/templates/0/columns/1/type": 8,
+        "/entities": 9,
+    }
+    line = 10
+    for i in range(n_entities):
+        prefix = "/entities/" + str(i)
+        positions[prefix] = line
+        positions[prefix + "/name"] = line
+        positions[prefix + "/schema"] = line + 1
+        positions[prefix + "/templates"] = line + 2
+        positions[prefix + "/templates/0"] = line + 3
+        positions[prefix + "/columns"] = line + 4
+        positions[prefix + "/columns/0"] = line + 5
+        positions[prefix + "/columns/0/name"] = line + 5
+        positions[prefix + "/columns/0/type"] = line + 6
+        line += 7
+    return positions
+
+
+def _doc(model_file_loader, project_dir, entities):
+    models = project_dir / "models"
     models.mkdir(parents=True, exist_ok=True)
-    ref = mfl.ModelFileRef(
+    file_path = models / "shop.yml"
+    file_path.write_text("version: 1\n")
+    ref = model_file_loader.ModelFileRef(
         package="shop",
-        path=str(models / "shop.yml"),
+        path=str(file_path),
         rel_path="models/shop.yml",
         model_path="models",
         rel_dir="",
     )
-    return mfl.RawDocument(ref=ref, data=data, positions=_positions(data))
-
-
-def _template():
-    return {
-        "name": "audit",
-        "columns": [
-            {"name": "created_at", "type": "timestamp"},
-            {"name": "updated_at", "type": "timestamp"},
-        ],
-    }
-
-
-def _first_entity():
-    return {
-        "name": "orders",
-        "schema": "main",
-        "templates": ["audit"],
-        "columns": [{"name": "id", "type": "bigint"}],
-    }
-
-
-def _second_entity():
-    return {
-        "name": "events",
-        "schema": "main",
-        "templates": ["audit"],
-        "columns": [{"name": "created_at", "type": "timestamp"}],
-    }
-
-
-def test_template_columns_appended_in_order(tmp_path):
     data = {
         "version": 1,
-        "templates": [_template()],
-        "entities": [_first_entity()],
+        "templates": [TEMPLATE],
+        "entities": entities,
     }
-    result = model_compiler.compile_documents(
-        [_doc(tmp_path, data)], _project(tmp_path), _target(tmp_path)
+    return model_file_loader.RawDocument(
+        ref=ref, data=data, positions=_positions(len(entities))
     )
+
+
+def test_ac_comp_005_template_columns_appended_in_order(tmp_path):
+    project_config = _load_dependency("project-config")
+    model_file_loader = _load_dependency("model-file-loader")
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    project = _project(project_config, project_dir)
+    target = _target(project_config)
+
+    # First entity alone: column order id, created_at, updated_at.
+    doc = _doc(model_file_loader, project_dir, [dict(FIRST)])
+    result = model_compiler.compile_documents([doc], project, target)
     diags = field(result, "diagnostics")
-    errors = [d for d in diags if field(d, "severity") == "error"]
-    assert errors == [], [str(d) for d in errors]
+    assert field(result, "ok") is True, [str(d) for d in diags]
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
@@ -160,19 +179,22 @@ def test_template_columns_appended_in_order(tmp_path):
     assert names == ["id", "created_at", "updated_at"]
 
 
-def test_template_column_clashing_with_own_column_is_e218(tmp_path):
-    data = {
-        "version": 1,
-        "templates": [_template()],
-        "entities": [_first_entity(), _second_entity()],
-    }
-    result = model_compiler.compile_documents(
-        [_doc(tmp_path, data)], _project(tmp_path), _target(tmp_path)
-    )
+def test_ac_comp_005_template_column_clash_is_e218(tmp_path):
+    project_config = _load_dependency("project-config")
+    model_file_loader = _load_dependency("model-file-loader")
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    project = _project(project_config, project_dir)
+    target = _target(project_config)
+
+    doc = _doc(model_file_loader, project_dir, [dict(FIRST), dict(SECOND)])
+    result = model_compiler.compile_documents([doc], project, target)
     diags = field(result, "diagnostics")
     e218 = [d for d in diags if field(d, "code") == "E218"]
     assert e218, [str(d) for d in diags]
     assert all(field(d, "severity") == "error" for d in e218)
-    assert all(field(d, "node") != "entity.shop.orders" for d in e218)
+    # The clash belongs to the second entity, never the first.
+    assert not any(field(d, "node") == "entity.shop.orders" for d in e218)
     assert field(result, "ok") is False
     assert field(result, "manifest") is None

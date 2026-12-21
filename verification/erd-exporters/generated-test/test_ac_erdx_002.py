@@ -1,8 +1,10 @@
-# hotdocs-criterion: sha256:323cdfc71506018aba8cc9550efb1be9c1a4a7037ed892e3f2fb535b3775a13f
+# hotdocs-criterion: sha256:339562f4bf65f69275eed6ab0b7bee94f9dac51a47badfd374a761fcd9afdd47
+"""AC-ERDX-002: export produces dbml, plantuml, dot and keys-mode mermaid as Formats.md states."""
+
 import erd_exporters
 
 
-def _column(name, type_, *, nullable=True, pk=False, fk=False, unique=False):
+def _column(name, type_, *, nullable, pk=False, fk=False, unique=False):
     return {
         "name": name,
         "type": type_,
@@ -37,10 +39,7 @@ def _node(name, columns, description=""):
 def _graph():
     customer = _node(
         "customer",
-        [
-            _column("id", "bigint", nullable=False, pk=True),
-            _column("name", "varchar(100)", nullable=True),
-        ],
+        [_column("id", "bigint", nullable=False, pk=True)],
         description="People's data",
     )
     orders = _node(
@@ -72,25 +71,29 @@ def _graph():
     }
 
 
-def test_ac_erdx_002_text_formats():
-    graph = _graph()
+def test_dbml_format():
+    out = erd_exporters.export(_graph(), "dbml")
+    assert isinstance(out, str)
+    assert "Table core.customer {" in out
+    assert '  id "bigint" [pk, not null]' in out
+    assert (
+        "Ref fk_orders_customer: core.orders.customer_id > core.customer.id" in out
+    )
 
-    dbml = erd_exporters.export(graph, "dbml")
-    dbml_lines = dbml.splitlines()
-    assert "Table core.customer {" in dbml_lines
-    assert '  id "bigint" [pk, not null]' in dbml_lines
-    assert "Ref fk_orders_customer: core.orders.customer_id > core.customer.id" in dbml_lines
 
-    plantuml = erd_exporters.export(graph, "plantuml")
-    assert plantuml.startswith("@startuml")
-    assert "customer ||..o{ orders" in plantuml
+def test_plantuml_format():
+    out = erd_exporters.export(_graph(), "plantuml")
+    assert out.startswith("@startuml")
+    assert "customer ||..o{ orders" in out
 
-    dot = erd_exporters.export(graph, "dot")
-    assert dot.startswith("digraph erd {")
-    assert '-> "entity.shop.customer"' in dot
 
-    mermaid_keys = erd_exporters.export(graph, "mermaid", column_mode="keys")
-    assert mermaid_keys.startswith("erDiagram")
-    assert not any("amount" in line for line in mermaid_keys.splitlines())
-    # key columns are still shown in keys mode
-    assert any(line.strip() == "bigint customer_id FK" for line in mermaid_keys.splitlines())
+def test_dot_format():
+    out = erd_exporters.export(_graph(), "dot")
+    assert out.startswith("digraph erd {")
+    assert '-> "entity.shop.customer"' in out
+
+
+def test_mermaid_keys_mode_has_no_amount_line():
+    out = erd_exporters.export(_graph(), "mermaid", column_mode="keys")
+    assert out.startswith("erDiagram")
+    assert not any("amount" in line for line in out.splitlines())

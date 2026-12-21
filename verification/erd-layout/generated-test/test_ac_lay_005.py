@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:e6470a95f998fe10d30c4602f1a1fdce870102f524a6f65fa8bc8c8439b4217f
+# hotdocs-criterion: sha256:b8a53005f852c09bbb02e2d466d7538690cd8e3c2bcaa0394098abaeb76e0e03
+"""AC-LAY-005: layer placement in LR and TB with column_mode none."""
+
 import erd_layout
 
 
@@ -10,9 +12,22 @@ A_ID = "entity.shop.a"
 B_ID = "entity.shop.b"
 
 
-def make_node(node_id, name, columns):
+def _column(name, pk=False, fk=False):
     return {
-        "id": node_id,
+        "name": name,
+        "type": "bigint",
+        "nullable": False,
+        "pk": pk,
+        "fk": fk,
+        "unique": False,
+        "description": "",
+        "classification": None,
+    }
+
+
+def _node(uid, name, columns):
+    return {
+        "id": uid,
         "name": name,
         "schema": "core",
         "database": None,
@@ -29,37 +44,13 @@ def make_node(node_id, name, columns):
     }
 
 
-def make_column(name, pk=False, fk=False, unique=False, nullable=False):
-    return {
-        "name": name,
-        "type": "bigint",
-        "nullable": nullable,
-        "pk": pk,
-        "fk": fk,
-        "unique": unique,
-        "description": "",
-        "classification": None,
-    }
-
-
-def make_graph():
-    a = make_node(
+def _graph():
+    a = _node(
         A_ID,
         "a",
-        [
-            make_column("id", pk=True),
-            make_column("b_id", fk=True),
-            make_column("note", nullable=True),
-        ],
+        [_column("id", pk=True), _column("b_id", fk=True)],
     )
-    b = make_node(
-        B_ID,
-        "b",
-        [
-            make_column("id", pk=True),
-            make_column("label", nullable=True),
-        ],
-    )
+    b = _node(B_ID, "b", [_column("id", pk=True)])
     edge = {
         "id": A_ID + "|fk_a_b",
         "source": A_ID,
@@ -81,24 +72,20 @@ def make_graph():
     }
 
 
-def test_ac_lay_005_lr_and_tb_placement():
-    graph = make_graph()
+def test_lr_placement():
+    result = erd_layout.layout(_graph(), direction="LR", column_mode="none")
+    positions = field(result, "positions")
+    pos_a = positions[A_ID]
+    pos_b = positions[B_ID]
+    assert field(pos_b, "x") == 0
+    assert field(pos_a, "x") == 360
+    assert field(result, "width") == 600
 
-    lr = erd_layout.layout(graph, direction="LR", column_mode="none")
-    lr_positions = field(lr, "positions")
-    b_lr = lr_positions[B_ID]
-    a_lr = lr_positions[A_ID]
-    assert field(b_lr, "layer") == 0
-    assert field(a_lr, "layer") == 1
-    assert field(b_lr, "x") == 0
-    assert field(a_lr, "x") == 360
-    assert field(lr, "width") == 600
 
-    tb = erd_layout.layout(graph, direction="TB", column_mode="none")
-    tb_positions = field(tb, "positions")
-    b_tb = tb_positions[B_ID]
-    a_tb = tb_positions[A_ID]
-    assert field(b_tb, "layer") == 0
-    assert field(a_tb, "layer") == 1
-    assert field(b_tb, "y") == 0
-    assert field(a_tb, "y") == 156
+def test_tb_placement():
+    result = erd_layout.layout(_graph(), direction="TB", column_mode="none")
+    positions = field(result, "positions")
+    pos_a = positions[A_ID]
+    pos_b = positions[B_ID]
+    assert field(pos_b, "y") == 0
+    assert field(pos_a, "y") == 156

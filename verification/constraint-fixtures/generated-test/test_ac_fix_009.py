@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:ab78d4d0adff5cb1228f628a3e67b60f8f2dd0f81aa9346ebcc2f276bfc002cb
+# hotdocs-criterion: sha256:f5609598dae3ef6a0ff5adf34491d510e2d5ab998bcfbb5a626aeafcb75f4e04
 import importlib.util
 import sqlite3
 import sys
@@ -19,23 +19,118 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(p for p in Path(constraint_fixtures.__file__).resolve().parents if p.name == "gen")
+def _candidate_gen_dirs():
+    seen = []
+    starts = [Path(constraint_fixtures.__file__).resolve(), Path(__file__).resolve(), Path.cwd().resolve()]
+    for start in starts:
+        for p in [start] + list(start.parents):
+            if p.name == "gen" and p.is_dir() and p not in seen:
+                seen.append(p)
+            g = p / "gen"
+            if g.is_dir() and g not in seen:
+                seen.append(g)
+    return seen
 
 
-def _load_dep(slug):
+def _dependency_path(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    for gen in _candidate_gen_dirs():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    return None
+
+
+_LOADED = {}
+
+
+def _dep(slug):
+    if slug in _LOADED:
+        return _LOADED[slug]
+    module_name = slug.replace("-", "_")
+    path = _dependency_path(slug)
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(str(path), module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if path is None or (existing_file and Path(existing_file).resolve() == path.resolve()):
+            _LOADED[slug] = existing
+            return existing
+    assert path is not None, "cannot locate dependency " + slug
+    module = load_module(str(path), module_name)
+    _LOADED[slug] = module
+    return module
+
+
+def _column(name, type_, nullable):
+    return {
+        "name": name, "type": type_, "nullable": nullable, "default": None,
+        "identity": False, "description": "", "classification": None, "tags": [],
+        "accepted_values": None, "meta": {}, "renamed_from": None,
+    }
+
+
+def _node(name, columns, primary_key, foreign_keys, checks):
+    return {
+        "unique_id": "entity.shop." + name, "resource_type": "entity", "package": "shop",
+        "name": name, "database": None, "schema": "core", "source_name": None,
+        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
+        "columns": columns, "primary_key": primary_key, "unique_keys": [],
+        "foreign_keys": foreign_keys, "checks": checks, "indexes": [], "physical": {},
+        "grants": [], "renamed_from": None,
+        "original_file_path": "models/" + name + ".yml",
+    }
+
+
+def _manifest():
+    manifest_types = _dep("manifest-types")
+    customer = _node(
+        "customer",
+        [_column("customer_id", "bigint", False)],
+        {"name": "pk_customer", "columns": ["customer_id"], "enforcement": "native"},
+        [],
+        [],
+    )
+    orders = _node(
+        "orders",
+        [
+            _column("id", "bigint", False),
+            _column("customer_id", "bigint", True),
+            _column("amount", "integer", True),
+        ],
+        {"name": "pk_orders", "columns": ["id"], "enforcement": "native"},
+        [{
+            "name": "fk_orders_customer", "columns": ["customer_id"],
+            "ref_unique_id": "entity.shop.customer", "referenced_columns": ["customer_id"],
+            "on_delete": "no_action", "on_update": "no_action",
+            "cardinality": "many_to_one", "optional": False, "enforcement": "test",
+        }],
+        [{"name": "ck_orders_amount", "expression": "amount >= 0", "enforcement": "native"}],
+    )
+    d = {
+        "metadata": manifest_types.new_metadata(),
+        "project_name": "shop", "target_name": "dev", "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {"entity.shop.customer": customer, "entity.shop.orders": orders},
+    }
+    return manifest_types.manifest_from_dict(d)
+
+
+def _dialect():
+    return _dep("dialect-core").BaseDialect()
+
+
+MODES = {
+    "entity.shop.customer": {"pk_customer": "native"},
+    "entity.shop.orders": {
+        "pk_orders": "native",
+        "fk_orders_customer": "test",
+        "ck_orders_amount": "native",
+    },
+}
 
 
 class SqliteConnection:
@@ -43,17 +138,16 @@ class SqliteConnection:
 
     def __init__(self):
         self._conn = sqlite3.connect(":memory:", isolation_level=None)
+        self._conn.execute("ATTACH DATABASE ':memory:' AS core")
 
     def execute(self, sql, params=None):
-        self._conn.execute(sql, list(params) if params else [])
-        return None
+        cur = self._conn.execute(sql, list(params) if params is not None else [])
+        return cur.rowcount
 
     def query(self, sql, params=None):
-        cur = self._conn.execute(sql, list(params) if params else [])
-        if cur.description is None:
-            return []
-        cols = [d[0].lower() for d in cur.description]
-        return [dict(zip(cols, row)) for row in cur.fetchall()]
+        cur = self._conn.execute(sql, list(params) if params is not None else [])
+        names = [d[0].lower() for d in (cur.description or [])]
+        return [dict(zip(names, row)) for row in cur.fetchall()]
 
     def begin(self):
         if not self._conn.in_transaction:
@@ -64,85 +158,27 @@ class SqliteConnection:
             self._conn.execute("ROLLBACK")
 
 
-def _make_database():
-    conn = SqliteConnection()
-    conn.execute(
-        "CREATE TABLE customers (id BIGINT NOT NULL PRIMARY KEY, name VARCHAR NOT NULL)"
+def _database():
+    c = SqliteConnection()
+    c.execute(
+        "CREATE TABLE core.customer (customer_id BIGINT NOT NULL, "
+        "CONSTRAINT pk_customer PRIMARY KEY (customer_id))"
     )
-    conn.execute(
-        "CREATE TABLE orders (id BIGINT NOT NULL PRIMARY KEY, "
-        "customer_id BIGINT NOT NULL, amount BIGINT NOT NULL)"
+    c.execute(
+        "CREATE TABLE core.orders (id BIGINT NOT NULL, customer_id BIGINT, amount INTEGER, "
+        "CONSTRAINT pk_orders PRIMARY KEY (id), "
+        "CONSTRAINT ck_orders_amount CHECK (amount >= 0))"
     )
-    return conn
-
-
-def _column(name, type_text):
-    return {
-        "name": name, "type": type_text, "nullable": False, "default": None,
-        "identity": False, "description": "", "classification": None, "tags": [],
-        "accepted_values": None, "meta": {}, "renamed_from": None,
-    }
-
-
-def _node(name, columns, primary_key, foreign_keys, checks):
-    return {
-        "unique_id": "entity.shop." + name, "resource_type": "entity", "package": "shop",
-        "name": name, "database": None, "schema": "main", "source_name": None,
-        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
-        "columns": columns, "primary_key": primary_key, "unique_keys": [],
-        "foreign_keys": foreign_keys, "checks": checks, "indexes": [], "physical": {},
-        "grants": [], "renamed_from": None, "original_file_path": "models/shop.yml",
-    }
-
-
-def _manifest():
-    mt = _load_dep("manifest-types")
-    customers = _node(
-        "customers",
-        [_column("id", "bigint"), _column("name", "string")],
-        {"name": "pk_customers", "columns": ["id"], "enforcement": "native"},
-        [],
-        [],
-    )
-    orders = _node(
-        "orders",
-        [_column("id", "bigint"), _column("customer_id", "bigint"), _column("amount", "bigint")],
-        {"name": "pk_orders", "columns": ["id"], "enforcement": "native"},
-        [{
-            "name": "fk_orders_customer", "columns": ["customer_id"],
-            "ref_unique_id": "entity.shop.customers", "referenced_columns": ["id"],
-            "on_delete": "no_action", "on_update": "no_action",
-            "cardinality": "many_to_one", "optional": False, "enforcement": "test",
-        }],
-        [{"name": "ck_orders_amount", "expression": "amount >= 0", "enforcement": "test"}],
-    )
-    d = {
-        "metadata": mt.new_metadata(),
-        "project_name": "shop", "target_name": "dev", "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.customers": customers, "entity.shop.orders": orders},
-    }
-    return mt.manifest_from_dict(d)
-
-
-MODES = {
-    "entity.shop.customers": {"pk_customers": "native"},
-    "entity.shop.orders": {
-        "pk_orders": "native",
-        "fk_orders_customer": "test",
-        "ck_orders_amount": "test",
-    },
-}
+    return c
 
 
 FIXTURE_YAML = (
     "version: 1\n"
     "fixtures:\n"
     "  - name: one_customer\n"
-    "    description: A single good customer\n"
     "    insert:\n"
-    "      customers:\n"
-    "        - {id: 1, name: alice}\n"
+    "      customer:\n"
+    "        - {customer_id: 1}\n"
     "    expect: accepted\n"
     "  - name: good_order\n"
     "    setup: [one_customer]\n"
@@ -150,74 +186,74 @@ FIXTURE_YAML = (
     "      orders:\n"
     "        - {id: 1, customer_id: 1, amount: 5}\n"
     "    expect: accepted\n"
-    "  - name: same_id_customer\n"
-    "    insert:\n"
-    "      customers:\n"
-    "        - {id: 1, name: zed}\n"
-    "    expect: accepted\n"
-    "  - name: dup_customer\n"
+    "  - name: orphan_order\n"
+    "    description: An order whose customer does not exist\n"
     "    setup: [one_customer]\n"
     "    insert:\n"
-    "      customers:\n"
-    "        - {id: 1, name: bob}\n"
-    "    expect: rejected\n"
+    "      orders:\n"
+    "        - {id: 1, customer_id: 99, amount: 5}\n"
+    "    expect: caught\n"
+    "    constraint: fk_orders_customer\n"
     "  - name: negative_amount\n"
-    "    setup: [one_customer]\n"
     "    insert:\n"
     "      orders:\n"
-    "        - {id: 3, customer_id: 1, amount: -1}\n"
-    "    expect: accepted\n"
-    "  - name: orphan_expected_rejected\n"
-    "    insert:\n"
-    "      orders:\n"
-    "        - {id: 2, customer_id: 99, amount: 5}\n"
+    "        - {id: 1, customer_id: null, amount: -1}\n"
     "    expect: rejected\n"
-    "  - name: clashing_setup\n"
-    "    setup: [one_customer, same_id_customer]\n"
+    "    constraint: ck_orders_amount\n"
+    "  - name: orphan_accepted\n"
     "    insert:\n"
     "      orders:\n"
-    "        - {id: 4, customer_id: 1, amount: 1}\n"
+    "        - {id: 1, customer_id: 99, amount: 5}\n"
+    "    expect: accepted\n"
+    "  - name: bad_customer\n"
+    "    insert:\n"
+    "      customer:\n"
+    "        - {customer_id: 2}\n"
+    "        - {customer_id: 2}\n"
+    "    expect: accepted\n"
+    "  - name: order_for_bad_customer\n"
+    "    setup: [bad_customer]\n"
+    "    insert:\n"
+    "      orders:\n"
+    "        - {id: 1, customer_id: 2, amount: 5}\n"
     "    expect: accepted\n"
 )
 
 
-def _load(tmp_path, manifest):
-    project = tmp_path / "project"
+def _project(tmp_path):
+    project = tmp_path / "proj"
     (project / "fixtures").mkdir(parents=True)
     (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
     (project / "fixtures" / "shop.yml").write_text(FIXTURE_YAML)
-    return constraint_fixtures.load_fixtures(str(project), ["fixtures"], manifest)
+    return project
 
 
-def _describe(run):
-    out = []
-    for r in field(run, "results"):
-        out.append((field(r, "name"), field(r, "outcome"), field(r, "status"), field(r, "message")))
-    return out
-
-
-def test_summary_and_status_full_set(tmp_path):
-    dialect_core = _load_dep("dialect-core")
+def test_full_run_summary_and_status(tmp_path):
+    project = _project(tmp_path)
     manifest = _manifest()
-    fixtures = _load(tmp_path, manifest)
+    fixtures = constraint_fixtures.load_fixtures(str(project), ["fixtures"], manifest)
     assert len(fixtures) == 7
-    conn = _make_database()
+
     run = constraint_fixtures.run_fixtures(
-        fixtures, manifest, MODES, conn, dialect_core.BaseDialect()
+        fixtures, manifest, MODES, _database(), _dialect()
     )
-    assert dict(field(run, "summary")) == {"pass": 4, "fail": 2, "error": 1}, _describe(run)
-    assert field(run, "status") == "fail", _describe(run)
+
+    summary = field(run, "summary")
+    assert dict(summary) == {"pass": 4, "fail": 2, "error": 1}
+    assert field(run, "status") == "fail"
 
 
-def test_summary_and_status_good_subset(tmp_path):
-    dialect_core = _load_dep("dialect-core")
+def test_passing_subset_summary_and_status(tmp_path):
+    project = _project(tmp_path)
     manifest = _manifest()
-    fixtures = _load(tmp_path, manifest)
-    subset = [f for f in fixtures if field(f, "name") in ("one_customer", "good_order")]
-    assert len(subset) == 2
-    conn = _make_database()
+    fixtures = constraint_fixtures.load_fixtures(str(project), ["fixtures"], manifest)
+    chosen = [f for f in fixtures if field(f, "name") in ("one_customer", "good_order")]
+    assert len(chosen) == 2
+
     run = constraint_fixtures.run_fixtures(
-        subset, manifest, MODES, conn, dialect_core.BaseDialect()
+        chosen, manifest, MODES, _database(), _dialect()
     )
-    assert dict(field(run, "summary")) == {"pass": 2, "fail": 0, "error": 0}, _describe(run)
-    assert field(run, "status") == "pass", _describe(run)
+
+    summary = field(run, "summary")
+    assert dict(summary) == {"pass": 2, "fail": 0, "error": 0}
+    assert field(run, "status") == "pass"

@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:5b36ed20723b714d39dd0822afe3d2c4ec25c8e7aea91e435da996b39dacc03b
+# hotdocs-criterion: sha256:f2b9149e4db3c2fb84a8761bd3e99f18d0862c27eb7d7035746e073029ea5a26
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -22,11 +21,12 @@ def field(value, name):
 
 
 def _manifest_types():
-    gen = next(p for p in Path(constraint_fixtures.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(constraint_fixtures.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
-    path = base / "manifest_types.py"
-    if not path.is_file():
-        path = base / "manifest_types" / "__init__.py"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None and getattr(existing, "__file__", None):
         try:
@@ -37,23 +37,45 @@ def _manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_text):
+def _column(name, type_="bigint"):
     return {
-        "name": name, "type": type_text, "nullable": True, "default": None,
-        "identity": False, "description": "", "classification": None, "tags": [],
-        "accepted_values": None, "meta": {}, "renamed_from": None,
+        "name": name,
+        "type": type_,
+        "nullable": True,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
     }
 
 
-def _entity(package, schema, name, columns):
+def _entity(package, name, schema, columns):
     return {
         "unique_id": "entity." + package + "." + name,
-        "resource_type": "entity", "package": package, "name": name,
-        "database": None, "schema": schema, "source_name": None,
-        "description": "", "subject_area": None, "tags": [], "owner": None,
-        "meta": {}, "columns": columns, "primary_key": None, "unique_keys": [],
-        "foreign_keys": [], "checks": [], "indexes": [], "physical": {},
-        "grants": [], "renamed_from": None,
+        "resource_type": "entity",
+        "package": package,
+        "name": name,
+        "database": None,
+        "schema": schema,
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": [_column(c) for c in columns],
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
         "original_file_path": "models/" + name + ".yml",
     }
 
@@ -61,38 +83,36 @@ def _entity(package, schema, name, columns):
 def _manifest(nodes):
     mt = _manifest_types()
     d = {
-        "metadata": {"dmt_schema_version": 1, "dmt_version": "0.1.0",
-                     "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "x"},
-        "project_name": "shop", "target_name": "dev", "adapter_type": "duckdb",
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0a1",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "test-invocation",
+        },
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {n["unique_id"]: n for n in nodes},
     }
     return mt.manifest_from_dict(d)
 
 
-def _ac001_manifest():
-    orders = _entity("shop", "core", "orders",
-                     [_column("id", "bigint"), _column("amount", "integer")])
-    return _manifest([orders])
+def _write_minimal_project(root):
+    (root / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
 
 
-def _ac002_manifest():
-    crm_customer = _entity("crm_pkg", "crm", "customer", [_column("id", "bigint")])
-    shop_customer = _entity("shop", "core", "customer", [_column("id", "bigint")])
-    orders = _entity("shop", "core", "orders",
-                     [_column("id", "bigint"), _column("amount", "integer")])
-    return _manifest([crm_customer, shop_customer, orders])
-
-
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def test_insert_resolution_problems(tmp_path):
-    project = str(tmp_path / "proj")
-    _write(os.path.join(project, "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
+def test_ac_fix_005_resolution_problems(tmp_path):
+    manifest = _manifest(
+        [
+            _entity("crm_pkg", "customer", "crm", ["id", "name"]),
+            _entity("shop", "customer", "core", ["id", "name"]),
+            _entity("shop", "orders", "core", ["id", "customer_id", "amount"]),
+        ]
+    )
+    project = tmp_path / "project"
+    (project / "fixtures").mkdir(parents=True)
+    _write_minimal_project(project)
     text = (
         "version: 1\n"
         "fixtures:\n"
@@ -106,25 +126,37 @@ def test_insert_resolution_problems(tmp_path):
         "      nowhere:\n"
         "        - {id: 1}\n"
         "      orders:\n"
-        "        - {id: 1, colour: red, amount: [1, 2]}\n"
+        "        - {id: 2, colour: red}\n"
+        "        - {id: 3, amount: [1, 2]}\n"
         "    expect: rejected\n"
     )
-    _write(os.path.join(project, "fixtures", "b.yml"), text)
+    (project / "fixtures" / "b.yml").write_text(text)
 
-    with pytest.raises(constraint_fixtures.FixtureError) as info:
-        constraint_fixtures.load_fixtures(project, ["fixtures"], _ac002_manifest())
+    with pytest.raises(constraint_fixtures.FixtureError) as excinfo:
+        constraint_fixtures.load_fixtures(str(project), ["fixtures"], manifest)
 
-    messages = list(info.value.messages)
-    assert "fixtures/b.yml: f4: ambiguous entity customer: entity.crm_pkg.customer, entity.shop.customer" in messages
-    assert "fixtures/b.yml: f5: unknown entity nowhere" in messages
-    assert "fixtures/b.yml: f5: unknown column colour of orders" in messages
-    assert "fixtures/b.yml: f5: value of amount must be a scalar or null" in messages
-    assert str(info.value) == "\n".join(messages)
+    messages = list(excinfo.value.messages)
+    expected = [
+        "fixtures/b.yml: f4: ambiguous entity customer: entity.crm_pkg.customer, entity.shop.customer",
+        "fixtures/b.yml: f5: unknown entity nowhere",
+        "fixtures/b.yml: f5: unknown column colour of orders",
+        "fixtures/b.yml: f5: value of amount must be a scalar or null",
+    ]
+    for message in expected:
+        assert message in messages, (message, messages)
+    assert str(excinfo.value) == "\n".join(messages)
 
 
-def test_insert_keys_resolve_case_insensitively(tmp_path):
-    project = str(tmp_path / "proj")
-    _write(os.path.join(project, "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
+def test_ac_fix_005_case_insensitive_resolution(tmp_path):
+    manifest = _manifest(
+        [
+            _entity("shop", "customer", "core", ["customer_id", "name"]),
+            _entity("shop", "orders", "core", ["id", "customer_id", "amount"]),
+        ]
+    )
+    project = tmp_path / "project"
+    (project / "fixtures").mkdir(parents=True)
+    _write_minimal_project(project)
     text = (
         "version: 1\n"
         "fixtures:\n"
@@ -134,15 +166,17 @@ def test_insert_keys_resolve_case_insensitively(tmp_path):
         "        - {AMOUNT: 2, Id: 7}\n"
         "    expect: accepted\n"
     )
-    _write(os.path.join(project, "fixtures", "ok.yml"), text)
+    (project / "fixtures" / "ok.yml").write_text(text)
 
-    fixtures = constraint_fixtures.load_fixtures(project, ["fixtures"], _ac001_manifest())
-    k1 = [f for f in fixtures if field(f, "name") == "k1"]
-    assert len(k1) == 1
-    inserts = field(k1[0], "inserts")
+    fixtures = constraint_fixtures.load_fixtures(str(project), ["fixtures"], manifest)
+    by_name = {field(f, "name"): f for f in fixtures}
+    assert "k1" in by_name
+    inserts = field(by_name["k1"], "inserts")
     normalized = [
         {"unique_id": field(i, "unique_id"), "rows": [dict(r) for r in field(i, "rows")]}
         for i in inserts
     ]
-    assert normalized == [{"unique_id": "entity.shop.orders", "rows": [{"amount": 2, "id": 7}]}]
+    assert normalized == [
+        {"unique_id": "entity.shop.orders", "rows": [{"amount": 2, "id": 7}]}
+    ]
     assert list(normalized[0]["rows"][0].keys()) == ["amount", "id"]

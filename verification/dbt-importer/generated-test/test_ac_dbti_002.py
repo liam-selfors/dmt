@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:d53fd9fbe8cf5c39c245b90542d4a4a0411380dfa81de81d582af38291e6e840
+# hotdocs-criterion: sha256:cf2b0f336981763939a8670a555a009f2899ddf04a2a6f41e9eb59cb28c8e2de
 import json
 
 import pytest
@@ -6,51 +6,64 @@ import pytest
 import dbt_importer
 
 
-def _write_v9_manifest(path):
-    manifest = {
+def _valid_shaped_manifest(schema_version):
+    return {
         "metadata": {
-            "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v9.json",
+            "dbt_schema_version": schema_version,
+            "dbt_version": "1.5.0",
+            "generated_at": "2024-01-01T00:00:00Z",
             "project_name": "analytics",
         },
-        "nodes": {},
-        "sources": {},
+        "nodes": {
+            "model.analytics.stg_customer": {
+                "unique_id": "model.analytics.stg_customer",
+                "resource_type": "model",
+                "name": "stg_customer",
+                "database": "dw",
+                "schema": "analytics",
+                "alias": "stg_customer",
+                "identifier": None,
+                "config": {"materialized": "view"},
+                "depends_on": {
+                    "nodes": ["source.analytics.core.customer"],
+                    "macros": [],
+                },
+            }
+        },
+        "sources": {
+            "source.analytics.core.customer": {
+                "unique_id": "source.analytics.core.customer",
+                "resource_type": "source",
+                "name": "customer",
+                "source_name": "core",
+                "database": "dw",
+                "schema": "core",
+                "identifier": "customer",
+            }
+        },
     }
-    path.write_text(json.dumps(manifest), encoding="utf-8")
 
 
-def test_missing_path_raises_dbt_import_error(tmp_path):
-    missing = tmp_path / "does_not_exist" / "manifest.json"
-    assert not missing.exists()
+def test_missing_file_raises_dbt_import_error(tmp_path):
+    path = tmp_path / "does_not_exist" / "manifest.json"
+    assert not path.exists()
     with pytest.raises(dbt_importer.DbtImportError):
-        dbt_importer.read_dbt_manifest(str(missing))
+        dbt_importer.read_dbt_manifest(str(path))
 
 
 def test_invalid_json_raises_dbt_import_error(tmp_path):
-    bad = tmp_path / "manifest.json"
-    bad.write_text("{", encoding="utf-8")
+    path = tmp_path / "manifest.json"
+    path.write_text("{", encoding="utf-8")
     with pytest.raises(dbt_importer.DbtImportError):
-        dbt_importer.read_dbt_manifest(str(bad))
+        dbt_importer.read_dbt_manifest(str(path))
 
 
-def test_schema_version_below_10_raises_dbt_import_error(tmp_path):
-    old = tmp_path / "manifest.json"
-    _write_v9_manifest(old)
+def test_schema_version_v9_raises_dbt_import_error(tmp_path):
+    path = tmp_path / "manifest.json"
+    manifest = _valid_shaped_manifest("https://schemas.getdbt.com/dbt/manifest/v9.json")
+    path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(dbt_importer.DbtImportError):
-        dbt_importer.read_dbt_manifest(str(old))
-
-
-def test_each_case_raises_dbt_import_error(tmp_path):
-    missing = tmp_path / "missing.json"
-
-    bad = tmp_path / "bad.json"
-    bad.write_text("{", encoding="utf-8")
-
-    old = tmp_path / "old.json"
-    _write_v9_manifest(old)
-
-    for path in (missing, bad, old):
-        with pytest.raises(dbt_importer.DbtImportError):
-            dbt_importer.read_dbt_manifest(str(path))
+        dbt_importer.read_dbt_manifest(str(path))
 
 
 def test_dbt_import_error_is_value_error():

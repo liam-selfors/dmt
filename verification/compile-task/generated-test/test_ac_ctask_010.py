@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:882bf5881db3759e2fdedf2bedff2359c44167ea684d68fccba8c7e9921e580f
-"""AC-CTASK-010: every verb's --help / -h prints the documented help text
-for each of its arguments to stdout and makes main return 0."""
+# hotdocs-criterion: sha256:a362e9d8a968773a95c375a91a348a2e229415d180175641d4db7a193ba90b0d
+"""AC-CTASK-010: every verb's -h/--help prints the Help table texts to stdout and main returns 0."""
 
 import re
 
@@ -11,8 +10,7 @@ import compile_task
 
 COMMON_HELP = [
     "Directory holding dmt_project.yml (default: the current directory)",
-    "Directory holding profiles.yml (default: DMT_PROFILES_DIR, the project "
-    "directory, ~/.dmt, then ~/.dbt)",
+    "Directory holding profiles.yml (default: DMT_PROFILES_DIR, the project directory, ~/.dmt, then ~/.dbt)",
     "Target of the profile to use (default: DMT_TARGET, then the profile's target)",
     "Project variables as a YAML mapping, e.g. '{region: eu}'",
     "Log output format: text or json",
@@ -35,47 +33,42 @@ VERB_EXTRA_HELP = {
 }
 
 
-def _norm(text):
+def _squash(text):
     return re.sub(r"\s+", " ", text)
 
 
 def _run(argv, capsys):
-    capsys.readouterr()
     try:
-        rc = compile_task.main(argv)
+        rc = compile_task.main(list(argv))
     except SystemExit as exc:  # pragma: no cover - failure path
-        pytest.fail("main(" + repr(argv) + ") raised SystemExit(" + repr(exc.code) + ")")
+        pytest.fail("main raised SystemExit(" + repr(exc.code) + ") for " + repr(argv))
     out = capsys.readouterr().out
     return rc, out
 
 
 @pytest.fixture(autouse=True)
-def _wide_columns(monkeypatch, tmp_path):
+def _env(monkeypatch, tmp_path):
     monkeypatch.setenv("COLUMNS", "200")
     monkeypatch.chdir(tmp_path)
 
 
-@pytest.mark.parametrize("verb", ["parse", "compile", "ls", "lint", "deps", "clean"])
-def test_verb_help_lists_every_argument_help(verb, capsys):
-    rc, out = _run([verb, "--help"], capsys)
-    assert rc == 0, "main([" + repr(verb) + ", '--help']) returned " + repr(rc)
-    normalized = _norm(out)
+@pytest.mark.parametrize(
+    "argv",
+    [[v, "--help"] for v in ["parse", "compile", "ls", "lint", "deps", "clean"]]
+    + [["compile", "-h"]],
+    ids=lambda a: " ".join(a),
+)
+def test_verb_help_contains_help_texts(argv, capsys):
+    rc, out = _run(argv, capsys)
+    assert rc == 0, "main returned " + repr(rc) + " for " + repr(argv)
+    squashed = _squash(out)
+    verb = argv[0]
     for text in COMMON_HELP + VERB_EXTRA_HELP[verb]:
-        assert _norm(text) in normalized, (
-            "help text " + repr(text) + " missing from " + repr(verb) + " --help output:\n" + out
+        assert _squash(text) in squashed, (
+            "help text " + repr(text) + " missing from stdout of " + repr(argv) + ":\n" + out
         )
 
 
 def test_schema_help_returns_zero(capsys):
     rc, _out = _run(["schema", "--help"], capsys)
     assert rc == 0
-
-
-def test_compile_short_h_returns_zero_and_prints_help(capsys):
-    rc, out = _run(["compile", "-h"], capsys)
-    assert rc == 0
-    normalized = _norm(out)
-    for text in COMMON_HELP + VERB_EXTRA_HELP["compile"]:
-        assert _norm(text) in normalized, (
-            "help text " + repr(text) + " missing from compile -h output:\n" + out
-        )

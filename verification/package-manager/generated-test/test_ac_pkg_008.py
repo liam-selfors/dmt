@@ -1,10 +1,12 @@
-# hotdocs-criterion: sha256:5cdb10676433481b239e77187537a22cde9ff312552bf1d5128690d42c64f0d6
+# hotdocs-criterion: sha256:22f053e6a7ff94684250fe951fd69f865538db177b97cf910241c66e44188d88
 import importlib.util
 import json
-import os
 import sys
 import threading
+import time
 from pathlib import Path
+
+import pytest
 
 import package_manager
 
@@ -17,8 +19,14 @@ def load_module(path, module_name):
     return module
 
 
-def _load_project_config():
-    gen = next(p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen")
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _load_project_config_module():
+    gen = next(
+        p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "project-config"
     flat = base / "project_config.py"
     path = flat if flat.is_file() else base / "project_config" / "__init__.py"
@@ -30,14 +38,20 @@ def _load_project_config():
     return load_module(str(path), "project_config")
 
 
-def test_failed_clone_error_redacts_userinfo_and_does_not_hang(tmp_path):
+def test_ac_pkg_008_userinfo_removed_from_error(tmp_path):
     project_dir = tmp_path / "shop"
     project_dir.mkdir()
-    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    packages = {"packages": [{"git": "https://u:tok@127.0.0.1:9/x.git", "revision": "v1"}]}
-    (project_dir / "packages.yml").write_text(json.dumps(packages) + "\n")
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    packages = {
+        "packages": [
+            {"git": "https://u:tok@127.0.0.1:9/x.git", "revision": "v1"}
+        ]
+    }
+    (project_dir / "packages.yml").write_text(json.dumps(packages) + "\n", encoding="utf-8")
 
-    project_config = _load_project_config()
+    project_config = _load_project_config_module()
     project = project_config.load_project(str(project_dir))
 
     outcome = {}
@@ -48,14 +62,20 @@ def test_failed_clone_error_redacts_userinfo_and_does_not_hang(tmp_path):
         except BaseException as exc:  # noqa: BLE001
             outcome["error"] = exc
 
+    start = time.monotonic()
     worker = threading.Thread(target=run, daemon=True)
     worker.start()
-    worker.join(60)
-    assert not worker.is_alive(), "install did not finish within 60 seconds"
+    worker.join(timeout=60)
+    elapsed = time.monotonic() - start
 
-    assert "result" not in outcome, "install unexpectedly succeeded"
-    error = outcome.get("error")
-    assert isinstance(error, package_manager.PackageError), repr(error)
+    assert not worker.is_alive(), "install did not finish within 60 seconds"
+    assert elapsed < 60
+
+    assert "error" in outcome, "install did not raise; returned " + repr(outcome.get("result"))
+    error = outcome["error"]
+    assert isinstance(error, package_manager.PackageError), (
+        "expected PackageError, got " + repr(error)
+    )
 
     message = str(error)
     assert "https://127.0.0.1:9/x.git" in message, message

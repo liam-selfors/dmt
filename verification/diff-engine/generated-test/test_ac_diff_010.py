@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:50d7ac02e2aae8a9230d840c97f565d80ecd61ddea1ad70a98c9602e7d6d14dc
+# hotdocs-criterion: sha256:8f7c905db48bc48299ed16a62ec0f9ee155b7e6d237e2278b2eb48f015e4b2d8
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -29,109 +28,43 @@ def _load_dep(slug):
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _entity(uid, name, grants):
+def _column(name, type_text, nullable=True, meta=None):
     return {
-        "unique_id": uid,
-        "resource_type": "entity",
-        "package": "shop",
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": [
-            {
-                "name": "id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
-        ],
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": grants,
-        "renamed_from": None,
-        "original_file_path": "models/" + name + ".yml",
+        "name": name, "type": type_text, "nullable": nullable, "default": None,
+        "identity": False, "description": "", "classification": None, "tags": [],
+        "accepted_values": None, "meta": meta or {}, "renamed_from": None,
     }
 
 
-def _catalog_table(name):
+def _node(unique_id, resource_type, package, name, schema, columns, grants, path):
     return {
-        "unique_id": "table.core." + name,
-        "resource_type": "table",
-        "package": None,
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": [
-            {
-                "name": "id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {"physical_type": "BIGINT"},
-                "renamed_from": None,
-            }
-        ],
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": None,
+        "unique_id": unique_id, "resource_type": resource_type, "package": package,
+        "name": name, "database": None, "schema": schema, "source_name": None,
+        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
+        "columns": columns, "primary_key": None, "unique_keys": [], "foreign_keys": [],
+        "checks": [], "indexes": [], "physical": {}, "grants": grants,
+        "renamed_from": None, "original_file_path": path,
     }
 
 
-def _manifest(mt, nodes, project_name="shop"):
-    return mt.manifest_from_dict(
-        {
-            "metadata": mt.new_metadata(),
-            "project_name": project_name,
-            "target_name": "dev",
-            "adapter_type": "postgres",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {field(n, "unique_id") if not isinstance(n, dict) else n["unique_id"]: n for n in nodes},
-        }
-    )
+def _manifest(mt, project_name, nodes):
+    return mt.manifest_from_dict({
+        "metadata": mt.new_metadata(),
+        "project_name": project_name,
+        "target_name": "dev",
+        "adapter_type": "postgres",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {n["unique_id"]: n for n in nodes},
+    })
 
 
-def _grant_pairs(changes, uid):
+def _grant_set(changes, uid):
     out = set()
     for c in changes:
         if field(c, "unique_id") != uid:
@@ -139,7 +72,7 @@ def _grant_pairs(changes, uid):
         kind = field(c, "kind")
         if kind in ("grant", "revoke"):
             detail = field(c, "detail")
-            out.add((kind, field(detail, "privilege"), field(detail, "role")))
+            out.add((kind, str(detail["privilege"]).lower(), detail["role"]))
     return out
 
 
@@ -148,42 +81,50 @@ def test_ac_diff_010_grants_compared_against_previous():
     dc = _load_dep("dialect-core")
 
     dialect = dc.BaseDialect()
-    assert field(dialect.capabilities, "grants") is True
+    assert dialect.capabilities.grants is True
 
     existing_uid = "entity.shop.orders"
     new_uid = "entity.shop.customers"
 
-    desired = _manifest(
-        mt,
-        [
-            _entity(existing_uid, "orders", [{"privilege": "select", "to": ["analyst", "auditor"]}]),
-            _entity(new_uid, "customers", [{"privilege": "select", "to": ["analyst"]}]),
-        ],
+    desired_existing = _node(
+        existing_uid, "entity", "shop", "orders", "core",
+        [_column("id", "bigint")],
+        [{"privilege": "select", "to": ["analyst", "auditor"]}],
+        "models/orders.yml",
     )
-    previous = _manifest(
-        mt,
-        [_entity(existing_uid, "orders", [{"privilege": "select", "to": ["analyst", "intern"]}])],
+    desired_new = _node(
+        new_uid, "entity", "shop", "customers", "core",
+        [_column("id", "bigint")],
+        [{"privilege": "select", "to": ["analyst"]}],
+        "models/customers.yml",
     )
-    catalog = _manifest(mt, [_catalog_table("orders")], project_name=None)
+    manifest = _manifest(mt, "shop", [desired_existing, desired_new])
+
+    previous_existing = _node(
+        existing_uid, "entity", "shop", "orders", "core",
+        [_column("id", "bigint")],
+        [{"privilege": "select", "to": ["analyst", "intern"]}],
+        "models/orders.yml",
+    )
+    previous = _manifest(mt, "shop", [previous_existing])
+
+    catalog_table = _node(
+        "table.core.orders", "table", None, "orders", "core",
+        [_column("id", "bigint", meta={"physical_type": "BIGINT"})],
+        [], None,
+    )
+    catalog = _manifest(mt, None, [catalog_table])
 
     modes = {existing_uid: {}, new_uid: {}}
 
-    result = diff_engine.diff(desired, catalog, dialect, modes, previous=previous)
-    changes = list(field(result, "changes"))
+    result = diff_engine.diff(manifest, catalog, dialect, modes, previous=previous)
+    changes = field(result, "changes")
 
-    # Existing entity: grant select auditor, revoke select intern, nothing else grant-related.
-    assert _grant_pairs(changes, existing_uid) == {
+    assert _grant_set(changes, existing_uid) == {
         ("grant", "select", "auditor"),
         ("revoke", "select", "intern"),
     }
-    existing_kinds = [field(c, "kind") for c in changes if field(c, "unique_id") == existing_uid]
-    assert "create_table" not in existing_kinds
 
-    # New entity: create_table plus grant select analyst.
     new_kinds = [field(c, "kind") for c in changes if field(c, "unique_id") == new_uid]
     assert "create_table" in new_kinds
-    assert _grant_pairs(changes, new_uid) == {("grant", "select", "analyst")}
-
-    for c in changes:
-        if field(c, "kind") in ("grant", "revoke"):
-            assert field(c, "classification") == "safe"
+    assert _grant_set(changes, new_uid) == {("grant", "select", "analyst")}

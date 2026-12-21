@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:961417084216360f582f2eab68110774e5098f2b832e44fe2a2945b46d1d8d23
+# hotdocs-criterion: sha256:3558d02228eb8dddfd32991f33021af650ddd25a26a154a661709cc9637757ea
 import importlib.util
 import os
 import sys
@@ -19,41 +19,38 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+def _find_dep_path(slug, module_name):
+    here = Path(dialect_core.__file__).resolve()
+    candidates = []
+    for p in here.parents:
+        if p.name == "gen":
+            candidates.append(p / slug)
+        candidates.append(p / "gen" / slug)
+    for base in candidates:
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    return None
+
+
 def _manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
-    repo_root = gen.parent
-    base = repo_root / "gen" / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
+    path = _find_dep_path("manifest-types", "manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if path is None or (
+            existing_file
+            and os.path.realpath(existing_file) == os.path.realpath(str(path))
+        ):
             return existing
+    assert path is not None, "manifest-types module not found"
     return load_module(str(path), "manifest_types")
 
 
-def _node():
-    mt = _manifest_types()
-    col = mt.Column(
-        name="status",
-        type="string",
-        accepted_values=["new", "it's"],
-    )
-    return mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        description="Orders",
-        columns=[col],
-        original_file_path="models/orders.yml",
-    )
-
-
-def _angle_class():
+def _make_angle():
     class Angle(dialect_core.BaseDialect):
         def string_literal(self, v):
             return "<" + v + ">"
@@ -61,53 +58,52 @@ def _angle_class():
     return Angle
 
 
-def _assert_single_check(checks, name, expression):
+def _orders_node():
+    mt = _manifest_types()
+    column = mt.Column(name="status", type="string", accepted_values=["new", "it's"])
+    return mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        schema="core",
+        description="Orders",
+        columns=[column],
+    )
+
+
+def _assert_single_check(checks, expression):
     checks = list(checks)
-    assert len(checks) == 1, checks
+    assert len(checks) == 1
     ck = checks[0]
-    assert field(ck, "name") == name
+    assert field(ck, "name") == "ck_orders_status_values"
     assert field(ck, "expression") == expression
     assert field(ck, "enforcement") == "auto"
 
 
-def test_base_dialect_string_literal_comment_and_checks():
-    o = _node()
+def test_ac_dcore_014_base_dialect():
+    o = _orders_node()
     d = dialect_core.BaseDialect()
     assert d.string_literal("it's") == "'it''s'"
     assert list(d.comment_table(o)) == ["COMMENT ON TABLE core.orders IS 'Orders'"]
-    _assert_single_check(
-        d.accepted_value_checks(o),
-        "ck_orders_status_values",
-        "status IN ('new', 'it''s')",
-    )
+    _assert_single_check(d.accepted_value_checks(o), "status IN ('new', 'it''s')")
 
 
-def test_angle_override_flows_through_renderers():
-    o = _node()
-    a = _angle_class()()
+def test_ac_dcore_014_angle_dialect():
+    Angle = _make_angle()
+    o = _orders_node()
+    a = Angle()
     assert a.string_literal("it's") == "<it's>"
     assert list(a.comment_table(o)) == ["COMMENT ON TABLE core.orders IS <Orders>"]
-    _assert_single_check(
-        a.accepted_value_checks(o),
-        "ck_orders_status_values",
-        "status IN (<new>, <it's>)",
-    )
+    _assert_single_check(a.accepted_value_checks(o), "status IN (<new>, <it's>)")
 
 
-def test_module_function_with_angle_literal_matches_angle():
-    o = _node()
-    Angle = _angle_class()
+def test_ac_dcore_014_module_function_with_angle_literal():
+    Angle = _make_angle()
+    o = _orders_node()
     via_module = list(dialect_core.accepted_value_checks(o, literal=Angle().string_literal))
-    _assert_single_check(
-        via_module,
-        "ck_orders_status_values",
-        "status IN (<new>, <it's>)",
-    )
     via_method = list(Angle().accepted_value_checks(o))
-    assert [
-        (field(c, "name"), field(c, "expression"), field(c, "enforcement"))
-        for c in via_module
-    ] == [
-        (field(c, "name"), field(c, "expression"), field(c, "enforcement"))
-        for c in via_method
-    ]
+    _assert_single_check(via_module, "status IN (<new>, <it's>)")
+    assert len(via_module) == len(via_method) == 1
+    for name in ("name", "expression", "enforcement"):
+        assert field(via_module[0], name) == field(via_method[0], name)

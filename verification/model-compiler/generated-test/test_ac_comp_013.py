@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:77c9fa2395c5534f0e3525ae47b6397ad916cac1d221289965a509e7bca7396a
+# hotdocs-criterion: sha256:1b8014623d4bf6979f10379a56f64e4a48d5142603b45b70b90980f18ce55005
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,10 +19,12 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def _load_dep(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -35,68 +37,6 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _positions(data):
-    positions = {}
-    counter = [1]
-
-    def esc(key):
-        return str(key).replace("~", "~0").replace("/", "~1")
-
-    def walk(value, pointer):
-        positions[pointer] = counter[0]
-        counter[0] += 1
-        if isinstance(value, dict):
-            for k, v in value.items():
-                walk(v, pointer + "/" + esc(k))
-        elif isinstance(value, list):
-            for i, v in enumerate(value):
-                walk(v, pointer + "/" + str(i))
-
-    walk(data, "")
-    return positions
-
-
-def _model_data():
-    return {
-        "version": 1,
-        "entities": [
-            {
-                "name": "customer",
-                "columns": [
-                    {"name": "customer_id", "type": "bigint"},
-                    {"name": "full_name", "type": "string"},
-                ],
-                "primary_key": ["customer_id"],
-            },
-            {
-                "name": "orders",
-                "columns": [
-                    {"name": "order_id", "type": "bigint"},
-                    {"name": "billing_id", "type": "bigint", "nullable": False},
-                    {"name": "shipping_id", "type": "bigint", "nullable": True},
-                ],
-                "primary_key": ["order_id"],
-                "foreign_keys": [
-                    {"columns": ["billing_id"], "references": 'ref("customer")'},
-                    {"columns": ["shipping_id"], "references": 'ref("customer")'},
-                ],
-            },
-            {
-                "name": "customer_profile",
-                "columns": [
-                    {
-                        "name": "customer_id",
-                        "type": "bigint",
-                        "references": 'ref("customer")',
-                    },
-                    {"name": "bio", "type": "string"},
-                ],
-                "primary_key": ["customer_id"],
-            },
-        ],
-    }
-
-
 MODEL_YAML = (
     "version: 1\n"
     "entities:\n"
@@ -104,8 +44,6 @@ MODEL_YAML = (
     "    columns:\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
-    "      - name: full_name\n"
-    "        type: string\n"
     "    primary_key: [customer_id]\n"
     "  - name: orders\n"
     "    columns:\n"
@@ -120,35 +58,122 @@ MODEL_YAML = (
     "    primary_key: [order_id]\n"
     "    foreign_keys:\n"
     "      - columns: [billing_id]\n"
-    "        references: 'ref(\"customer\")'\n"
+    "        references: ref('customer')\n"
     "      - columns: [shipping_id]\n"
-    "        references: 'ref(\"customer\")'\n"
+    "        references: ref('customer')\n"
     "  - name: customer_profile\n"
     "    columns:\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
-    "        references: 'ref(\"customer\")'\n"
+    "        primary_key: true\n"
+    "        references: ref('customer')\n"
     "      - name: bio\n"
     "        type: string\n"
-    "    primary_key: [customer_id]\n"
 )
 
+MODEL_DATA = {
+    "version": 1,
+    "entities": [
+        {
+            "name": "customer",
+            "columns": [{"name": "customer_id", "type": "bigint"}],
+            "primary_key": ["customer_id"],
+        },
+        {
+            "name": "orders",
+            "columns": [
+                {"name": "order_id", "type": "bigint"},
+                {"name": "billing_id", "type": "bigint", "nullable": False},
+                {"name": "shipping_id", "type": "bigint", "nullable": True},
+            ],
+            "primary_key": ["order_id"],
+            "foreign_keys": [
+                {"columns": ["billing_id"], "references": "ref('customer')"},
+                {"columns": ["shipping_id"], "references": "ref('customer')"},
+            ],
+        },
+        {
+            "name": "customer_profile",
+            "columns": [
+                {
+                    "name": "customer_id",
+                    "type": "bigint",
+                    "primary_key": True,
+                    "references": "ref('customer')",
+                },
+                {"name": "bio", "type": "string"},
+            ],
+        },
+    ],
+}
 
-def test_ac_comp_013_foreign_key_defaults(tmp_path):
-    project_config = _load_dep("project-config")
-    model_file_loader = _load_dep("model-file-loader")
+POSITIONS = {
+    "": 1,
+    "/version": 1,
+    "/entities": 3,
+    "/entities/0": 3,
+    "/entities/0/name": 3,
+    "/entities/0/columns": 5,
+    "/entities/0/columns/0": 5,
+    "/entities/0/columns/0/name": 5,
+    "/entities/0/columns/0/type": 6,
+    "/entities/0/primary_key": 7,
+    "/entities/0/primary_key/0": 7,
+    "/entities/1": 8,
+    "/entities/1/name": 8,
+    "/entities/1/columns": 10,
+    "/entities/1/columns/0": 10,
+    "/entities/1/columns/0/name": 10,
+    "/entities/1/columns/0/type": 11,
+    "/entities/1/columns/1": 12,
+    "/entities/1/columns/1/name": 12,
+    "/entities/1/columns/1/type": 13,
+    "/entities/1/columns/1/nullable": 14,
+    "/entities/1/columns/2": 15,
+    "/entities/1/columns/2/name": 15,
+    "/entities/1/columns/2/type": 16,
+    "/entities/1/columns/2/nullable": 17,
+    "/entities/1/primary_key": 18,
+    "/entities/1/primary_key/0": 18,
+    "/entities/1/foreign_keys": 20,
+    "/entities/1/foreign_keys/0": 20,
+    "/entities/1/foreign_keys/0/columns": 20,
+    "/entities/1/foreign_keys/0/columns/0": 20,
+    "/entities/1/foreign_keys/0/references": 21,
+    "/entities/1/foreign_keys/1": 22,
+    "/entities/1/foreign_keys/1/columns": 22,
+    "/entities/1/foreign_keys/1/columns/0": 22,
+    "/entities/1/foreign_keys/1/references": 23,
+    "/entities/2": 24,
+    "/entities/2/name": 24,
+    "/entities/2/columns": 26,
+    "/entities/2/columns/0": 26,
+    "/entities/2/columns/0/name": 26,
+    "/entities/2/columns/0/type": 27,
+    "/entities/2/columns/0/primary_key": 28,
+    "/entities/2/columns/0/references": 29,
+    "/entities/2/columns/1": 30,
+    "/entities/2/columns/1/name": 30,
+    "/entities/2/columns/1/type": 31,
+}
+
+
+def _build(tmp_path):
+    project_config = _dep("project-config")
+    loader = _dep("model-file-loader")
 
     project_dir = tmp_path / "proj"
-    models_dir = project_dir / "models"
-    models_dir.mkdir(parents=True)
-    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    model_path = models_dir / "shop.yml"
-    model_path.write_text(MODEL_YAML)
+    (project_dir / "models").mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    model_path = project_dir / "models" / "shop.yml"
+    model_path.write_text(MODEL_YAML, encoding="utf-8")
 
     project = project_config.ProjectConfig(
         name="shop",
         version="0.1.0",
-        project_dir=str(project_dir),
+        project_dir=str(project_dir.resolve()),
         profile="shop",
         model_paths=["models"],
         fixture_paths=["fixtures"],
@@ -161,6 +186,7 @@ def test_ac_comp_013_foreign_key_defaults(tmp_path):
             "enforcement": "auto",
             "strict_constraints": False,
             "audit_schema": "main",
+            "constraint_validation": "immediate",
         },
         models={},
         lint={},
@@ -177,50 +203,61 @@ def test_ac_comp_013_foreign_key_defaults(tmp_path):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
-
-    data = _model_data()
-    ref = model_file_loader.ModelFileRef(
+    ref = loader.ModelFileRef(
         package="shop",
-        path=str(model_path),
+        path=str(model_path.resolve()),
         rel_path="models/shop.yml",
         model_path="models",
         rel_dir="",
     )
-    doc = model_file_loader.RawDocument(ref=ref, data=data, positions=_positions(data))
+    doc = loader.RawDocument(ref=ref, data=MODEL_DATA, positions=dict(POSITIONS))
+    return [doc], project, target
 
-    result = model_compiler.compile_documents([doc], project, target)
+
+def _node(manifest, uid):
+    nodes = field(manifest, "nodes")
+    assert uid in nodes, "missing node " + repr(uid) + " in " + repr(list(nodes))
+    return nodes[uid]
+
+
+def test_ac_comp_013_foreign_key_defaults(tmp_path):
+    docs, project, target = _build(tmp_path)
+
+    result = model_compiler.compile_documents(docs, project, target)
 
     diagnostics = field(result, "diagnostics")
     errors = [d for d in diagnostics if field(d, "severity") == "error"]
-    assert errors == [], [str(d) for d in diagnostics]
+    assert errors == [], [str(d) for d in errors]
+    assert field(result, "ok") is True
     manifest = field(result, "manifest")
     assert manifest is not None
 
-    nodes = field(manifest, "nodes")
-    orders = nodes["entity.shop.orders"]
+    orders = _node(manifest, "entity.shop.orders")
     fks = list(field(orders, "foreign_keys"))
     assert len(fks) == 2
 
-    by_cols = {tuple(field(fk, "columns")): fk for fk in fks}
-    billing = by_cols[("billing_id",)]
-    shipping = by_cols[("shipping_id",)]
+    by_col = {tuple(field(fk, "columns")): fk for fk in fks}
+    billing = by_col[("billing_id",)]
+    shipping = by_col[("shipping_id",)]
 
-    assert field(billing, "name") == "fk_orders_customer"
-    assert field(shipping, "name") == "fk_orders_customer_2"
+    # Names follow declaration order: billing first, shipping second.
     assert [field(fk, "name") for fk in fks] == [
         "fk_orders_customer",
         "fk_orders_customer_2",
     ]
+    assert field(billing, "name") == "fk_orders_customer"
+    assert field(shipping, "name") == "fk_orders_customer_2"
+
     assert field(billing, "optional") is False
     assert field(shipping, "optional") is True
     assert field(billing, "cardinality") == "many_to_one"
     assert field(shipping, "cardinality") == "many_to_one"
-    assert field(billing, "ref_unique_id") == "entity.shop.customer"
-    assert field(shipping, "ref_unique_id") == "entity.shop.customer"
 
-    profile = nodes["entity.shop.customer_profile"]
-    profile_fks = list(field(profile, "foreign_keys"))
-    assert len(profile_fks) == 1
-    assert list(field(profile_fks[0], "columns")) == ["customer_id"]
-    assert field(profile_fks[0], "ref_unique_id") == "entity.shop.customer"
-    assert field(profile_fks[0], "cardinality") == "one_to_one"
+    for fk in fks:
+        assert field(fk, "ref_unique_id") == "entity.shop.customer"
+
+    profile = _node(manifest, "entity.shop.customer_profile")
+    pfks = list(field(profile, "foreign_keys"))
+    assert len(pfks) == 1
+    assert list(field(pfks[0], "columns")) == ["customer_id"]
+    assert field(pfks[0], "cardinality") == "one_to_one"

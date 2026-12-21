@@ -1,8 +1,9 @@
-# hotdocs-criterion: sha256:44ede6d66aa961f4878352966f7fb17cf3b2b5abeadeec3a45975ac3abb51c52
-"""AC-SNOW-003: Snowflake create_table renders IDENTITY(1,1) and NOT ENFORCED RELY
-constraints for informational modes when physical.snowflake.rely_constraints is true."""
+# hotdocs-criterion: sha256:6bf8ffe07ed64a1ad26f68ca0819f9ec3fe656f5bd10e4d2c86f180b5c37be01
+"""AC-SNOW-003: Snowflake create_table renders IDENTITY(1,1) and informational
+constraints with NOT ENFORCED RELY when physical.snowflake.rely_constraints is true."""
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -21,25 +22,57 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_manifest_types():
-    gen = next(
+def _gen_dir():
+    return next(
         p for p in Path(dialect_snowflake.__file__).resolve().parents if p.name == "gen"
     )
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+
+
+def _load_dependency(slug):
+    module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
             return existing
-    return load_module(str(path), "manifest_types")
+    return load_module(str(path), module_name)
 
 
-def _column(name, type_, *, nullable=True, identity=False):
+def _node(unique_id, name, database, schema, columns, **extra):
+    node = {
+        "unique_id": unique_id,
+        "resource_type": "entity",
+        "package": "shop",
+        "name": name,
+        "database": database,
+        "schema": schema,
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/" + name + ".yml",
+    }
+    node.update(extra)
+    return node
+
+
+def _column(name, type_text, *, nullable=True, identity=False):
     return {
         "name": name,
-        "type": type_,
+        "type": type_text,
         "nullable": nullable,
         "default": None,
         "identity": identity,
@@ -52,52 +85,26 @@ def _column(name, type_, *, nullable=True, identity=False):
     }
 
 
-def _node(unique_id, name, *, database, schema, columns, description="",
-          primary_key=None, foreign_keys=None, physical=None):
-    return {
-        "unique_id": unique_id,
-        "resource_type": "entity",
-        "package": "shop",
-        "name": name,
-        "database": database,
-        "schema": schema,
-        "source_name": None,
-        "description": description,
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": primary_key,
-        "unique_keys": [],
-        "foreign_keys": foreign_keys or [],
-        "checks": [],
-        "indexes": [],
-        "physical": physical or {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/" + name + ".yml",
-    }
+def _build_manifest():
+    manifest_types = _load_dependency("manifest-types")
 
-
-def _manifest_dict():
     customer = _node(
         "entity.shop.customer",
         "customer",
-        database="dw",
-        schema="core",
-        columns=[_column("id", "bigint")],
+        "dw",
+        "core",
+        [_column("id", "bigint")],
     )
     orders = _node(
         "entity.shop.orders",
         "orders",
-        database="dw",
-        schema="core",
-        description="Orders",
-        columns=[
+        "dw",
+        "core",
+        [
             _column("id", "bigint", nullable=False, identity=True),
             _column("customer_id", "bigint"),
         ],
+        description="Orders",
         primary_key={"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
         foreign_keys=[
             {
@@ -114,10 +121,10 @@ def _manifest_dict():
         ],
         physical={"snowflake": {"rely_constraints": True}},
     )
-    return {
+    manifest_dict = {
         "metadata": {
             "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
+            "dmt_version": "0.1.0a1",
             "generated_at": "2026-11-16T10:00:00Z",
             "invocation_id": "00000000-0000-0000-0000-000000000000",
         },
@@ -130,24 +137,23 @@ def _manifest_dict():
             "entity.shop.orders": orders,
         },
     }
+    return manifest_types.manifest_from_dict(manifest_dict)
 
 
 def test_ac_snow_003_create_table_identity_and_rely_constraints():
-    manifest_types = _load_manifest_types()
-    manifest = manifest_types.manifest_from_dict(_manifest_dict())
-    orders = field(manifest, "nodes")["entity.shop.orders"]
-
+    manifest = _build_manifest()
     d = dialect_snowflake.dialect()
     bound = d.bind(manifest)
     assert bound is d
 
-    modes = {
-        "pk_orders": "informational",
-        "fk_orders_customer": "informational",
-    }
-    statements = d.create_table(orders, modes)
+    nodes = field(manifest, "nodes")
+    orders = nodes["entity.shop.orders"]
+    modes = {"pk_orders": "informational", "fk_orders_customer": "informational"}
 
-    assert len(statements) >= 2, statements
+    statements = d.create_table(orders, modes)
+    statements = list(statements)
+
+    assert len(statements) >= 2
     assert statements[0] == (
         "CREATE TABLE dw.core.orders (\n"
         "  id NUMBER(38,0) IDENTITY(1,1) NOT NULL,\n"

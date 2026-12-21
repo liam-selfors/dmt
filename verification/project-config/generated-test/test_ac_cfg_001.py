@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:8e6580461bbad14b20a1989fee66e34d75464f846cb2db1925955a69c6e1f771
+# hotdocs-criterion: sha256:80734071e7acf4f98a4742acff06b6b900d7bc1f6dc6d63bd5271efd4435fbb9
 import os
+from pathlib import Path
 
 import pytest
 
@@ -11,26 +12,28 @@ def field(value, name):
 
 
 def test_ac_cfg_001_minimal_project_defaults_and_missing_file(tmp_path):
-    project_dir = tmp_path / "proj"
+    project_dir = tmp_path / "shop_project"
     project_dir.mkdir()
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
 
-    cfg = project_config.load_project(str(project_dir))
+    config = project_config.load_project(str(project_dir))
 
-    assert field(cfg, "profile") == "shop"
-    assert list(field(cfg, "model_paths")) == ["models"]
-    assert list(field(cfg, "fixture_paths")) == ["fixtures"]
-    assert field(cfg, "target_path") == "target"
+    assert field(config, "profile") == "shop"
+    assert list(field(config, "model_paths")) == ["models"]
+    assert list(field(config, "fixture_paths")) == ["fixtures"]
+    assert field(config, "target_path") == "target"
 
-    defaults = field(cfg, "defaults")
+    defaults = field(config, "defaults")
     assert field(defaults, "enforcement") == "auto"
     assert field(defaults, "strict_constraints") is False
+    assert field(defaults, "constraint_validation") == "immediate"
 
-    got_dir = field(cfg, "project_dir")
-    assert os.path.isabs(got_dir)
-    assert os.path.realpath(got_dir) == os.path.realpath(str(project_dir))
+    loaded_dir = field(config, "project_dir")
+    assert isinstance(loaded_dir, str)
+    assert os.path.isabs(loaded_dir)
+    assert Path(loaded_dir).resolve() == project_dir.resolve()
 
     empty_dir = tmp_path / "empty"
     empty_dir.mkdir()
@@ -39,7 +42,6 @@ def test_ac_cfg_001_minimal_project_defaults_and_missing_file(tmp_path):
         project_config.load_project(str(empty_dir))
 
     err = excinfo.value
-    message = getattr(err, "message", None)
-    if message is None:
-        message = str(err)
-    assert message.startswith("no dmt_project.yml found in"), message
+    message = field(err, "message")
+    assert isinstance(message, str)
+    assert message.startswith("no dmt_project.yml found in")

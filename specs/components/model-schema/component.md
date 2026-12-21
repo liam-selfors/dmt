@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- R-SCH-001 states that `accepted_values` items are scalars and that a source's `schema` is any string, checked by AC-SCH-005; no behavior change.

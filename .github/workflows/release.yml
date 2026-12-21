@@ -1,21 +1,55 @@
 # Hand-authored release workflow (not generated).
-# Pushing a tag vX.Y.Z[aN|bN|rcN] builds the sdist and wheel, checks that
-# the tag, pyproject.toml and `dmt --version` agree, publishes to PyPI with
-# trusted publishing (no stored token), and creates a GitHub release with
-# the matching CHANGELOG.md section.
+# A push to main whose pyproject.toml version is a release (no .dev suffix)
+# with no v<version> tag yet releases it: builds the sdist and wheel, checks
+# that pyproject.toml, CHANGELOG.md and `dmt --version` agree, publishes to
+# PyPI with trusted publishing (no stored token), and creates the tag and a
+# GitHub release with the matching CHANGELOG.md section. Pushing a v* tag by
+# hand still works. A version that is already tagged does nothing.
 name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  decide:
+    name: Is there a new version to release?
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+              echo "::error::tag ${GITHUB_REF_NAME} does not match pyproject.toml version ${version}"; exit 1
+            fi
+            echo "version=${version}" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          case "$version" in *dev*) echo "${version} is a dev version: nothing to release"; exit 0;; esac
+          if git ls-remote --exit-code --tags origin "refs/tags/v${version}" >/dev/null; then
+            echo "v${version} is already tagged: nothing to release"; exit 0
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build and check
+    needs: decide
+    if: needs.decide.outputs.version != ''
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.decide.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,13 +60,9 @@ jobs:
           python -m pip install --upgrade pip build twine
           python -m build
           python -m twine check --strict dist/*
-      - name: Tag, pyproject and dmt --version agree
+      - name: pyproject, CHANGELOG and dmt --version agree
         run: |
-          version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match pyproject.toml version ${version}"
-            exit 1
-          fi
+          version="${VERSION}"
           python -m venv /tmp/rel
           /tmp/rel/bin/pip install dist/*.whl
           actual="$(/tmp/rel/bin/dmt --version)"
@@ -51,7 +81,7 @@ jobs:
 
   publish:
     name: Publish to PyPI
-    needs: build
+    needs: [decide, build]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -66,8 +96,8 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    name: GitHub release
-    needs: publish
+    name: Tag and GitHub release
+    needs: [decide, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -80,11 +110,12 @@ jobs:
       - name: Create the release from the CHANGELOG section
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.decide.outputs.version }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${VERSION}"
           awk -v v="$version" '
             /^## / { if (found) exit; if (index($0, "## " v) == 1) { found = 1; next } }
             found { print }
           ' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "dmt $version" --notes-file notes.md --prerelease
+          gh release create "v${version}" dist/* --target "${GITHUB_SHA}" \
+            --title "dmt ${version}" --notes-file notes.md --prerelease

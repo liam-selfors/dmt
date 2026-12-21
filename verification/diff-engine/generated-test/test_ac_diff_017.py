@@ -1,10 +1,16 @@
-# hotdocs-criterion: sha256:18c5f3e1bea4b678113c9b1a801c156981a2663e511d10eff96949d56abf4008
+# hotdocs-criterion: sha256:fb322306a8b6082bf1e5ce2c01635010c1019948959b5b4a538a663ad5a29bec
+import copy
 import dataclasses
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import diff_engine
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,209 +21,209 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _gen_candidates():
+    seen = []
+    here = Path(getattr(diff_engine, "__file__", "") or ".").resolve()
+    for p in here.parents:
+        if p.name == "gen" and p not in seen:
+            seen.append(p)
+    for p in here.parents:
+        g = p / "gen"
+        if g.is_dir() and g not in seen:
+            seen.append(g)
+    for p in [Path.cwd()] + list(Path.cwd().resolve().parents):
+        g = p / "gen"
+        if g.is_dir() and g not in seen:
+            seen.append(g)
+    return seen
+
+
+def _dep_path(slug):
+    module_name = slug.replace("-", "_")
+    for gen in _gen_candidates():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    return None
 
 
 _CACHE = {}
 
 
-def _gen_dir():
-    if "gen" in _CACHE:
-        return _CACHE["gen"]
-    here = Path(diff_engine.__file__).resolve()
-    found = None
-    for p in here.parents:
-        if p.name == "gen":
-            found = p
-            break
-    if found is None:
-        for p in list(here.parents) + [Path.cwd()]:
-            cand = p / "gen"
-            if (cand / "manifest-types").is_dir():
-                found = cand
-                break
-    assert found is not None, "cannot locate gen directory"
-    _CACHE["gen"] = found
-    return found
-
-
-def _dep_path(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    return flat if flat.is_file() else base / module_name / "__init__.py"
-
-
-def _load_dep(slug):
+def _dep(slug):
     if slug in _CACHE:
         return _CACHE[slug]
     module_name = slug.replace("-", "_")
-    path = _dep_path(slug)
     existing = sys.modules.get(module_name)
-    mod = None
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                mod = existing
-        except OSError:
-            mod = None
-    if mod is None:
-        mod = load_module(str(path), module_name)
+    path = _dep_path(slug)
+    if existing is not None:
+        f = getattr(existing, "__file__", None)
+        if path is None or (f and os.path.realpath(f) == os.path.realpath(str(path))):
+            _CACHE[slug] = existing
+            return existing
+    if path is None:
+        raise RuntimeError("cannot locate dependency " + slug)
+    mod = load_module(str(path), module_name)
     _CACHE[slug] = mod
     return mod
 
 
-def _mt():
-    return _load_dep("manifest-types")
+ENTITY_ID = "entity.shop.t"
+TABLE_ID = "table.core.t"
 
 
-def _dc():
-    return _load_dep("dialect-core")
+def _metadata():
+    return {
+        "dmt_schema_version": 1,
+        "dmt_version": "0.1.0a1",
+        "generated_at": "2026-11-16T10:00:00Z",
+        "invocation_id": "00000000-0000-0000-0000-000000000000",
+    }
 
 
-UID = "entity.p.t"
-CAT_UID = "table.core.t"
+def _column(name, nullable, physical=None):
+    meta = {}
+    if physical is not None:
+        meta["physical_type"] = physical
+    return {
+        "name": name, "type": "integer", "nullable": nullable, "default": None,
+        "identity": False, "description": "", "classification": None, "tags": [],
+        "accepted_values": None, "meta": meta, "renamed_from": None,
+    }
 
 
-def _columns():
-    mt = _mt()
-    return [
-        mt.Column(name="id", type="integer", nullable=False),
-        mt.Column(name="hours", type="integer", nullable=True),
-    ]
+def _key(name, columns):
+    return {"name": name, "columns": list(columns), "enforcement": "native"}
 
 
-def _cat_columns():
-    mt = _mt()
-    return [
-        mt.Column(name="id", type="integer", nullable=False,
-                  meta={"physical_type": "INTEGER"}),
-        mt.Column(name="hours", type="integer", nullable=True,
-                  meta={"physical_type": "INTEGER"}),
-    ]
+def _check(name, expression):
+    return {"name": name, "expression": expression, "enforcement": "native"}
 
 
-def _entity(checks, pk=True):
-    mt = _mt()
-    return mt.Node(
-        unique_id=UID,
-        resource_type="entity",
-        package="p",
-        name="t",
-        database=None,
-        schema="core",
-        columns=_columns(),
-        primary_key=mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="native") if pk else None,
-        checks=checks,
-        original_file_path="models/t.yml",
-    )
+def _node(unique_id, resource_type, package, pk, checks, catalog):
+    physical = "INTEGER" if catalog else None
+    return {
+        "unique_id": unique_id, "resource_type": resource_type, "package": package,
+        "name": "t", "database": None, "schema": "core", "source_name": None,
+        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
+        "columns": [_column("id", False, physical), _column("hours", True, physical)],
+        "primary_key": pk, "unique_keys": [], "foreign_keys": [],
+        "checks": checks, "indexes": [], "physical": {}, "grants": [],
+        "renamed_from": None,
+        "original_file_path": None if catalog else "models/t.yml",
+    }
 
 
-def _cat_node(pk_name, checks):
-    mt = _mt()
-    return mt.Node(
-        unique_id=CAT_UID,
-        resource_type="table",
-        package=None,
-        name="t",
-        database=None,
-        schema="core",
-        columns=_cat_columns(),
-        primary_key=mt.KeyConstraint(name=pk_name, columns=["id"]) if pk_name else None,
-        checks=checks,
-        original_file_path=None,
-    )
+def _manifest(pk, checks):
+    d = {
+        "metadata": _metadata(), "project_name": "shop", "target_name": "dev",
+        "adapter_type": "postgres",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {ENTITY_ID: _node(ENTITY_ID, "entity", "shop", pk, checks, False)},
+    }
+    return _dep("manifest-types").manifest_from_dict(d)
 
 
-def _manifest(node, project_name="p"):
-    mt = _mt()
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=project_name,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={node.unique_id: node},
-    )
-
-
-def _catalog(node):
-    return _manifest(node, project_name=None)
+def _catalog(pk, checks):
+    d = {
+        "metadata": _metadata(), "project_name": None, "target_name": "dev",
+        "adapter_type": "postgres",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {TABLE_ID: _node(TABLE_ID, "table", None, pk, checks, True)},
+    }
+    return _dep("manifest-types").manifest_from_dict(d)
 
 
 def _dialect(constraint_names):
-    d = _dc().BaseDialect()
+    dialect_core = _dep("dialect-core")
+    d = dialect_core.BaseDialect()
     caps = d.capabilities
-    if dataclasses.is_dataclass(caps):
-        d.capabilities = dataclasses.replace(caps, constraint_names=constraint_names)
-    elif isinstance(caps, dict):
-        new_caps = dict(caps)
-        new_caps["constraint_names"] = constraint_names
-        d.capabilities = new_caps
-    else:
-        setattr(caps, "constraint_names", constraint_names)
+    try:
+        new_caps = dataclasses.replace(caps, constraint_names=constraint_names)
+    except Exception:
+        new_caps = copy.deepcopy(caps)
+        if isinstance(new_caps, dict):
+            new_caps["constraint_names"] = constraint_names
+        else:
+            setattr(new_caps, "constraint_names", constraint_names)
+    d.capabilities = new_caps
     return d
 
 
-def _is_check_change(c):
-    if field(c, "kind") not in ("add_constraint", "drop_constraint"):
-        return False
-    msg = field(c, "message") or ""
-    return (field(c, "constraint_kind") == "check"
-            or msg.startswith("add check ") or msg.startswith("drop check "))
+def _constraint_changes(cs):
+    return [
+        c for c in field(cs, "changes")
+        if field(c, "kind") in ("add_constraint", "drop_constraint", "validate_constraint")
+    ]
 
 
-def test_check_changes_with_generated_names():
-    mt = _mt()
-    manifest = _manifest(_entity([
-        mt.Check(name="ck_t_hours", expression="hours > 0 and hours <= 20", enforcement="native"),
-    ]))
-    catalog = _catalog(_cat_node("t_pkey", [
-        mt.Check(name="t_hours_check", expression="((hours > 0) AND (hours <= 24))"),
-    ]))
-    modes = {UID: {"pk_t": "native", "ck_t_hours": "native"}}
-    cs = diff_engine.diff(manifest, catalog, _dialect(False), modes, previous=manifest)
-    changes = [c for c in field(cs, "changes") if _is_check_change(c)]
-    adds = [c for c in changes if field(c, "kind") == "add_constraint"]
-    drops = [c for c in changes if field(c, "kind") == "drop_constraint"]
-    assert len(adds) == 1 and len(drops) == 1, changes
+def test_check_changes_with_platform_generated_names():
+    desired_check = _check("ck_t_hours", "hours > 0 and hours <= 20")
+    manifest = _manifest(_key("pk_t", ["id"]), [desired_check])
+    previous = _manifest(_key("pk_t", ["id"]), [_check("ck_t_hours", "hours > 0 and hours <= 20")])
+    catalog = _catalog(
+        _key("t_pkey", ["id"]),
+        [_check("t_hours_check", "((hours > 0) AND (hours <= 24))")],
+    )
+    modes = {ENTITY_ID: {"pk_t": "native", "ck_t_hours": "native"}}
+
+    cs = diff_engine.diff(manifest, catalog, _dialect(False), modes, previous=previous)
+
+    check_changes = [
+        c for c in _constraint_changes(cs) if field(c, "constraint_kind") == "check"
+    ]
+    adds = [c for c in check_changes if field(c, "kind") == "add_constraint"]
+    drops = [c for c in check_changes if field(c, "kind") == "drop_constraint"]
+    assert len(adds) == 1, check_changes
+    assert len(drops) == 1, check_changes
+    assert len(check_changes) == 2, check_changes
+
     add = adds[0]
     assert field(add, "constraint") == "ck_t_hours"
     assert field(add, "detail") == {"mode": "native", "expression": "hours > 0 and hours <= 20"}
     assert field(add, "message") == "add check ck_t_hours on core.t: hours > 0 and hours <= 20"
+
     drop = drops[0]
-    assert field(drop, "detail") == {"name": "t_hours_check",
-                                     "expression": "((hours > 0) AND (hours <= 24))"}
-    assert field(drop, "message") == "drop check t_hours_check on core.t: ((hours > 0) AND (hours <= 24))"
+    assert field(drop, "detail") == {
+        "name": "t_hours_check",
+        "expression": "((hours > 0) AND (hours <= 24))",
+    }
+    assert field(drop, "message") == (
+        "drop check t_hours_check on core.t: ((hours > 0) AND (hours <= 24))"
+    )
 
 
-def test_check_changed_expression_with_kept_names():
-    mt = _mt()
-    manifest = _manifest(_entity([
-        mt.Check(name="ck_t_hours", expression="hours <= 20", enforcement="native"),
-    ]))
-    previous = _manifest(_entity([
-        mt.Check(name="ck_t_hours", expression="hours <= 24", enforcement="native"),
-    ]))
-    catalog = _catalog(_cat_node("pk_t", [
-        mt.Check(name="ck_t_hours", expression="(hours <= 24)"),
-    ]))
-    modes = {UID: {"pk_t": "native", "ck_t_hours": "native"}}
+def test_changed_check_with_kept_names_drop_then_add():
+    manifest = _manifest(_key("pk_t", ["id"]), [_check("ck_t_hours", "hours <= 20")])
+    previous = _manifest(_key("pk_t", ["id"]), [_check("ck_t_hours", "hours <= 24")])
+    catalog = _catalog(_key("pk_t", ["id"]), [_check("ck_t_hours", "(hours <= 24)")])
+    modes = {ENTITY_ID: {"pk_t": "native", "ck_t_hours": "native"}}
+
     cs = diff_engine.diff(manifest, catalog, _dialect(True), modes, previous=previous)
-    changes = field(cs, "changes")
+
+    changes = _constraint_changes(cs)
     assert [field(c, "kind") for c in changes] == ["drop_constraint", "add_constraint"], changes
     assert field(changes[0], "message") == "drop check ck_t_hours on core.t: (hours <= 24)"
     assert field(changes[1], "message") == "add check ck_t_hours on core.t: hours <= 20"
 
 
-def test_primary_key_add_message_has_no_expression():
-    manifest = _manifest(_entity([]))
-    catalog = _catalog(_cat_node(None, []))
-    modes = {UID: {"pk_t": "native"}}
-    cs = diff_engine.diff(manifest, catalog, _dialect(True), modes, previous=manifest)
-    adds = [c for c in field(cs, "changes")
-            if field(c, "kind") == "add_constraint" and field(c, "constraint") == "pk_t"]
+def test_primary_key_add_keeps_plain_message():
+    manifest = _manifest(_key("pk_t", ["id"]), [])
+    previous = _manifest(_key("pk_t", ["id"]), [])
+    catalog = _catalog(None, [])
+    modes = {ENTITY_ID: {"pk_t": "native"}}
+
+    cs = diff_engine.diff(manifest, catalog, _dialect(True), modes, previous=previous)
+
+    adds = [
+        c for c in _constraint_changes(cs)
+        if field(c, "kind") == "add_constraint" and field(c, "constraint") == "pk_t"
+    ]
     assert len(adds) == 1, field(cs, "changes")
-    assert field(adds[0], "message") == "add primary_key pk_t on core.t"
-    assert field(adds[0], "detail") == {"mode": "native"}
+    add = adds[0]
+    assert field(add, "message") == "add primary_key pk_t on core.t"
+    assert field(add, "detail") == {"mode": "native"}

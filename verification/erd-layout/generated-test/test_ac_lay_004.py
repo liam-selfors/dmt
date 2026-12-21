@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:11204f9bb63af3608f9664fd3d9a45eeb1f1dbd3deab0230654e2ecb58e1d6c9
+# hotdocs-criterion: sha256:89f08ad6847de39058842f19883f166173f9623658379bf038333e58d4b86f24
 import erd_layout
 
 
@@ -6,20 +6,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def make_column(name, pk=False, fk=False, unique=False):
-    return {
-        "name": name,
-        "type": "bigint",
-        "nullable": not pk,
-        "pk": pk,
-        "fk": fk,
-        "unique": unique,
-        "description": "",
-        "classification": None,
-    }
-
-
-def make_node(name, columns):
+def make_node(name):
     return {
         "id": "entity.shop." + name,
         "name": name,
@@ -28,60 +15,65 @@ def make_node(name, columns):
         "package": "shop",
         "resource_type": "entity",
         "relation_key": "core." + name,
-        "subject_area": "sales",
+        "subject_area": None,
         "tags": [],
         "owner": None,
         "description": "",
-        "columns": columns,
+        "columns": [
+            {
+                "name": "id",
+                "type": "bigint",
+                "nullable": False,
+                "pk": True,
+                "fk": False,
+                "unique": False,
+                "description": "",
+                "classification": None,
+            },
+            {
+                "name": "parent_id",
+                "type": "bigint",
+                "nullable": True,
+                "pk": False,
+                "fk": True,
+                "unique": False,
+                "description": "",
+                "classification": None,
+            },
+        ],
         "change": None,
         "dbt": {"sources": [], "models": []},
     }
 
 
-def make_edge(source, target, name, columns):
+def make_edge(source, target, name):
     return {
-        "id": source + "|" + name,
-        "source": source,
-        "target": target,
+        "id": "entity.shop." + source + "|" + name,
+        "source": "entity.shop." + source,
+        "target": "entity.shop." + target,
         "name": name,
-        "columns": columns,
+        "columns": ["parent_id"],
         "referenced_columns": ["id"],
         "cardinality": "many_to_one",
-        "optional": False,
+        "optional": True,
         "mode": None,
         "change": None,
     }
 
 
 def build_graph():
-    # Single isolated node has the smallest id, so ordering must be by node
-    # count first for the 3-node component to come first.
-    lone = make_node("aaa_lone", [make_column("id", pk=True)])
-    customer = make_node("customer", [make_column("id", pk=True)])
-    orders = make_node(
-        "orders",
-        [make_column("id", pk=True), make_column("customer_id", fk=True)],
-    )
-    items = make_node(
-        "order_items",
-        [
-            make_column("id", pk=True),
-            make_column("order_id", fk=True),
-            make_column("note"),
-        ],
-    )
-    nodes = sorted([lone, customer, orders, items], key=lambda n: n["id"])
+    # The single node has the smallest id so ordering must be by node count first.
+    nodes = [make_node("aaa_single"), make_node("b1"), make_node("b2"), make_node("b3")]
     edges = [
-        make_edge("entity.shop.orders", "entity.shop.customer",
-                  "fk_orders_customer", ["customer_id"]),
-        make_edge("entity.shop.order_items", "entity.shop.orders",
-                  "fk_items_order", ["order_id"]),
+        make_edge("b1", "b2", "fk_b1_b2"),
+        make_edge("b2", "b3", "fk_b2_b3"),
     ]
+    nodes.sort(key=lambda n: n["id"])
     edges.sort(key=lambda e: e["id"])
     return {
         "nodes": nodes,
         "edges": edges,
-        "subject_areas": ["sales"],
+        "subject_areas": [],
         "schemas": ["core"],
         "packages": ["shop"],
     }
@@ -89,10 +81,10 @@ def build_graph():
 
 def rect(pos):
     return (
-        field(pos, "x"),
-        field(pos, "y"),
-        field(pos, "w"),
-        field(pos, "h"),
+        int(field(pos, "x")),
+        int(field(pos, "y")),
+        int(field(pos, "w")),
+        int(field(pos, "h")),
     )
 
 
@@ -107,27 +99,23 @@ def test_ac_lay_004_components_stacked_lr_without_overlap():
     result = erd_layout.layout(graph, direction="LR")
     positions = field(result, "positions")
 
-    big_ids = [
-        "entity.shop.customer",
-        "entity.shop.orders",
-        "entity.shop.order_items",
-    ]
-    lone_id = "entity.shop.aaa_lone"
+    big_ids = ["entity.shop.b1", "entity.shop.b2", "entity.shop.b3"]
+    single_id = "entity.shop.aaa_single"
+    for node_id in big_ids + [single_id]:
+        assert node_id in positions
 
-    rects = {}
-    for node_id in big_ids + [lone_id]:
-        rects[node_id] = rect(positions[node_id])
+    big_rects = [rect(positions[i]) for i in big_ids]
+    single_rect = rect(positions[single_id])
 
-    big_top = min(rects[i][1] for i in big_ids)
-    big_bottom = max(rects[i][1] + rects[i][3] for i in big_ids)
-    assert big_top == 0
+    # The 3-node component occupies y from 0.
+    assert min(r[1] for r in big_rects) == 0
 
-    lone_y = rects[lone_id][1]
-    assert lone_y >= big_bottom + 80
+    # The single node is below it by at least 80.
+    big_bottom = max(r[1] + r[3] for r in big_rects)
+    assert single_rect[1] - big_bottom >= 80
 
-    ids = list(rects)
-    for i in range(len(ids)):
-        for j in range(i + 1, len(ids)):
-            assert not intersects(rects[ids[i]], rects[ids[j]]), (
-                ids[i], ids[j], rects[ids[i]], rects[ids[j]]
-            )
+    # No two node rectangles intersect.
+    all_rects = big_rects + [single_rect]
+    for i in range(len(all_rects)):
+        for j in range(i + 1, len(all_rects)):
+            assert not intersects(all_rects[i], all_rects[j]), (all_rects[i], all_rects[j])

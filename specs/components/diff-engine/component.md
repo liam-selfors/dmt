@@ -52,3 +52,4 @@ None.
 
 - Initial draft.
 - `validate_constraint` for a check or foreign key that exists in the catalog but is not validated (R-DIFF-014, AC-DIFF-018, liam-selfors/dmt#7).
+- The kind table in `ChangeSet.md` lists `drop_constraint` before `add_constraint`, so R-DIFF-012's sort agrees with AC-DIFF-007, AC-DIFF-013, AC-DIFF-016 and AC-DIFF-017, and a changed check is dropped before it is added again under the same name.

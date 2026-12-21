@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:f65b5b904316ac296684cb84abf6e147e074374ef4e4b20f39f383f124533ce4
+# hotdocs-criterion: sha256:235131843c49b8939d143517f30e5ff95cc51baed1b04ef963e8022eddbcd2cc
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -29,9 +28,7 @@ def _manifest_types():
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), "manifest_types")
 
@@ -51,7 +48,6 @@ def _orders_node():
         name="orders",
         schema="core",
         columns=columns,
-        original_file_path="models/orders.yml",
     )
 
 
@@ -60,11 +56,16 @@ def test_ac_dcore_003_accepted_value_checks():
 
     checks = dialect_core.accepted_value_checks(node)
 
-    result = [
-        (field(c, "name"), field(c, "expression"), field(c, "enforcement"))
+    got = [
+        (
+            field(c, "name"),
+            field(c, "expression"),
+            field(c, "enforcement"),
+        )
         for c in checks
     ]
-    assert result == [
+
+    assert got == [
         ("ck_orders_status_values", "status IN ('new', 'it''s')", "auto"),
         ("ck_orders_qty_values", "qty IN (1, 2.5)", "auto"),
         ("ck_orders_flag_values", "flag IN (TRUE)", "auto"),

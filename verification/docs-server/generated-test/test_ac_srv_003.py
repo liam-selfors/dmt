@@ -1,23 +1,40 @@
-# hotdocs-criterion: sha256:ef3b4b3fe55787da4e753f91c17bd767b79d0285596c42f387c0ee9b8e5353ae
-"""AC-SRV-003: make_server raises FileNotFoundError for a directory with no index.html."""
-
+# hotdocs-criterion: sha256:062f89f87647703ab8995265dbd554ac18643cd6a98b7b864d9f7320009b2c72
 import pytest
 
 import docs_server
 
 
-def test_make_server_raises_file_not_found_for_empty_directory(tmp_path):
-    empty_dir = tmp_path / "empty"
-    empty_dir.mkdir()
-    assert list(empty_dir.iterdir()) == []
+def _close_if_server(value):
+    if value is None:
+        return
+    close = getattr(value, "server_close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            pass
+
+
+def test_ac_srv_003_empty_directory_raises_file_not_found(tmp_path):
+    directory = tmp_path / "empty_site"
+    directory.mkdir()
+    assert list(directory.iterdir()) == []
 
     server = None
     try:
         with pytest.raises(FileNotFoundError):
-            server = docs_server.make_server(str(empty_dir), host="127.0.0.1", port=0)
+            server = docs_server.make_server(str(directory), host="127.0.0.1", port=0)
     finally:
-        if server is not None:
-            try:
-                server.server_close()
-            except Exception:
-                pass
+        _close_if_server(server)
+
+
+def test_ac_srv_003_empty_directory_raises_with_default_port_args(tmp_path):
+    directory = tmp_path / "another_empty"
+    directory.mkdir()
+
+    server = None
+    try:
+        with pytest.raises(FileNotFoundError):
+            server = docs_server.make_server(str(directory), port=0)
+    finally:
+        _close_if_server(server)

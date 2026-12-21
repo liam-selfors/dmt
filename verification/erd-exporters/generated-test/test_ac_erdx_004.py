@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:9161500838d42c209079b790ddddddc0257f8343aa92c122c368376552214b56
+# hotdocs-criterion: sha256:cf6c24928e897713aaeb3b3140d616c59b4fce9aa02e81500ab50aeb45303068
+"""AC-ERDX-004: every format escapes names and descriptions (R-ERDX-003)."""
+
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -9,7 +11,7 @@ import erd_exporters
 DESCRIPTION = "x < y & \"z\" 'q'"
 
 
-def make_graph():
+def _graph():
     return {
         "nodes": [
             {
@@ -47,7 +49,7 @@ def make_graph():
     }
 
 
-def make_layout():
+def _layout():
     return {
         "positions": {"entity.shop.a_b": {"x": 0, "y": 0, "w": 240, "h": 54}},
         "routes": {},
@@ -56,11 +58,10 @@ def make_layout():
     }
 
 
-def test_ac_erdx_004_escaping_and_unknown_format():
-    graph = make_graph()
-    layout = make_layout()
+def test_ac_erdx_004_escaping_across_formats():
+    graph = _graph()
 
-    svg = erd_exporters.export(graph, "svg", layout=layout)
+    svg = erd_exporters.export(graph, "svg", layout=_layout())
     dot = erd_exporters.export(graph, "dot")
     dbml = erd_exporters.export(graph, "dbml")
 
@@ -69,15 +70,16 @@ def test_ac_erdx_004_escaping_and_unknown_format():
     assert isinstance(dbml, str)
 
     for name, out in (("svg", svg), ("dot", dot)):
-        assert "&lt;" in out, name + " output lacks &lt;: " + out
-        assert "&amp;" in out, name + " output lacks &amp;: " + out
-        assert "&quot;" in out, name + " output lacks &quot;: " + out
-        assert "<y" not in out, name + " output contains raw '<y': " + out
+        assert "&lt;" in out, name + " output lacks &lt;"
+        assert "&amp;" in out, name + " output lacks &amp;"
+        assert "&quot;" in out, name + " output lacks &quot;"
+        assert "<y" not in out, name + " output contains raw <y"
 
     # The SVG must be well-formed XML.
     ET.fromstring(svg)
 
-    assert "\\'q\\'" in dbml, dbml
+    # DBML notes escape single quotes as \'
+    assert "\\'q\\'" in dbml
 
     with pytest.raises(ValueError):
         erd_exporters.export(graph, "png")

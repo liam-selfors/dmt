@@ -1,0 +1,12 @@
+# Hand-authored repo config (not generated). Dependabot proposes new
+# hotdocs releases only: requirements-dev.txt pins hotdocs to a PyPI
+# release, and CI checks each proposed bump. dmt's runtime pins
+# (requirements.txt, requirements.lock) are moved by hand.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: hotdocs

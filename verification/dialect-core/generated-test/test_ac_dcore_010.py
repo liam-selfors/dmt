@@ -1,8 +1,7 @@
-# hotdocs-criterion: sha256:6a703ff4f4ba458c1c1747c10fecf3df818117af7a54b4c0835e46d90954795c
+# hotdocs-criterion: sha256:bfa8228549dd8f9edd5d0f02ec19cc58cc63927187bb87c280a47336c7c8a897
 import importlib.util
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -17,126 +16,62 @@ def load_module(path, module_name):
     return module
 
 
-def _try_manifest_types():
-    try:
-        gen = None
-        for p in Path(dialect_core.__file__).resolve().parents:
-            if p.name == "gen":
-                gen = p
-                break
-        if gen is None:
-            return None
-        base = gen / "manifest-types"
-        flat = base / "manifest_types.py"
-        path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-        if not path.is_file():
-            return None
-        existing = sys.modules.get("manifest_types")
-        if existing is not None:
-            existing_file = getattr(existing, "__file__", None)
-            if existing_file and Path(existing_file).resolve() == path.resolve():
-                return existing
-        return load_module(str(path), "manifest_types")
-    except Exception:
-        return None
-
-
-NODE_FIELDS = dict(
-    unique_id="entity.shop.orders",
-    resource_type="entity",
-    package="shop",
-    name="orders",
-    database=None,
-    schema="core",
-    source_name=None,
-    description="",
-    subject_area=None,
-    tags=[],
-    owner=None,
-    meta={},
-    columns=[],
-    primary_key=None,
-    unique_keys=[],
-    foreign_keys=[],
-    checks=[],
-    indexes=[],
-    physical={},
-    grants=[],
-    renamed_from=None,
-    original_file_path="models/orders.yml",
-)
-
-
-def make_node(database=None):
-    fields = dict(NODE_FIELDS)
-    fields["tags"] = []
-    fields["meta"] = {}
-    fields["columns"] = []
-    fields["unique_keys"] = []
-    fields["foreign_keys"] = []
-    fields["checks"] = []
-    fields["indexes"] = []
-    fields["physical"] = {}
-    fields["grants"] = []
-    fields["database"] = database
-    mt = _try_manifest_types()
-    if mt is not None and hasattr(mt, "Node"):
-        try:
-            return mt.Node(**fields)
-        except Exception:
-            pass
-    return SimpleNamespace(**fields)
-
-
-def make_column(nullable, default):
-    fields = dict(
-        name="amount",
-        type="decimal(10,2)",
-        nullable=nullable,
-        default=default,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
+def _load_manifest_types():
+    gen = next(
+        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
     )
-    mt = _try_manifest_types()
-    if mt is not None and hasattr(mt, "Column"):
-        try:
-            return mt.Column(**fields)
-        except Exception:
-            pass
-    return SimpleNamespace(**fields)
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
+    return load_module(str(path), "manifest_types")
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
+def mt():
+    return _load_manifest_types()
+
+
+@pytest.fixture(scope="module")
 def d():
     return dialect_core.BaseDialect()
 
 
-@pytest.fixture
-def o():
-    return make_node()
+@pytest.fixture(scope="module")
+def o(mt):
+    return mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database=None,
+        schema="core",
+    )
 
 
-@pytest.fixture
-def od():
-    return make_node(database="wh")
+@pytest.fixture(scope="module")
+def od(mt):
+    return mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database="wh",
+        schema="core",
+    )
 
 
-@pytest.fixture
-def amt():
-    return make_column(False, "0")
+@pytest.fixture(scope="module")
+def amt(mt):
+    return mt.Column(name="amount", type="decimal(10,2)", nullable=False, default="0")
 
 
-@pytest.fixture
-def amt2():
-    return make_column(True, None)
-
-
-PREFIX = "ALTER TABLE core.orders"
+@pytest.fixture(scope="module")
+def amt2(mt):
+    return mt.Column(name="amount", type="decimal(10,2)", nullable=True, default=None)
 
 
 def test_create_schema(d):
@@ -144,54 +79,29 @@ def test_create_schema(d):
     assert d.create_schema("core", "wh") == ["CREATE SCHEMA IF NOT EXISTS wh.core"]
 
 
-def test_relation_with_database(d, od):
+def test_relation_and_drop_rename_table(d, o, od):
     assert d.relation(od) == "wh.core.orders"
-
-
-def test_drop_table(d, o):
     assert d.drop_table(o) == ["DROP TABLE core.orders"]
+    assert d.rename_table(o, "orders_v2") == ["ALTER TABLE core.orders RENAME TO orders_v2"]
 
 
-def test_rename_table(d, o):
-    assert d.rename_table(o, "orders_v2") == [
-        "ALTER TABLE core.orders RENAME TO orders_v2"
-    ]
-
-
-def test_add_column(d, o, amt):
+def test_column_renderers(d, o, amt, amt2):
     assert d.add_column(o, amt) == [
         "ALTER TABLE core.orders ADD COLUMN amount DECIMAL(10,2) DEFAULT 0 NOT NULL"
     ]
-
-
-def test_drop_column(d, o):
-    assert d.drop_column(o, "amount") == [
-        "ALTER TABLE core.orders DROP COLUMN amount"
-    ]
-
-
-def test_rename_column(d, o):
+    assert d.drop_column(o, "amount") == ["ALTER TABLE core.orders DROP COLUMN amount"]
     assert d.rename_column(o, "amount", "total") == [
         "ALTER TABLE core.orders RENAME COLUMN amount TO total"
     ]
-
-
-def test_alter_column_type(d, o, amt):
     assert d.alter_column_type(o, amt) == [
         "ALTER TABLE core.orders ALTER COLUMN amount SET DATA TYPE DECIMAL(10,2)"
     ]
-
-
-def test_alter_column_nullable(d, o, amt, amt2):
     assert d.alter_column_nullable(o, amt) == [
-        PREFIX + " ALTER COLUMN amount SET NOT NULL"
+        "ALTER TABLE core.orders ALTER COLUMN amount SET NOT NULL"
     ]
     assert d.alter_column_nullable(o, amt2) == [
-        PREFIX + " ALTER COLUMN amount DROP NOT NULL"
+        "ALTER TABLE core.orders ALTER COLUMN amount DROP NOT NULL"
     ]
-
-
-def test_alter_column_default(d, o, amt, amt2):
     assert d.alter_column_default(o, amt) == [
         "ALTER TABLE core.orders ALTER COLUMN amount SET DEFAULT 0"
     ]
@@ -200,27 +110,15 @@ def test_alter_column_default(d, o, amt, amt2):
     ]
 
 
-def test_constraint_body_unique(d):
-    assert (
-        d.constraint_body("unique", {"name": "uq", "columns": ["a", "b"]})
-        == "UNIQUE (a, b)"
-    )
-
-
-def test_drop_constraint(d, o):
+def test_constraint_renderers(d, o):
+    assert d.constraint_body("unique", {"name": "uq", "columns": ["a", "b"]}) == "UNIQUE (a, b)"
     assert d.drop_constraint(o, "unique", "uq") == [
         "ALTER TABLE core.orders DROP CONSTRAINT uq"
     ]
 
 
-def test_count_query(d):
-    assert (
-        d.count_query("SELECT 1")
-        == "SELECT COUNT(*) AS dmt_count FROM (SELECT 1) dmt_c"
-    )
-
-
-def test_limit_query(d):
+def test_query_wrappers(d):
+    assert d.count_query("SELECT 1") == "SELECT COUNT(*) AS dmt_count FROM (SELECT 1) dmt_c"
     assert d.limit_query("SELECT 1", 5) == "SELECT * FROM (SELECT 1) dmt_s LIMIT 5"
 
 

@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:f30ea82c3229ae297de5bd729082f23227582bffa761b3092607fc96f62bc5e7
+# hotdocs-criterion: sha256:b523110a520831b989bd88caf52fae0f92b23e68cd3ce4624571b12fa0ed4017
 """AC-SNOW-008: every DDL statement the Snowflake dialect renders parses with
-sqlglot read="snowflake" (R-SNOW-007)."""
+sqlglot read="snowflake" without raising (R-SNOW-007)."""
 
 import copy
 import importlib.util
@@ -12,6 +12,10 @@ import sqlglot
 import dialect_snowflake
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
@@ -20,26 +24,29 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
     return next(
         p for p in Path(dialect_snowflake.__file__).resolve().parents if p.name == "gen"
     )
 
 
-def _manifest_types():
-    base = _gen_dir() / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
+def _dependency_path(slug):
+    module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat, module_name
+    return base / module_name / "__init__.py", module_name
+
+
+def _load_dependency(slug):
+    path, module_name = _dependency_path(slug)
+    existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
         if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
-    return load_module(str(path), "manifest_types")
+    return load_module(str(path), module_name)
 
 
 def _column(name, type_text, *, nullable=True, default=None, identity=False,
@@ -59,7 +66,7 @@ def _column(name, type_text, *, nullable=True, default=None, identity=False,
     }
 
 
-def _node(unique_id, name, columns, **extra):
+def _node(unique_id, name, columns, **overrides):
     node = {
         "unique_id": unique_id,
         "resource_type": "entity",
@@ -84,60 +91,67 @@ def _node(unique_id, name, columns, **extra):
         "renamed_from": None,
         "original_file_path": "models/" + name + ".yml",
     }
-    node.update(extra)
+    node.update(overrides)
     return node
 
 
-TYPE_COLUMNS = [
-    ("c_string", "string"),
-    ("c_string_n", "string(20)"),
-    ("c_char", "char(3)"),
-    ("c_smallint", "smallint"),
-    ("c_integer", "integer"),
-    ("c_bigint", "bigint"),
-    ("c_decimal", "decimal(10,2)"),
-    ("c_float32", "float32"),
-    ("c_float64", "float64"),
-    ("c_boolean", "boolean"),
-    ("c_date", "date"),
-    ("c_time", "time"),
-    ("c_timestamp", "timestamp"),
-    ("c_timestamp_tz", "timestamp_tz"),
-    ("c_binary", "binary"),
-    ("c_binary_n", "binary(16)"),
-    ("c_json", "json"),
-    ("c_uuid", "uuid"),
-    ("c_array", "array<integer>"),
-    ("c_struct", "struct<a:integer>"),
-    ("c_geography", "geography"),
-]
+def _first_renderable(d, candidates):
+    for text in candidates:
+        try:
+            d.render_type(text)
+            return text
+        except Exception:
+            continue
+    raise AssertionError("no candidate type text renders: " + repr(candidates))
 
 
-def _orders_dict(extra_column=False):
+def test_every_ddl_statement_parses_with_sqlglot_snowflake():
+    manifest_types = _load_dependency("manifest-types")
+    d = dialect_snowflake.dialect()
+
+    array_type = _first_renderable(d, ["array<string>", "array<bigint>"])
+    struct_type = _first_renderable(
+        d,
+        ["struct<a:bigint>", "struct<a: bigint>", "struct<a bigint>",
+         "struct<a:bigint,b:string>"],
+    )
+
     columns = [
         _column("id", "bigint", nullable=False, identity=True,
-                description="Surrogate key"),
-        _column("order_code", "string(20)", nullable=False,
-                description="Business key, it's unique"),
-        _column("customer_id", "bigint", nullable=False),
-        _column("amount", "decimal(10,2)", nullable=False, default="0"),
-        _column("status", "string(10)", default="'new'"),
+                description="Surrogate id"),
+        _column("customer_id", "bigint", nullable=False,
+                description="Customer reference"),
+        _column("code", "string(20)", nullable=False, description="Order code"),
+        _column("note", "string", description="Free text"),
+        _column("status_flag", "char(1)", default="'N'"),
+        _column("qty_small", "smallint", default="0"),
+        _column("qty", "integer", default="1"),
+        _column("amount", "decimal(12,2)", nullable=False,
+                description="Order amount"),
+        _column("ratio32", "float32"),
+        _column("ratio64", "float64"),
+        _column("is_paid", "boolean", default="false"),
+        _column("order_date", "date", default="current_date"),
+        _column("order_time", "time"),
         _column("created_at", "timestamp", default="current_timestamp"),
-        _column("is_active", "boolean", default="true"),
-        _column("note", "string"),
+        _column("created_at_tz", "timestamp_tz"),
+        _column("payload_bin", "binary"),
+        _column("payload_bin16", "binary(16)"),
+        _column("attrs", "json"),
+        _column("ext_id", "uuid"),
+        _column("tag_list", array_type),
+        _column("shape", struct_type),
+        _column("location", "geography"),
     ]
-    for name, type_text in TYPE_COLUMNS:
-        columns.append(_column(name, type_text, description="Column " + name))
-    if extra_column:
-        columns.append(_column("added_later", "string(50)"))
-    return _node(
+
+    orders = _node(
         "entity.shop.orders",
         "orders",
         columns,
-        description="All orders",
+        description="All customer orders",
         primary_key={"name": "pk_orders", "columns": ["id"],
                      "enforcement": "informational"},
-        unique_keys=[{"name": "uk_orders_code", "columns": ["order_code"],
+        unique_keys=[{"name": "uq_orders_code", "columns": ["code"],
                       "enforcement": "informational"}],
         foreign_keys=[{
             "name": "fk_orders_customer",
@@ -154,17 +168,15 @@ def _orders_dict(extra_column=False):
                  "enforcement": "native"}],
         physical={"snowflake": {
             "transient": True,
-            "cluster_by": ["id", "created_at"],
-            "data_retention_time_in_days": 1,
+            "cluster_by": ["customer_id", "order_date"],
+            "data_retention_time_in_days": 7,
             "change_tracking": True,
             "rely_constraints": True,
         }},
         grants=[{"privilege": "select", "to": ["analyst", "reporter"]}],
     )
 
-
-def _customer_dict():
-    return _node(
+    customer = _node(
         "entity.shop.customer",
         "customer",
         [_column("customer_id", "bigint", nullable=False)],
@@ -172,111 +184,110 @@ def _customer_dict():
                      "enforcement": "informational"},
     )
 
-
-def _manifest_dict(orders):
-    return {
-        "metadata": {"dmt_schema_version": 1, "dmt_version": "0.1.0",
+    manifest_dict = {
+        "metadata": {"dmt_schema_version": 1, "dmt_version": "0.1.0a1",
                      "generated_at": "2026-11-16T10:00:00Z",
-                     "invocation_id": "00000000-0000-0000-0000-000000000000"},
+                     "invocation_id": "test"},
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "snowflake",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "entity.shop.orders": orders,
-            "entity.shop.customer": _customer_dict(),
-        },
+        "nodes": {"entity.shop.orders": orders,
+                  "entity.shop.customer": customer},
+    }
+    manifest = manifest_types.manifest_from_dict(manifest_dict)
+    d = d.bind(manifest) or d
+
+    node = field(manifest, "nodes")["entity.shop.orders"]
+    node_columns = list(field(node, "columns"))
+    col_by_name = {field(c, "name"): c for c in node_columns}
+
+    modes = {
+        "pk_orders": "informational",
+        "uq_orders_code": "informational",
+        "fk_orders_customer": "informational",
+        "ck_orders_amount": "native",
     }
 
+    rendered = []
 
-MODES = {
-    "pk_orders": "informational",
-    "uk_orders_code": "informational",
-    "fk_orders_customer": "informational",
-    "ck_orders_amount": "native",
-}
+    def add(label, statements):
+        assert isinstance(statements, list), label + " did not return a list"
+        assert statements, label + " returned no statements"
+        for s in statements:
+            rendered.append((label, s))
 
+    add("create_schema", d.create_schema("core"))
+    add("create_schema(database)", d.create_schema("core", database="analytics"))
+    add("create_table", d.create_table(node, modes))
+    add("drop_table", d.drop_table(node))
+    add("rename_table", d.rename_table(node, "orders_v2"))
 
-def _statements(label, result):
-    assert isinstance(result, list), label + " did not return a list: " + repr(result)
-    return [(label, sql) for sql in result]
+    new_col = manifest_types.Column(name="extra_note", type="string(50)",
+                                    description="Added later")
+    add("add_column", d.add_column(node, new_col))
+    for c in node_columns:
+        add("add_column " + field(c, "name"), d.add_column(node, c))
 
+    add("drop_column", d.drop_column(node, "note"))
+    add("rename_column", d.rename_column(node, "note", "remark"))
 
-def test_ac_snow_008_every_ddl_statement_parses_with_sqlglot_snowflake():
-    mt = _manifest_types()
-    manifest = mt.manifest_from_dict(_manifest_dict(_orders_dict()))
-    new_manifest = mt.manifest_from_dict(_manifest_dict(_orders_dict(extra_column=True)))
-    nodes = field(manifest, "nodes")
-    orders = nodes["entity.shop.orders"]
-    new_orders = field(new_manifest, "nodes")["entity.shop.orders"]
+    old_code = col_by_name["code"]
+    widened = copy.deepcopy(old_code)
+    widened.type = "string(40)"
+    add("alter_column_type", d.alter_column_type(node, widened, old=old_code))
+    old_amount = col_by_name["amount"]
+    wider_amount = copy.deepcopy(old_amount)
+    wider_amount.type = "decimal(18,2)"
+    add("alter_column_type amount",
+        d.alter_column_type(node, wider_amount, old=old_amount))
 
-    d = dialect_snowflake.dialect()
-    bound = d.bind(manifest)
-    if bound is not None:
-        d = bound
+    add("alter_column_nullable not null",
+        d.alter_column_nullable(node, col_by_name["code"]))
+    add("alter_column_nullable null",
+        d.alter_column_nullable(node, col_by_name["note"]))
 
-    columns = field(orders, "columns")
-    pk = field(orders, "primary_key")
-    uk = field(orders, "unique_keys")[0]
-    fk = field(orders, "foreign_keys")[0]
-    ck = field(orders, "checks")[0]
-    grant = field(orders, "grants")[0]
+    pk = field(node, "primary_key")
+    uq = field(node, "unique_keys")[0]
+    fk = field(node, "foreign_keys")[0]
+    ck = field(node, "checks")[0]
+    add("add_constraint primary_key",
+        d.add_constraint(node, "primary_key", pk, "informational"))
+    add("add_constraint unique",
+        d.add_constraint(node, "unique", uq, "informational"))
+    add("add_constraint foreign_key",
+        d.add_constraint(node, "foreign_key", fk, "informational"))
+    add("add_constraint check",
+        d.add_constraint(node, "check", ck, "native"))
 
-    stmts = []
-    stmts += _statements("create_schema", d.create_schema("core"))
-    stmts += _statements("create_schema(database)",
-                         d.create_schema("core", database="analytics"))
-    stmts += _statements("create_table", d.create_table(orders, MODES))
-    stmts += _statements("drop_table", d.drop_table(orders))
-    stmts += _statements("rename_table", d.rename_table(orders, "orders_v2"))
-    for c in columns:
-        cname = field(c, "name")
-        stmts += _statements("add_column " + cname, d.add_column(orders, c))
-        stmts += _statements("alter_column_type " + cname,
-                             d.alter_column_type(orders, c))
-        stmts += _statements("comment_column " + cname, d.comment_column(orders, c))
-    stmts += _statements("drop_column", d.drop_column(orders, "note"))
-    stmts += _statements("rename_column", d.rename_column(orders, "note", "memo"))
+    add("drop_constraint primary_key",
+        d.drop_constraint(node, "primary_key", "pk_orders"))
+    add("drop_constraint unique",
+        d.drop_constraint(node, "unique", "uq_orders_code"))
+    add("drop_constraint foreign_key",
+        d.drop_constraint(node, "foreign_key", "fk_orders_customer"))
+    add("drop_constraint check",
+        d.drop_constraint(node, "check", "ck_orders_amount"))
 
-    nullable_col = next(c for c in columns if field(c, "nullable"))
-    not_null_col = next(c for c in columns if not field(c, "nullable"))
-    stmts += _statements("alter_column_nullable (nullable)",
-                         d.alter_column_nullable(orders, nullable_col))
-    stmts += _statements("alter_column_nullable (not null)",
-                         d.alter_column_nullable(orders, not_null_col))
+    add("comment_table", d.comment_table(node))
+    for c in node_columns:
+        if field(c, "description"):
+            add("comment_column " + field(c, "name"), d.comment_column(node, c))
 
-    stmts += _statements("add_constraint primary_key",
-                         d.add_constraint(orders, "primary_key", pk, "informational"))
-    stmts += _statements("add_constraint unique",
-                         d.add_constraint(orders, "unique", uk, "informational"))
-    stmts += _statements("add_constraint foreign_key",
-                         d.add_constraint(orders, "foreign_key", fk, "informational"))
-    stmts += _statements("add_constraint check native",
-                         d.add_constraint(orders, "check", ck, "native"))
+    g = field(node, "grants")[0]
+    add("grant", d.grant(node, g))
+    add("revoke", d.revoke(node, g))
 
-    stmts += _statements("drop_constraint primary_key",
-                         d.drop_constraint(orders, "primary_key", field(pk, "name")))
-    stmts += _statements("drop_constraint unique",
-                         d.drop_constraint(orders, "unique", field(uk, "name")))
-    stmts += _statements("drop_constraint foreign_key",
-                         d.drop_constraint(orders, "foreign_key", field(fk, "name")))
-    stmts += _statements("drop_constraint check",
-                         d.drop_constraint(orders, "check", field(ck, "name")))
-
-    stmts += _statements("comment_table", d.comment_table(orders))
-    stmts += _statements("grant", d.grant(orders, grant))
-    stmts += _statements("revoke", d.revoke(orders, grant))
-    stmts += _statements("rebuild_table",
-                         d.rebuild_table(orders, new_orders, copy.deepcopy(MODES)))
-
-    assert stmts, "no statements rendered"
+    new_node = copy.deepcopy(node)
+    new_node.columns = list(new_node.columns) + [new_col]
+    add("rebuild_table", d.rebuild_table(node, new_node, modes))
 
     failures = []
-    for label, sql in stmts:
-        assert isinstance(sql, str), label + " returned a non-string: " + repr(sql)
+    for label, sql in rendered:
+        assert isinstance(sql, str), label + " returned a non-string statement"
         try:
             sqlglot.parse_one(sql, read="snowflake")
-        except Exception as exc:  # noqa: BLE001 - report every failure
+        except Exception as exc:  # noqa: BLE001
             failures.append(label + ": " + repr(sql) + " -> " + repr(exc))
 
-    assert not failures, "statements failing to parse:\n" + "\n".join(failures)
+    assert not failures, "statements failed to parse:\n" + "\n".join(failures)

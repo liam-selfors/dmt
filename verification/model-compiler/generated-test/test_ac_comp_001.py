@@ -1,9 +1,14 @@
-# hotdocs-criterion: sha256:0966cafcf93b8e931df63e0b5e811d4eb7f6a08848c60b1c2637d7d016ffb277
+# hotdocs-criterion: sha256:72e43992b3d8729f294111226ae5e5409b4d9098659ea714309bc3f55ff8f149
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,17 +19,11 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
-    return next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dep(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -32,7 +31,7 @@ def _load_dep(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
@@ -42,10 +41,11 @@ BAD_YAML = (
     "entities:\n"
     "  - name: orders\n"
     "    columns:\n"
-    "      - name: id\n"
-    "        type: integer\n"
+    "      - name: order_id\n"
+    "        type: bigint\n"
     "        nullable: \"yes\"\n"
 )
+BAD_NULLABLE_LINE = 7
 
 GOOD_YAML = (
     "version: 1\n"
@@ -54,123 +54,49 @@ GOOD_YAML = (
     "    columns:\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: full_name\n"
+    "        type: string\n"
 )
 
-NULLABLE_LINE = 7
+PROFILES_YAML = (
+    "shop:\n"
+    "  target: dev\n"
+    "  outputs:\n"
+    "    dev:\n"
+    "      type: duckdb\n"
+    "      schema: main\n"
+    "      path: dev.duckdb\n"
+)
 
 
-def test_ac_comp_001_e102_for_invalid_doc_only(tmp_path):
-    loader = _load_dep("model-file-loader")
-    project_config = _load_dep("project-config")
+def test_ac_comp_001_schema_issue_becomes_e102_and_other_docs_unaffected(tmp_path):
+    project_config = _dependency("project-config")
+    model_file_loader = _dependency("model-file-loader")
 
     project_dir = tmp_path / "proj"
-    models_dir = project_dir / "models"
-    models_dir.mkdir(parents=True)
+    models = project_dir / "models"
+    models.mkdir(parents=True)
     (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    bad_path = models_dir / "bad.yml"
-    good_path = models_dir / "customer.yml"
-    bad_path.write_text(BAD_YAML)
-    good_path.write_text(GOOD_YAML)
+    (project_dir / "profiles.yml").write_text(PROFILES_YAML)
+    (models / "bad.yml").write_text(BAD_YAML)
+    (models / "good.yml").write_text(GOOD_YAML)
 
-    bad_ref = loader.ModelFileRef(
-        package="shop",
-        path=str(bad_path),
-        rel_path="models/bad.yml",
-        model_path="models",
-        rel_dir="",
-    )
-    good_ref = loader.ModelFileRef(
-        package="shop",
-        path=str(good_path),
-        rel_path="models/customer.yml",
-        model_path="models",
-        rel_dir="",
-    )
+    project = project_config.load_project(str(project_dir))
+    target = project_config.load_target(project, profiles_dir=str(project_dir))
 
-    bad_doc = loader.RawDocument(
-        ref=bad_ref,
-        data={
-            "version": 1,
-            "entities": [
-                {
-                    "name": "orders",
-                    "columns": [
-                        {"name": "id", "type": "integer", "nullable": "yes"}
-                    ],
-                }
-            ],
-        },
-        positions={
-            "": 1,
-            "/version": 1,
-            "/entities": 3,
-            "/entities/0": 3,
-            "/entities/0/name": 3,
-            "/entities/0/columns": 5,
-            "/entities/0/columns/0": 5,
-            "/entities/0/columns/0/name": 5,
-            "/entities/0/columns/0/type": 6,
-            "/entities/0/columns/0/nullable": NULLABLE_LINE,
-        },
-    )
-    good_doc = loader.RawDocument(
-        ref=good_ref,
-        data={
-            "version": 1,
-            "entities": [
-                {
-                    "name": "customer",
-                    "columns": [{"name": "customer_id", "type": "bigint"}],
-                }
-            ],
-        },
-        positions={
-            "": 1,
-            "/version": 1,
-            "/entities": 3,
-            "/entities/0": 3,
-            "/entities/0/name": 3,
-            "/entities/0/columns": 5,
-            "/entities/0/columns/0": 5,
-            "/entities/0/columns/0/name": 5,
-            "/entities/0/columns/0/type": 6,
-        },
-    )
+    docs = model_file_loader.load_all(project, target=target)
+    assert len(docs) == 2
 
-    project = project_config.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(project_dir.resolve()),
-        profile="shop",
-        model_paths=["models"],
-        fixture_paths=["fixtures"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": "main",
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": "main",
-        },
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
-    )
-    target = project_config.TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
-        threads=4,
-        credentials={"path": "dev.duckdb"},
-    )
+    rel_paths = [field(field(d, "ref"), "rel_path") for d in docs]
+    assert "models/bad.yml" in rel_paths
+    assert "models/good.yml" in rel_paths
 
-    result = model_compiler.compile_documents([bad_doc, good_doc], project, target)
+    bad_doc = docs[rel_paths.index("models/bad.yml")]
+    pointer = "/entities/0/columns/0/nullable"
+    assert model_file_loader.line_of(bad_doc, pointer) == BAD_NULLABLE_LINE
+
+    result = model_compiler.compile_documents(docs, project, target)
 
     assert field(result, "ok") is False
     assert field(result, "manifest") is None
@@ -180,8 +106,8 @@ def test_ac_comp_001_e102_for_invalid_doc_only(tmp_path):
     assert len(e102) == 1, [str(d) for d in diagnostics]
     diag = e102[0]
     assert field(diag, "severity") == "error"
+    assert field(diag, "line") == BAD_NULLABLE_LINE
     assert field(diag, "path") == "models/bad.yml"
-    assert field(diag, "line") == NULLABLE_LINE
 
-    good_diags = [d for d in diagnostics if field(d, "path") == "models/customer.yml"]
+    good_diags = [d for d in diagnostics if field(d, "path") == "models/good.yml"]
     assert good_diags == [], [str(d) for d in good_diags]

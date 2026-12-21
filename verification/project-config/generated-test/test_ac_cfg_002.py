@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:197705fe030c2799d5bded7bcbbd43e4a484733d45cd640bb9f5f6302a821c22
+# hotdocs-criterion: sha256:e118819b11ef83dcb3a659306126715cf5b771365d84b548b470266947b85c34
 import pytest
 
 import project_config
@@ -19,12 +19,19 @@ CASES = [
         "name: shop\nconfig-version: 1\ndefaults:\n  enforcement: sometimes\n",
         "enforcement",
     ),
+    (
+        "bad_constraint_validation",
+        "name: shop\nconfig-version: 1\ndefaults:\n  constraint_validation: later\n",
+        "constraint_validation",
+    ),
 ]
 
 
-@pytest.mark.parametrize("label,content,expected", CASES, ids=[c[0] for c in CASES])
-def test_load_project_rejects_invalid_project_file(tmp_path, label, content, expected):
-    project_dir = tmp_path / label
+@pytest.mark.parametrize(
+    "case_id,content,expected", CASES, ids=[c[0] for c in CASES]
+)
+def test_load_project_rejects_invalid_project_file(tmp_path, case_id, content, expected):
+    project_dir = tmp_path / ("proj_" + case_id)
     project_dir.mkdir()
     (project_dir / "dmt_project.yml").write_text(content, encoding="utf-8")
 
@@ -37,8 +44,13 @@ def test_load_project_rejects_invalid_project_file(tmp_path, label, content, exp
 
     assert path is not None
     assert str(path).endswith("dmt_project.yml")
-    assert isinstance(message, str)
-    assert message.strip() != ""
+    assert isinstance(message, str) and message.strip()
 
-    if expected is not None:
+    if expected is None:
+        # The YAML problem: the parser's message, including the line.
+        assert "line" in message.lower()
+    else:
         assert expected in message
+
+    rendered = str(err)
+    assert rendered == str(path) + ": " + message

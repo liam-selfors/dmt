@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:095749e9c08f0660a51be02f80d24df40f8672b12d01680682e8c49de50a36fe",
+  "spec_bundle_hash": "sha256:11abccdaa3841e6054c5c5c11fd61358f1f8760811fa44432fed6b915703d17a",
   "spec_bundle_parts": {
-    "spec": "sha256:a0901eef73fe3274f838cf46686349b9b500de9f8d151c7a4311adb9aa08c79c",
-    "dependency_code": "sha256:e7bb416fb6fd87912306ca503b8702fcad0c8f26d0ba746a550009409dd74d47"
+    "spec": "sha256:e473ce378961207d76b6e97b4c600054cf7cbd4e19eb4bc613cf4bab5fe7c3e5",
+    "dependency_code": "sha256:42f3b4945a57a7fdeb72285ac79f384f7009bff10cbee9a946970f0230420c01"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -30,13 +30,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@4.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-01T21:47:18Z",
+  "generated_at": "2026-12-21T02:20:51Z",
   "verification_run_id": "compile-task-attempt-7",
   "verification_report": {
     "component_id": "comp-compile-task",
@@ -117,15 +117,41 @@
     "interface_drift": false,
     "mutation_score": 0.9076923076923077,
     "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 65,
+    "mutation_killed": 59,
+    "mutation_survivors": [
+      "compile_task.py:76: False -> True",
+      "compile_task.py:368: severity == 'warn' -> severity != 'warn'",
+      "compile_task.py:196: args.log_format or os.environ.get('DMT_LOG_FORMAT') -> args.log_format and os.environ.get('DMT_LOG_FORMAT')",
+      "compile_task.py:100: 'invalid YAML: %s' % exc -> 'invalid YAML: %s' // exc",
+      "compile_task.py:365: '.' + column -> '.' - column",
+      "compile_task.py:387: ' ' + commit -> ' ' - commit"
+    ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": {
+            "attrs": "26.1.0",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0"
+          }
         },
         "lockfile_sha256": null
       }
@@ -144,11 +170,11 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
-    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "flagged": false,
     "matches": [],
     "allowed": [
@@ -165,14 +191,15 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
+    "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -183,10 +210,25 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": {
+          "attrs": "26.1.0",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0"
+        }
       },
       "lockfile_sha256": null
     }

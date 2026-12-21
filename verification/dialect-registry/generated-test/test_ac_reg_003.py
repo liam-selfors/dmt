@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:2fb4efc4bb87db80f80619d8bb4c9311e1538480b8e9680d252e67048725d33d
+# hotdocs-criterion: sha256:0bbfea054895c2e564451b4b31666e973649fcf8e8612ddb193037587f940a59
+"""AC-REG-003 (covers R-REG-001): dependency loading of dialect modules by
+get_dialect: loaded only when called, executed once, package shape honoured,
+stale sys.modules entries from other files replaced, tool-root fallback."""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -9,19 +13,17 @@ import dialect_registry
 
 
 FAKES = {
-    "dialect-postgres": "postgres",
-    "dialect-duckdb": "duckdb",
-    "dialect-snowflake": "snowflake",
-    "dialect-bigquery": "bigquery",
-    "dialect-redshift": "redshift",
-    "dialect-databricks": "databricks",
-    "dialect-oracle": "oracle",
-    "dialect-tsql": "tsql",
+    "postgres": "dialect-postgres",
+    "duckdb": "dialect-duckdb",
+    "snowflake": "dialect-snowflake",
+    "bigquery": "dialect-bigquery",
+    "redshift": "dialect-redshift",
+    "databricks": "dialect-databricks",
+    "oracle": "dialect-oracle",
+    "tsql": "dialect-tsql",
 }
 
-PACKAGE_SLUGS = {"dialect-oracle"}
-
-FAKE_MODULE_NAMES = [slug.replace("-", "_") for slug in FAKES]
+FAKE_MODULE_NAMES = [slug.replace("-", "_") for slug in FAKES.values()]
 
 
 def field(value, name):
@@ -36,17 +38,15 @@ def load_module(path, module_name):
     return module
 
 
-def fake_source(slug, name, log_path):
+def fake_source(name, slug, loads_path):
     return (
-        "with open(" + repr(str(log_path)) + ", 'a') as _f:\n"
-        "    _f.write(" + repr(slug) + " + '\\n')\n"
+        "with open(" + repr(str(loads_path)) + ", 'a') as _fh:\n"
+        "    _fh.write(" + repr(slug) + " + '\\n')\n"
         "\n"
         "\n"
         "class FakeDialect:\n"
         "    def __init__(self, variant, quoting, repo_root):\n"
-        "        self.slug = " + repr(slug) + "\n"
         "        self.name = " + repr(name) + "\n"
-        "        self.fake = True\n"
         "        self.variant = variant\n"
         "        self.quoting = quoting\n"
         "        self.repo_root = repo_root\n"
@@ -58,94 +58,107 @@ def fake_source(slug, name, log_path):
 
 
 def write_fakes(root):
-    log_path = root / "loads.txt"
-    for slug, name in FAKES.items():
+    loads = root / "loads.txt"
+    for name, slug in FAKES.items():
         module_name = slug.replace("-", "_")
         base = root / "gen" / slug
-        if slug in PACKAGE_SLUGS:
-            target = base / module_name / "__init__.py"
+        if slug == "dialect-oracle":
+            pkg = base / module_name
+            pkg.mkdir(parents=True)
+            (pkg / "__init__.py").write_text(fake_source(name, slug, loads))
         else:
-            target = base / (module_name + ".py")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(fake_source(slug, name, log_path))
-    return log_path
+            base.mkdir(parents=True)
+            (base / (module_name + ".py")).write_text(
+                fake_source(name, slug, loads)
+            )
+    return loads
 
 
-def read_loads(log_path):
-    if not log_path.is_file():
+def read_loads(loads):
+    if not loads.exists():
         return []
-    return [line for line in log_path.read_text().splitlines() if line]
+    return [line for line in loads.read_text().splitlines() if line.strip()]
+
+
+def dialect_name(d):
+    try:
+        return field(d, "name")
+    except (KeyError, AttributeError):
+        pass
+    caps = field(d, "capabilities")
+    if callable(caps):
+        caps = caps()
+    return field(caps, "dialect")
 
 
 @pytest.fixture
 def clean_modules():
-    saved = {}
-    for name in FAKE_MODULE_NAMES:
-        if name in sys.modules:
-            saved[name] = sys.modules[name]
-    for name in FAKE_MODULE_NAMES:
-        sys.modules.pop(name, None)
+    saved = {n: sys.modules[n] for n in FAKE_MODULE_NAMES if n in sys.modules}
+    for n in FAKE_MODULE_NAMES:
+        sys.modules.pop(n, None)
     try:
         yield
     finally:
-        for name in FAKE_MODULE_NAMES:
-            sys.modules.pop(name, None)
+        for n in FAKE_MODULE_NAMES:
+            sys.modules.pop(n, None)
         sys.modules.update(saved)
 
 
-def test_loader_reuse_and_package_form(tmp_path, clean_modules):
-    log_path = write_fakes(tmp_path)
+def test_loaded_once_and_package_shape(tmp_path, clean_modules):
+    root = tmp_path / "repo"
+    root.mkdir()
+    loads = write_fakes(root)
 
-    first = dialect_registry.get_dialect("postgres", repo_root=str(tmp_path))
-    second = dialect_registry.get_dialect("postgres", repo_root=str(tmp_path))
-    oracle = dialect_registry.get_dialect("oracle", repo_root=str(tmp_path))
+    assert read_loads(loads) == []
 
-    assert field(first, "quoting") is False
-    assert field(second, "quoting") is False
-    assert field(first, "slug") == "dialect-postgres"
-    assert field(oracle, "slug") == "dialect-oracle"
+    r1 = dialect_registry.get_dialect("postgres", repo_root=str(root))
+    r2 = dialect_registry.get_dialect("postgres", repo_root=str(root))
+    dialect_registry.get_dialect("oracle", repo_root=str(root))
 
-    loads = read_loads(log_path)
-    assert loads.count("dialect-postgres") == 1, loads
-    assert loads.count("dialect-oracle") == 1, loads
+    assert field(r1, "quoting") is False
+    assert field(r2, "quoting") is False
 
-    expected = (
-        tmp_path / "gen" / "dialect-oracle" / "dialect_oracle" / "__init__.py"
-    ).resolve()
-    assert Path(sys.modules["dialect_oracle"].__file__).resolve() == expected
+    lines = read_loads(loads)
+    assert lines.count("dialect-postgres") == 1
+    assert lines.count("dialect-oracle") == 1
+
+    oracle_mod = sys.modules["dialect_oracle"]
+    expected = root / "gen" / "dialect-oracle" / "dialect_oracle" / "__init__.py"
+    assert Path(oracle_mod.__file__).resolve() == expected.resolve()
 
 
-def test_foreign_module_under_same_name_is_not_reused(tmp_path, clean_modules):
-    log_path = write_fakes(tmp_path)
+def test_stale_module_from_other_file_is_replaced(tmp_path, clean_modules):
+    root = tmp_path / "repo"
+    root.mkdir()
+    loads = write_fakes(root)
 
-    other_path = tmp_path / "other" / "dialect_postgres.py"
-    other_path.parent.mkdir(parents=True, exist_ok=True)
-    other_path.write_text(
+    other = tmp_path / "other"
+    other.mkdir()
+    other_file = other / "dialect_postgres.py"
+    other_file.write_text(
         "def dialect(variant=None, *, quoting=False, repo_root=None):\n"
-        "    raise RuntimeError('wrong module used')\n"
+        "    raise RuntimeError('stale dialect_postgres used')\n"
     )
-    load_module(str(other_path), "dialect_postgres")
+    load_module(str(other_file), "dialect_postgres")
+    assert Path(sys.modules["dialect_postgres"].__file__).resolve() == other_file.resolve()
 
-    result = dialect_registry.get_dialect("postgres", repo_root=str(tmp_path))
+    result = dialect_registry.get_dialect("postgres", repo_root=str(root))
 
-    assert field(result, "fake") is True
-    assert field(result, "slug") == "dialect-postgres"
+    assert field(result, "name") == "postgres"
     assert field(result, "quoting") is False
-    assert read_loads(log_path).count("dialect-postgres") == 1
+    assert read_loads(loads).count("dialect-postgres") == 1
 
-    expected = (
-        tmp_path / "gen" / "dialect-postgres" / "dialect_postgres.py"
-    ).resolve()
-    assert Path(sys.modules["dialect_postgres"].__file__).resolve() == expected
+    expected = root / "gen" / "dialect-postgres" / "dialect_postgres.py"
+    assert Path(sys.modules["dialect_postgres"].__file__).resolve() == expected.resolve()
 
 
-def test_tool_root_fallback(tmp_path, clean_modules):
+def test_falls_back_to_tool_root(tmp_path, clean_modules):
     empty = tmp_path / "empty"
     empty.mkdir()
     assert not (empty / "gen").exists()
 
-    with_root = dialect_registry.get_dialect("duckdb", repo_root=str(empty))
-    without_root = dialect_registry.get_dialect("duckdb")
+    d1 = dialect_registry.get_dialect("duckdb", repo_root=str(empty))
+    d2 = dialect_registry.get_dialect("duckdb")
 
-    assert field(with_root, "name") == "duckdb"
-    assert field(without_root, "name") == "duckdb"
+    assert dialect_name(d1) == "duckdb"
+    assert dialect_name(d2) == "duckdb"

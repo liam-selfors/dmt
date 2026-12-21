@@ -1,8 +1,17 @@
-# hotdocs-criterion: sha256:36536b134426109fa1d9fa263aeadbd917987e7c2e23734dab283646ac14fe1c
-import erd_viewer_interact
+# hotdocs-criterion: sha256:86de144f43644d84e22727d9f29ce8dd5a8e311b3a9a05252339e00162954d44
+"""AC-VINT-003: applyFilters and filtersFrom return exactly what QueryApi states."""
+
+import erd_viewer_interact  # noqa: F401
 
 
-def make_node(node_id, schema, tags, change, subject_area):
+ASSET = "static/explorer.js"
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _node(node_id, schema, tags, change, subject_area):
     return {
         "id": node_id,
         "name": node_id,
@@ -32,14 +41,13 @@ def make_node(node_id, schema, tags, change, subject_area):
     }
 
 
-def make_graph():
-    nodes = [
-        make_node("a", "core", ["x"], None, None),
-        make_node("b", "sales", ["y"], "added", None),
-        make_node("c", "core", ["y"], None, "s"),
-    ]
+def _graph():
     return {
-        "nodes": nodes,
+        "nodes": [
+            _node("a", "core", ["x"], None, None),
+            _node("b", "sales", ["y"], "added", None),
+            _node("c", "core", ["y"], None, "s"),
+        ],
         "edges": [],
         "subject_areas": ["s"],
         "schemas": ["core", "sales"],
@@ -47,10 +55,9 @@ def make_graph():
     }
 
 
-def test_ac_vint_003_apply_filters(asset_runner):
-    assert erd_viewer_interact is not None
-    run = asset_runner("static/explorer.js")
-    graph = make_graph()
+def test_apply_filters_results(asset_runner):
+    run = asset_runner(ASSET)
+    graph = _graph()
 
     assert run("applyFilters", [graph, {"schemas": ["core"]}]) == ["a", "c"]
     assert run("applyFilters", [graph, {"schemas": ["core"], "tags": ["y"]}]) == ["c"]
@@ -59,8 +66,15 @@ def test_ac_vint_003_apply_filters(asset_runner):
     assert run("applyFilters", [graph, {}]) == ["a", "b", "c"]
 
 
-def test_ac_vint_003_filters_from(asset_runner):
-    run = asset_runner("static/explorer.js")
+def _assert_filters(result, expected):
+    for key, value in expected.items():
+        assert field(result, key) == value, key
+    if isinstance(result, dict):
+        assert set(result.keys()) == set(expected.keys())
+
+
+def test_filters_from_pairs(asset_runner):
+    run = asset_runner(ASSET)
 
     pairs = [
         ["schemas", "core"],
@@ -69,17 +83,30 @@ def test_ac_vint_003_filters_from(asset_runner):
         ["tags", "y"],
         ["schemas", "erp"],
     ]
-    assert run("filtersFrom", [pairs]) == {
-        "schemas": ["core", "erp"],
-        "tags": ["y"],
-        "subjectAreas": [],
-        "packages": [],
-        "changedOnly": True,
-    }
-    assert run("filtersFrom", [[]]) == {
-        "schemas": [],
-        "tags": [],
-        "subjectAreas": [],
-        "packages": [],
-        "changedOnly": False,
-    }
+    result = run("filtersFrom", [pairs])
+    _assert_filters(
+        result,
+        {
+            "schemas": ["core", "erp"],
+            "tags": ["y"],
+            "subjectAreas": [],
+            "packages": [],
+            "changedOnly": True,
+        },
+    )
+
+
+def test_filters_from_empty(asset_runner):
+    run = asset_runner(ASSET)
+
+    result = run("filtersFrom", [[]])
+    _assert_filters(
+        result,
+        {
+            "schemas": [],
+            "tags": [],
+            "subjectAreas": [],
+            "packages": [],
+            "changedOnly": False,
+        },
+    )

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:f204328e604d0592ab3d66bbc653323e355f60feb0ca30bb71b36cb444e2ffa8",
+  "spec_bundle_hash": "sha256:2c5cd52b22ae873061d83008aad1bf481bb31fef3fd0c951b52d0f4af396ee4f",
   "spec_bundle_parts": {
-    "spec": "sha256:96755dc6f0ea026d5ba6e6c75b23e2417f539ab3d1feeea76f8ebdc1479f89a0",
-    "dependency_code": "sha256:850678c191c34fe043c63259d1f01402f3ff69f2544a8290fc1f5c8633257b14"
+    "spec": "sha256:2144133f1b62293ec9edd42b35634a64b51518826ff66c57f7c8194268417eb4",
+    "dependency_code": "sha256:83b5c87969d592411e287a470bd2b4e17d3d0ea4ae3c5c7f5ccacc84384ae215"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -30,13 +30,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@4.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-09T01:14:56Z",
+  "generated_at": "2026-12-21T02:34:58Z",
   "verification_run_id": "deploy-task-attempt-2",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -189,13 +189,7 @@
         "id": "AC-DTASK-025",
         "covers": "R-DTASK-014",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -217,15 +211,48 @@
     "interface_drift": false,
     "mutation_score": 0.8375,
     "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 80,
+    "mutation_killed": 67,
+    "mutation_survivors": [
+      "deploy_task.py:53: existing is not None and os.path.realpath(existing_file) == os.path.realpath(path) -> existing is not None or os.path.realpath(existing_file) == os.path.realpath(path)",
+      "deploy_task.py:156: True -> False",
+      "deploy_task.py:44: base and os.path.isdir(base) -> base or os.path.isdir(base)",
+      "deploy_task.py:154: False -> True",
+      "deploy_task.py:339: status == 'error' -> status != 'error'",
+      "deploy_task.py:556: _get(node, 'resource_type') == 'entity' and (select is None or uid in select) -> _get(node, 'resource_type') == 'entity' or (select is None or uid in select)",
+      "deploy_task.py:304: name and modes.get(name) == 'native' -> name or modes.get(name) == 'native'",
+      "deploy_task.py:312: kind == 'rebuild_table' -> kind != 'rebuild_table'",
+      "deploy_task.py:669: False -> True",
+      "deploy_task.py:316: _get(nodes[uid], 'columns') or [] -> _get(nodes[uid], 'columns') and []",
+      "deploy_task.py:554: False -> True",
+      "deploy_task.py:556: uid in select -> uid not in select",
+      "deploy_task.py:314: mode == 'native' -> mode != 'native'"
+    ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
+          "packages": {
+            "attrs": "26.1.0",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0"
+          }
         },
         "lockfile_sha256": null
       }
@@ -244,20 +271,13 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
-    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
-      {
-        "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
-        "file": ".github/workflows/ci.yml",
-        "line": 39
-      }
-    ],
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "flagged": false,
+    "matches": [],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
@@ -272,14 +292,15 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
+    "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -290,10 +311,25 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:238f8a8332a240a1856db925ade0fb9238e8ca149befc69a415fb3115b519e6c"
+        "packages": {
+          "attrs": "26.1.0",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0"
+        }
       },
       "lockfile_sha256": null
     }

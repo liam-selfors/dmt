@@ -1,8 +1,5 @@
-# hotdocs-criterion: sha256:c17f5de588870e6311caab7c4e4cccc2af359bc2c73e176a01e9a4d1c7de988a
-import importlib.util
+# hotdocs-criterion: sha256:c61fde28dd5fcf85f371cf078034403db36a09fd455b5f81d3834ce1e9406661
 import re
-import sys
-from pathlib import Path
 
 import dbt_importer
 import docs_server
@@ -15,105 +12,106 @@ import erd_viewer_interact
 import erd_viewer_render
 
 
-def load_module(path, module_name):
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
+def write_project(project_dir):
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+    )
+    db_path = str((project_dir / "dev.duckdb").resolve())
+    (project_dir / "profiles.yml").write_text(
+        "shop:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n",
+        encoding="utf-8",
+    )
+    models = project_dir / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(
+        "version: 1\n"
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: email\n"
+        + "        type: string(320)\n"
+        + "  - name: orders\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        nullable: false\n"
+        + "        references: \"ref('customer')\"\n"
+        + "  - name: order_item\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: order_id\n"
+        + "        type: bigint\n"
+        + "        nullable: false\n"
+        + "        references: \"ref('orders')\"\n",
+        encoding="utf-8",
+    )
 
 
-MODEL = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: email\n"
-    "        type: string(320)\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        references: \"ref('customer')\"\n"
-    "      - name: total\n"
-    "        type: \"decimal(12,2)\"\n"
-    "  - name: order_item\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: order_id\n"
-    "        type: bigint\n"
-    "        nullable: false\n"
-    "        references: \"ref('orders')\"\n"
-    "      - name: quantity\n"
-    "        type: integer\n"
+BLOCK_OPEN = re.compile(r"^  ([A-Za-z0-9_]+) \{$")
+BLOCK_CLOSE = re.compile(r"^  \}$")
+REL = re.compile(
+    r'^  ([A-Za-z0-9_]+) (\|o|\|\|)--(o\{|o\|) ([A-Za-z0-9_]+) : "([^"]*)"$'
 )
 
 
-def write_project(project):
-    project.mkdir(parents=True, exist_ok=True)
-    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    db_path = str(project / "dev.duckdb")
-    (project / "profiles.yml").write_text(
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n"
+def test_cs_erd_002_mermaid_export_has_block_per_entity_and_line_per_fk(tmp_path, capsys):
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    write_project(project_dir)
+
+    code = docs_task.main(
+        [
+            "erd",
+            "export",
+            "--format",
+            "mermaid",
+            "--project-dir",
+            str(project_dir),
+            "--profiles-dir",
+            str(project_dir),
+        ]
     )
-    (project / "models").mkdir()
-    (project / "models" / "shop.yml").write_text(MODEL)
-
-
-def common(project):
-    return ["--project-dir", str(project), "--profiles-dir", str(project)]
-
-
-def compile_project(project):
-    gen = next(p for p in Path(docs_task.__file__).resolve().parents if p.name == "gen")
-    base = gen / "compile-task"
-    flat = base / "compile_task.py"
-    pkg = base / "compile_task" / "__init__.py"
-    path = flat if flat.is_file() else (pkg if pkg.is_file() else None)
-    if path is None:
-        return
-    if "compile_task" in sys.modules and getattr(sys.modules["compile_task"], "__file__", None) and \
-            Path(sys.modules["compile_task"].__file__).resolve() == path.resolve():
-        compile_task = sys.modules["compile_task"]
-    else:
-        compile_task = load_module(str(path), "compile_task")
-    rc = compile_task.main(["compile"] + common(project))
-    assert rc == 0
-
-
-def test_cs_erd_002_mermaid_export(tmp_path, capsys):
-    project = tmp_path / "shop"
-    write_project(project)
-    compile_project(project)
-    capsys.readouterr()
-
-    rc = docs_task.main(["erd", "export", "--format", "mermaid"] + common(project))
     captured = capsys.readouterr()
-    assert rc == 0, captured.out + captured.err
+    output = captured.out + captured.err
 
-    text = captured.out
-    lines = text.splitlines()
-    assert "erDiagram" in [line.strip() for line in lines], text
+    assert code == 0, output
 
-    block_re = re.compile(r"^\s+(\w+) \{\s*$")
-    blocks = [m.group(1) for m in (block_re.match(line) for line in lines) if m]
-    assert sorted(blocks) == ["customer", "order_item", "orders"], text
+    lines = output.splitlines()
+    stripped = [line.strip() for line in lines]
+    assert "erDiagram" in stripped, output
+    start = stripped.index("erDiagram")
+    diagram = lines[start:]
 
-    rel_re = re.compile(r"^\s+(\w+) (\|\||\|o)--(o\{|o\|) (\w+) : \"[^\"]*\"\s*$")
-    rels = [(m.group(1), m.group(4)) for m in (rel_re.match(line) for line in lines) if m]
-    assert len(rels) == 2, text
-    assert sorted(rels) == [("customer", "orders"), ("orders", "order_item")], text
+    blocks = []
+    closes = 0
+    rels = []
+    for line in diagram:
+        m = BLOCK_OPEN.match(line)
+        if m:
+            blocks.append(m.group(1))
+            continue
+        if BLOCK_CLOSE.match(line):
+            closes += 1
+            continue
+        r = REL.match(line)
+        if r:
+            rels.append((r.group(1), r.group(4)))
+
+    assert sorted(blocks) == ["customer", "order_item", "orders"], output
+    assert closes == 3, output
+    assert len(rels) == 2, output
+    assert sorted(rels) == [("customer", "orders"), ("orders", "order_item")], output

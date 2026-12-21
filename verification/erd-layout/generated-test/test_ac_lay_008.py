@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:9338921c2ec32ca24c001eaae098d8f1d73bc590064567e1844fcef8a2c39406
+# hotdocs-criterion: sha256:95c77e3d9ccecd10e69891ffe182829d701f796ff6bcd1ae495dc876d1d07f56
 import erd_layout
 
 
@@ -6,7 +6,26 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def make_column(name, pk=False, fk=False, unique=False):
+def _node(node_id, name, columns):
+    return {
+        "id": node_id,
+        "name": name,
+        "schema": "core",
+        "database": None,
+        "package": "shop",
+        "resource_type": "entity",
+        "relation_key": "core." + name,
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "description": "",
+        "columns": columns,
+        "change": None,
+        "dbt": {"sources": [], "models": []},
+    }
+
+
+def _col(name, pk=False, fk=False, unique=False):
     return {
         "name": name,
         "type": "bigint",
@@ -19,26 +38,7 @@ def make_column(name, pk=False, fk=False, unique=False):
     }
 
 
-def make_node(node_id, columns):
-    return {
-        "id": node_id,
-        "name": node_id,
-        "schema": "core",
-        "database": None,
-        "package": "shop",
-        "resource_type": "entity",
-        "relation_key": "core." + node_id,
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "description": "",
-        "columns": columns,
-        "change": None,
-        "dbt": {"sources": [], "models": []},
-    }
-
-
-def make_edge(edge_id, source, target, column):
+def _edge(edge_id, source, target, column):
     return {
         "id": edge_id,
         "source": source,
@@ -53,52 +53,45 @@ def make_edge(edge_id, source, target, column):
     }
 
 
-def build_graph():
-    nodes = [
-        make_node(
-            "c1",
-            [
-                make_column("id", pk=True),
-                make_column("p1_id", fk=True),
-                make_column("p2_id", fk=True),
-                make_column("note"),
-            ],
-        ),
-        make_node("p1", [make_column("id", pk=True), make_column("label")]),
-        make_node("p2", [make_column("id", pk=True), make_column("label")]),
-    ]
-    edges = [
-        make_edge("e1", "c1", "p1", "p1_id"),
-        make_edge("e2", "c1", "p2", "p2_id"),
-    ]
+def _graph():
     return {
-        "nodes": nodes,
-        "edges": edges,
+        "nodes": [
+            _node("c1", "c1", [
+                _col("id", pk=True),
+                _col("p1_id", fk=True),
+                _col("p2_id", fk=True),
+                _col("note"),
+            ]),
+            _node("p1", "p1", [_col("id", pk=True), _col("label")]),
+            _node("p2", "p2", [_col("id", pk=True), _col("label")]),
+        ],
+        "edges": [
+            _edge("e1", "c1", "p1", "p1_id"),
+            _edge("e2", "c1", "p2", "p2_id"),
+        ],
         "subject_areas": [],
         "schemas": ["core"],
         "packages": ["shop"],
     }
 
 
-def as_points(route):
+def _points(route):
     return [[int(p[0]), int(p[1])] for p in route]
 
 
 def test_ac_lay_008_tb_column_mode_none():
-    graph = build_graph()
-    result = erd_layout.layout(graph, direction="TB", column_mode="none")
+    result = erd_layout.layout(_graph(), direction="TB", column_mode="none")
 
     positions = field(result, "positions")
-    expected_xy = {"p1": (0, 0), "p2": (280, 0), "c1": (140, 156)}
-    for node_id, (x, y) in expected_xy.items():
+    expected = {"p1": (0, 0), "p2": (280, 0), "c1": (140, 156)}
+    for node_id, (x, y) in expected.items():
         pos = positions[node_id]
-        assert (field(pos, "x"), field(pos, "y")) == (x, y), node_id
-        assert field(pos, "w") == 240
-        assert field(pos, "h") == 36
+        assert field(pos, "x") == x, node_id
+        assert field(pos, "y") == y, node_id
 
     assert field(result, "width") == 520
     assert field(result, "height") == 192
 
     routes = field(result, "routes")
-    assert as_points(routes["e1"]) == [[260, 156], [260, 96], [120, 96], [120, 36]]
-    assert as_points(routes["e2"]) == [[260, 156], [260, 96], [400, 96], [400, 36]]
+    assert _points(routes["e1"]) == [[260, 156], [260, 96], [120, 96], [120, 36]]
+    assert _points(routes["e2"]) == [[260, 156], [260, 96], [400, 96], [400, 36]]

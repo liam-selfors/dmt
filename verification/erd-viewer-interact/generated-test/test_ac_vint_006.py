@@ -1,19 +1,25 @@
-# hotdocs-criterion: sha256:b439cffe0bf4a9cc44479f05e8e66b1a098aec3c737b2a809009c72163bf1b13
+# hotdocs-criterion: sha256:568a5a7262ae5bcd406e75168a634dceab7054536402160411bdc9d221f3f509
+"""AC-VINT-006: initialState and reduce return exactly the documented states
+and effects, in order, without changing their arguments (R-VINT-003)."""
+
 import copy
 
 import pytest
 
-import erd_viewer_interact
+import erd_viewer_interact  # noqa: F401  (component under test)
+
+
+ASSET = "static/explorer.js"
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _col(name, ctype, pk=False, fk=False, unique=False, nullable=False):
+def _column(name, type_, nullable, pk=False, fk=False, unique=False):
     return {
         "name": name,
-        "type": ctype,
+        "type": type_,
         "nullable": nullable,
         "pk": pk,
         "fk": fk,
@@ -23,7 +29,7 @@ def _col(name, ctype, pk=False, fk=False, unique=False, nullable=False):
     }
 
 
-def _node(name, columns, description="", subject_area="sales"):
+def _node(name, columns, description=""):
     return {
         "id": name,
         "name": name,
@@ -32,7 +38,7 @@ def _node(name, columns, description="", subject_area="sales"):
         "package": "shop",
         "resource_type": "entity",
         "relation_key": "core." + name,
-        "subject_area": subject_area,
+        "subject_area": "sales",
         "tags": [],
         "owner": None,
         "description": description,
@@ -42,14 +48,14 @@ def _node(name, columns, description="", subject_area="sales"):
     }
 
 
-def _edge(source, target, name, columns):
+def _edge(source, target, name, columns, referenced_columns):
     return {
         "id": source + "|" + name,
         "source": source,
         "target": target,
         "name": name,
         "columns": columns,
-        "referenced_columns": ["id"],
+        "referenced_columns": referenced_columns,
         "cardinality": "many_to_one",
         "optional": False,
         "mode": None,
@@ -57,132 +63,174 @@ def _edge(source, target, name, columns):
     }
 
 
-def _graph():
+def make_graph():
+    # Names equal ids. Undirected adjacency:
+    #   line - orders - customer - region
     nodes = [
-        _node("audit", [_col("id", "bigint", pk=True)], subject_area="ops"),
         _node(
             "customer",
             [
-                _col("id", "bigint", pk=True),
-                _col("region_id", "bigint", fk=True),
-                _col("email", "varchar", unique=True, nullable=True),
+                _column("id", "bigint", False, pk=True),
+                _column("region_id", "bigint", True, fk=True),
+                _column("email", "varchar", True, unique=True),
             ],
-            description="People who buy",
+            description="People who buy things",
         ),
         _node(
             "line",
             [
-                _col("id", "bigint", pk=True),
-                _col("orders_id", "bigint", fk=True),
-                _col("qty", "integer"),
+                _column("id", "bigint", False, pk=True),
+                _column("orders_id", "bigint", False, fk=True),
+                _column("qty", "integer", False),
             ],
         ),
         _node(
             "orders",
             [
-                _col("id", "bigint", pk=True),
-                _col("customer_id", "bigint", fk=True),
-                _col("placed_at", "timestamp", nullable=True),
+                _column("id", "bigint", False, pk=True),
+                _column("customer_id", "bigint", False, fk=True),
             ],
+            description="Customer orders",
         ),
         _node(
             "region",
-            [_col("id", "bigint", pk=True), _col("label", "varchar")],
-            subject_area="geo",
+            [
+                _column("id", "bigint", False, pk=True),
+                _column("label", "varchar", True),
+            ],
         ),
     ]
     edges = [
-        _edge("customer", "region", "fk_customer_region", ["region_id"]),
-        _edge("line", "orders", "fk_line_orders", ["orders_id"]),
-        _edge("orders", "customer", "fk_orders_customer", ["customer_id"]),
+        _edge("customer", "region", "fk_customer_region", ["region_id"], ["id"]),
+        _edge("line", "orders", "fk_line_orders", ["orders_id"], ["id"]),
+        _edge("orders", "customer", "fk_orders_customer", ["customer_id"], ["id"]),
     ]
     return {
         "nodes": nodes,
         "edges": edges,
-        "subject_areas": ["geo", "ops", "sales"],
+        "subject_areas": ["sales"],
         "schemas": ["core"],
         "packages": ["shop"],
     }
 
 
-EXPECTED_INITIAL = {"focus": None, "hops": 1, "q": "", "path": [], "selected": None}
+def _node_by_id(graph, node_id):
+    return next(n for n in graph["nodes"] if n["id"] == node_id)
 
 
 @pytest.fixture
 def run(asset_runner):
-    return asset_runner("static/explorer.js")
+    return asset_runner(ASSET)
 
 
-def test_ac_vint_006(run):
-    G = _graph()
-    G_snapshot = copy.deepcopy(G)
-    nodes_by_id = {n["id"]: n for n in G["nodes"]}
+@pytest.fixture
+def graph():
+    return make_graph()
 
+
+def _D(run, graph, node_id):
+    return run("detailHtml", [_node_by_id(graph, node_id), graph])
+
+
+def _R(run, graph, text):
+    hits = run("search", [graph, text])
+    return run("resultsHtml", [hits, graph])
+
+
+def test_initial_state(run):
     I = run("initialState", [])
-    assert I == EXPECTED_INITIAL
-    I_snapshot = copy.deepcopy(I)
+    assert I == {"focus": None, "hops": 1, "q": "", "path": [], "selected": None}
 
-    def D(n):
-        return run("detailHtml", [nodes_by_id[n], G])
 
-    def R(t):
-        return run("resultsHtml", [run("search", [G, t]), G])
+def test_load_with_focus_hops_and_query(run, graph):
+    I = run("initialState", [])
+    I_before = copy.deepcopy(I)
+    G_before = copy.deepcopy(graph)
 
-    # load with focus, hops and q
-    out = run("reduce", [I, {"type": "load", "hash": "#focus=orders&hops=2&q=cust"}, G])
-    assert I == I_snapshot
-    n2 = ["customer", "line", "orders", "region"]
-    assert field(out, "state") == {
+    result = run(
+        "reduce",
+        [I, {"type": "load", "hash": "#focus=orders&hops=2&q=cust"}, graph],
+    )
+
+    ids = ["customer", "line", "orders", "region"]
+    assert field(result, "state") == {
         "focus": "orders",
         "hops": 2,
         "q": "cust",
         "path": [],
         "selected": "orders",
     }
-    assert field(out, "effects") == [
+    assert field(result, "effects") == [
         {"type": "searchText", "text": "cust"},
-        {"type": "results", "html": R("cust")},
-        {"type": "viewer", "event": {"type": "highlight", "ids": n2}},
-        {"type": "viewer", "event": {"type": "fit", "ids": n2}},
-        {"type": "detail", "html": D("orders")},
+        {"type": "results", "html": _R(run, graph, "cust")},
+        {"type": "viewer", "event": {"type": "highlight", "ids": ids}},
+        {"type": "viewer", "event": {"type": "fit", "ids": ids}},
+        {"type": "detail", "html": _D(run, graph, "orders")},
     ]
 
-    # load with unknown focus, and with an empty hash
-    out_zz = run("reduce", [I, {"type": "load", "hash": "#focus=zz"}, G])
-    assert I == I_snapshot
-    out_empty = run("reduce", [I, {"type": "load", "hash": ""}, G])
-    assert I == I_snapshot
-    assert field(out_zz, "state") == EXPECTED_INITIAL
-    assert field(out_empty, "state") == EXPECTED_INITIAL
-    assert field(out_zz, "effects") == []
-    assert field(out_empty, "effects") == []
+    assert I == I_before
+    assert I == run("initialState", [])
+    assert graph == G_before
 
-    # choose
-    out = run("reduce", [I, {"type": "choose", "id": "customer"}, G])
-    assert I == I_snapshot
-    n1 = ["customer", "orders", "region"]
-    assert field(out, "state") == {
+
+def test_load_unknown_focus_and_empty_hash(run, graph):
+    I = run("initialState", [])
+    I_before = copy.deepcopy(I)
+    G_before = copy.deepcopy(graph)
+
+    unknown = run("reduce", [I, {"type": "load", "hash": "#focus=zz"}, graph])
+    empty = run("reduce", [I, {"type": "load", "hash": ""}, graph])
+
+    assert field(unknown, "state") == I_before
+    assert field(unknown, "effects") == []
+    assert field(empty, "state") == I_before
+    assert field(empty, "effects") == []
+
+    assert I == I_before
+    assert I == run("initialState", [])
+    assert graph == G_before
+
+
+def test_choose(run, graph):
+    I = run("initialState", [])
+    I_before = copy.deepcopy(I)
+    G_before = copy.deepcopy(graph)
+
+    result = run("reduce", [I, {"type": "choose", "id": "customer"}, graph])
+
+    ids = ["customer", "orders", "region"]
+    assert field(result, "state") == {
         "focus": "customer",
         "hops": 1,
         "q": "",
         "path": [],
         "selected": "customer",
     }
-    assert field(out, "effects") == [
-        {"type": "viewer", "event": {"type": "highlight", "ids": n1}},
-        {"type": "viewer", "event": {"type": "fit", "ids": n1}},
-        {"type": "detail", "html": D("customer")},
+    assert field(result, "effects") == [
+        {"type": "viewer", "event": {"type": "highlight", "ids": ids}},
+        {"type": "viewer", "event": {"type": "fit", "ids": ids}},
+        {"type": "detail", "html": _D(run, graph, "customer")},
         {"type": "hash", "value": "#focus=customer&hops=1"},
     ]
 
-    # search
-    out = run("reduce", [I, {"type": "search", "text": "re"}, G])
-    assert I == I_snapshot
-    assert field(field(out, "state"), "q") == "re"
-    assert field(out, "effects") == [
-        {"type": "results", "html": R("re")},
+    assert I == I_before
+    assert I == run("initialState", [])
+    assert graph == G_before
+
+
+def test_search(run, graph):
+    I = run("initialState", [])
+    I_before = copy.deepcopy(I)
+    G_before = copy.deepcopy(graph)
+
+    result = run("reduce", [I, {"type": "search", "text": "re"}, graph])
+
+    assert field(field(result, "state"), "q") == "re"
+    assert field(result, "effects") == [
+        {"type": "results", "html": _R(run, graph, "re")},
         {"type": "hash", "value": "#q=re"},
     ]
 
-    assert I == EXPECTED_INITIAL
-    assert G == G_snapshot
+    assert I == I_before
+    assert I == run("initialState", [])
+    assert graph == G_before

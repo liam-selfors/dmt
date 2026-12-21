@@ -1,4 +1,14 @@
-# hotdocs-criterion: sha256:6742e02dd3eab5a51adffad4e3398ac894695c4425f0c107ee31aec01be6e307
+# hotdocs-criterion: sha256:4cfcd269c2abacdc2807507ef49add516e06991d6b95396803972b7aa6591dcc
+"""AC-CONF-005: conformance against a real postgres target.
+
+Given a minimal project "shop" whose postgres profile uses
+VAR-DMT-TEST-POSTGRES-DSN (skipped when unset), when
+main(["conformance", "--project-dir", dir]) runs, then it returns 0,
+the orphan check passes because postgres rejects the insert, and no
+scratch schema remains.
+"""
+
+import json
 import os
 
 import pytest
@@ -9,43 +19,40 @@ import conformance_task
 DSN_ENV = "DMT_TEST_POSTGRES_DSN"
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _dsn():
-    dsn = os.environ.get(DSN_ENV)
-    if not dsn:
+    value = os.environ.get(DSN_ENV)
+    if not value:
         pytest.skip(DSN_ENV + " is not set")
-    return dsn
+    return value
 
 
 def _schemas(psycopg, dsn):
     with psycopg.connect(dsn, autocommit=True) as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT schema_name FROM information_schema.schemata")
-            return {row[0] for row in cur.fetchall()}
+            cur.execute("SELECT nspname FROM pg_namespace")
+            return set(row[0].lower() for row in cur.fetchall())
 
 
 def _write_project(project_dir, dsn):
+    project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
     profiles = (
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: postgres\n"
-        "      dsn: " + repr(dsn) + "\n"
-        "      schema: public\n"
-        "      threads: 1\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: postgres\n"
+        + "      dsn: " + json.dumps(dsn) + "\n"
+        + "      schema: public\n"
+        + "      threads: 1\n"
     )
     (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
 
 
-def test_ac_conf_005_postgres_orphan_rejected_and_scratch_schema_dropped(
-    tmp_path, capsys, monkeypatch
+def test_ac_conf_005_postgres_conformance_passes_and_cleans_up(
+    tmp_path, monkeypatch, capsys
 ):
     dsn = _dsn()
     psycopg = pytest.importorskip("psycopg")
@@ -54,7 +61,6 @@ def test_ac_conf_005_postgres_orphan_rejected_and_scratch_schema_dropped(
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
 
     project_dir = tmp_path / "shop"
-    project_dir.mkdir()
     _write_project(project_dir, dsn)
 
     before = _schemas(psycopg, dsn)
@@ -66,23 +72,23 @@ def test_ac_conf_005_postgres_orphan_rejected_and_scratch_schema_dropped(
             str(project_dir),
             "--profiles-dir",
             str(project_dir),
-            "--target",
-            "dev",
         ]
     )
 
     captured = capsys.readouterr()
-    output = captured.out + "\n" + captured.err
-
-    assert rc == 0, output
-
-    # No check failed or was skipped; in particular the orphan check passed,
-    # which on postgres (native foreign keys) means the orphan insert was rejected.
-    assert "FAIL " not in output, output
-    assert "SKIP " not in output, output
-    assert "FAIL orphan" not in output, output
-    assert "orphan row accepted" not in output, output
+    output = captured.out + captured.err
 
     after = _schemas(psycopg, dsn)
-    leftover = after - before
-    assert leftover == set(), "scratch schema(s) remain: " + repr(sorted(leftover))
+
+    assert rc == 0, "conformance returned " + repr(rc) + "; output:\n" + output
+
+    # The orphan check passed: it was neither reported failing nor skipped.
+    assert "FAIL orphan" not in output, output
+    assert "SKIP orphan" not in output, output
+    # No check at all failed or was skipped.
+    assert "FAIL " not in output, output
+    assert "SKIP " not in output, output
+
+    # No scratch schema remains: every schema present now was present before.
+    leftover = sorted(after - before)
+    assert leftover == [], "schemas left behind: " + repr(leftover)

@@ -1,10 +1,12 @@
-# hotdocs-criterion: sha256:f2c87629362f3396147e5d9682fdfe3a124ab17330c37d3dd143da036248d578
+# hotdocs-criterion: sha256:cb618c2aec3b59034d1d751e2e492a4d97c194009a12c0721e27c88374b325d3
 import copy
+
+import pytest
 
 import erd_exporters
 
 
-def _column(name, type_, *, nullable, pk=False, fk=False, unique=False):
+def _column(name, type_, *, nullable=True, pk=False, fk=False, unique=False):
     return {
         "name": name,
         "type": type_,
@@ -92,17 +94,19 @@ def test_mermaid_mandatory_many_to_one_exact_output():
     assert out == expected
 
 
-def test_mermaid_cardinality_and_optionality_variants():
-    cases = [
+@pytest.mark.parametrize(
+    "cardinality, optional, expected_last",
+    [
         ("many_to_one", True, "  customer |o--o{ orders : \"fk_orders_customer\""),
         ("one_to_one", True, "  customer |o--o| orders : \"fk_orders_customer\""),
         ("one_to_one", False, "  customer ||--o| orders : \"fk_orders_customer\""),
-    ]
-    for cardinality, optional, expected_last in cases:
-        graph = _graph(cardinality, optional)
-        out = erd_exporters.export(copy.deepcopy(graph), "mermaid")
-        lines = [line for line in out.split("\n") if line != ""]
-        assert lines[-1] == expected_last, (cardinality, optional, out)
+    ],
+)
+def test_mermaid_edge_variants_last_line(cardinality, optional, expected_last):
+    graph = _graph(cardinality, optional)
+    out = erd_exporters.export(copy.deepcopy(graph), "mermaid")
+    lines = out.rstrip("\n").split("\n")
+    assert lines[-1] == expected_last
 
 
 def test_plantuml_optional_many_to_one_edge():
