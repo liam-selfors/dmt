@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:331c4adf22499ce065d8108d7a08b9ce44eb78939f41dabdfed58d56d73c0f91
+# hotdocs-criterion: sha256:a262d035cbee0cf64706bd9fa83d5dc82d7999ce49797a762e4824eb1e533397
+"""AC-DIFF-016: check matching by name or by equivalent expression (R-DIFF-007)."""
+
+import copy
 import dataclasses
 import importlib.util
 import os
@@ -18,59 +21,79 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-_CACHE = {}
-
-
-def _gen_candidates():
-    anchors = []
+def _candidate_gen_dirs():
+    seen = []
+    starts = []
     try:
-        anchors.append(Path(diff_engine.__file__).resolve())
+        starts.append(Path(diff_engine.__file__).resolve())
     except Exception:
         pass
-    anchors.append(Path(__file__).resolve())
-    anchors.append(Path(os.getcwd()).resolve() / "x")
-    seen = []
-    for anchor in anchors:
-        for p in anchor.parents:
+    starts.append(Path(__file__).resolve())
+    starts.append(Path(os.getcwd()).resolve())
+    for start in starts:
+        for p in [start] + list(start.parents):
             if p.name == "gen" and p not in seen:
                 seen.append(p)
-            cand = p / "gen"
-            if cand.is_dir() and cand not in seen:
-                seen.append(cand)
+            g = p / "gen"
+            if g.is_dir() and g not in seen:
+                seen.append(g)
     return seen
+
+
+def _dep_path(slug):
+    module_name = slug.replace("-", "_")
+    for gen in _candidate_gen_dirs():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    return None
 
 
 def _dep(slug):
     module_name = slug.replace("-", "_")
-    if module_name in _CACHE:
-        return _CACHE[module_name]
+    path = _dep_path(slug)
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        _CACHE[module_name] = existing
-        return existing
-    for gen in _gen_candidates():
-        base = gen / slug
-        flat = base / (module_name + ".py")
-        pkg = base / module_name / "__init__.py"
-        path = flat if flat.is_file() else pkg
-        if path.is_file():
-            module = load_module(str(path), module_name)
-            _CACHE[module_name] = module
-            return module
-    raise RuntimeError("cannot locate dependency " + slug)
+    if path is None:
+        if existing is not None:
+            return existing
+        raise RuntimeError("cannot locate dependency " + slug)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
+    return load_module(str(path), module_name)
+
+
+_DEPS = {}
+
+
+def deps():
+    if not _DEPS:
+        _DEPS["mt"] = _dep("manifest-types")
+        _DEPS["dc"] = _dep("dialect-core")
+    return _DEPS["mt"], _DEPS["dc"]
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 UID = "entity.shop.t"
 
+COLUMNS = [
+    ("a", "integer", "INTEGER"),
+    ("b", "integer", "INTEGER"),
+    ("x", "integer", "INTEGER"),
+    ("amount", "decimal(12,2)", "DECIMAL(12,2)"),
+]
+
 
 def make_dialect(name, constraint_names):
-    dc = _dep("dialect-core")
-    caps = dataclasses.replace(dc.BaseDialect().capabilities,
-                               constraint_names=constraint_names, dialect=name)
+    _, dc = deps()
 
     class _Dialect(dc.BaseDialect):
         pass
@@ -81,113 +104,136 @@ def make_dialect(name, constraint_names):
         d.name = name
     except Exception:
         pass
-    try:
-        d.capabilities = caps
-    except Exception:
-        _Dialect.capabilities = caps
+    caps = d.capabilities
+    if dataclasses.is_dataclass(caps):
+        caps = dataclasses.replace(caps, dialect=name, constraint_names=constraint_names)
+    elif isinstance(caps, dict):
+        caps = dict(caps)
+        caps["dialect"] = name
+        caps["constraint_names"] = constraint_names
+    else:
+        caps = copy.copy(caps)
+        caps.dialect = name
+        caps.constraint_names = constraint_names
+    d.capabilities = caps
     return d
 
 
-def columns(catalog=False):
-    mt = _dep("manifest-types")
-    specs = [("a", "integer", "INTEGER"), ("b", "integer", "INTEGER"),
-             ("x", "integer", "INTEGER"), ("amount", "decimal(12,2)", "DECIMAL(12,2)")]
-    cols = []
-    for name, logical, physical in specs:
-        meta = {"physical_type": physical} if catalog else {}
-        cols.append(mt.Column(name=name, type=logical, nullable=True, default=None,
-                              identity=False, description="", classification=None,
-                              tags=[], accepted_values=None, meta=meta, renamed_from=None))
-    return cols
-
-
 def entity_node(check_name, expression):
-    mt = _dep("manifest-types")
-    return mt.Node(unique_id=UID, resource_type="entity", package="shop", name="t",
-                   database=None, schema="core", source_name=None, description="",
-                   subject_area=None, tags=[], owner=None, meta={},
-                   columns=columns(), primary_key=None, unique_keys=[], foreign_keys=[],
-                   checks=[mt.Check(name=check_name, expression=expression, enforcement="native")],
-                   indexes=[], physical={}, grants=[], renamed_from=None,
-                   original_file_path="models/t.yml")
+    mt, _ = deps()
+    return mt.Node(
+        unique_id=UID,
+        resource_type="entity",
+        package="shop",
+        name="t",
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        columns=[mt.Column(name=n, type=t) for n, t, _ in COLUMNS],
+        checks=[mt.Check(name=check_name, expression=expression, enforcement="native")],
+        original_file_path="models/t.yml",
+    )
 
 
-def catalog_node(check_name, expression):
-    mt = _dep("manifest-types")
-    return mt.Node(unique_id="table.core.t", resource_type="table", package=None, name="t",
-                   database=None, schema="core", source_name=None, description="",
-                   subject_area=None, tags=[], owner=None, meta={},
-                   columns=columns(catalog=True), primary_key=None, unique_keys=[],
-                   foreign_keys=[],
-                   checks=[mt.Check(name=check_name, expression=expression, enforcement="native")],
-                   indexes=[], physical={}, grants=[], renamed_from=None,
-                   original_file_path=None)
+def make_manifest(check_name, expression, adapter):
+    mt, _ = deps()
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type=adapter,
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={UID: entity_node(check_name, expression)},
+    )
 
 
-def manifest(project_name, adapter, nodes):
-    mt = _dep("manifest-types")
-    return mt.Manifest(metadata=mt.new_metadata(), project_name=project_name,
-                       target_name="dev", adapter_type=adapter,
-                       defaults={"enforcement": "auto", "strict_constraints": False},
-                       nodes={n.unique_id: n for n in nodes})
+def make_catalog(check_name, expression, adapter):
+    mt, _ = deps()
+    node = mt.Node(
+        unique_id="table.core.t",
+        resource_type="table",
+        package=None,
+        name="t",
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        columns=[
+            mt.Column(name=n, type=t, meta={"physical_type": p}) for n, t, p in COLUMNS
+        ],
+        checks=[mt.Check(name=check_name, expression=expression)],
+        original_file_path=None,
+    )
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=None,
+        target_name="dev",
+        adapter_type=adapter,
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={"table.core.t": node},
+    )
 
+
+SAME = "__same_as_desired__"
 
 CASES = [
-    ("D", "a is null or a >= b", "((a IS NULL) OR (a >= b))", None),
-    ("D", "a <> 0 and b <= 24", '(("A" != 0) AND (b <= 24))', None),
-    ("D", "(a + b) * x > 0", "((a + (b * x)) > 0)", None),
-    ("D", "amount >=> 0", "(AMOUNT >=> 0)", None),
-    ("D", "amount >=> 0", "(amount >=> 1)", None),
-    ("P", "(a >= 0) AND (a <= 10)", "((a >= 0) AND (a <= 10))", "a >= 0 and a <= 10"),
-    ("P", "a >= 0 and a <= 10", "((a >= 0) AND (a < 10))", "a >= 0 and a < 10"),
+    (1, "D", "a is null or a >= b", ("t_a_check", "((a IS NULL) OR (a >= b))"), SAME),
+    (2, "D", "a <> 0 and b <= 24", ("t_a_check", '(("A" != 0) AND (b <= 24))'), SAME),
+    (3, "D", "(a + b) * x > 0", ("t_a_check", "((a + (b * x)) > 0)"), SAME),
+    (4, "D", "amount >=> 0", ("t_a_check", "(AMOUNT >=> 0)"), SAME),
+    (5, "D", "amount >=> 0", ("t_a_check", "(amount >=> 1)"), SAME),
+    (6, "P", "(a >= 0) AND (a <= 10)", ("ck_t_1", "((a >= 0) AND (a <= 10))"),
+     "a >= 0 and a <= 10"),
+    (7, "P", "a >= 0 and a <= 10", ("ck_t_1", "((a >= 0) AND (a < 10))"),
+     "a >= 0 and a < 10"),
 ]
 
 
-def run_case(index):
-    dialect_key, desired, catalog_expr, previous_expr = CASES[index - 1]
+def run_case(dialect_key, desired, catalog_check, previous_expr):
     if dialect_key == "D":
         dialect = make_dialect("duckdb", False)
         adapter = "duckdb"
-        catalog_name = "t_a_check"
     else:
         dialect = make_dialect("postgres", True)
         adapter = "postgres"
-        catalog_name = "ck_t_1"
-    m = manifest("shop", adapter, [entity_node("ck_t_1", desired)])
-    cat = manifest(None, adapter, [catalog_node(catalog_name, catalog_expr)])
-    prev_text = desired if previous_expr is None else previous_expr
-    prev = manifest("shop", adapter, [entity_node("ck_t_1", prev_text)])
+    manifest = make_manifest("ck_t_1", desired, adapter)
+    catalog = make_catalog(catalog_check[0], catalog_check[1], adapter)
+    if previous_expr == SAME:
+        previous = copy.deepcopy(manifest)
+    else:
+        previous = make_manifest("ck_t_1", previous_expr, adapter)
     modes = {UID: {"ck_t_1": "native"}}
-    cs = diff_engine.diff(m, cat, dialect, modes, previous=prev)
-    changes = field(cs, "changes")
-    return [c for c in changes
-            if field(c, "kind") in ("add_constraint", "drop_constraint")]
+    result = diff_engine.diff(manifest, catalog, dialect, modes, previous=previous)
+    changes = field(result, "changes")
+    out = []
+    for c in changes:
+        kind = field(c, "kind")
+        if kind not in ("add_constraint", "drop_constraint"):
+            continue
+        detail = field(c, "detail") or {}
+        if kind == "drop_constraint":
+            name = detail.get("name") if isinstance(detail, dict) else None
+            if name is None:
+                name = field(c, "constraint")
+        else:
+            name = field(c, "constraint")
+        out.append((kind, name))
+    return out
 
 
-def constraint_name(change):
-    name = field(change, "constraint")
-    if field(change, "kind") == "drop_constraint":
-        detail = field(change, "detail") or {}
-        if isinstance(detail, dict) and detail.get("name"):
-            return detail["name"]
-    return name
-
-
-@pytest.mark.parametrize("index", [1, 2, 4, 6])
-def test_no_check_changes(index):
-    assert run_case(index) == []
-
-
-@pytest.mark.parametrize("index", [3, 5])
-def test_add_and_drop(index):
-    changes = run_case(index)
-    kinds = sorted((field(c, "kind"), constraint_name(c)) for c in changes)
-    assert kinds == [("add_constraint", "ck_t_1"), ("drop_constraint", "t_a_check")]
-
-
-def test_case_7_drop_then_add():
-    changes = run_case(7)
-    assert [(field(c, "kind"), constraint_name(c)) for c in changes] == [
-        ("drop_constraint", "ck_t_1"),
-        ("add_constraint", "ck_t_1"),
-    ]
+@pytest.mark.parametrize(
+    "num,dialect_key,desired,catalog_check,previous_expr",
+    CASES,
+    ids=["case%d" % c[0] for c in CASES],
+)
+def test_ac_diff_016(num, dialect_key, desired, catalog_check, previous_expr):
+    checks = run_case(dialect_key, desired, catalog_check, previous_expr)
+    if num in (1, 2, 4, 6):
+        assert checks == []
+    elif num in (3, 5):
+        assert sorted(checks) == sorted(
+            [("add_constraint", "ck_t_1"), ("drop_constraint", "t_a_check")]
+        )
+    elif num == 7:
+        assert checks == [("drop_constraint", "ck_t_1"), ("add_constraint", "ck_t_1")]

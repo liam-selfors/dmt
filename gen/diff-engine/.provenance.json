@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:4f08dad3eb2f12bc0ef569f06870effcd6da09e55879d91d4e5f6bead8008c98",
+  "spec_bundle_hash": "sha256:90889e74260d2e1956b5e1a163b50ed09000c76175312bbfbb10e80eac8666a6",
   "spec_bundle_parts": {
-    "spec": "sha256:40f4b6649493506aaeefa07ab74dc45f930b1bcfcd364ed6cc299c3194e25d40",
-    "dependency_code": "sha256:4746dff00034a41efbbd51c67969f6e6f13b1ffdc73d55e4076a561813c6cf90"
+    "spec": "sha256:01061b2ae48bb86b0d83dff98462a066c452df36dcba29304363bcebb6549e66",
+    "dependency_code": "sha256:21bc739590c02985c1eb501688c453da5dc7ec1acf6ee5dc88d28311c2318886"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -47,13 +47,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@4.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-01T22:16:07Z",
+  "generated_at": "2026-12-20T18:31:18Z",
   "verification_run_id": "diff-engine-attempt-12",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -62,37 +62,73 @@
         "id": "AC-DIFF-001",
         "covers": "R-DIFF-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-002",
         "covers": "R-DIFF-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-003",
         "covers": "R-DIFF-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-004",
         "covers": "R-DIFF-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-005",
         "covers": "R-DIFF-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-006",
         "covers": "R-DIFF-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-007",
@@ -100,9 +136,9 @@
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
+          "model": "claude-opus-5-5",
           "seed": 0,
-          "prompt_version": "v1",
+          "prompt_version": "v12",
           "cache_hit": false
         }
       },
@@ -110,61 +146,121 @@
         "id": "AC-DIFF-008",
         "covers": "R-DIFF-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-009",
         "covers": "R-DIFF-009",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-010",
         "covers": "R-DIFF-010",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-011",
         "covers": "R-DIFF-011",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-012",
         "covers": "R-DIFF-012",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-013",
         "covers": "R-DIFF-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-014",
         "covers": "R-DIFF-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-015",
         "covers": "R-DIFF-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-016",
         "covers": "R-DIFF-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-017",
         "covers": "R-DIFF-013",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -183,17 +279,58 @@
       "R-DIFF-013": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.84375,
+    "mutation_score": 0.8359375,
     "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 128,
+    "mutation_killed": 107,
+    "mutation_survivors": [
+      "diff_engine.py:105: existing is not None -> existing is None",
+      "diff_engine.py:109: package_dir is not None -> package_dir is None",
+      "diff_engine.py:131: False -> True",
+      "diff_engine.py:140: s.startswith('(') and s.endswith(')') -> s.startswith('(') or s.endswith(')')",
+      "diff_engine.py:107: existing_file and os.path.realpath(existing_file) == path -> existing_file or os.path.realpath(existing_file) == path",
+      "diff_engine.py:126: value is None -> value is not None",
+      "diff_engine.py:133: ch == \"'\" -> ch != \"'\"",
+      "diff_engine.py:223: ta is _PARSE_FAILED or tb is _PARSE_FAILED -> ta is _PARSE_FAILED and tb is _PARSE_FAILED",
+      "diff_engine.py:430: not d_ident and (not c_ident) -> not d_ident or not c_ident",
+      "diff_engine.py:107: os.path.realpath(existing_file) == path -> os.path.realpath(existing_file) != path",
+      "diff_engine.py:319: _g(entity, 'description') or '' -> _g(entity, 'description') and ''",
+      "diff_engine.py:320: _g(cat, 'description') or '' -> _g(cat, 'description') and ''",
+      "diff_engine.py:391: _g(c, 'meta') or {} -> _g(c, 'meta') and {}",
+      "diff_engine.py:446: _g(c, 'description') or '' -> _g(c, 'description') and ''",
+      "diff_engine.py:149: False -> True",
+      "diff_engine.py:582: j is not None -> j is None",
+      "diff_engine.py:406: change == 'narrowing' -> change != 'narrowing'",
+      "diff_engine.py:504: used[j] or _lower_list(_g(c, 'columns')) != d_cols -> used[j] and _lower_list(_g(c, 'columns')) != d_cols",
+      "diff_engine.py:583: True -> False",
+      "diff_engine.py:306: _g(entity, 'physical') or {} -> _g(entity, 'physical') and {}",
+      "diff_engine.py:307: _g(prev_node, 'physical') or {} -> _g(prev_node, 'physical') and {}"
+    ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": {
+            "attrs": "26.1.0",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0"
+          }
         },
         "lockfile_sha256": null
       }
@@ -216,7 +353,7 @@
   },
   "secret_scan": {
     "scope": "full",
-    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "flagged": false,
     "matches": [],
     "allowed": [
@@ -233,14 +370,15 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
+    "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -251,10 +389,25 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": {
+          "attrs": "26.1.0",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0"
+        }
       },
       "lockfile_sha256": null
     }

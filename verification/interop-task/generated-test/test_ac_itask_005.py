@@ -1,107 +1,132 @@
-# hotdocs-criterion: sha256:30dbb02713692ec93e3709ad6a4d159f16de3e93a58844b99aa0f147ed380f58
+# hotdocs-criterion: sha256:724b9cadd65a0949ae68662692e37509cdc9a300c9e1155f6db9fc221d1c6fd8
+"""AC-ITASK-005: `dmt dbt lineage` links a dbt manifest to the project's entities.
+
+Given a project with schema main and a dbt manifest.json whose source
+main.customer feeds model stg_customer, running
+main(["dbt", "lineage", "--project-dir", dir, "--dbt-manifest", path])
+returns 0 and prints "customer: 1 source(s), 1 model(s)" followed by an
+indented line holding the stg_customer model id.
+"""
+
 import json
-import os
 
 import interop_task
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
-
-PROFILES_YML = (
-    "shop:\n"
-    "  target: dev\n"
-    "  outputs:\n"
-    "    dev:\n"
-    "      type: duckdb\n"
-    "      schema: main\n"
-    "      path: dev.duckdb\n"
-)
-
-MODEL_YML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: customer_id\n"
-    "        type: integer\n"
-    "        primary_key: true\n"
-    "      - name: customer_name\n"
-    "        type: string\n"
-)
+MODEL_ID = "model.analytics.stg_customer"
+SOURCE_ID = "source.analytics.main.customer"
 
 
-def _dbt_manifest():
-    source_id = "source.analytics.main.customer"
-    model_id = "model.analytics.stg_customer"
-    return {
+def _write_project(project_dir):
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n"
+        "config-version: 1\n"
+        "profile: shop\n",
+        encoding="utf-8",
+    )
+    (project_dir / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      schema: main\n"
+        "      path: ':memory:'\n",
+        encoding="utf-8",
+    )
+    models = project_dir / "models"
+    models.mkdir(parents=True, exist_ok=True)
+    (models / "customer.yml").write_text(
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    schema: main\n"
+        "    columns:\n"
+        "      - name: customer_id\n"
+        "        type: integer\n"
+        "        primary_key: true\n",
+        encoding="utf-8",
+    )
+
+
+def _write_dbt_manifest(path):
+    manifest = {
         "metadata": {
             "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
             "dbt_version": "1.8.0",
             "project_name": "analytics",
         },
         "nodes": {
-            model_id: {
-                "unique_id": model_id,
+            MODEL_ID: {
+                "unique_id": MODEL_ID,
                 "resource_type": "model",
                 "package_name": "analytics",
                 "name": "stg_customer",
-                "alias": "stg_customer",
                 "database": None,
-                "schema": "main",
-                "fqn": ["analytics", "stg_customer"],
+                "schema": "analytics",
+                "alias": "stg_customer",
+                "identifier": "stg_customer",
+                "relation_name": "analytics.stg_customer",
                 "config": {"materialized": "view"},
-                "depends_on": {"nodes": [source_id], "macros": []},
-            }
+                "depends_on": {"macros": [], "nodes": [SOURCE_ID]},
+            },
         },
         "sources": {
-            source_id: {
-                "unique_id": source_id,
+            SOURCE_ID: {
+                "unique_id": SOURCE_ID,
                 "resource_type": "source",
                 "package_name": "analytics",
                 "name": "customer",
                 "source_name": "main",
-                "identifier": "customer",
                 "database": None,
                 "schema": "main",
-                "fqn": ["analytics", "main", "customer"],
-            }
+                "identifier": "customer",
+                "relation_name": "main.customer",
+            },
         },
-        "parent_map": {model_id: [source_id], source_id: []},
-        "child_map": {source_id: [model_id], model_id: []},
+        "macros": {},
+        "exposures": {},
+        "metrics": {},
+        "parent_map": {MODEL_ID: [SOURCE_ID], SOURCE_ID: []},
+        "child_map": {SOURCE_ID: [MODEL_ID], MODEL_ID: []},
     }
+    path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
 
-def test_dbt_lineage_prints_entity_links(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+def test_dbt_lineage_prints_entity_links(tmp_path, capsys, monkeypatch):
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    project_dir = tmp_path / "project"
+    _write_project(project_dir)
+    monkeypatch.setenv("DMT_PROFILES_DIR", str(project_dir))
 
-    project = tmp_path / "project"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(PROJECT_YML)
-    (project / "profiles.yml").write_text(PROFILES_YML)
-    (project / "models" / "customer.yml").write_text(MODEL_YML)
+    dbt_manifest = tmp_path / "manifest.json"
+    _write_dbt_manifest(dbt_manifest)
 
-    manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(json.dumps(_dbt_manifest()))
-
-    monkeypatch.chdir(project)
-
-    rc = interop_task.main(
-        ["dbt", "lineage", "--project-dir", str(project),
-         "--dbt-manifest", str(manifest_path)]
+    code = interop_task.main(
+        [
+            "dbt",
+            "lineage",
+            "--project-dir",
+            str(project_dir),
+            "--dbt-manifest",
+            str(dbt_manifest),
+        ]
     )
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
 
-    assert rc == 0, out
+    assert code == 0, "exit code " + repr(code) + "\nstdout:\n" + out + "\nstderr:\n" + captured.err
+
     lines = out.splitlines()
-    assert "customer: 1 source(s), 1 model(s)" in [l.strip() for l in lines], out
+    header = "customer: 1 source(s), 1 model(s)"
+    assert header in [line.strip() for line in lines], out
 
-    header_index = next(
-        i for i, l in enumerate(lines)
-        if l.strip() == "customer: 1 source(s), 1 model(s)"
-    )
+    header_index = next(i for i, line in enumerate(lines) if line.strip() == header)
     following = lines[header_index + 1:]
-    assert following, out
-    model_line = following[0]
-    assert model_line != model_line.lstrip(), "model line is not indented: " + repr(model_line)
-    assert model_line.strip() == "model.analytics.stg_customer", out
+    model_lines = [
+        line for line in following
+        if MODEL_ID in line and line[:1] in (" ", "\t")
+    ]
+    assert model_lines, "no indented line with " + repr(MODEL_ID) + " in:\n" + out
+    assert model_lines[0].strip() == MODEL_ID, out

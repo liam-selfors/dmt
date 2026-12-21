@@ -1,10 +1,14 @@
-# hotdocs-criterion: sha256:807bc570e045b2d11a0cdfb446df57c969758ba4378868473e988762bf970cd0
+# hotdocs-criterion: sha256:a97611a5e9056582ba7b6405b872ea7b7c957a9a050fb9dc68c2092cec664ccf
+"""AC-COMP-008: default names for unique keys, indexes and checks."""
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,134 +19,105 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _gen_dir():
-    return next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
-
-
 def _dependency(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    gen = next(
+        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
+    existing_file = getattr(existing, "__file__", None) if existing is not None else None
+    if existing_file:
+        try:
+            if Path(existing_file).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), module_name)
 
 
-def _project_and_target(tmp_path):
+MODEL_YAML = "\n".join(
+    [
+        "version: 1",
+        "entities:",
+        "  - name: orders",
+        "    columns:",
+        "      - name: a",
+        "        type: integer",
+        "      - name: b",
+        "        type: integer",
+        "      - name: c",
+        "        type: integer",
+        "      - name: code",
+        "        type: string",
+        "        unique: true",
+        "    unique_keys:",
+        "      - columns: [a, b]",
+        "    indexes:",
+        "      - columns: [c]",
+        "    checks:",
+        '      - expression: "a > 0"',
+        "      - name: ck_named",
+        '        expression: "b > 0"',
+        '      - expression: "c > 0"',
+        "",
+    ]
+)
+
+
+def _names(items):
+    return [field(item, "name") for item in items]
+
+
+def test_ac_comp_008_default_constraint_names(tmp_path):
     project_config = _dependency("project-config")
-    project = project_config.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(tmp_path),
-        profile="shop",
-        model_paths=["models"],
-        fixture_paths=["fixtures"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": "public",
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": "public",
-        },
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
+    model_file_loader = _dependency("model-file-loader")
+
+    project_dir = tmp_path / "shop"
+    (project_dir / "models").mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
+    (project_dir / "models" / "orders.yml").write_text(MODEL_YAML, encoding="utf-8")
+
+    project = project_config.load_project(str(project_dir))
     target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
-        type="postgres",
-        schema="public",
-        database="d",
+        type="duckdb",
+        schema="main",
+        database=None,
         threads=4,
-        credentials={"host": "localhost", "user": "u", "port": 5432, "dbname": "d"},
+        credentials={"path": "dev.duckdb"},
     )
-    return project, target
+    if project.defaults.get("schema") is None:
+        project.defaults["schema"] = target.schema
+    if project.defaults.get("audit_schema") is None:
+        project.defaults["audit_schema"] = target.schema
 
+    docs = model_file_loader.load_all(project, target=target)
+    assert len(docs) == 1
 
-def _document(tmp_path):
-    loader = _dependency("model-file-loader")
-    models_dir = tmp_path / "models"
-    models_dir.mkdir(parents=True, exist_ok=True)
-    file_path = models_dir / "orders.yml"
-    file_path.write_text("version: 1\n")
-    ref = loader.ModelFileRef(
-        package="shop",
-        path=str(file_path),
-        rel_path="models/orders.yml",
-        model_path="models",
-        rel_dir="",
-    )
-    data = {
-        "version": 1,
-        "entities": [
-            {
-                "name": "orders",
-                "columns": [
-                    {"name": "a", "type": "integer"},
-                    {"name": "b", "type": "integer"},
-                    {"name": "c", "type": "integer"},
-                    {"name": "code", "type": "string", "unique": True},
-                ],
-                "unique_keys": [{"columns": ["a", "b"]}],
-                "indexes": [{"columns": ["c"]}],
-                "checks": [
-                    {"expression": "a > 0"},
-                    {"name": "ck_named", "expression": "b > 0"},
-                    {"expression": "c > 0"},
-                ],
-            }
-        ],
-    }
-    positions = {
-        "": 1,
-        "/version": 1,
-        "/entities": 2,
-        "/entities/0": 2,
-        "/entities/0/name": 2,
-    }
-    return loader.RawDocument(ref=ref, data=data, positions=positions)
+    result = model_compiler.compile_documents(docs, project, target)
 
-
-def test_ac_comp_008_default_constraint_and_index_names(tmp_path):
-    project, target = _project_and_target(tmp_path)
-    doc = _document(tmp_path)
-
-    result = model_compiler.compile_documents([doc], project, target)
-
-    diagnostics = field(result, "diagnostics")
-    errors = [d for d in diagnostics if field(d, "severity") == "error"]
-    assert errors == [], [str(d) for d in diagnostics]
-
+    diagnostics = [str(d) for d in field(result, "diagnostics")]
     manifest = field(result, "manifest")
-    assert manifest is not None
+    assert manifest is not None, diagnostics
+
     nodes = field(manifest, "nodes")
-    assert "entity.shop.orders" in nodes
+    assert "entity.shop.orders" in nodes, diagnostics
     node = nodes["entity.shop.orders"]
 
-    unique_names = [field(k, "name") for k in field(node, "unique_keys")]
-    assert unique_names == ["uq_orders_a_b", "uq_orders_code"]
+    unique_keys = field(node, "unique_keys")
+    assert _names(unique_keys) == ["uq_orders_a_b", "uq_orders_code"]
+    assert [list(field(k, "columns")) for k in unique_keys] == [["a", "b"], ["code"]]
 
-    unique_columns = [list(field(k, "columns")) for k in field(node, "unique_keys")]
-    assert unique_columns == [["a", "b"], ["code"]]
+    indexes = field(node, "indexes")
+    assert _names(indexes) == ["ix_orders_c"]
+    assert [list(field(i, "columns")) for i in indexes] == [["c"]]
 
-    index_names = [field(i, "name") for i in field(node, "indexes")]
-    assert index_names == ["ix_orders_c"]
-
-    check_names = [field(c, "name") for c in field(node, "checks")]
-    assert check_names == ["ck_orders_1", "ck_named", "ck_orders_2"]
+    checks = field(node, "checks")
+    assert _names(checks) == ["ck_orders_1", "ck_named", "ck_orders_2"]
+    assert [field(c, "expression") for c in checks] == ["a > 0", "b > 0", "c > 0"]

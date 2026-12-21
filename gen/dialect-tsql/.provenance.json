@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:1bab4a5ed095e8e4387a0823d1228af8dc765ad22126da32646adfca1694e7be",
+  "spec_bundle_hash": "sha256:62c771ce33654f214079a972626143ef5bb69f2653241dacd63c1bfae3ec8a57",
   "spec_bundle_parts": {
-    "spec": "sha256:43b98fa834900e58e8d779832e1d26ff5d69bae0e56e2f87d57daa80560acb43",
-    "dependency_code": "sha256:28acfb08491a4901c385c3f0eb4f1c0111a61b33088c891c5b6ef9e316dee6be"
+    "spec": "sha256:be9eba43c1f233d22c2092bc591fea13df1232bdbdf693bc3180c82ece20313b",
+    "dependency_code": "sha256:6632c9012e04697d720bcfc6f138197e3ab799d4bdff3a3dcfe791c9f48c9078"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -55,13 +55,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@4.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:52:28Z",
+  "generated_at": "2026-12-20T18:12:58Z",
   "verification_run_id": "dialect-tsql-attempt-12",
   "verification_report": {
     "component_id": "comp-dialect-tsql",
@@ -70,85 +70,169 @@
         "id": "AC-TSQL-001",
         "covers": "R-TSQL-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-002",
         "covers": "R-TSQL-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-003",
         "covers": "R-TSQL-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-004",
         "covers": "R-TSQL-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-005",
         "covers": "R-TSQL-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-006",
         "covers": "R-TSQL-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-007",
         "covers": "R-TSQL-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-008",
         "covers": "R-TSQL-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-009",
         "covers": "R-TSQL-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-010",
         "covers": "R-TSQL-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-011",
         "covers": "R-TSQL-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-012",
         "covers": "R-TSQL-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-013",
         "covers": "R-TSQL-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-TSQL-014",
         "covers": "R-TSQL-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -164,15 +248,42 @@
     "interface_drift": false,
     "mutation_score": 0.9473684210526315,
     "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 133,
+    "mutation_killed": 126,
+    "mutation_survivors": [
+      "dialect_tsql.py:248: False -> True",
+      "dialect_tsql.py:34: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
+      "dialect_tsql.py:219: 'CLUSTERED INDEX (%s)' % dialect._cols(index) -> 'CLUSTERED INDEX (%s)' // dialect._cols(index)",
+      "dialect_tsql.py:241: text.startswith('(') and text.endswith(')') -> text.startswith('(') or text.endswith(')')",
+      "dialect_tsql.py:371: False -> True",
+      "dialect_tsql.py:195: isinstance(v, list) or v in ('clustered_columnstore', 'heap') -> isinstance(v, list) and v in ('clustered_columnstore', 'heap')",
+      "dialect_tsql.py:504: default is None -> default is not None"
+    ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": {
+            "attrs": "26.1.0",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0"
+          }
         },
         "lockfile_sha256": null
       }
@@ -195,7 +306,7 @@
   },
   "secret_scan": {
     "scope": "full",
-    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "flagged": false,
     "matches": [],
     "allowed": [
@@ -212,14 +323,15 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
+    "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -230,10 +342,25 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": {
+          "attrs": "26.1.0",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0"
+        }
       },
       "lockfile_sha256": null
     }

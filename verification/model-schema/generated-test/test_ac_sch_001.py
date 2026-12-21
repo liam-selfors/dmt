@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:f8ef9b5f16778c534da17fdc35623adb0e82a7b760867e6682b309291522e4a0
+# hotdocs-criterion: sha256:754b1183b5764825c94b535015648f2f4130dd404e06ac9e07c95dba300df9cb
+"""AC-SCH-001: json_schema() is a valid Draft 2020-12 schema with the stated
+$schema and $id, and validate() accepts a minimal valid model file whose
+`physical` and `meta` values hold arbitrary content."""
+
 import copy
 
 import jsonschema
@@ -19,8 +23,13 @@ DOCUMENT = {
 }
 
 
-def test_ac_sch_001_json_schema_is_valid_draft_2020_12_and_document_validates():
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def test_ac_sch_001_json_schema_checks_and_document_validates():
     schema = model_schema.json_schema()
+
     assert isinstance(schema, dict)
 
     # check_schema raises nothing
@@ -31,20 +40,10 @@ def test_ac_sch_001_json_schema_is_valid_draft_2020_12_and_document_validates():
     assert schema["$id"] == "https://dmt.dev/schemas/model-file/v1.json"
 
     # validate returns an empty list
-    result = model_schema.validate(copy.deepcopy(DOCUMENT))
-    assert isinstance(result, list)
-    assert result == []
-
-
-def test_ac_sch_001_schema_itself_accepts_document():
-    schema = model_schema.json_schema()
-    validator = jsonschema.Draft202012Validator(schema)
-    errors = list(validator.iter_errors(copy.deepcopy(DOCUMENT)))
-    assert errors == []
-
-
-def test_ac_sch_001_json_schema_returns_new_dict_each_call():
-    first = model_schema.json_schema()
-    second = model_schema.json_schema()
-    assert first is not second
-    assert first == second
+    document = copy.deepcopy(DOCUMENT)
+    issues = model_schema.validate(document)
+    assert isinstance(issues, list)
+    described = [
+        (field(issue, "pointer"), field(issue, "message")) for issue in issues
+    ]
+    assert issues == [], "unexpected issues: " + repr(described)

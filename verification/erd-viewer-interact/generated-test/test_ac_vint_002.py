@@ -1,16 +1,16 @@
-# hotdocs-criterion: sha256:900e2adced2b590492ecf78c7f048124890b64f88644c80e8e30e60776e0d168
-import erd_viewer_interact
+# hotdocs-criterion: sha256:79b74d3f03844687710713f7decc33c900eb0a379d2fa6ded573c8d28325c584
+import erd_viewer_interact  # noqa: F401
 
 
-def make_node(name, schema):
+def _node(node_id, schema):
     return {
-        "id": name,
-        "name": name,
+        "id": node_id,
+        "name": node_id,
         "schema": schema,
         "database": None,
         "package": "shop",
         "resource_type": "entity",
-        "relation_key": schema + "." + name,
+        "relation_key": schema + "." + node_id,
         "subject_area": None,
         "tags": [],
         "owner": None,
@@ -32,7 +32,7 @@ def make_node(name, schema):
     }
 
 
-def make_edge(name, source, target):
+def _edge(name, source, target):
     return {
         "id": source + "|" + name,
         "source": source,
@@ -47,18 +47,19 @@ def make_edge(name, source, target):
     }
 
 
-def make_graph():
+def _graph():
     nodes = [
-        make_node("customer", "core"),
-        make_node("line", "core"),
-        make_node("orders", "core"),
-        make_node("region", "core"),
-        make_node("z", "sales"),
+        _node("line", "core"),
+        _node("orders", "core"),
+        _node("customer", "core"),
+        _node("region", "core"),
+        _node("z", "sales"),
     ]
+    nodes.sort(key=lambda n: n["id"])
     edges = [
-        make_edge("fk_c_r", "customer", "region"),
-        make_edge("fk_l_o", "line", "orders"),
-        make_edge("fk_o_c", "orders", "customer"),
+        _edge("fk_l_o", "line", "orders"),
+        _edge("fk_o_c", "orders", "customer"),
+        _edge("fk_c_r", "customer", "region"),
     ]
     edges.sort(key=lambda e: e["id"])
     return {
@@ -72,15 +73,15 @@ def make_graph():
 
 def test_ac_vint_002_neighborhood_and_shortest_path(asset_runner):
     run = asset_runner("static/explorer.js")
-    graph = make_graph()
+    g = _graph()
 
-    assert run("neighborhood", [graph, ["orders"], 1]) == ["customer", "line", "orders"]
-    assert run("neighborhood", [graph, ["orders"], 0]) == ["orders"]
-    assert run("shortestPath", [graph, "line", "region"]) == [
+    assert run("neighborhood", [g, ["orders"], 1]) == ["customer", "line", "orders"]
+    assert run("neighborhood", [g, ["orders"], 0]) == ["orders"]
+    assert run("shortestPath", [g, "line", "region"]) == [
         "line",
         "orders",
         "customer",
         "region",
     ]
-    assert run("shortestPath", [graph, "line", "z"]) == []
-    assert run("shortestPath", [graph, "z", "z"]) == ["z"]
+    assert run("shortestPath", [g, "line", "z"]) == []
+    assert run("shortestPath", [g, "z", "z"]) == ["z"]

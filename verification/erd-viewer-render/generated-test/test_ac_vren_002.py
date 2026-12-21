@@ -1,10 +1,10 @@
-# hotdocs-criterion: sha256:cc790245159e68941c9648619051084f48e96c81df26409d34df80756f5380fb
-"""AC-VREN-002: areaColor, changeClass, escapeXml and crowFoot return the exact
-strings interface/data/Markup.md states."""
+# hotdocs-criterion: sha256:d1b8130eb752a8e400b8bfea4bcd1188f9895875c724a52defd92cf528d5a4cd
+"""AC-VREN-002: markup helpers of the viewer asset return the exact strings
+that interface/data/Markup.md states."""
 
 import pytest
 
-import erd_viewer_render  # noqa: F401  (module under test; the asset ships beside it)
+import erd_viewer_render  # noqa: F401  (component under test; asset is run via asset_runner)
 
 
 ASSET = "static/viewer.js"
@@ -15,12 +15,11 @@ def run(asset_runner):
     return asset_runner(ASSET)
 
 
-def test_area_color_named_subject_area(run):
-    # sum of char codes of "sales" = 536; 536 * 37 = 19832; 19832 mod 360 = 32
+def test_area_color_for_named_area(run):
     assert run("areaColor", ["sales"]) == "hsl(32, 55%, 92%)"
 
 
-def test_area_color_null(run):
+def test_area_color_for_null(run):
     assert run("areaColor", [None]) == "#ffffff"
 
 
@@ -36,7 +35,7 @@ def test_change_class_null(run):
     assert run("changeClass", [None]) == ""
 
 
-def test_escape_xml_all_special_characters(run):
+def test_escape_xml(run):
     assert (
         run("escapeXml", ["a<b & \"c\" 'd'>"])
         == "a&lt;b &amp; &quot;c&quot; &#39;d&#39;&gt;"

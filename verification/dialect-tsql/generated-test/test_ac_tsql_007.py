@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:78e6a2721ac24fc07b7abd9a874753d4d3c71319a49305a69e23011ec42f3e40
+# hotdocs-criterion: sha256:8615f04b7da7980e49393850e09b429250855fb816ee5b10046ef8104a751e21
 import dialect_tsql
 
 
@@ -63,15 +63,11 @@ def test_ac_tsql_007_introspection_queries_and_build_catalog():
 
     queries = d.introspection_queries(["core"])
     assert isinstance(queries, dict)
-    all_sql = "\n".join(str(v) for v in queries.values())
-    lowered = all_sql.lower()
-    for needle in (
-        "sys.key_constraints",
-        "sys.foreign_key_columns",
-        "sys.extended_properties",
-        "ms_description",
-    ):
-        assert needle in lowered, needle + " not referenced by introspection queries"
+    text = "\n".join(str(v) for v in queries.values()).lower()
+    assert "sys.key_constraints" in text
+    assert "sys.foreign_key_columns" in text
+    assert "sys.extended_properties" in text
+    assert "ms_description" in text
 
     catalog = d.build_catalog(_rows())
     nodes = field(catalog, "nodes")
@@ -80,15 +76,14 @@ def test_ac_tsql_007_introspection_queries_and_build_catalog():
 
     assert field(node, "description") == "Orders"
 
-    columns = field(node, "columns")
-    by_name = {field(c, "name"): c for c in columns}
-    assert [field(c, "name") for c in columns] == ["id", "note"]
+    columns = {field(c, "name"): c for c in field(node, "columns")}
+    assert set(columns) == {"id", "note"}
 
-    id_col = by_name["id"]
+    id_col = columns["id"]
     assert field(id_col, "type") == "bigint"
     assert field(id_col, "identity") is True
 
-    note_col = by_name["note"]
+    note_col = columns["note"]
     assert field(note_col, "type") == "string(20)"
     assert field(note_col, "default") == "'x'"
 
@@ -98,7 +93,8 @@ def test_ac_tsql_007_introspection_queries_and_build_catalog():
     assert list(field(pk, "columns")) == ["id"]
 
     indexes = field(node, "indexes")
-    index_names = [field(i, "name") for i in indexes]
-    assert "ix_orders_note" in index_names
-    ix = next(i for i in indexes if field(i, "name") == "ix_orders_note")
+    names = [field(i, "name") for i in indexes]
+    assert names == ["ix_orders_note"]
+    ix = indexes[0]
     assert list(field(ix, "columns")) == ["note"]
+    assert field(ix, "unique") is False

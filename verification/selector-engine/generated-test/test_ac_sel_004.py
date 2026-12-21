@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:efabc01abc4f5df28e59061bc716a2e4810b54d5395ecfb81a34e0f437f20777
+# hotdocs-criterion: sha256:e62bfa1b626f1b335556cbfd49a11e1ff4e2228905a4c16fac93b542fa3c9928
 import importlib.util
 import sys
 from pathlib import Path
@@ -21,16 +21,19 @@ def _load_manifest_types():
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
-            return existing
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "manifest_types")
 
 
-def _fk(name, ref_uid):
+def _fk(name, ref):
     return {
         "name": name,
         "columns": ["ref_id"],
-        "ref_unique_id": ref_uid,
+        "ref_unique_id": ref,
         "referenced_columns": ["id"],
         "on_delete": "no_action",
         "on_update": "no_action",
@@ -67,21 +70,16 @@ def _node(name, fks):
     }
 
 
-def _manifest():
+def _chain_manifest():
     mt = _load_manifest_types()
+    # Chain: line -> payment -> orders (each references the next).
     nodes = {
-        "entity.shop.customer": _node("customer", []),
-        "entity.shop.orders": _node("orders", [_fk("fk_orders_customer", "entity.shop.customer")]),
-        "entity.shop.line": _node("line", [_fk("fk_line_orders", "entity.shop.orders")]),
+        "entity.shop.orders": _node("orders", []),
         "entity.shop.payment": _node("payment", [_fk("fk_payment_orders", "entity.shop.orders")]),
+        "entity.shop.line": _node("line", [_fk("fk_line_payment", "entity.shop.payment")]),
     }
     d = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
-        },
+        "metadata": mt.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
@@ -91,8 +89,8 @@ def _manifest():
     return mt.manifest_from_dict(d)
 
 
-def test_ac_sel_004_exclude_with_graph_operators():
-    manifest = _manifest()
+def test_ac_sel_004_exclude_removes_matched_nodes_with_graph_operators():
+    manifest = _chain_manifest()
 
     first = selector_engine.select(manifest, ["orders+"], ["payment"])
     assert list(first) == ["entity.shop.line", "entity.shop.orders"]

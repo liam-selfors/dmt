@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:735d032ffcc83756c4c83c6c9efbe2943ce953593dd9e829046406a3b9c9821f",
+  "spec_bundle_hash": "sha256:f4db7dde7f4449c78f3dea87cd8b5e4f0365baf5383b78530c306a56736ffdd6",
   "spec_bundle_parts": {
-    "spec": "sha256:300a1be2767689f9c5473615375d87e00db58dbd182873b2029a4269046d1de8",
+    "spec": "sha256:24576a02fb8763c9fb74162508469179af6a32fc7050b10a28d0f336109aa364",
     "dependency_code": "sha256:dc3a2bd2d21f285e1db7dfe575637ae1fad19f9b2b3fcdf6d8ea37d32a2c74a8"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -30,13 +30,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@4.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-01T04:01:34Z",
+  "generated_at": "2026-12-21T01:07:33Z",
   "verification_run_id": "erd-exporters-attempt-9",
   "verification_report": {
     "component_id": "comp-erd-exporters",
@@ -47,9 +47,9 @@
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
+          "model": "claude-opus-5-5",
           "seed": 0,
-          "prompt_version": "v1",
+          "prompt_version": "v12",
           "cache_hit": false
         }
       },
@@ -59,9 +59,9 @@
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
+          "model": "claude-opus-5-5",
           "seed": 0,
-          "prompt_version": "v1",
+          "prompt_version": "v12",
           "cache_hit": false
         }
       },
@@ -71,9 +71,9 @@
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
+          "model": "claude-opus-5-5",
           "seed": 0,
-          "prompt_version": "v1",
+          "prompt_version": "v12",
           "cache_hit": false
         }
       },
@@ -83,9 +83,9 @@
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
+          "model": "claude-opus-5-5",
           "seed": 0,
-          "prompt_version": "v1",
+          "prompt_version": "v12",
           "cache_hit": false
         }
       },
@@ -95,9 +95,9 @@
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
+          "model": "claude-opus-5-5",
           "seed": 0,
-          "prompt_version": "v1",
+          "prompt_version": "v12",
           "cache_hit": false
         }
       },
@@ -107,9 +107,9 @@
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
+          "model": "claude-opus-5-5",
           "seed": 0,
-          "prompt_version": "v1",
+          "prompt_version": "v12",
           "cache_hit": false
         }
       },
@@ -119,9 +119,9 @@
         "kind": "generated-test",
         "result": "pass",
         "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
+          "model": "claude-opus-5-5",
           "seed": 0,
-          "prompt_version": "v1",
+          "prompt_version": "v12",
           "cache_hit": false
         }
       }
@@ -133,17 +133,44 @@
       "R-ERDX-004": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9532710280373832,
+    "mutation_score": 0.9345794392523364,
     "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 107,
+    "mutation_killed": 100,
+    "mutation_survivors": [
+      "erd_exporters.py:44: column_mode == 'keys' -> column_mode != 'keys'",
+      "erd_exporters.py:221: True -> False",
+      "erd_exporters.py:222: os.path.basename(d) == 'gen' -> os.path.basename(d) != 'gen'",
+      "erd_exporters.py:225: parent == d -> parent != d",
+      "erd_exporters.py:250: os.path.realpath(existing_file) == real -> os.path.realpath(existing_file) != real",
+      "erd_exporters.py:45: c['pk'] or c['fk'] or c['unique'] -> c['pk'] and c['fk'] and c['unique']",
+      "erd_exporters.py:104: \"note: '%s'\" % _dbml_note(c['description']) -> \"note: '%s'\" // _dbml_note(c['description'])"
+    ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": {
+            "attrs": "26.1.0",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0"
+          }
         },
         "lockfile_sha256": null
       }
@@ -162,11 +189,11 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
-    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "flagged": false,
     "matches": [],
     "allowed": [
@@ -183,14 +210,15 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
+    "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -201,10 +229,25 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": {
+          "attrs": "26.1.0",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0"
+        }
       },
       "lockfile_sha256": null
     }

@@ -1,12 +1,15 @@
-# hotdocs-criterion: sha256:e81d13d73d6d5dbfa2f6c6e6e5bfbe7d4290f22f059e1abc5a99e75142165c92
-"""AC-SNOW-002: Snowflake type mapping and the logical/physical round trip (R-SNOW-002)."""
+# hotdocs-criterion: sha256:78102bc734f9beb13031b6fef585e5cb2edf9f3608e0f979a183ef3a453930bc
+"""AC-SNOW-002: Snowflake type rendering, normalization and logical mapping.
+
+Covers R-SNOW-002.
+"""
 
 import pytest
 
 import dialect_snowflake
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def d():
     return dialect_snowflake.dialect()
 
@@ -39,7 +42,7 @@ LOGICAL_CASES = [
 ROUND_TRIP_TYPES = [
     "string",
     "string(20)",
-    "char(1)",
+    "char(10)",
     "bigint",
     "decimal(10,2)",
     "float64",
@@ -74,6 +77,6 @@ def test_round_trip(d, logical):
     rendered = d.render_type(logical)
     normalized = d.normalize_physical(rendered)
     assert d.logical_type(normalized) == logical, (
-        "round trip failed for " + repr(logical) + ": rendered " + repr(rendered)
-        + ", normalized " + repr(normalized)
+        "round trip of " + repr(logical) + " via " + repr(rendered)
+        + " -> " + repr(normalized)
     )

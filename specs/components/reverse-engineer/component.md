@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- AC-REV-008 checks how unique keys, checks and indexes are written (R-REV-001, R-REV-003); no behavior change.

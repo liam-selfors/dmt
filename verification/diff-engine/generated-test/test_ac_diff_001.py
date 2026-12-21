@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:053f58467bb2895a97877d93fd6e3ac3bc737cbb673b282c00b900b77b3cf7a1
+# hotdocs-criterion: sha256:34b86b48720250a90a74ebf4d70943920e619d3b87dff6fa970ed11469386b49
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -23,25 +22,92 @@ def _gen_dir():
     return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
 
 
-def _dep(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
 
 
-def _make_dialect():
-    dc = _dep("dialect-core")
+def _column(name, type_text, nullable, catalog=False):
+    return {
+        "name": name,
+        "type": type_text,
+        "nullable": nullable,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {"physical_type": type_text} if catalog else {},
+        "renamed_from": None,
+    }
 
-    class FakeDuckDialect(dc.BaseDialect):
+
+def _entity(name, columns, renamed_from=None):
+    return {
+        "unique_id": "entity.shop." + name,
+        "resource_type": "entity",
+        "package": "shop",
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": renamed_from,
+        "original_file_path": "models/" + name + ".yml",
+    }
+
+
+def _table(name, columns):
+    return {
+        "unique_id": "table.core." + name,
+        "resource_type": "table",
+        "package": None,
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": None,
+    }
+
+
+def _make_dialect(dialect_core):
+    Base = dialect_core.BaseDialect
+
+    class FakeDuckDialect(Base):
         name = "duckdb"
         variant = None
 
@@ -57,122 +123,97 @@ def _make_dialect():
         def logical_type(self, physical):
             return physical
 
-        def string_literal(self, value):
-            return value
-
         def render_default(self, text):
             return text
 
         def normalize_default(self, raw):
             return raw
 
-    d = FakeDuckDialect()
-    try:
-        d.name = "duckdb"
-        d.variant = None
-    except Exception:
-        pass
+    d = FakeDuckDialect(quoting=False)
+    d.name = "duckdb"
+    d.variant = None
     return d
 
 
-def _columns(mt, catalog):
-    def meta(t):
-        return {"physical_type": t} if catalog else {}
+def test_ac_diff_001_rename_table_via_renamed_from_and_create_unmatched():
+    manifest_types = _load_dep("manifest-types")
+    dialect_core = _load_dep("dialect-core")
 
-    return [
-        mt.Column(name="customer_id", type="bigint", nullable=False, meta=meta("bigint")),
-        mt.Column(name="full_name", type="string", nullable=True, meta=meta("string")),
+    customer_cols = [
+        _column("customer_id", "bigint", False),
+        _column("customer_name", "string", True),
+    ]
+    client_cols = [
+        _column("customer_id", "bigint", False, catalog=True),
+        _column("customer_name", "string", True, catalog=True),
+    ]
+    orders_cols = [
+        _column("order_id", "bigint", False),
+        _column("amount", "decimal(10,2)", True),
     ]
 
-
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.1.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test",
+    manifest_dict = {
+        "metadata": manifest_types.new_metadata(),
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {
+            "entity.shop.customer": _entity("customer", customer_cols, renamed_from="client"),
+            "entity.shop.orders": _entity("orders", orders_cols),
+        },
     }
+    catalog_dict = {
+        "metadata": manifest_types.new_metadata(),
+        "project_name": None,
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {
+            "table.core.client": _table("client", client_cols),
+        },
+    }
+    manifest = manifest_types.manifest_from_dict(manifest_dict)
+    catalog = manifest_types.manifest_from_dict(catalog_dict)
 
-
-def test_ac_diff_001_rename_and_create():
-    mt = _dep("manifest-types")
-
-    customer = mt.Node(
-        unique_id="entity.shop.customer",
-        resource_type="entity",
-        package="shop",
-        name="customer",
-        database=None,
-        schema="core",
-        columns=_columns(mt, False),
-        renamed_from="client",
-        original_file_path="models/customer.yml",
-    )
-    orders = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        columns=[
-            mt.Column(name="order_id", type="bigint", nullable=False),
-            mt.Column(name="customer_id", type="bigint", nullable=False),
-        ],
-        original_file_path="models/orders.yml",
-    )
-    manifest = mt.Manifest(
-        metadata=_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={customer.unique_id: customer, orders.unique_id: orders},
-    )
-
-    client = mt.Node(
-        unique_id="table.core.client",
-        resource_type="table",
-        package=None,
-        name="client",
-        database=None,
-        schema="core",
-        columns=_columns(mt, True),
-        original_file_path=None,
-    )
-    catalog = mt.Manifest(
-        metadata=_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={client.unique_id: client},
-    )
-
-    dialect = _make_dialect()
-    modes = {customer.unique_id: {}, orders.unique_id: {}}
+    dialect = _make_dialect(dialect_core)
+    modes = {"entity.shop.customer": {}, "entity.shop.orders": {}}
 
     result = diff_engine.diff(manifest, catalog, dialect, modes)
     changes = list(field(result, "changes"))
 
-    summary = sorted((field(c, "kind"), field(c, "relation_key")) for c in changes)
-    assert summary == [
-        ("create_table", "core.orders"),
-        ("rename_table", "core.customer"),
-    ], summary
+    summary = [(field(c, "kind"), field(c, "unique_id")) for c in changes]
 
-    rename = next(c for c in changes if field(c, "kind") == "rename_table")
-    assert field(rename, "unique_id") == "entity.shop.customer"
+    renames = [c for c in changes if field(c, "kind") == "rename_table"]
+    assert len(renames) == 1, summary
+    rename = renames[0]
+    assert field(rename, "unique_id") == "entity.shop.customer", summary
     assert dict(field(rename, "detail")) == {"from": "client", "to": "customer"}
     assert field(rename, "classification") == "safe"
 
-    create = next(c for c in changes if field(c, "kind") == "create_table")
-    assert field(create, "unique_id") == "entity.shop.orders"
+    creates = [c for c in changes if field(c, "kind") == "create_table"]
+    assert len(creates) == 1, summary
+    create = creates[0]
+    assert field(create, "unique_id") == "entity.shop.orders", summary
+    assert field(create, "relation_key") == "core.orders"
     assert field(create, "classification") == "additive"
     assert dict(field(create, "detail")) == {}
 
-    customer_column_changes = [
+    # No column (or any other) changes for customer, whose columns equal client's.
+    customer_changes = [
         c for c in changes
-        if field(c, "unique_id") == "entity.shop.customer" and field(c, "column") is not None
+        if field(c, "unique_id") == "entity.shop.customer"
+        and field(c, "kind") != "rename_table"
     ]
-    assert customer_column_changes == []
+    assert customer_changes == [], summary
+    column_kinds = {
+        "add_column", "drop_column", "rename_column", "alter_column_type",
+        "alter_column_nullable", "alter_column_default", "alter_column_comment",
+    }
+    assert not [c for c in changes if field(c, "kind") in column_kinds], summary
+
+    # The changes are exactly these two.
+    assert sorted(summary) == sorted([
+        ("rename_table", "entity.shop.customer"),
+        ("create_table", "entity.shop.orders"),
+    ])

@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:811baa97b44c4fbf764ea42c860cb5531ad167d973259343d4cb8faf6625a12c
+# hotdocs-criterion: sha256:728e40094696cc7cd40c0573c631523e4146661920aa80ac26cc582a39f3b1c5
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -21,65 +22,72 @@ def field(value, name):
 
 
 def _load_project_config():
-    gen = next(p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(package_manager.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "project-config"
     flat = base / "project_config.py"
     path = flat if flat.is_file() else base / "project_config" / "__init__.py"
     existing = sys.modules.get("project_config")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "project_config")
 
 
-def _write_minimal_project(directory, name):
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / "dmt_project.yml").write_text(
-        "name: " + name + "\n" + "config-version: 1\n", encoding="utf-8"
-    )
-    (directory / "models").mkdir(exist_ok=True)
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def test_ac_pkg_006_failed_install_keeps_previous_and_clean_is_idempotent(tmp_path):
+def test_ac_pkg_006_failed_install_keeps_previous_dir_and_clean_is_idempotent(tmp_path):
     project_config = _load_project_config()
 
-    proj = tmp_path / "proj"
-    _write_minimal_project(proj, "shop")
+    # A local package named "dims", in a directory also named "dims".
+    pkg_dir = tmp_path / "dims"
+    _write(pkg_dir / "dmt_project.yml", "name: dims\nconfig-version: 1\n")
+    (pkg_dir / "models").mkdir(parents=True, exist_ok=True)
 
-    dims_dir = proj / "local_pkgs" / "dims"
-    _write_minimal_project(dims_dir, "dims")
-
-    packages_yml = proj / "packages.yml"
-    packages_yml.write_text(
-        "packages:\n" + "  - local: " + "local_pkgs/dims" + "\n", encoding="utf-8"
+    # A minimal project "shop" declaring the local package.
+    project_dir = tmp_path / "shop"
+    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
+    _write(
+        project_dir / "packages.yml",
+        "packages:\n  - local: " + "../dims" + "\n",
     )
 
-    project = project_config.load_project(str(proj))
+    project = project_config.load_project(str(project_dir))
+
     installed = package_manager.install(project)
     names = [field(p, "name") for p in installed]
     assert "dims" in names
 
-    install_dir = proj / "dmt_packages"
-    dims_installed = install_dir / "dims"
-    assert dims_installed.exists()
+    install_dir = project_dir / "dmt_packages"
+    dims_dir = install_dir / "dims"
+    assert dims_dir.exists()
 
-    # Change packages.yml to list a missing local path.
-    packages_yml.write_text(
-        "packages:\n" + "  - local: " + "does_not_exist/nowhere" + "\n", encoding="utf-8"
+    # packages.yml now lists a local path that does not exist.
+    _write(
+        project_dir / "packages.yml",
+        "packages:\n  - local: " + "../does_not_exist_pkg" + "\n",
     )
-    project = project_config.load_project(str(proj))
+    assert not (tmp_path / "does_not_exist_pkg").exists()
+
+    project = project_config.load_project(str(project_dir))
 
     with pytest.raises(package_manager.PackageError):
         package_manager.install(project)
 
-    assert dims_installed.exists()
+    # The failure leaves the previous install directory unchanged.
+    assert dims_dir.exists()
+    assert (dims_dir / "dmt_project.yml").is_file()
 
+    # First clean removes the install directory.
     package_manager.clean(project)
     assert not install_dir.exists()
 
-    # Second clean raises nothing.
+    # Second clean does nothing and raises nothing.
     package_manager.clean(project)
     assert not install_dir.exists()
+    assert project_dir.is_dir()

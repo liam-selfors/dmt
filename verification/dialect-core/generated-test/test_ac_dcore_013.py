@@ -1,5 +1,8 @@
-# hotdocs-criterion: sha256:117e88d88293c75eb581c76db6c83602b2cbffa81f4cabfd5a82cca32ed85f6d
+# hotdocs-criterion: sha256:b6c4018f187eb3449bd06bc8aefb69d38e1c5fc3ff3c75752f337854d960a699
+import re
+
 import duckdb
+import pytest
 
 import dialect_core
 
@@ -48,114 +51,124 @@ EXPECTED_COLUMNS = {
     ],
 }
 
+SETUP_STATEMENTS = [
+    "CREATE SCHEMA core",
+    "CREATE SCHEMA other",
+    "CREATE TABLE core.customers (id INTEGER NOT NULL PRIMARY KEY, email VARCHAR UNIQUE)",
+    "CREATE TABLE core.orders (id INTEGER NOT NULL PRIMARY KEY, "
+    "customer_id INTEGER REFERENCES core.customers (id), "
+    "amount DECIMAL(10,2) DEFAULT 0 NOT NULL CHECK (amount >= 0))",
+    "CREATE TABLE other.junk (x INTEGER)",
+]
+
+CUSTOMERS = "table.core.customers"
+ORDERS = "table.core.orders"
+
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _connection():
-    con = duckdb.connect(":memory:")
-    con.execute("CREATE SCHEMA core")
-    con.execute("CREATE SCHEMA other")
-    con.execute(
-        "CREATE TABLE core.customers (id INTEGER NOT NULL PRIMARY KEY, email VARCHAR UNIQUE)"
-    )
-    con.execute(
-        "CREATE TABLE core.orders (id INTEGER NOT NULL PRIMARY KEY, "
-        "customer_id INTEGER REFERENCES core.customers (id), "
-        "amount DECIMAL(10,2) DEFAULT 0 NOT NULL CHECK (amount >= 0))"
-    )
-    con.execute("CREATE TABLE other.junk (x INTEGER)")
-    return con
-
-
-def _run_all(con, queries):
-    rows = {}
-    names_by_query = {}
-    for qname, sql in queries.items():
-        cur = con.execute(sql)
-        names = [d[0] for d in cur.description]
-        names_by_query[qname] = names
-        rows[qname] = [dict(zip(names, r)) for r in cur.fetchall()]
-    return rows, names_by_query
-
-
-def test_ac_dcore_013_introspect_duckdb_round_trip():
-    d = dialect_core.BaseDialect()
-    con = _connection()
+@pytest.fixture
+def con():
+    connection = duckdb.connect(":memory:")
+    for statement in SETUP_STATEMENTS:
+        connection.execute(statement)
     try:
-        queries = d.introspection_queries(["CORE"])
-        rows, names_by_query = _run_all(con, queries)
+        yield connection
     finally:
-        pass
+        connection.close()
 
-    # Each query's column names are exactly those CatalogRows.md lists, in order.
+
+@pytest.fixture
+def introspected(con):
+    d = dialect_core.BaseDialect()
+    queries = d.introspection_queries(["CORE"])
+    names_by_query = {}
+    rows_by_query = {}
+    for query_name, sql in queries.items():
+        cur = con.execute(sql)
+        names = [desc[0] for desc in cur.description]
+        names_by_query[query_name] = names
+        rows_by_query[query_name] = [dict(zip(names, row)) for row in cur.fetchall()]
+    catalog = d.build_catalog(rows_by_query)
+    return names_by_query, catalog
+
+
+def _nodes(catalog):
+    return field(catalog, "nodes")
+
+
+def test_each_query_has_exactly_the_documented_column_names_in_order(introspected):
+    names_by_query, _ = introspected
     assert set(names_by_query) == set(EXPECTED_COLUMNS)
-    for qname, expected in EXPECTED_COLUMNS.items():
-        assert names_by_query[qname] == expected, qname
+    for query_name, expected in EXPECTED_COLUMNS.items():
+        assert names_by_query[query_name] == expected, query_name
 
-    catalog = d.build_catalog(rows)
-    nodes = field(catalog, "nodes")
 
-    assert set(nodes.keys()) == {"table.core.customers", "table.core.orders"}
-    for uid, node in nodes.items():
-        assert field(node, "description") == "", uid
+def test_nodes_are_exactly_the_two_core_tables_with_empty_descriptions(introspected):
+    _, catalog = introspected
+    nodes = _nodes(catalog)
+    assert set(nodes.keys()) == {CUSTOMERS, ORDERS}
+    for unique_id in (CUSTOMERS, ORDERS):
+        assert field(nodes[unique_id], "description") == ""
 
-    orders = nodes["table.core.orders"]
-    customers = nodes["table.core.customers"]
 
-    cols = field(orders, "columns")
-    assert [field(c, "name") for c in cols] == ["id", "customer_id", "amount"]
-    assert [field(c, "type") for c in cols] == ["integer", "integer", "decimal(10,2)"]
-    assert [field(c, "nullable") for c in cols] == [False, True, False]
-    assert [field(c, "default") for c in cols] == [None, None, "0"]
-    assert [field(c, "description") for c in cols] == ["", "", ""]
+def test_orders_columns(introspected):
+    _, catalog = introspected
+    columns = list(field(_nodes(catalog)[ORDERS], "columns"))
+    assert [field(c, "name") for c in columns] == ["id", "customer_id", "amount"]
+    assert [field(c, "type") for c in columns] == ["integer", "integer", "decimal(10,2)"]
+    assert [field(c, "nullable") for c in columns] == [False, True, False]
+    assert [field(c, "default") for c in columns] == [None, None, "0"]
+    assert [field(c, "description") for c in columns] == ["", "", ""]
 
-    cpk = field(customers, "primary_key")
-    assert cpk is not None
-    assert list(field(cpk, "columns")) == ["id"]
-    cuks = field(customers, "unique_keys")
-    assert len(cuks) == 1
-    assert list(field(cuks[0], "columns")) == ["email"]
 
-    opk = field(orders, "primary_key")
-    assert opk is not None
-    assert list(field(opk, "columns")) == ["id"]
-    fks = field(orders, "foreign_keys")
-    assert len(fks) == 1
-    fk = fks[0]
+def test_customers_keys(introspected):
+    _, catalog = introspected
+    customers = _nodes(catalog)[CUSTOMERS]
+    primary_key = field(customers, "primary_key")
+    assert primary_key is not None
+    assert list(field(primary_key, "columns")) == ["id"]
+    unique_keys = list(field(customers, "unique_keys"))
+    assert len(unique_keys) == 1
+    assert list(field(unique_keys[0], "columns")) == ["email"]
+
+
+def test_orders_primary_key_and_foreign_key(introspected):
+    _, catalog = introspected
+    orders = _nodes(catalog)[ORDERS]
+    primary_key = field(orders, "primary_key")
+    assert primary_key is not None
+    assert list(field(primary_key, "columns")) == ["id"]
+    foreign_keys = list(field(orders, "foreign_keys"))
+    assert len(foreign_keys) == 1
+    fk = foreign_keys[0]
     assert list(field(fk, "columns")) == ["customer_id"]
-    assert field(fk, "ref_unique_id") == "table.core.customers"
+    assert field(fk, "ref_unique_id") == CUSTOMERS
     assert list(field(fk, "referenced_columns")) == ["id"]
     assert field(fk, "on_delete") == "no_action"
     assert field(fk, "on_update") == "no_action"
 
-    checks = field(orders, "checks")
-    assert any("amount >= 0" in field(ck, "expression") for ck in checks), [
-        field(ck, "expression") for ck in checks
-    ]
 
-    for uid, node in nodes.items():
-        assert list(field(node, "indexes")) == [], uid
+def test_orders_check_expression_and_no_indexes(introspected):
+    _, catalog = introspected
+    nodes = _nodes(catalog)
+    checks = list(field(nodes[ORDERS], "checks"))
+    expressions = [field(c, "expression") for c in checks]
+    assert any("amount >= 0" in (e or "") for e in expressions), expressions
+    for unique_id in (CUSTOMERS, ORDERS):
+        assert list(field(nodes[unique_id], "indexes")) == []
 
-    con.close()
 
-
-def test_ac_dcore_013_introspection_queries_with_database_prefix():
+def test_introspection_queries_with_database_prefix_information_schema():
     d = dialect_core.BaseDialect()
     queries = d.introspection_queries(["core"], "wh")
     assert set(queries.keys()) == set(EXPECTED_COLUMNS)
-
     total = 0
-    for qname, sql in queries.items():
-        lowered = sql.lower()
-        needle = "information_schema"
-        start = 0
-        while True:
-            idx = lowered.find(needle, start)
-            if idx < 0:
-                break
+    for query_name, sql in queries.items():
+        for match in re.finditer("information_schema", sql, flags=re.IGNORECASE):
             total += 1
-            assert idx >= 3 and lowered[idx - 3:idx] == "wh.", (qname, sql)
-            start = idx + len(needle)
-    assert total > 0
+            start = match.start()
+            assert sql[max(0, start - 3):start] == "wh.", (query_name, sql)
+    assert total >= 1

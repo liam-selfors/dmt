@@ -1,7 +1,8 @@
-# hotdocs-criterion: sha256:10b1d344f7da4d0ac3dbdfc8b32fe97fb494ee1fadd8353a9b353d16dc754624
+# hotdocs-criterion: sha256:a1d41bb9a811e601a3e92bc7460b8861361473bd2762f5be35d047205fe6497e
 import importlib.util
-import os
+import re
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import duckdb
@@ -27,7 +28,7 @@ def _gen_dir():
     )
 
 
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -35,7 +36,7 @@ def _load_dep(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
@@ -43,61 +44,62 @@ def _load_dep(slug):
 class RecordingConnection:
     adapter_type = "duckdb"
 
-    def __init__(self, raw):
-        self.raw = raw
-        self.log = []
+    def __init__(self, con):
+        self._con = con
+        self.events = []
 
     def execute(self, sql, params=None):
-        self.log.append(("SQL", sql, list(params) if params is not None else None))
+        self.events.append(("sql", sql, list(params) if params is not None else None))
         if params is None:
-            self.raw.execute(sql)
+            self._con.execute(sql)
         else:
-            self.raw.execute(sql, params)
+            self._con.execute(sql, list(params))
 
     def query(self, sql, params=None):
-        self.log.append(("SQL", sql, list(params) if params is not None else None))
+        self.events.append(("sql", sql, list(params) if params is not None else None))
         if params is None:
-            cur = self.raw.execute(sql)
+            cur = self._con.execute(sql)
         else:
-            cur = self.raw.execute(sql, params)
+            cur = self._con.execute(sql, list(params))
         if cur.description is None:
             return []
         cols = [d[0].lower() for d in cur.description]
         return [dict(zip(cols, row)) for row in cur.fetchall()]
 
     def begin(self):
-        self.log.append(("BEGIN", None, None))
-        self.raw.begin()
+        self.events.append(("begin", None, None))
+        self._con.begin()
 
     def rollback(self):
-        self.log.append(("ROLLBACK", None, None))
-        self.raw.rollback()
+        self.events.append(("rollback", None, None))
+        self._con.rollback()
 
 
-def _make_db():
-    raw = duckdb.connect()
-    raw.execute("CREATE SCHEMA core")
-    raw.execute(
+def _make_database():
+    con = duckdb.connect()
+    con.execute("CREATE SCHEMA core")
+    con.execute(
         "CREATE TABLE core.customer (id INTEGER PRIMARY KEY, email VARCHAR NOT NULL, "
         "CHECK (length(email) > 3))"
     )
-    raw.execute(
+    con.execute(
         "CREATE TABLE core.orders (id INTEGER PRIMARY KEY, customer_id INTEGER, "
         "amount DECIMAL(12,2))"
     )
-    raw.execute("BEGIN")
-    raw.execute("INSERT INTO core.orders VALUES (50, 77, 1)")
-    raw.execute("COMMIT")
-    return raw
+    con.execute("BEGIN TRANSACTION")
+    con.execute("INSERT INTO core.orders VALUES (50, 77, 1)")
+    con.execute("COMMIT")
+    return con
 
 
 def _make_manifest():
-    mt = _load_dep("manifest-types")
+    mt = _load_dependency("manifest-types")
     customer = mt.Node(
         unique_id="entity.shop.customer",
         resource_type="entity",
         package="shop",
         name="customer",
+        database=None,
         schema="core",
         columns=[
             mt.Column(name="id", type="integer", nullable=False),
@@ -112,6 +114,7 @@ def _make_manifest():
         resource_type="entity",
         package="shop",
         name="orders",
+        database=None,
         schema="core",
         columns=[
             mt.Column(name="id", type="integer", nullable=False),
@@ -150,101 +153,144 @@ MODES = {
 }
 
 
-def _fx(name, setup, uid, rows, expect, constraint=None):
+def _fixture(name, setup, unique_id, rows, expect, constraint=None):
     return constraint_fixtures.Fixture(
         name=name,
         path="fixtures/f.yml",
         description="",
-        setup=setup,
-        inserts=[{"unique_id": uid, "rows": rows}],
+        setup=list(setup),
+        inserts=[{"unique_id": unique_id, "rows": rows}],
         expect=expect,
         constraint=constraint,
     )
 
 
 def _make_fixtures():
-    cu = "entity.shop.customer"
-    od = "entity.shop.orders"
+    cust = "entity.shop.customer"
+    orders = "entity.shop.orders"
     return [
-        _fx("one_customer", [], cu, [{"id": 1, "email": "a@b.c"}], "accepted"),
-        _fx("orphan_order", ["one_customer"], od,
-            [{"id": 1, "customer_id": 99, "amount": 5}], "caught", "fk_orders_customer"),
-        _fx("negative_amount", ["one_customer"], od,
-            [{"id": 2, "customer_id": 1, "amount": -1}], "rejected"),
-        _fx("short_email", [], cu, [{"id": 2, "email": "x"}], "rejected"),
-        _fx("good_order", ["one_customer"], od,
-            [{"id": 3, "customer_id": 1, "amount": 10}], "accepted"),
-        _fx("bad_setup", ["short_email"], od,
-            [{"id": 4, "customer_id": 2, "amount": 1}], "caught"),
-        _fx("email_twice", ["one_customer", "orphan_order"], cu,
-            [{"id": 1, "email": "d@e.f"}], "caught"),
+        _fixture("one_customer", [], cust, [{"id": 1, "email": "a@b.c"}], "accepted"),
+        _fixture(
+            "orphan_order",
+            ["one_customer"],
+            orders,
+            [{"id": 1, "customer_id": 99, "amount": 5}],
+            "caught",
+            "fk_orders_customer",
+        ),
+        _fixture(
+            "negative_amount",
+            ["one_customer"],
+            orders,
+            [{"id": 2, "customer_id": 1, "amount": -1}],
+            "rejected",
+        ),
+        _fixture("short_email", [], cust, [{"id": 2, "email": "x"}], "rejected"),
+        _fixture(
+            "good_order",
+            ["one_customer"],
+            orders,
+            [{"id": 3, "customer_id": 1, "amount": 10}],
+            "accepted",
+        ),
+        _fixture(
+            "bad_setup",
+            ["short_email"],
+            orders,
+            [{"id": 4, "customer_id": 2, "amount": 1}],
+            "caught",
+        ),
+        _fixture(
+            "email_twice",
+            ["one_customer", "orphan_order"],
+            cust,
+            [{"id": 1, "email": "d@e.f"}],
+            "caught",
+        ),
     ]
 
 
-def _dialect():
-    dc = _load_dep("dialect-core")
-    return dc.BaseDialect()
+def _is_insert(event):
+    return event[0] == "sql" and event[1].lstrip().upper().startswith("INSERT")
 
 
-def _names(run):
+def _mentions(event, text):
+    if text in event[1]:
+        return True
+    return any(isinstance(p, str) and p == text for p in (event[2] or []))
+
+
+def _is_orders_insert(event):
+    return _is_insert(event) and re.search(
+        r"insert\s+into\s+[^\s(]*orders", event[1].lower()
+    ) is not None
+
+
+def _results_names(run):
     return [field(r, "name") for r in field(run, "results")]
 
 
-def _norm(sql):
-    return " ".join(sql.replace('"', "").lower().split())
-
-
-def _mentions(entry, needle):
-    _, sql, params = entry
-    if needle in sql:
-        return True
-    return any(p == needle or str(p) == needle for p in (params or []))
-
-
-def test_run_fixtures_order_cleanup_and_setup_expansion():
-    raw = _make_db()
+def test_ac_fix_003_runs_in_order_rolls_back_and_expands_setup():
+    dc = _load_dependency("dialect-core")
+    con = _make_database()
     manifest = _make_manifest()
     fixtures = _make_fixtures()
-    conn = RecordingConnection(raw)
-
-    run = constraint_fixtures.run_fixtures(fixtures, manifest, MODES, conn, _dialect())
-
-    assert _names(run) == [
-        "one_customer", "orphan_order", "negative_amount", "short_email",
-        "good_order", "bad_setup", "email_twice",
-    ]
-
-    assert raw.execute("SELECT COUNT(*) FROM core.customer").fetchone()[0] == 0
-    order_rows = raw.execute("SELECT id, customer_id, amount FROM core.orders").fetchall()
-    assert len(order_rows) == 1
-    assert tuple(order_rows[0]) == (50, 77, 1)
-
-    begin_idx = [i for i, e in enumerate(conn.log) if e[0] == "BEGIN"]
-    assert len(begin_idx) == 7
-    segment = conn.log[begin_idx[6]:]
-    inserts = [e for e in segment if e[0] == "SQL" and _norm(e[1]).startswith("insert")]
-
-    one_customer_ins = [
-        i for i, e in enumerate(inserts)
-        if "core.customer" in _norm(e[1]) and _mentions(e, "a@b.c")
-    ]
-    assert len(one_customer_ins) == 1
-    orphan_ins = [
-        i for i, e in enumerate(inserts)
-        if "core.orders" in _norm(e[1]) and _mentions(e, "99")
-    ]
-    assert len(orphan_ins) >= 1
-    assert one_customer_ins[0] < orphan_ins[0]
-
-
-def test_run_fixtures_select_skips_other_entities():
-    raw = _make_db()
-    manifest = _make_manifest()
-    fixtures = _make_fixtures()
-    conn = RecordingConnection(raw)
+    conn = RecordingConnection(con)
 
     run = constraint_fixtures.run_fixtures(
-        fixtures, manifest, MODES, conn, _dialect(), select=["entity.shop.customer"]
+        fixtures, manifest, MODES, conn, dc.BaseDialect()
     )
 
-    assert _names(run) == ["one_customer", "short_email", "email_twice"]
+    assert _results_names(run) == [
+        "one_customer",
+        "orphan_order",
+        "negative_amount",
+        "short_email",
+        "good_order",
+        "bad_setup",
+        "email_twice",
+    ]
+
+    assert con.execute("SELECT COUNT(*) FROM core.customer").fetchone()[0] == 0
+    order_rows = con.execute(
+        "SELECT id, customer_id, amount FROM core.orders ORDER BY id"
+    ).fetchall()
+    assert len(order_rows) == 1
+    assert order_rows[0][0] == 50
+    assert order_rows[0][1] == 77
+    assert Decimal(str(order_rows[0][2])) == Decimal("1")
+
+    # The events of the last fixture (email_twice): from the last begin on.
+    begin_indexes = [i for i, e in enumerate(conn.events) if e[0] == "begin"]
+    assert begin_indexes, "connection.begin() was never called"
+    segment = conn.events[begin_indexes[-1]:]
+
+    one_customer_inserts = [
+        i for i, e in enumerate(segment) if _is_insert(e) and _mentions(e, "a@b.c")
+    ]
+    assert len(one_customer_inserts) == 1, segment
+    orphan_inserts = [i for i, e in enumerate(segment) if _is_orders_insert(e)]
+    assert orphan_inserts, segment
+    assert one_customer_inserts[0] < orphan_inserts[0]
+
+
+def test_ac_fix_003_select_skips_other_entities():
+    dc = _load_dependency("dialect-core")
+    con = _make_database()
+    manifest = _make_manifest()
+    fixtures = _make_fixtures()
+
+    first = RecordingConnection(con)
+    constraint_fixtures.run_fixtures(fixtures, manifest, MODES, first, dc.BaseDialect())
+
+    conn = RecordingConnection(con)
+    run = constraint_fixtures.run_fixtures(
+        fixtures,
+        manifest,
+        MODES,
+        conn,
+        dc.BaseDialect(),
+        select=["entity.shop.customer"],
+    )
+
+    assert _results_names(run) == ["one_customer", "short_email", "email_twice"]

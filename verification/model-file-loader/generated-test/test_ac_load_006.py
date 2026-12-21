@@ -1,10 +1,20 @@
-# hotdocs-criterion: sha256:88fdf6ad460e93e37a9eaf7948f7fb60204f3284b9ec1b61c34e909b01c19f02
+# hotdocs-criterion: sha256:eb7c2da22903e43e8feb6a150981f743002e3f0ffa8397630b1141fe4cf2190d
+"""AC-LOAD-006: line_of falls back to the longest ancestor pointer present.
+
+Covers: R-LOAD-006
+"""
+import dataclasses
 import types
+
+import pytest
 
 import model_file_loader
 
 
-def make_ref():
+POSITIONS = {"": 1, "/entities": 2, "/entities/0": 3}
+
+
+def _make_ref():
     values = {
         "package": "shop",
         "path": "/abs/proj/models/finance/ledger.yml",
@@ -12,39 +22,56 @@ def make_ref():
         "model_path": "models",
         "rel_dir": "finance",
     }
-    cls = getattr(model_file_loader, "ModelFileRef", None)
-    if cls is not None:
-        try:
-            return cls(**values)
-        except TypeError:
-            pass
+    ref_cls = getattr(model_file_loader, "ModelFileRef", None)
+    if ref_cls is not None:
+        return ref_cls(**values)
     return types.SimpleNamespace(**values)
 
 
-def make_doc(positions):
-    ref = make_ref()
-    data = {"version": 1, "entities": [{"name": "x", "columns": []}]}
-    cls = getattr(model_file_loader, "RawDocument", None)
-    if cls is not None:
-        try:
-            return cls(ref=ref, data=data, positions=positions)
-        except TypeError:
-            try:
-                return cls(ref, data, positions)
-            except TypeError:
-                pass
-    return types.SimpleNamespace(ref=ref, data=data, positions=positions)
+def _make_doc(positions):
+    ref = _make_ref()
+    data = {"version": 1, "entities": [{"name": "ledger"}]}
+    doc_cls = getattr(model_file_loader, "RawDocument", None)
+    if doc_cls is not None:
+        return doc_cls(ref=ref, data=data, positions=dict(positions))
+
+    @dataclasses.dataclass
+    class RawDocument:
+        ref: object
+        data: object
+        positions: dict
+
+    return RawDocument(ref=ref, data=data, positions=dict(positions))
 
 
-def test_ac_load_006_line_of_falls_back_to_longest_ancestor():
-    positions = {"": 1, "/entities": 2, "/entities/0": 3}
-    doc = make_doc(positions)
+@pytest.fixture
+def doc():
+    return _make_doc(POSITIONS)
 
-    r1 = model_file_loader.line_of(doc, "/entities/0/columns/5")
-    r2 = model_file_loader.line_of(doc, "/entities")
-    r3 = model_file_loader.line_of(doc, "/nothing")
 
-    assert r1 == 3
-    assert r2 == 2
-    assert r3 == 1
-    assert (r1, r2, r3) == (3, 2, 1)
+def test_absent_pointer_uses_longest_ancestor_present(doc):
+    # "/entities/0/columns/5" and "/entities/0/columns" are absent;
+    # "/entities/0" is the longest ancestor present.
+    assert model_file_loader.line_of(doc, "/entities/0/columns/5") == 3
+
+
+def test_present_pointer_returns_its_own_line(doc):
+    assert model_file_loader.line_of(doc, "/entities") == 2
+
+
+def test_unknown_top_level_pointer_falls_back_to_root(doc):
+    assert model_file_loader.line_of(doc, "/nothing") == 1
+
+
+def test_results_are_3_2_and_1(doc):
+    results = [
+        model_file_loader.line_of(doc, pointer)
+        for pointer in ("/entities/0/columns/5", "/entities", "/nothing")
+    ]
+    assert results == [3, 2, 1]
+
+
+def test_line_of_does_not_mutate_positions(doc):
+    for pointer in ("/entities/0/columns/5", "/entities", "/nothing"):
+        model_file_loader.line_of(doc, pointer)
+    assert doc.positions == POSITIONS

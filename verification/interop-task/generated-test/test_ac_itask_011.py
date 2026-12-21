@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:05e9a16cbcca545c2eaf0830197151bd30182d621a6ae5f4c37e58356f359f8e
+# hotdocs-criterion: sha256:95190ea60a4f3b3fdd9360208ac2969045dc6754f89c1f620ce5ec927c1c718c
 import re
 
 import pytest
@@ -8,42 +8,58 @@ import interop_task
 
 PROJECT_DIR_HELP = "Directory holding dmt_project.yml (default: the current directory)"
 
-OVERWRITE_HELP = "Replace files that already exist"
+HELP = {
+    "schema": "Schema to import (repeatable)",
+    "out_import": "Directory for the model files, relative to the project directory",
+    "overwrite": "Replace files that already exist",
+    "fold_case": "Name case: lower or preserve (default: lower on Snowflake and Oracle, else preserve)",
+    "no_constraint_names": "Leave constraint names out of the model files",
+    "dialect": "SQL dialect of the files, as an adapter type",
+    "default_schema": "Schema for tables that name none (default: public)",
+    "file": "DDL file to import (one or more)",
+    "out_dbt": "Directory for the dbt YAML files",
+    "contracts": "Also write model contracts with enforced column types and constraints",
+    "no_dbt_utils": "Use only dbt's builtin tests, never dbt_utils tests",
+    "check": "Write nothing; exit 1 with a diff when any file under DIR differs from what dmt would write",
+    "dbt_manifest": "The dbt manifest.json to read",
+}
 
-WAREHOUSE_HELPS = [
-    PROJECT_DIR_HELP,
-    "Schema to import (repeatable)",
-    "Directory for the model files, relative to the project directory",
-    OVERWRITE_HELP,
-    "Name case: lower or preserve (default: lower on Snowflake and Oracle, else preserve)",
-    "Leave constraint names out of the model files",
-]
+SUBCOMMAND_HELPS = {
+    ("import", "warehouse", "--help"): [
+        HELP["schema"],
+        HELP["out_import"],
+        HELP["overwrite"],
+        HELP["fold_case"],
+        HELP["no_constraint_names"],
+    ],
+    ("import", "ddl", "--help"): [
+        HELP["dialect"],
+        HELP["out_import"],
+        HELP["default_schema"],
+        HELP["overwrite"],
+        HELP["file"],
+    ],
+    ("dbt", "export", "--help"): [
+        HELP["out_dbt"],
+        HELP["contracts"],
+        HELP["no_dbt_utils"],
+        HELP["overwrite"],
+        HELP["check"],
+    ],
+    ("dbt", "lineage", "--help"): [
+        HELP["dbt_manifest"],
+    ],
+    ("dbt", "export", "-h"): [
+        HELP["out_dbt"],
+        HELP["contracts"],
+        HELP["no_dbt_utils"],
+        HELP["overwrite"],
+        HELP["check"],
+    ],
+}
 
-DDL_HELPS = [
-    PROJECT_DIR_HELP,
-    "Directory for the model files, relative to the project directory",
-    OVERWRITE_HELP,
-    "SQL dialect of the files, as an adapter type",
-    "Schema for tables that name none (default: public)",
-    "DDL file to import (one or more)",
-]
 
-EXPORT_HELPS = [
-    PROJECT_DIR_HELP,
-    "Directory for the dbt YAML files",
-    "Also write model contracts with enforced column types and constraints",
-    "Use only dbt's builtin tests, never dbt_utils tests",
-    OVERWRITE_HELP,
-    "Write nothing; exit 1 with a diff when any file under DIR differs from what dmt would write",
-]
-
-LINEAGE_HELPS = [
-    PROJECT_DIR_HELP,
-    "The dbt manifest.json to read",
-]
-
-
-def normalize(text):
+def norm(text):
     return re.sub(r"\s+", " ", text)
 
 
@@ -57,7 +73,7 @@ def run_main(argv, capsys):
     return rc, captured.out
 
 
-@pytest.mark.parametrize("argv", [["import", "--help"], ["dbt", "--help"]])
+@pytest.mark.parametrize("argv", [("import", "--help"), ("dbt", "--help")])
 def test_verb_help_returns_zero(argv, monkeypatch, capsys):
     monkeypatch.setenv("COLUMNS", "200")
     rc, out = run_main(argv, capsys)
@@ -65,23 +81,15 @@ def test_verb_help_returns_zero(argv, monkeypatch, capsys):
     assert rc != 3
 
 
-@pytest.mark.parametrize(
-    "argv, helps",
-    [
-        (["import", "warehouse", "--help"], WAREHOUSE_HELPS),
-        (["import", "ddl", "--help"], DDL_HELPS),
-        (["dbt", "export", "--help"], EXPORT_HELPS),
-        (["dbt", "lineage", "--help"], LINEAGE_HELPS),
-        (["dbt", "export", "-h"], EXPORT_HELPS),
-    ],
-)
-def test_subcommand_help_prints_help_texts(argv, helps, monkeypatch, capsys):
+@pytest.mark.parametrize("argv", list(SUBCOMMAND_HELPS.keys()))
+def test_subcommand_help_carries_help_texts(argv, monkeypatch, capsys):
     monkeypatch.setenv("COLUMNS", "200")
     rc, out = run_main(argv, capsys)
     assert rc == 0, "expected 0 for " + repr(argv) + ", got " + repr(rc)
     assert rc != 3
-    flat = normalize(out)
-    for text in helps:
-        assert normalize(text) in flat, (
-            "help text " + repr(text) + " missing from stdout of " + repr(argv) + ":\n" + out
+    normalized = norm(out)
+    expected = [PROJECT_DIR_HELP] + SUBCOMMAND_HELPS[argv]
+    for text in expected:
+        assert norm(text) in normalized, (
+            "help of " + repr(argv) + " lacks " + repr(text) + "; stdout was " + repr(out)
         )

@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:98726427e5b3e9e0e3f5e4aa0ca917459a6928f0d99c5bb422348649bc402d49
+# hotdocs-criterion: sha256:122dc1ba993ec854d364114bab304d6995144e3f4f93317d9453d2383316bb8d
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -15,31 +14,35 @@ def load_module(path, module_name):
     return module
 
 
+def _gen_dir():
+    return next(
+        p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen"
+    )
+
+
+def _load_dep(slug):
+    module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
+    return load_module(str(path), module_name)
+
+
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen")
-
-
-def _manifest_types():
-    base = _gen_dir() / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), "manifest_types")
-
-
-def _fk(name, ref):
+def _fk(name, ref_name):
     return {
         "name": name,
-        "columns": [ref.split(".")[-1] + "_id"],
-        "ref_unique_id": ref,
-        "referenced_columns": ["id"],
+        "columns": [ref_name + "_id"],
+        "ref_unique_id": "entity.shop." + ref_name,
+        "referenced_columns": [ref_name + "_id"],
         "on_delete": "no_action",
         "on_update": "no_action",
         "cardinality": "many_to_one",
@@ -48,7 +51,7 @@ def _fk(name, ref):
     }
 
 
-def _node(name, fks):
+def _node(name, refs):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
@@ -62,24 +65,10 @@ def _node(name, fks):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [
-            {
-                "name": "id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
-        ],
-        "primary_key": {"name": "pk_" + name, "columns": ["id"], "enforcement": "auto"},
+        "columns": [],
+        "primary_key": None,
         "unique_keys": [],
-        "foreign_keys": fks,
+        "foreign_keys": [_fk("fk_" + name + "_" + r, r) for r in refs],
         "checks": [],
         "indexes": [],
         "physical": {},
@@ -89,41 +78,42 @@ def _node(name, fks):
     }
 
 
-def _manifest():
-    mt = _manifest_types()
+def _build_manifest():
+    manifest_types = _load_dep("manifest-types")
     nodes = {
         "entity.shop.customer": _node("customer", []),
-        "entity.shop.orders": _node("orders", [_fk("fk_orders_customer", "entity.shop.customer")]),
-        "entity.shop.line": _node("line", [_fk("fk_line_orders", "entity.shop.orders")]),
-        "entity.shop.payment": _node("payment", [_fk("fk_payment_orders", "entity.shop.orders")]),
+        "entity.shop.orders": _node("orders", ["customer"]),
+        "entity.shop.line": _node("line", ["orders"]),
+        "entity.shop.payment": _node("payment", ["orders"]),
     }
     d = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
-        },
+        "metadata": manifest_types.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": nodes,
     }
-    return mt.manifest_from_dict(d)
+    return manifest_types.manifest_from_dict(d)
 
 
-C = "entity.shop.customer"
-O = "entity.shop.orders"
-L = "entity.shop.line"
-P = "entity.shop.payment"
+CUSTOMER = "entity.shop.customer"
+ORDERS = "entity.shop.orders"
+LINE = "entity.shop.line"
+PAYMENT = "entity.shop.payment"
 
 
 def test_ac_sel_003_graph_operators():
-    m = _manifest()
+    manifest = _build_manifest()
 
-    assert selector_engine.select(m, ["+orders"]) == sorted([C, O])
-    assert selector_engine.select(m, ["orders+"]) == sorted([L, O, P])
-    assert selector_engine.select(m, ["1+line"]) == sorted([L, O])
-    assert selector_engine.select(m, ["customer+1"]) == sorted([C, O])
-    assert selector_engine.select(m, ["@customer"]) == sorted([C, L, O, P])
+    assert selector_engine.select(manifest, ["+orders"]) == sorted([CUSTOMER, ORDERS])
+    assert selector_engine.select(manifest, ["orders+"]) == sorted(
+        [LINE, ORDERS, PAYMENT]
+    )
+    assert selector_engine.select(manifest, ["1+line"]) == sorted([LINE, ORDERS])
+    assert selector_engine.select(manifest, ["customer+1"]) == sorted(
+        [CUSTOMER, ORDERS]
+    )
+    assert selector_engine.select(manifest, ["@customer"]) == sorted(
+        [CUSTOMER, LINE, ORDERS, PAYMENT]
+    )

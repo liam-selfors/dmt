@@ -1,6 +1,15 @@
-# hotdocs-criterion: sha256:48c96c404dec3c0746adf785ceb60c5f57171bb947b01201df3dafc1f370464c
+# hotdocs-criterion: sha256:9d5645a1285c4e7ec6251f6f165834ad1436aba1979acc0a1cfdd37cad23e547
+"""AC-COMP-006: column types are parsed and stored canonically; a bad type is E205.
+
+Given an entity with columns typed "VARCHAR(20)", "number(10,2)" and "integr"
+When compile_documents runs
+Then the first two are stored as "string(20)" and "decimal(10,2)" and the
+third gives E205 at its type line.
+
+A compile with an error diagnostic has no manifest, so the stored types are
+checked on a second compile holding only the two valid columns.
+"""
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -15,168 +24,129 @@ def load_module(path, module_name):
     return module
 
 
+def load_dep(slug):
+    module_name = slug.replace("-", "_")
+    gen = next(
+        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    existing = sys.modules.get(module_name)
+    existing_file = getattr(existing, "__file__", None) if existing is not None else None
+    if existing_file and Path(existing_file).resolve() == path.resolve():
+        return existing
+    return load_module(str(path), module_name)
+
+
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+VALID_COLUMNS = (
+    "      - name: code\n"
+    '        type: "VARCHAR(20)"\n'
+    "      - name: amount\n"
+    '        type: "number(10,2)"\n'
+)
+
+BAD_COLUMN = (
+    "      - name: qty\n"
+    "        type: integr\n"
+)
+
+HEADER = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: items\n"
+    "    columns:\n"
+)
+
+# 1 version, 2 entities, 3 name, 4 columns, 5 name, 6 type, 7 name, 8 type,
+# 9 name, 10 type: integr
+BAD_TYPE_LINE = 10
+BAD_TYPE_POINTER = "/entities/0/columns/2/type"
+
+
+def make_project(root, model_text):
+    project_dir = root / "proj"
+    (project_dir / "models").mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-
-
-def _dep(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), module_name)
-
-
-def _project(project_dir):
-    project_config = _dep("project-config")
-    return project_config.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(project_dir),
-        profile="shop",
-        model_paths=["models"],
-        fixture_paths=["fixtures"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": None,
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": None,
-        },
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
+    (project_dir / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      schema: main\n"
+        "      path: dev.duckdb\n",
+        encoding="utf-8",
     )
+    (project_dir / "models" / "items.yml").write_text(model_text, encoding="utf-8")
+    return project_dir
 
 
-def _target():
-    project_config = _dep("project-config")
-    return project_config.TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
-        threads=4,
-        credentials={"path": "dev.duckdb"},
-    )
+def build_inputs(project_dir):
+    project_config = load_dep("project-config")
+    loader = load_dep("model-file-loader")
+    project = project_config.load_project(str(project_dir))
+    target_cls = getattr(project_config, "TargetConfig", None)
+    if target_cls is not None:
+        target = target_cls(
+            profile_name="shop",
+            target_name="dev",
+            type="duckdb",
+            schema="main",
+            database=None,
+            threads=4,
+            credentials={"path": "dev.duckdb"},
+        )
+    else:
+        target = project_config.load_target(
+            project, profiles_dir=str(project_dir), target="dev"
+        )
+    docs = loader.load_all(project, target=target)
+    return loader, project, target, docs
 
 
-COLUMNS = [
-    ("code", "VARCHAR(20)"),
-    ("amount", "number(10,2)"),
-    ("qty", "integr"),
-]
+def test_bad_type_gives_e205_at_type_line(tmp_path):
+    project_dir = make_project(tmp_path, HEADER + VALID_COLUMNS + BAD_COLUMN)
+    loader, project, target, docs = build_inputs(project_dir)
+    assert len(docs) == 1
+    assert loader.line_of(docs[0], BAD_TYPE_POINTER) == BAD_TYPE_LINE
 
+    result = model_compiler.compile_documents(docs, project, target)
 
-def _document(project_dir, columns):
-    loader = _dep("model-file-loader")
-    lines = ["version: 1", "entities:", "  - name: orders", "    columns:"]
-    positions = {
-        "": 1,
-        "/version": 1,
-        "/entities": 3,
-        "/entities/0": 3,
-        "/entities/0/name": 3,
-        "/entities/0/columns": 5,
-    }
-    data_columns = []
-    type_lines = {}
-    for i, (name, type_text) in enumerate(columns):
-        name_line = len(lines) + 1
-        lines.append("      - name: " + name)
-        type_line = len(lines) + 1
-        lines.append("        type: " + type_text)
-        prefix = "/entities/0/columns/" + str(i)
-        positions[prefix] = name_line
-        positions[prefix + "/name"] = name_line
-        positions[prefix + "/type"] = type_line
-        type_lines[name] = type_line
-        data_columns.append({"name": name, "type": type_text})
-
-    models_dir = Path(project_dir) / "models"
-    models_dir.mkdir(parents=True, exist_ok=True)
-    file_path = models_dir / "orders.yml"
-    file_path.write_text("\n".join(lines) + "\n")
-
-    ref = loader.ModelFileRef(
-        package="shop",
-        path=str(file_path),
-        rel_path="models/orders.yml",
-        model_path="models",
-        rel_dir="",
-    )
-    data = {
-        "version": 1,
-        "entities": [{"name": "orders", "columns": data_columns}],
-    }
-    doc = loader.RawDocument(ref=ref, data=data, positions=positions)
-    return doc, type_lines
-
-
-def _write_project_file(project_dir):
-    Path(project_dir).mkdir(parents=True, exist_ok=True)
-    (Path(project_dir) / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n"
-    )
-
-
-def test_valid_types_are_stored_canonically(tmp_path):
-    project_dir = tmp_path / "proj"
-    _write_project_file(project_dir)
-    doc, _ = _document(project_dir, COLUMNS[:2])
-
-    result = model_compiler.compile_documents([doc], _project(project_dir), _target())
-
-    diagnostics = field(result, "diagnostics")
-    errors = [d for d in diagnostics if field(d, "severity") == "error"]
-    assert errors == [], [str(d) for d in errors]
-    manifest = field(result, "manifest")
-    assert manifest is not None
-
-    nodes = field(manifest, "nodes")
-    node = nodes["entity.shop.orders"]
-    types = {field(c, "name"): field(c, "type") for c in field(node, "columns")}
-    assert types["code"] == "string(20)"
-    assert types["amount"] == "decimal(10,2)"
-
-
-def test_unparseable_type_gives_e205_at_type_line(tmp_path):
-    project_dir = tmp_path / "proj"
-    _write_project_file(project_dir)
-    doc, type_lines = _document(project_dir, COLUMNS)
-
-    result = model_compiler.compile_documents([doc], _project(project_dir), _target())
-
-    diagnostics = field(result, "diagnostics")
+    diagnostics = list(field(result, "diagnostics"))
     e205 = [d for d in diagnostics if field(d, "code") == "E205"]
     assert len(e205) == 1, [str(d) for d in diagnostics]
     diag = e205[0]
     assert field(diag, "severity") == "error"
-    assert field(diag, "line") == type_lines["qty"]
-    assert field(diag, "path") == "models/orders.yml"
+    assert field(diag, "line") == BAD_TYPE_LINE
+    assert field(diag, "path") == "models/items.yml"
     assert "integr" in field(diag, "message")
 
-    # The valid types produce no type errors of their own.
-    for d in e205:
-        assert field(d, "line") != type_lines["code"]
-        assert field(d, "line") != type_lines["amount"]
-
-    assert field(result, "manifest") is None
     assert result.ok is False
+    assert field(result, "manifest") is None
+
+
+def test_valid_types_stored_in_canonical_form(tmp_path):
+    project_dir = make_project(tmp_path, HEADER + VALID_COLUMNS)
+    loader, project, target, docs = build_inputs(project_dir)
+    assert len(docs) == 1
+
+    result = model_compiler.compile_documents(docs, project, target)
+
+    diagnostics = list(field(result, "diagnostics"))
+    assert [d for d in diagnostics if field(d, "code") == "E205"] == []
+    assert result.ok is True, [str(d) for d in diagnostics]
+    manifest = field(result, "manifest")
+    assert manifest is not None
+
+    nodes = field(manifest, "nodes")
+    node = nodes["entity.shop.items"]
+    types = {field(c, "name"): field(c, "type") for c in field(node, "columns")}
+    assert types["code"] == "string(20)"
+    assert types["amount"] == "decimal(10,2)"

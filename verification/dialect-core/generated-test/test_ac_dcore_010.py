@@ -1,8 +1,15 @@
-# hotdocs-criterion: sha256:6a703ff4f4ba458c1c1747c10fecf3df818117af7a54b4c0835e46d90954795c
+# hotdocs-criterion: sha256:a86cfc450653d86a8566d4c4992c0b673cb18b0fc9e25317a8f732cb92858f02
+"""AC-DCORE-010: BaseDialect renderers and hooks return exactly the base SQL.
+
+Covers: R-DCORE-005
+"""
 import importlib.util
+import os
 import sys
+import types
+from dataclasses import dataclass, field as dc_field
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -17,126 +24,176 @@ def load_module(path, module_name):
     return module
 
 
-def _try_manifest_types():
-    try:
-        gen = None
-        for p in Path(dialect_core.__file__).resolve().parents:
+# --- stand-in shapes, used only when the real manifest-types cannot be found ---
+
+
+@dataclass
+class _FallbackColumn:
+    name: Any = None
+    type: Any = None
+    nullable: bool = True
+    default: Any = None
+    identity: bool = False
+    description: str = ""
+    classification: Any = None
+    tags: list = dc_field(default_factory=list)
+    accepted_values: Any = None
+    meta: dict = dc_field(default_factory=dict)
+    renamed_from: Any = None
+
+
+@dataclass
+class _FallbackNode:
+    unique_id: Any = None
+    resource_type: Any = None
+    package: Any = None
+    name: Any = None
+    database: Any = None
+    schema: Any = None
+    source_name: Any = None
+    description: str = ""
+    subject_area: Any = None
+    tags: list = dc_field(default_factory=list)
+    owner: Any = None
+    meta: dict = dc_field(default_factory=dict)
+    columns: list = dc_field(default_factory=list)
+    primary_key: Any = None
+    unique_keys: list = dc_field(default_factory=list)
+    foreign_keys: list = dc_field(default_factory=list)
+    checks: list = dc_field(default_factory=list)
+    indexes: list = dc_field(default_factory=list)
+    physical: dict = dc_field(default_factory=dict)
+    grants: list = dc_field(default_factory=list)
+    renamed_from: Any = None
+    original_file_path: Any = None
+
+
+def _has_types(module):
+    return (
+        module is not None
+        and hasattr(module, "Node")
+        and hasattr(module, "Column")
+    )
+
+
+def _candidate_gen_dirs():
+    starts = []
+    for raw in (
+        getattr(dialect_core, "__file__", None),
+        __file__,
+        os.getcwd(),
+    ):
+        if not raw:
+            continue
+        try:
+            starts.append(Path(raw).resolve())
+        except OSError:
+            continue
+    seen = set()
+    for start in starts:
+        for p in [start] + list(start.parents):
+            cands = []
             if p.name == "gen":
-                gen = p
-                break
-        if gen is None:
-            return None
+                cands.append(p)
+            cands.append(p / "gen")
+            for c in cands:
+                key = str(c)
+                if key in seen:
+                    continue
+                seen.add(key)
+                try:
+                    if c.is_dir():
+                        yield c
+                except OSError:
+                    continue
+
+
+def _manifest_types():
+    # 1. Let the component load its own dependency, then reuse the shared copy.
+    try:
+        dialect_core.BaseDialect()
+    except Exception:
+        pass
+    existing = sys.modules.get("manifest_types")
+    if _has_types(existing):
+        return existing
+
+    # 2. A module (or the classes themselves) reachable from dialect_core.
+    if _has_types(dialect_core):
+        return dialect_core
+    for value in list(vars(dialect_core).values()):
+        if isinstance(value, types.ModuleType) and _has_types(value):
+            return value
+
+    # 3. A gen/manifest-types directory near the component, the test or cwd.
+    for gen in _candidate_gen_dirs():
         base = gen / "manifest-types"
         flat = base / "manifest_types.py"
-        path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-        if not path.is_file():
-            return None
-        existing = sys.modules.get("manifest_types")
-        if existing is not None:
-            existing_file = getattr(existing, "__file__", None)
-            if existing_file and Path(existing_file).resolve() == path.resolve():
-                return existing
-        return load_module(str(path), "manifest_types")
-    except Exception:
-        return None
-
-
-NODE_FIELDS = dict(
-    unique_id="entity.shop.orders",
-    resource_type="entity",
-    package="shop",
-    name="orders",
-    database=None,
-    schema="core",
-    source_name=None,
-    description="",
-    subject_area=None,
-    tags=[],
-    owner=None,
-    meta={},
-    columns=[],
-    primary_key=None,
-    unique_keys=[],
-    foreign_keys=[],
-    checks=[],
-    indexes=[],
-    physical={},
-    grants=[],
-    renamed_from=None,
-    original_file_path="models/orders.yml",
-)
-
-
-def make_node(database=None):
-    fields = dict(NODE_FIELDS)
-    fields["tags"] = []
-    fields["meta"] = {}
-    fields["columns"] = []
-    fields["unique_keys"] = []
-    fields["foreign_keys"] = []
-    fields["checks"] = []
-    fields["indexes"] = []
-    fields["physical"] = {}
-    fields["grants"] = []
-    fields["database"] = database
-    mt = _try_manifest_types()
-    if mt is not None and hasattr(mt, "Node"):
+        pkg = base / "manifest_types" / "__init__.py"
+        if flat.is_file():
+            path = flat
+        elif pkg.is_file():
+            path = pkg
+        else:
+            continue
+        previous = sys.modules.get("manifest_types")
         try:
-            return mt.Node(**fields)
+            module = load_module(str(path), "manifest_types")
         except Exception:
-            pass
-    return SimpleNamespace(**fields)
+            if previous is not None:
+                sys.modules["manifest_types"] = previous
+            else:
+                sys.modules.pop("manifest_types", None)
+            continue
+        if _has_types(module):
+            return module
+
+    # 4. Stand-ins with the documented fields and defaults.
+    return types.SimpleNamespace(Node=_FallbackNode, Column=_FallbackColumn)
 
 
-def make_column(nullable, default):
-    fields = dict(
-        name="amount",
-        type="decimal(10,2)",
-        nullable=nullable,
-        default=default,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
-    )
-    mt = _try_manifest_types()
-    if mt is not None and hasattr(mt, "Column"):
-        try:
-            return mt.Column(**fields)
-        except Exception:
-            pass
-    return SimpleNamespace(**fields)
+@pytest.fixture(scope="module")
+def mt():
+    return _manifest_types()
 
 
-@pytest.fixture
+@pytest.fixture()
 def d():
     return dialect_core.BaseDialect()
 
 
-@pytest.fixture
-def o():
-    return make_node()
+@pytest.fixture()
+def o(mt):
+    return mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database=None,
+        schema="core",
+    )
 
 
-@pytest.fixture
-def od():
-    return make_node(database="wh")
+@pytest.fixture()
+def od(mt):
+    return mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database="wh",
+        schema="core",
+    )
 
 
-@pytest.fixture
-def amt():
-    return make_column(False, "0")
+@pytest.fixture()
+def amt(mt):
+    return mt.Column(name="amount", type="decimal(10,2)", nullable=False, default="0")
 
 
-@pytest.fixture
-def amt2():
-    return make_column(True, None)
-
-
-PREFIX = "ALTER TABLE core.orders"
+@pytest.fixture()
+def amt2(mt):
+    return mt.Column(name="amount", type="decimal(10,2)", nullable=True, default=None)
 
 
 def test_create_schema(d):
@@ -165,9 +222,7 @@ def test_add_column(d, o, amt):
 
 
 def test_drop_column(d, o):
-    assert d.drop_column(o, "amount") == [
-        "ALTER TABLE core.orders DROP COLUMN amount"
-    ]
+    assert d.drop_column(o, "amount") == ["ALTER TABLE core.orders DROP COLUMN amount"]
 
 
 def test_rename_column(d, o):
@@ -184,10 +239,10 @@ def test_alter_column_type(d, o, amt):
 
 def test_alter_column_nullable(d, o, amt, amt2):
     assert d.alter_column_nullable(o, amt) == [
-        PREFIX + " ALTER COLUMN amount SET NOT NULL"
+        "ALTER TABLE core.orders ALTER COLUMN amount SET NOT NULL"
     ]
     assert d.alter_column_nullable(o, amt2) == [
-        PREFIX + " ALTER COLUMN amount DROP NOT NULL"
+        "ALTER TABLE core.orders ALTER COLUMN amount DROP NOT NULL"
     ]
 
 
@@ -213,14 +268,11 @@ def test_drop_constraint(d, o):
     ]
 
 
-def test_count_query(d):
+def test_count_and_limit_query(d):
     assert (
         d.count_query("SELECT 1")
         == "SELECT COUNT(*) AS dmt_count FROM (SELECT 1) dmt_c"
     )
-
-
-def test_limit_query(d):
     assert d.limit_query("SELECT 1", 5) == "SELECT * FROM (SELECT 1) dmt_s LIMIT 5"
 
 

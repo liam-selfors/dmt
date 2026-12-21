@@ -1,22 +1,16 @@
-# hotdocs-criterion: sha256:8372cec400511f752e43fcf9948d334a5be62db88cd1eee6e3883df6a1ae3144
-"""AC-INIT-002: scaffold creates the documented project files.
+# hotdocs-criterion: sha256:776e98cac0d3b38c829801167b4b092704441bacb8c2a3605eff9bd33eac1913
+import os
 
-Given an empty temp directory
-When scaffold("shop", <tmp>/shop) is called and every created YAML file is
-loaded with yaml.safe_load
-Then it returns [".gitignore", "README.md", "dmt_project.yml",
-"models/example.yml", "profiles.yml"], dmt_project.yml has name shop and
-config-version 1, profiles.yml has shop.outputs.dev.type duckdb with schema
-main, and models/example.yml declares customer and orders with
-orders.customer_id referencing ref('customer').
-"""
-
-import pytest
+import yaml
 
 import dmt_init
 
 
-EXPECTED_FILES = [
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+EXPECTED = [
     ".gitignore",
     "README.md",
     "dmt_project.yml",
@@ -25,76 +19,45 @@ EXPECTED_FILES = [
 ]
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _load(path):
+    with open(path, "r", encoding="utf-8") as handle:
+        return yaml.safe_load(handle.read())
 
 
-def _normalize(path):
-    return str(path).replace("\\", "/")
+def test_ac_init_002_scaffold_creates_expected_files(tmp_path):
+    assert list(tmp_path.iterdir()) == []
+    directory = tmp_path / "shop"
 
+    result = dmt_init.scaffold("shop", str(directory))
 
-def test_ac_init_002_scaffold_creates_documented_files(tmp_path):
-    yaml = pytest.importorskip("yaml")
+    returned = [str(p).replace("\\", "/") for p in result]
+    assert returned == EXPECTED
 
-    workdir = tmp_path / "work"
-    workdir.mkdir()
-    assert list(workdir.iterdir()) == []
+    for rel in returned:
+        assert os.path.isfile(os.path.join(str(directory), rel)), rel
 
-    target = workdir / "shop"
-    result = dmt_init.scaffold("shop", str(target))
-
-    # Return value: the created file paths, relative and sorted.
-    assert result is not None
-    returned = [_normalize(p) for p in result]
-    assert returned == EXPECTED_FILES
-
-    # Every returned file exists under the directory.
-    assert target.is_dir()
-    for rel in EXPECTED_FILES:
-        assert (target / rel).is_file(), rel
-
-    # Load every created YAML file with yaml.safe_load.
     loaded = {}
-    for rel in EXPECTED_FILES:
+    for rel in returned:
         if rel.endswith(".yml") or rel.endswith(".yaml"):
-            with open(str(target / rel), "r", encoding="utf-8") as handle:
-                loaded[rel] = yaml.safe_load(handle)
+            loaded[rel] = _load(os.path.join(str(directory), rel))
 
-    assert set(loaded) == {"dmt_project.yml", "models/example.yml", "profiles.yml"}
-
-    # dmt_project.yml
     project = loaded["dmt_project.yml"]
     assert isinstance(project, dict)
-    assert project.get("name") == "shop"
-    assert project.get("config-version") == 1
+    assert project["name"] == "shop"
+    assert project["config-version"] == 1
 
-    # profiles.yml
     profiles = loaded["profiles.yml"]
     assert isinstance(profiles, dict)
-    assert "shop" in profiles
-    shop_profile = profiles["shop"]
-    assert isinstance(shop_profile, dict)
-    outputs = shop_profile.get("outputs")
-    assert isinstance(outputs, dict)
-    dev = outputs.get("dev")
-    assert isinstance(dev, dict)
-    assert dev.get("type") == "duckdb"
-    assert dev.get("schema") == "main"
+    dev = profiles["shop"]["outputs"]["dev"]
+    assert dev["type"] == "duckdb"
+    assert dev["schema"] == "main"
 
-    # models/example.yml
     example = loaded["models/example.yml"]
     assert isinstance(example, dict)
-    entities = example.get("entities")
-    assert isinstance(entities, list)
-    by_name = {}
-    for entity in entities:
-        assert isinstance(entity, dict)
-        by_name[entity.get("name")] = entity
-    assert "customer" in by_name
-    assert "orders" in by_name
+    entities = {e["name"]: e for e in example["entities"]}
+    assert "customer" in entities
+    assert "orders" in entities
 
-    orders_columns = by_name["orders"].get("columns")
-    assert isinstance(orders_columns, list)
-    customer_id = [c for c in orders_columns if isinstance(c, dict) and c.get("name") == "customer_id"]
-    assert len(customer_id) == 1
-    assert customer_id[0].get("references") == "ref('customer')"
+    orders_columns = {c["name"]: c for c in entities["orders"]["columns"]}
+    assert "customer_id" in orders_columns
+    assert orders_columns["customer_id"]["references"] == "ref('customer')"

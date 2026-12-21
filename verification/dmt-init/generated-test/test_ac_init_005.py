@@ -1,14 +1,17 @@
-# hotdocs-criterion: sha256:34ed692c8194c29fb419f92ab968c04ff0321d8818a2c926071fce221c215f01
+# hotdocs-criterion: sha256:b9ee4b84c7823b81ee36a0b504a6106c2551930f90d4eceb7e7c02a03dc0ce0a
+"""AC-INIT-005: the scaffolded example model is byte-exact and compiles cleanly.
+
+Covers: R-INIT-002
+"""
 import importlib.util
 import json
-import os
 import sys
 from pathlib import Path
 
 import dmt_init
 
 
-EXPECTED_EXAMPLE = (
+EXPECTED_EXAMPLE_YML = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -53,81 +56,64 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(dmt_init.__file__).resolve().parents if p.name == "gen"
-    )
-
-
 def _load_compile_task():
-    base = _gen_dir() / "compile-task"
+    gen = next(p for p in Path(dmt_init.__file__).resolve().parents if p.name == "gen")
+    base = gen / "compile-task"
     flat = base / "compile_task.py"
     path = flat if flat.is_file() else base / "compile_task" / "__init__.py"
     existing = sys.modules.get("compile_task")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
     return load_module(str(path), "compile_task")
 
 
-def _entity_checks(node):
-    if not isinstance(node, dict):
-        return []
-    checks = node.get("checks")
-    if isinstance(checks, list):
-        return checks
-    constraints = node.get("constraints")
-    if isinstance(constraints, dict):
-        inner = constraints.get("checks")
-        if isinstance(inner, list):
-            return inner
-    if isinstance(constraints, list):
-        found = []
-        for c in constraints:
-            if isinstance(c, dict) and str(
-                c.get("type", c.get("kind", ""))
-            ).lower() == "check":
-                found.append(c)
-        return found
-    return []
+def _collect_check_expressions(node):
+    """Gather the expressions of every check constraint on a manifest node."""
+    expressions = []
+    if isinstance(node, dict):
+        checks = node.get("checks")
+        if isinstance(checks, list):
+            for check in checks:
+                if isinstance(check, dict) and "expression" in check:
+                    expressions.append(check["expression"])
+                elif isinstance(check, str):
+                    expressions.append(check)
+        constraints = node.get("constraints")
+        if isinstance(constraints, list):
+            for c in constraints:
+                if not isinstance(c, dict):
+                    continue
+                kind = c.get("kind", c.get("type", c.get("constraint_type")))
+                if kind == "check" and "expression" in c:
+                    expressions.append(c["expression"])
+        elif isinstance(constraints, dict):
+            sub = constraints.get("checks", constraints.get("check"))
+            if isinstance(sub, list):
+                for check in sub:
+                    if isinstance(check, dict) and "expression" in check:
+                        expressions.append(check["expression"])
+    return expressions
 
 
-def _expression(check):
-    if isinstance(check, dict):
-        return check.get("expression")
-    if isinstance(check, str):
-        return check
-    return getattr(check, "expression", None)
-
-
-def test_ac_init_005_scaffold_example_text_and_clean_compile(
-    tmp_path, capsys, monkeypatch
-):
+def test_ac_init_005_scaffolded_project_compiles(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_TARGET", raising=False)
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.chdir(tmp_path)
 
     project = tmp_path / "shop"
     dmt_init.scaffold("shop", str(project))
 
+    # Then: the file text equals the documented block byte for byte.
     example = project / "models" / "example.yml"
     assert example.is_file()
-    assert example.read_bytes() == EXPECTED_EXAMPLE.encode("utf-8")
+    assert example.read_bytes() == EXPECTED_EXAMPLE_YML.encode("utf-8")
 
     compile_task = _load_compile_task()
-    repo_root = str(_gen_dir().parent)
 
+    monkeypatch.chdir(project)
     capsys.readouterr()
     rc = compile_task.main(
-        [
-            "compile",
-            "--project-dir",
-            str(project),
-            "--profiles-dir",
-            str(project),
-        ],
-        repo_root=repo_root,
+        ["compile", "--project-dir", str(project), "--profiles-dir", str(project)]
     )
     captured = capsys.readouterr()
 
@@ -138,9 +124,10 @@ def test_ac_init_005_scaffold_example_text_and_clean_compile(
     assert manifest_path.is_file()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     nodes = manifest["nodes"]
+
     assert "entity.shop.customer" in nodes
     assert "entity.shop.orders" in nodes
 
-    orders_checks = _entity_checks(nodes["entity.shop.orders"])
-    assert len(orders_checks) == 1, orders_checks
-    assert _expression(orders_checks[0]) == "amount >= 0"
+    orders = nodes["entity.shop.orders"]
+    expressions = _collect_check_expressions(orders)
+    assert expressions == ["amount >= 0"], expressions

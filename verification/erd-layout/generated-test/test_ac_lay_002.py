@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:2fe265e7b655e4582288c7823b0036a7ef60ecfd1409fb2fa0118961caa4ab0d
+# hotdocs-criterion: sha256:da3cdbeb101910e828112eab29627f3c21fc73941d1e8cb5590e26297195a6a5
 import erd_layout
 
 
@@ -6,23 +6,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _column(name, pk=False, fk=False):
-    return {
-        "name": name,
-        "type": "bigint",
-        "nullable": not pk,
-        "pk": pk,
-        "fk": fk,
-        "unique": False,
-        "description": "",
-        "classification": None,
-    }
-
-
-def _node(name, fk_columns):
-    columns = [_column("id", pk=True)]
-    for col in fk_columns:
-        columns.append(_column(col, fk=True))
+def make_node(name):
     return {
         "id": "entity.shop." + name,
         "name": name,
@@ -35,44 +19,50 @@ def _node(name, fk_columns):
         "tags": [],
         "owner": None,
         "description": "",
-        "columns": columns,
+        "columns": [
+            {"name": "id", "type": "bigint", "nullable": False,
+             "pk": True, "fk": False, "unique": False,
+             "description": "", "classification": None},
+            {"name": "ref_id", "type": "bigint", "nullable": True,
+             "pk": False, "fk": True, "unique": False,
+             "description": "", "classification": None},
+            {"name": "other_ref_id", "type": "bigint", "nullable": True,
+             "pk": False, "fk": True, "unique": False,
+             "description": "", "classification": None},
+        ],
         "change": None,
         "dbt": {"sources": [], "models": []},
     }
 
 
-def _edge(source, target):
+def make_edge(source, target, column):
+    src = "entity.shop." + source
     name = "fk_" + source + "_" + target
     return {
-        "id": "entity.shop." + source + "|" + name,
-        "source": "entity.shop." + source,
+        "id": src + "|" + name,
+        "source": src,
         "target": "entity.shop." + target,
         "name": name,
-        "columns": [target + "_id"],
+        "columns": [column],
         "referenced_columns": ["id"],
         "cardinality": "many_to_one",
-        "optional": False,
+        "optional": True,
         "mode": None,
         "change": None,
     }
 
 
-def _build_graph():
-    references = [
-        ("a", "b"),
-        ("b", "c"),
-        ("d", "c"),
-        ("x", "y"),
-        ("y", "x"),
-        ("x", "c"),
-    ]
-    fk_cols = {}
-    for src, tgt in references:
-        fk_cols.setdefault(src, []).append(tgt + "_id")
+def build_graph():
     names = ["a", "b", "c", "d", "x", "y"]
-    nodes = [_node(n, fk_cols.get(n, [])) for n in names]
-    nodes.sort(key=lambda n: n["id"])
-    edges = [_edge(s, t) for s, t in references]
+    nodes = sorted((make_node(n) for n in names), key=lambda n: n["id"])
+    edges = [
+        make_edge("a", "b", "ref_id"),
+        make_edge("b", "c", "ref_id"),
+        make_edge("d", "c", "ref_id"),
+        make_edge("x", "y", "ref_id"),
+        make_edge("y", "x", "ref_id"),
+        make_edge("x", "c", "other_ref_id"),
+    ]
     edges.sort(key=lambda e: e["id"])
     return {
         "nodes": nodes,
@@ -83,22 +73,28 @@ def _build_graph():
     }
 
 
-def test_ac_lay_002_layers_per_strongly_connected_component():
-    graph = _build_graph()
-    result = erd_layout.layout(graph)
+def _layers(result):
     positions = field(result, "positions")
+    out = {}
+    for name in ["a", "b", "c", "d", "x", "y"]:
+        uid = "entity.shop." + name
+        assert uid in positions, uid
+        out[name] = field(positions[uid], "layer")
+    return out
 
-    def layer_of(name):
-        key = "entity.shop." + name
-        if isinstance(positions, dict):
-            pos = positions[key]
-        else:
-            pos = getattr(positions, key)
-        return field(pos, "layer")
 
-    assert layer_of("c") == 0
-    assert layer_of("b") == 1
-    assert layer_of("d") == 1
-    assert layer_of("a") == 2
-    assert layer_of("x") == 1
-    assert layer_of("y") == 1
+def test_ac_lay_002_layers_per_strongly_connected_component():
+    result = erd_layout.layout(build_graph())
+    layers = _layers(result)
+    assert layers["c"] == 0
+    assert layers["b"] == 1
+    assert layers["d"] == 1
+    assert layers["a"] == 2
+    assert layers["x"] == 1
+    assert layers["y"] == 1
+
+
+def test_ac_lay_002_layers_same_for_tb_direction():
+    result = erd_layout.layout(build_graph(), direction="TB")
+    layers = _layers(result)
+    assert layers == {"a": 2, "b": 1, "c": 0, "d": 1, "x": 1, "y": 1}
