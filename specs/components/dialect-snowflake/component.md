@@ -52,3 +52,4 @@ None.
 
 - Initial draft.
 - Snowflake enforces CHECK constraints: `native` check mode (opt-in; `auto` stays `test` until a live conformance run), `ENABLE NOVALIDATE` when adding a check to an existing table with a plan warning, checks introspected from `CHECK_CONSTRAINTS`, and the `pipe_loaded` physical option (issue #11).
+- The exact capabilities list includes `not_valid`, false here (AC-SNOW-009, liam-selfors/dmt#7).
