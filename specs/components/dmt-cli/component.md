@@ -54,3 +54,4 @@ None.
 - Version 0.1.0a1 for the first alpha release (issue #15, A4).
 - Version 0.1.0a2.
 - Version 0.1.0a3.
+- The `export` verb (D11, liam-selfors/dmt#32).

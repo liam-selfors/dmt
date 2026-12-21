@@ -15,6 +15,7 @@
 | unlock | deploy-task | Release a stale deploy lock |
 | import | interop-task | Import a warehouse schema or DDL as model files |
 | dbt | interop-task | Export dbt sources and contracts, show dbt lineage |
+| export | export-task | Export a FastAPI app that serves the model |
 | docs | docs-task | Generate or serve the documentation site |
 | erd | docs-task | Export the ERD to diagram formats |
 | conformance | conformance-task | Verify dmt against a live target |

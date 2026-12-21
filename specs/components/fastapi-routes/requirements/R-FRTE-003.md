@@ -1,0 +1,3 @@
+# R-FRTE-003
+
+**R-FRTE-003** — A route function MUST depend on the runtime's `signed_in` or `anyone` by the endpoint's `access`; declare its path params, its query parameters and its body with the types of `models.py`; and call `runtime.run` with a `Route` made of the endpoint's name, access, guard, lookups, lock, status and refusals, `write` true for every method but `get`, and, as `returns`, a `TypeAdapter` of the response shape, of a list of it, or `None`. Handlers MUST get in `ctx.body` the plain dict of the validated body, with declared names and without the fields that were not sent, or `None` for an endpoint without a body, and in `ctx.query` only the parameters that were sent.

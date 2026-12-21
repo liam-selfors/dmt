@@ -267,11 +267,11 @@ New:
 | --- | --- | --- |
 | `api-types` | Data classes of a compiled API and their JSON form. | — |
 | `api-compiler` | Resolves the `api` section against the compiled nodes and reports what compile refuses. | `api-types`, `model-schema`, `manifest-types`, `type-system` |
-| `fastapi-models` | Text of `models.py` and `tables.py`. | `api-types`, `manifest-types`, `type-system` |
+| `fastapi-models` | Text of `models.py` and `tables.py`. | `api-types`, `manifest-types`, `type-system`, `dialect-core` |
 | `fastapi-runtime` | Text of `runtime.py`: transactions, locks, retries, the context, refusals and error mapping. The same for every project. | — |
-| `fastapi-routes` | Text of `resources.py`, `routes.py` and `app.py`. | `api-types`, `manifest-types`, `fastapi-runtime` |
-| `fastapi-exporter` | Puts the files together, as `dbt-exporter` does. | `api-types`, `manifest-types`, `fastapi-models`, `fastapi-runtime`, `fastapi-routes` |
-| `export-task` | The `export` verb: target check, writing, `--overwrite`, `--check`. | `compile-task`, `fastapi-exporter` |
+| `fastapi-routes` | Text of `resources.py`, `routes.py` and `app.py`. | `api-types`, `manifest-types`, `fastapi-models`, `fastapi-runtime` |
+| `fastapi-exporter` | Puts the files together, as `dbt-exporter` does. | `api-types`, `manifest-types`, `fastapi-models`, `fastapi-runtime`, `fastapi-routes`, `dialect-core` |
+| `export-task` | The `export` verb: target check, writing, `--overwrite`, `--check`. | `compile-task`, `model-schema`, `dialect-registry`, `fastapi-exporter` |
 
 Changed:
 
