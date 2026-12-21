@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:ab3472c4bf52f4490d00560350fe4623dc4cf919b46feca4aacdd22c56829de7",
+  "spec_bundle_hash": "sha256:3866776f5ade724eba2ab7c958ece701d827d93fae96878d3c653787fc3339ed",
   "spec_bundle_parts": {
-    "spec": "sha256:9a404e0583612340339806edde062e000b90bb521cafa2cfc565fad4eae49060",
-    "dependency_code": "sha256:e9cf8d732f2bf946bd87e0052b34dc68ea11fb906073e847b938138abaeabc6e"
+    "spec": "sha256:b210cdbd2a6719219e50ffc5d5ff726ff0e64cff1d28a0ecbe8c6c229a631ec3",
+    "dependency_code": "sha256:23f68222ffaf1e651ef30f43b0ca26f35754cb5114bff841accd27d6e8bf454a"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -50,7 +50,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:12:55Z",
+  "generated_at": "2026-12-21T04:41:13Z",
   "verification_run_id": "dialect-duckdb-attempt-2",
   "verification_report": {
     "component_id": "comp-dialect-duckdb",
@@ -129,11 +129,11 @@
       "R-DUCK-010": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.89,
+    "mutation_score": 0.9,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 100,
-    "mutation_killed": 89,
+    "mutation_killed": 90,
     "mutation_survivors": [
       "dialect_duckdb.py:108: False -> True",
       "dialect_duckdb.py:415: name == 'DuckDBDialect' -> name != 'DuckDBDialect'",
@@ -143,7 +143,6 @@
       "dialect_duckdb.py:231: False -> True",
       "dialect_duckdb.py:245: low.startswith('struct<') and text.endswith('>') -> low.startswith('struct<') or text.endswith('>')",
       "dialect_duckdb.py:304: True -> False",
-      "dialect_duckdb.py:101: not quoted_d and (not quoted_s) -> not quoted_d or not quoted_s",
       "dialect_duckdb.py:119: i + 1 -> i - 1",
       "dialect_duckdb.py:146: True -> False"
     ],

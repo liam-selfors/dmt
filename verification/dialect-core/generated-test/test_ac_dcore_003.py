@@ -1,10 +1,14 @@
-# hotdocs-criterion: sha256:1856d921213dc5ea1c7a005f8fb90c5d0cad983155bbe343e94f4b2e17d0ea9b
-"""AC-DCORE-003: accepted_value_checks renders one Check per column with accepted values."""
+# hotdocs-criterion: sha256:c654f8ebecf83d9fdc4c3f453977fbd93ed5ed18e25774f0062d7401ead06ce1
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import dialect_core
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,10 +19,6 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _manifest_types():
     gen = next(
         p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
@@ -27,58 +27,71 @@ def _manifest_types():
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    existing_file = getattr(existing, "__file__", None) if existing is not None else None
-    if existing_file:
-        try:
-            if Path(existing_file).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
     return load_module(str(path), "manifest_types")
 
 
-def _orders_node():
-    mt = _manifest_types()
-    columns = [
-        mt.Column(name="status", type="string", accepted_values=["new", "it's"]),
-        mt.Column(name="qty", type="float64", accepted_values=[1, 2.5]),
-        mt.Column(name="flag", type="boolean", accepted_values=[True]),
-        mt.Column(name="note", type="string", accepted_values=None),
-    ]
+def _column(mt, name, type_, accepted_values):
+    return mt.Column(
+        name=name,
+        type=type_,
+        nullable=True,
+        default=None,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=accepted_values,
+        meta={},
+        renamed_from=None,
+    )
+
+
+def _node(mt):
     return mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
+        database=None,
         schema="core",
-        columns=columns,
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=[
+            _column(mt, "status", "string", ["new", "it's"]),
+            _column(mt, "qty", "float64", [1, 2.5]),
+            _column(mt, "flag", "boolean", [True]),
+            _column(mt, "note", "string", None),
+        ],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
         original_file_path="models/orders.yml",
     )
 
 
 def test_ac_dcore_003_accepted_value_checks():
-    node = _orders_node()
+    mt = _manifest_types()
+    node = _node(mt)
 
     checks = dialect_core.accepted_value_checks(node)
+    checks = list(checks)
 
-    assert isinstance(checks, list)
-    assert len(checks) == 3
-
-    names = [field(c, "name") for c in checks]
-    assert names == [
-        "ck_orders_status_values",
-        "ck_orders_qty_values",
-        "ck_orders_flag_values",
+    got = [(field(c, "name"), field(c, "expression")) for c in checks]
+    assert got == [
+        ("ck_orders_status_values", "status IN ('new', 'it''s')"),
+        ("ck_orders_qty_values", "qty IN (1, 2.5)"),
+        ("ck_orders_flag_values", "flag IN (TRUE)"),
     ]
-
-    expressions = [field(c, "expression") for c in checks]
-    assert expressions == [
-        "status IN ('new', 'it''s')",
-        "qty IN (1, 2.5)",
-        "flag IN (TRUE)",
-    ]
-
-    for check in checks:
-        assert field(check, "enforcement") == "auto"
-
-    assert "ck_orders_note_values" not in names

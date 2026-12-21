@@ -1,28 +1,28 @@
-# hotdocs-criterion: sha256:65d8c68debac72913b094827086871b26c430ae81fb6650b6f33129be9a3ca34
+# hotdocs-criterion: sha256:bf36b998d828b26df82b96bc9bdcf13f537e5d978d4de8a763f0d54648db2b55
 """CS-RI-001: on duckdb a foreign key resolves to enforcement "test" by
-default; an orphan row in orders makes "dmt test" exit 1, with the failing
-test naming the foreign key and reporting 1 violating row."""
+default; an orphan row in orders makes "dmt test" exit 1, and the failing
+test names the foreign key and reports 1 violating row."""
 
 import json
 import os
 
 import pytest
 
-import conformance_task
-import connectors
-import constraint_fixtures
+import conformance_task  # noqa: F401
+import connectors  # noqa: F401
+import constraint_fixtures  # noqa: F401
 import deploy_task
-import dialect_bigquery
-import dialect_core
-import dialect_databricks
-import dialect_duckdb
-import dialect_oracle
-import dialect_postgres
-import dialect_redshift
-import dialect_snowflake
-import dialect_tsql
-import integrity_tests
-import migration_planner
+import dialect_bigquery  # noqa: F401
+import dialect_core  # noqa: F401
+import dialect_databricks  # noqa: F401
+import dialect_duckdb  # noqa: F401
+import dialect_oracle  # noqa: F401
+import dialect_postgres  # noqa: F401
+import dialect_redshift  # noqa: F401
+import dialect_snowflake  # noqa: F401
+import dialect_tsql  # noqa: F401
+import integrity_tests  # noqa: F401
+import migration_planner  # noqa: F401
 
 
 def field(value, name):
@@ -35,12 +35,12 @@ def write(path, text):
         fh.write(text)
 
 
-def build_project(project_dir):
+def make_project(project_dir):
+    db_path = os.path.join(project_dir, "dev.duckdb")
     write(
         os.path.join(project_dir, "dmt_project.yml"),
         "name: shop\nconfig-version: 1\n",
     )
-    db_path = os.path.join(project_dir, "dev.duckdb")
     write(
         os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
@@ -72,7 +72,7 @@ def build_project(project_dir):
     return db_path
 
 
-def run(verb, project_dir, extra=()):
+def run_dmt(verb, project_dir, *extra):
     argv = [verb] + list(extra) + [
         "--project-dir", project_dir,
         "--profiles-dir", project_dir,
@@ -80,48 +80,57 @@ def run(verb, project_dir, extra=()):
     return deploy_task.main(argv)
 
 
-def test_cs_ri_001_orphan_order_fails_fk_integrity_test(tmp_path, capfd):
+def test_cs_ri_001_orphan_order_fails_dmt_test_on_duckdb(tmp_path, capsys):
     duckdb = pytest.importorskip("duckdb")
 
     project_dir = str(tmp_path / "project")
     os.makedirs(project_dir)
-    db_path = build_project(project_dir)
+    db_path = make_project(project_dir)
 
-    apply_code = run("apply", project_dir)
-    apply_out = capfd.readouterr()
-    assert apply_code == 0, apply_out.out + apply_out.err
+    rc = run_dmt("apply", project_dir)
+    applied_out = capsys.readouterr()
+    assert rc == 0, applied_out.out + applied_out.err
 
-    # Insert an order whose customer does not exist. With enforcement "test"
-    # the foreign key is not declared to duckdb, so the insert succeeds.
+    # The foreign key resolved to "test", so duckdb does not reject an orphan.
     con = duckdb.connect(database=db_path)
     try:
-        con.execute("INSERT INTO main.orders (id, customer_id) VALUES (1, 99)")
+        con.execute("INSERT INTO main.customer (id) VALUES (1)")
+        con.execute("INSERT INTO main.orders (id, customer_id) VALUES (1, 1)")
+        con.execute("INSERT INTO main.orders (id, customer_id) VALUES (2, 99)")
     finally:
         con.close()
 
-    code = run("test", project_dir)
-    captured = capfd.readouterr()
+    rc = run_dmt("test", project_dir)
+    captured = capsys.readouterr()
     output = captured.out + captured.err
-    assert code == 1, output
+    assert rc == 1, output
 
-    rr_path = os.path.join(project_dir, "target", "run_results.json")
-    assert os.path.isfile(rr_path), output
-    with open(rr_path, encoding="utf-8") as fh:
+    results_path = os.path.join(project_dir, "target", "run_results.json")
+    assert os.path.isfile(results_path), output
+    with open(results_path, encoding="utf-8") as fh:
         run_results = json.load(fh)
+
+    assert field(run_results, "command") == "test"
     assert field(run_results, "status") == "fail"
 
     results = field(run_results, "results")
-    failing = [r for r in results if field(r, "status") != "pass"]
-    assert len(failing) == 1, failing
-    fk = failing[0]
-    assert field(fk, "status") == "fail"
-    assert field(fk, "kind") == "foreign_key"
-    assert field(fk, "unique_id") == "entity.shop.orders"
-    assert field(fk, "mode") == "test"
-    assert field(fk, "failures") == 1
+    fk_failures = [
+        r for r in results
+        if field(r, "kind") == "foreign_key" and field(r, "status") == "fail"
+    ]
+    assert len(fk_failures) == 1, results
+    failing = fk_failures[0]
+    assert field(failing, "unique_id") == "entity.shop.orders"
+    assert field(failing, "mode") == "test"
+    assert field(failing, "failures") == 1
 
-    constraint = field(fk, "constraint")
-    assert constraint
-    assert constraint in field(fk, "name")
-    # The command's output names the failing foreign key.
+    constraint = field(failing, "constraint")
+    assert constraint, failing
     assert constraint in output, output
+
+    # No other test fails: the valid order and customer pass.
+    other_failures = [
+        r for r in results
+        if field(r, "status") != "pass" and r is not failing
+    ]
+    assert other_failures == [], other_failures

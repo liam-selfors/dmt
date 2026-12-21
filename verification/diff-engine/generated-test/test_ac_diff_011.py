@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:fd6f97f444f6ab6e45a8aaef2a7e207a161d4dfc3cb6311e4376e86fac5a2061
+# hotdocs-criterion: sha256:d3dddc4309c237151d12b687b17ac846cd0515acd2d5e92c1b351e4571866022
+"""AC-DIFF-011: physical options changed -> only rebuild_table (destructive)."""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,19 +26,39 @@ def _gen_dir():
     )
 
 
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _node(unique_id, resource_type, columns, physical, package="shop", path="models/t.yml"):
+def _column(name, type_text, physical_type=None):
+    meta = {}
+    if physical_type is not None:
+        meta["physical_type"] = physical_type
+    return {
+        "name": name,
+        "type": type_text,
+        "nullable": True,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": meta,
+        "renamed_from": None,
+    }
+
+
+def _node(unique_id, resource_type, package, columns, physical, original_file_path):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -59,26 +81,7 @@ def _node(unique_id, resource_type, columns, physical, package="shop", path="mod
         "physical": physical,
         "grants": [],
         "renamed_from": None,
-        "original_file_path": path,
-    }
-
-
-def _column(name, type_text, physical_type=None):
-    meta = {}
-    if physical_type is not None:
-        meta["physical_type"] = physical_type
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": True,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": meta,
-        "renamed_from": None,
+        "original_file_path": original_file_path,
     }
 
 
@@ -95,13 +98,24 @@ def _manifest(mt, project_name, nodes):
     )
 
 
-def test_ac_diff_011_physical_options_change_rebuilds_only():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
+def _fake_snowflake_dialect(dc):
+    class FakeSnowflakeDialect(dc.BaseDialect):
+        name = "snowflake"
+        variant = None
 
-    dialect = dc.BaseDialect()
+        def validate_physical(self, options):
+            return []
+
+    dialect = FakeSnowflakeDialect()
     dialect.name = "snowflake"
     dialect.variant = None
+    return dialect
+
+
+def test_ac_diff_011_physical_options_changed_only_rebuild():
+    mt = _load_dependency("manifest-types")
+    dc = _load_dependency("dialect-core")
+    dialect = _fake_snowflake_dialect(dc)
 
     uid = "entity.shop.t"
 
@@ -112,11 +126,14 @@ def test_ac_diff_011_physical_options_change_rebuilds_only():
             _node(
                 uid,
                 "entity",
+                "shop",
                 [_column("a", "integer"), _column("b", "string")],
                 {"snowflake": {"cluster_by": ["a"]}},
+                "models/t.yml",
             )
         ],
     )
+
     desired = _manifest(
         mt,
         "shop",
@@ -124,11 +141,14 @@ def test_ac_diff_011_physical_options_change_rebuilds_only():
             _node(
                 uid,
                 "entity",
+                "shop",
                 [_column("a", "bigint"), _column("b", "string")],
                 {"snowflake": {"cluster_by": ["b"]}, "bigquery": {"x": 1}},
+                "models/t.yml",
             )
         ],
     )
+
     catalog = _manifest(
         mt,
         None,
@@ -136,13 +156,13 @@ def test_ac_diff_011_physical_options_change_rebuilds_only():
             _node(
                 "table.core.t",
                 "table",
+                None,
                 [
                     _column("a", "integer", "INTEGER"),
                     _column("b", "string", "VARCHAR"),
                 ],
                 {},
-                package=None,
-                path=None,
+                None,
             )
         ],
     )
@@ -151,18 +171,18 @@ def test_ac_diff_011_physical_options_change_rebuilds_only():
 
     result = diff_engine.diff(desired, catalog, dialect, modes, previous=previous)
 
-    changes = field(result, "changes")
+    changes = list(field(result, "changes"))
     for_t = [
         c
         for c in changes
-        if field(c, "unique_id") in (uid, "table.core.t")
-        or field(c, "relation_key") == "core.t"
+        if field(c, "relation_key") == "core.t" or field(c, "unique_id") == uid
     ]
+
     assert len(for_t) == 1, [
-        (field(c, "kind"), field(c, "unique_id")) for c in for_t
+        (field(c, "kind"), field(c, "detail")) for c in for_t
     ]
     change = for_t[0]
     assert field(change, "kind") == "rebuild_table"
     assert field(change, "classification") == "destructive"
     detail = field(change, "detail")
-    assert field(detail, "reason") == "physical options changed"
+    assert detail["reason"] == "physical options changed"

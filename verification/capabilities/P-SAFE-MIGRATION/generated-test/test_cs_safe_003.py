@@ -1,140 +1,121 @@
-# hotdocs-criterion: sha256:2bb6e9182c6af74b72d97c43a6776da76a62cfe64580edbbea58e5171e9ef656
+# hotdocs-criterion: sha256:220bc9bd96edf1ca9e5fa4215b9def6df93451c429ec887a81bcfbac83367fd0
 import os
 import uuid
 
 import pytest
 
-import catalog_introspector
-import conformance_task
-import connectors
-import dependency_graph
-import deploy_executor
 import deploy_task
-import dialect_bigquery
-import dialect_databricks
-import dialect_duckdb
-import dialect_oracle
-import dialect_postgres
-import dialect_redshift
-import dialect_snowflake
-import dialect_tsql
-import diff_engine
-import migration_planner
-import type_system
 
 
-OLD_CHECK = "hours > 0 and hours <= 24"
-NEW_CHECK = "hours > 0 and hours <= 20"
+MODEL_24 = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: time_entry\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: hours\n"
+    "        type: integer\n"
+    "    checks:\n"
+    "      - expression: " + '"hours > 0 and hours <= 24"' + "\n"
+)
 
-
-def _model_text(check_expression):
-    return (
-        "version: 1\n"
-        + "entities:\n"
-        + "  - name: time_entry\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: hours\n"
-        + "        type: integer\n"
-        + "    checks:\n"
-        + "      - expression: " + repr(check_expression) + "\n"
-    )
+MODEL_20 = MODEL_24.replace("hours <= 24", "hours <= 20")
 
 
 def _write_project(project_dir, output_lines):
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as fh:
-        fh.write("name: shop\nconfig-version: 1\n")
+    (project_dir / "models").mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
     profiles = (
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "".join("      " + line + "\n" for line in output_lines)
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
     )
-    with open(os.path.join(project_dir, "profiles.yml"), "w") as fh:
-        fh.write(profiles)
-    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
-    with open(os.path.join(project_dir, "models", "time_entry.yml"), "w") as fh:
-        fh.write(_model_text(OLD_CHECK))
+    for line in output_lines:
+        profiles += "      " + line + "\n"
+    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
+    (project_dir / "models" / "time_entry.yml").write_text(MODEL_24, encoding="utf-8")
 
 
-def _set_check(project_dir, check_expression):
-    with open(os.path.join(project_dir, "models", "time_entry.yml"), "w") as fh:
-        fh.write(_model_text(check_expression))
+def _drop_pg_schema(dsn, schema):
+    try:
+        import psycopg
+    except Exception:
+        return
+    try:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+    except Exception:
+        pass
 
 
-def _run(capfd, project_dir, verb, *args):
-    capfd.readouterr()
-    argv = [verb] + list(args) + [
-        "--project-dir", project_dir,
-        "--profiles-dir", project_dir,
-    ]
-    code = deploy_task.main(argv)
-    captured = capfd.readouterr()
-    return code, (captured.out or "") + (captured.err or "")
-
-
-def _drop_postgres_schema(dsn, schema):
-    import psycopg
-
-    with psycopg.connect(dsn, autocommit=True) as conn:
-        conn.execute('DROP SCHEMA IF EXISTS "' + schema.replace('"', '""') + '" CASCADE')
-
-
-@pytest.mark.parametrize("adapter", ["duckdb", "postgres"])
-def test_cs_safe_003_changed_check_shows_new_and_old(adapter, tmp_path, capfd):
-    project_dir = str(tmp_path.resolve())
-    schema = None
-    dsn = None
+@pytest.fixture(params=["duckdb", "postgres"])
+def project(request, tmp_path, monkeypatch):
+    adapter = request.param
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
     if adapter == "duckdb":
-        output_lines = [
-            "type: duckdb",
-            "path: " + repr(os.path.join(project_dir, "dev.duckdb")),
-            "schema: main",
-        ]
+        db_path = str((project_dir / "dev.duckdb").resolve())
+        _write_project(
+            project_dir,
+            ["type: duckdb", "path: " + repr(db_path), "schema: main"],
+        )
+        monkeypatch.chdir(project_dir)
+        yield project_dir
     else:
         dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
         if not dsn:
             pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
         schema = "dmt_cs_safe_003_" + uuid.uuid4().hex[:12]
-        output_lines = [
-            "type: postgres",
-            "dsn: " + repr(dsn),
-            "schema: " + schema,
-        ]
-    _write_project(project_dir, output_lines)
+        _write_project(
+            project_dir,
+            ["type: postgres", "dsn: " + repr(dsn), "schema: " + schema],
+        )
+        monkeypatch.chdir(project_dir)
+        try:
+            yield project_dir
+        finally:
+            _drop_pg_schema(dsn, schema)
 
-    try:
-        apply_code, apply_out = _run(capfd, project_dir, "apply")
-        assert apply_code == 0, apply_out
-        assert "Converged" in apply_out, apply_out
 
-        plan1_code, plan1_out = _run(capfd, project_dir, "plan", "--detailed-exitcode")
-        assert plan1_code == 0, plan1_out
+def _run(capfd, project_dir, *args):
+    capfd.readouterr()
+    argv = list(args) + [
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
+    ]
+    code = deploy_task.main(argv)
+    out, err = capfd.readouterr()
+    return code, out + "\n" + err
 
-        _set_check(project_dir, NEW_CHECK)
 
-        plan2_code, plan2_out = _run(capfd, project_dir, "plan", "--detailed-exitcode")
-        assert plan2_code == 2, plan2_out
+def test_cs_safe_003_changed_check_shows_new_and_old(project, capfd):
+    code, out = _run(capfd, project, "apply")
+    assert code == 0, out
+    assert "Converged" in out, out
 
-        step_lines = [
-            line.rstrip("\r\n").rstrip()
-            for line in plan2_out.splitlines()
-            if line.startswith("-- [")
-        ]
-        assert step_lines, plan2_out
-        assert any("20" in line for line in step_lines), plan2_out
-        assert any("24" in line for line in step_lines), plan2_out
+    code, out = _run(capfd, project, "plan", "--detailed-exitcode")
+    assert code == 0, out
 
-        seen = set()
-        duplicates = []
-        for line in step_lines:
-            if line in seen:
-                duplicates.append(line)
-            seen.add(line)
-        assert not duplicates, "repeated step lines: " + repr(duplicates) + "\n" + plan2_out
-    finally:
-        if adapter == "postgres" and schema is not None:
-            _drop_postgres_schema(dsn, schema)
+    (project / "models" / "time_entry.yml").write_text(MODEL_20, encoding="utf-8")
+
+    code, out = _run(capfd, project, "plan", "--detailed-exitcode")
+    assert code == 2, out
+
+    labelled = [
+        line.strip() for line in out.splitlines() if line.strip().startswith("-- [")
+    ]
+    assert labelled, out
+    assert any("20" in line for line in labelled), out
+    assert any("24" in line for line in labelled), out
+
+    seen = set()
+    for line in labelled:
+        assert line not in seen, "duplicate line: " + repr(line) + "\n" + out
+        seen.add(line)

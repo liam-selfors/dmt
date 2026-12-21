@@ -1,322 +1,315 @@
-# hotdocs-criterion: sha256:35c94cf9dee69abc1ca7dfd44d768e71f99e4949ed5a3f84218936df23ad87f1
-"""CS-REV-002: `dmt import ddl --dialect postgres` turns CREATE TABLE
-statements for customer and orders (with a foreign key) into model files
-that declare both entities, where orders declares a foreign key on
-customer_id referencing ref('customer'), inline or under foreign_keys."""
+# hotdocs-criterion: sha256:82fda5ae84990d2e1c516bffb8e11c17d8bc2ffe8eb539d2eed9bd451cb08ab9
+"""CS-REV-002: DDL import writes model files declaring customer and orders,
+with orders holding a foreign key on customer_id that references
+ref('customer'), inline on the column or in its foreign_keys list."""
 
-from pathlib import Path
+import os
+import re
 
+import catalog_introspector  # noqa: F401
+import connectors  # noqa: F401
+import ddl_importer  # noqa: F401
+import diff_engine  # noqa: F401
 import interop_task
-
-
-DDL = (
-    "CREATE TABLE customer (\n"
-    "    customer_id bigint PRIMARY KEY,\n"
-    "    name varchar(100) NOT NULL\n"
-    ");\n"
-    "\n"
-    "CREATE TABLE orders (\n"
-    "    order_id bigint PRIMARY KEY,\n"
-    "    customer_id bigint NOT NULL,\n"
-    "    amount numeric(12,2),\n"
-    "    CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id)\n"
-    "        REFERENCES customer (customer_id)\n"
-    ");\n"
-)
+import reverse_engineer  # noqa: F401
 
 
 # ---------------------------------------------------------------------------
-# Minimal YAML-subset reader (no third-party packages allowed).
+# Minimal YAML subset reader (no third-party packages allowed)
 # ---------------------------------------------------------------------------
-
-class _ParseError(Exception):
-    pass
-
 
 def _strip_comment(text):
+    out = []
     quote = None
     i = 0
     while i < len(text):
         ch = text[i]
         if quote:
+            out.append(ch)
             if ch == quote:
                 if quote == "'" and i + 1 < len(text) and text[i + 1] == "'":
+                    out.append("'")
                     i += 2
                     continue
                 quote = None
-            elif ch == "\\" and quote == '"':
+            elif ch == "\\" and quote == '"' and i + 1 < len(text):
+                out.append(text[i + 1])
                 i += 2
                 continue
         else:
-            if ch in ("'", '"') and (i == 0 or text[i - 1] in " :[{,-"):
+            if ch in ("'", '"'):
                 quote = ch
+                out.append(ch)
             elif ch == "#" and (i == 0 or text[i - 1] in " \t"):
-                return text[:i].rstrip()
+                break
+            else:
+                out.append(ch)
         i += 1
-    return text.rstrip()
+    return "".join(out).rstrip()
 
 
-def _lines(text):
-    out = []
+def _prepare_lines(text):
+    lines = []
     for raw in text.splitlines():
-        if not raw.strip():
+        if raw.strip() in ("---", "..."):
             continue
-        stripped = raw.strip()
-        if stripped.startswith("#") or stripped in ("---", "..."):
+        stripped = _strip_comment(raw)
+        if not stripped.strip():
+            lines.append(None)
             continue
-        content = _strip_comment(raw.lstrip(" "))
-        if not content:
-            continue
-        indent = len(raw) - len(raw.lstrip(" "))
-        out.append([indent, content])
-    return out
+        indent = len(stripped) - len(stripped.lstrip(" "))
+        lines.append([indent, stripped.strip(), raw])
+    return lines
 
 
-def _find_key_colon(content):
-    quote = None
-    depth = 0
-    i = 0
-    while i < len(content):
-        ch = content[i]
-        if quote:
-            if ch == quote:
-                if quote == "'" and i + 1 < len(content) and content[i + 1] == "'":
-                    i += 2
-                    continue
-                quote = None
-            elif ch == "\\" and quote == '"':
-                i += 2
-                continue
-        else:
-            if ch in ("'", '"') and i == 0:
-                quote = ch
-            elif ch in "[{":
-                depth += 1
-            elif ch in "]}":
-                depth -= 1
-            elif ch == ":" and depth == 0 and (i + 1 == len(content) or content[i + 1] in " \t"):
-                return i
-        i += 1
-    return -1
-
-
-def _is_seq_item(content):
-    return content == "-" or content.startswith("- ")
-
-
-def _is_map_line(content):
-    if content[0] in "[{":
-        return False
-    return _find_key_colon(content) >= 0
-
-
-def _unquote(s):
-    s = s.strip()
-    if len(s) >= 2 and s[0] == "'" and s[-1] == "'":
-        return s[1:-1].replace("''", "'")
-    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
-        body = s[1:-1]
-        out = []
-        i = 0
-        while i < len(body):
-            ch = body[i]
-            if ch == "\\" and i + 1 < len(body):
-                nxt = body[i + 1]
-                out.append({"n": "\n", "t": "\t", '"': '"', "\\": "\\"}.get(nxt, nxt))
-                i += 2
-                continue
-            out.append(ch)
-            i += 1
-        return "".join(out)
-    return s
-
-
-def _scalar(s):
-    s = s.strip()
-    if s and s[0] in "'\"":
-        return _unquote(s)
-    low = s.lower()
-    if low == "true":
+def _plain_scalar(text):
+    t = text.strip()
+    low = t.lower()
+    if low in ("true", "yes"):
         return True
-    if low == "false":
+    if low in ("false", "no"):
         return False
     if low in ("null", "~", ""):
         return None
-    return s
+    if re.fullmatch(r"-?\d+", t):
+        return int(t)
+    return t
 
 
-class _Flow:
-    def __init__(self, text):
-        self.text = text
-        self.pos = 0
-
-    def ws(self):
-        while self.pos < len(self.text) and self.text[self.pos] in " \t":
-            self.pos += 1
-
-    def peek(self):
-        self.ws()
-        return self.text[self.pos] if self.pos < len(self.text) else ""
-
-    def value(self):
-        ch = self.peek()
-        if ch == "[":
-            self.pos += 1
-            items = []
-            if self.peek() == "]":
-                self.pos += 1
-                return items
-            while True:
-                items.append(self.value())
-                ch = self.peek()
-                if ch == ",":
-                    self.pos += 1
-                    if self.peek() == "]":
-                        self.pos += 1
-                        return items
+def _parse_quoted(text, pos):
+    q = text[pos]
+    pos += 1
+    out = []
+    while pos < len(text):
+        ch = text[pos]
+        if q == "'":
+            if ch == "'":
+                if pos + 1 < len(text) and text[pos + 1] == "'":
+                    out.append("'")
+                    pos += 2
                     continue
-                if ch == "]":
-                    self.pos += 1
-                    return items
-                raise _ParseError("bad flow sequence: " + self.text)
-        if ch == "{":
-            self.pos += 1
-            result = {}
-            if self.peek() == "}":
-                self.pos += 1
-                return result
-            while True:
-                key = self.atom(stop=":,}")
-                if self.peek() != ":":
-                    raise _ParseError("bad flow mapping: " + self.text)
-                self.pos += 1
-                result[key] = self.value()
-                ch = self.peek()
-                if ch == ",":
-                    self.pos += 1
-                    if self.peek() == "}":
-                        self.pos += 1
-                        return result
-                    continue
-                if ch == "}":
-                    self.pos += 1
-                    return result
-                raise _ParseError("bad flow mapping: " + self.text)
-        return self.atom(stop=",]}")
-
-    def atom(self, stop):
-        self.ws()
-        if self.pos < len(self.text) and self.text[self.pos] in "'\"":
-            q = self.text[self.pos]
-            start = self.pos
-            self.pos += 1
-            while self.pos < len(self.text):
-                ch = self.text[self.pos]
-                if q == '"' and ch == "\\":
-                    self.pos += 2
-                    continue
-                if ch == q:
-                    if q == "'" and self.pos + 1 < len(self.text) and self.text[self.pos + 1] == "'":
-                        self.pos += 2
-                        continue
-                    self.pos += 1
-                    return _unquote(self.text[start:self.pos])
-                self.pos += 1
-            raise _ParseError("unterminated quote: " + self.text)
-        start = self.pos
-        depth = 0
-        while self.pos < len(self.text):
-            ch = self.text[self.pos]
-            if ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth -= 1
-            elif depth <= 0 and ch in stop:
-                if ch != ":" or self.pos + 1 >= len(self.text) or self.text[self.pos + 1] in " \t":
-                    break
-            self.pos += 1
-        return _scalar(self.text[start:self.pos])
+                return "".join(out), pos + 1
+            out.append(ch)
+            pos += 1
+        else:
+            if ch == "\\" and pos + 1 < len(text):
+                nxt = text[pos + 1]
+                out.append({"n": "\n", "t": "\t", '"': '"', "\\": "\\"}.get(nxt, nxt))
+                pos += 2
+                continue
+            if ch == '"':
+                return "".join(out), pos + 1
+            out.append(ch)
+            pos += 1
+    return "".join(out), pos
 
 
-def _parse_value(s):
-    s = s.strip()
-    if s and s[0] in "[{":
-        flow = _Flow(s)
-        value = flow.value()
-        if flow.peek() != "":
-            raise _ParseError("trailing text in flow value: " + s)
-        return value
-    return _scalar(s)
+def _skip_ws(text, pos):
+    while pos < len(text) and text[pos] in " \t\r\n":
+        pos += 1
+    return pos
 
 
-def _parse_block_scalar(lines, i, ind):
-    parts = []
-    while i < len(lines) and lines[i][0] > ind:
-        parts.append(lines[i][1])
-        i += 1
-    return "\n".join(parts), i
-
-
-def _parse_block(lines, i, ind):
-    if _is_seq_item(lines[i][1]):
-        return _parse_seq(lines, i, ind)
-    return _parse_map(lines, i, ind)
-
-
-def _parse_seq(lines, i, ind):
-    items = []
-    while i < len(lines) and lines[i][0] == ind and _is_seq_item(lines[i][1]):
-        content = lines[i][1]
-        rest = content[1:].lstrip(" ")
-        if not rest:
-            if i + 1 < len(lines) and lines[i + 1][0] > ind:
-                value, i = _parse_block(lines, i + 1, lines[i + 1][0])
+def _parse_flow(text, pos):
+    pos = _skip_ws(text, pos)
+    if pos >= len(text):
+        return None, pos
+    ch = text[pos]
+    if ch == "[":
+        items = []
+        pos += 1
+        while True:
+            pos = _skip_ws(text, pos)
+            if pos < len(text) and text[pos] == "]":
+                return items, pos + 1
+            if pos >= len(text):
+                return items, pos
+            val, pos = _parse_flow(text, pos)
+            items.append(val)
+            pos = _skip_ws(text, pos)
+            if pos < len(text) and text[pos] == ",":
+                pos += 1
+    if ch == "{":
+        result = {}
+        pos += 1
+        while True:
+            pos = _skip_ws(text, pos)
+            if pos < len(text) and text[pos] == "}":
+                return result, pos + 1
+            if pos >= len(text):
+                return result, pos
+            if text[pos] in ("'", '"'):
+                key, pos = _parse_quoted(text, pos)
             else:
-                value, i = None, i + 1
-            items.append(value)
+                start = pos
+                while pos < len(text) and text[pos] not in ":,}":
+                    pos += 1
+                key = text[start:pos].strip()
+            pos = _skip_ws(text, pos)
+            val = None
+            if pos < len(text) and text[pos] == ":":
+                pos += 1
+                val, pos = _parse_flow(text, pos)
+            result[key] = val
+            pos = _skip_ws(text, pos)
+            if pos < len(text) and text[pos] == ",":
+                pos += 1
+    if ch in ("'", '"'):
+        return _parse_quoted(text, pos)
+    start = pos
+    depth = 0
+    while pos < len(text):
+        c = text[pos]
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        elif depth <= 0 and c in ",]}":
+            break
+        pos += 1
+    return _plain_scalar(text[start:pos]), pos
+
+
+def _parse_value_text(text):
+    t = text.strip()
+    if not t:
+        return None
+    if t[0] in ("'", '"'):
+        val, pos = _parse_quoted(t, 0)
+        if not t[pos:].strip():
+            return val
+        return t
+    if t[0] in "[{":
+        val, _ = _parse_flow(t, 0)
+        return val
+    return _plain_scalar(t)
+
+
+def _split_key(text):
+    if text[0] in ("'", '"'):
+        key, pos = _parse_quoted(text, 0)
+        rest = text[pos:].lstrip()
+        if rest.startswith(":"):
+            return key, rest[1:].strip()
+        return None, None
+    quote = None
+    for idx, ch in enumerate(text):
+        if quote:
+            if ch == quote:
+                quote = None
             continue
-        if _is_seq_item(rest) or _is_map_line(rest):
-            new_ind = ind + (len(content) - len(rest))
-            lines[i] = [new_ind, rest]
-            value, i = _parse_block(lines, i, new_ind)
-            items.append(value)
+        if ch in ("'", '"'):
+            quote = ch
             continue
-        items.append(_parse_value(rest))
+        if ch == ":" and (idx + 1 == len(text) or text[idx + 1] in " \t"):
+            return text[:idx].strip(), text[idx + 1:].strip()
+    return None, None
+
+
+def _next_index(lines, i):
+    while i < len(lines) and lines[i] is None:
         i += 1
+    return i
+
+
+def _is_seq_item(text):
+    return text == "-" or text.startswith("- ")
+
+
+def _parse_block(lines, i, indent):
+    i = _next_index(lines, i)
+    if i >= len(lines):
+        return None, i
+    if _is_seq_item(lines[i][1]):
+        return _parse_seq(lines, i, lines[i][0])
+    return _parse_map(lines, i, lines[i][0])
+
+
+def _collect_flow(lines, i, value):
+    def balance(s):
+        return s.count("[") + s.count("{") - s.count("]") - s.count("}")
+    while balance(value) > 0 and i + 1 < len(lines):
+        i += 1
+        if lines[i] is not None:
+            value = value + " " + lines[i][1]
+    return value, i
+
+
+def _parse_seq(lines, i, indent):
+    items = []
+    while True:
+        i = _next_index(lines, i)
+        if i >= len(lines):
+            break
+        ind, text, raw = lines[i]
+        if ind != indent or not _is_seq_item(text):
+            break
+        rest = text[1:].lstrip()
+        if not rest:
+            j = _next_index(lines, i + 1)
+            if j < len(lines) and lines[j][0] > indent:
+                val, i = _parse_block(lines, j, lines[j][0])
+            else:
+                val, i = None, i + 1
+            items.append(val)
+            continue
+        offset = indent + (len(text) - len(rest))
+        key, _ = _split_key(rest) if rest[0] not in "[{" else (None, None)
+        if _is_seq_item(rest) or key is not None:
+            lines[i] = [offset, rest, raw]
+            val, i = _parse_block(lines, i, offset)
+            items.append(val)
+        else:
+            value_text = rest
+            if rest[0] in "[{":
+                value_text, i = _collect_flow(lines, i, rest)
+            items.append(_parse_value_text(value_text))
+            i += 1
     return items, i
 
 
-def _parse_map(lines, i, ind):
+def _parse_map(lines, i, indent):
     result = {}
-    while i < len(lines) and lines[i][0] == ind and not _is_seq_item(lines[i][1]):
-        content = lines[i][1]
-        colon = _find_key_colon(content)
-        if colon < 0:
-            raise _ParseError("expected a mapping key: " + content)
-        key = _scalar(content[:colon])
-        rest = content[colon + 1:].strip()
-        if not rest:
-            nxt = lines[i + 1] if i + 1 < len(lines) else None
-            if nxt is not None and (nxt[0] > ind or (nxt[0] == ind and _is_seq_item(nxt[1]))):
-                value, i = _parse_block(lines, i + 1, nxt[0])
-            else:
-                value, i = None, i + 1
-        elif rest[0] in "|>":
-            value, i = _parse_block_scalar(lines, i + 1, ind)
-        else:
-            value = _parse_value(rest)
+    while True:
+        i = _next_index(lines, i)
+        if i >= len(lines):
+            break
+        ind, text, raw = lines[i]
+        if ind != indent or _is_seq_item(text):
+            break
+        key, value = _split_key(text)
+        if key is None:
             i += 1
-        result[key] = value
+            continue
+        if value == "":
+            j = _next_index(lines, i + 1)
+            if j < len(lines) and lines[j][0] > indent:
+                result[key], i = _parse_block(lines, j, lines[j][0])
+            elif j < len(lines) and lines[j][0] == indent and _is_seq_item(lines[j][1]):
+                result[key], i = _parse_seq(lines, j, indent)
+            else:
+                result[key] = None
+                i += 1
+        elif value[0] in "|>":
+            parts = []
+            i += 1
+            while i < len(lines) and (lines[i] is None or lines[i][0] > indent):
+                if lines[i] is not None:
+                    parts.append(lines[i][2].strip())
+                i += 1
+            joiner = "\n" if value[0] == "|" else " "
+            result[key] = joiner.join(parts)
+        else:
+            if value[0] in "[{":
+                value, i = _collect_flow(lines, i, value)
+            result[key] = _parse_value_text(value)
+            i += 1
     return result, i
 
 
 def parse_yaml(text):
-    lines = _lines(text)
-    if not lines:
-        return None
-    value, i = _parse_block(lines, 0, lines[0][0])
-    if i != len(lines):
-        raise _ParseError("unparsed text from line: " + lines[i][1])
+    lines = _prepare_lines(text)
+    value, _ = _parse_block(lines, 0, 0)
     return value
 
 
@@ -324,20 +317,17 @@ def parse_yaml(text):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def norm_ref(value):
+def _norm_ref(value):
     if not isinstance(value, str):
         return None
-    return "".join(value.split()).replace('"', "'").lower()
+    return re.sub(r"\s+", "", value).replace('"', "'")
 
 
-EXPECTED_REF = "ref('customer')"
+def _is_customer_ref(value):
+    return _norm_ref(value) == "ref('customer')"
 
 
-def as_list(value):
+def _as_list(value):
     if value is None:
         return []
     if isinstance(value, list):
@@ -345,108 +335,99 @@ def as_list(value):
     return [value]
 
 
-def column_names(value):
-    return [str(c).lower() for c in as_list(value)]
-
-
-def orders_declares_fk(entity):
-    for column in as_list(entity.get("columns")):
-        if not isinstance(column, dict):
-            continue
-        if str(column.get("name", "")).lower() == "customer_id" and norm_ref(column.get("references")) == EXPECTED_REF:
-            return True
-    for fk in as_list(entity.get("foreign_keys")):
-        if not isinstance(fk, dict):
-            continue
-        if column_names(fk.get("columns")) == ["customer_id"] and norm_ref(fk.get("references")) == EXPECTED_REF:
-            return True
-    return False
-
-
-def write_project(project):
-    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    (project / "profiles.yml").write_text(
+def _write_project(project):
+    with open(os.path.join(project, "dmt_project.yml"), "w") as fh:
+        fh.write("name: shop\nconfig-version: 1\n")
+    db_path = os.path.join(project, "dev.duckdb")
+    profiles = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + repr(str(project / "dev.duckdb")) + "\n"
+        "      path: " + repr(db_path) + "\n"
         "      schema: main\n"
     )
+    with open(os.path.join(project, "profiles.yml"), "w") as fh:
+        fh.write(profiles)
 
 
-# ---------------------------------------------------------------------------
-# Test
-# ---------------------------------------------------------------------------
+DDL = (
+    "CREATE TABLE customer (\n"
+    "    customer_id bigint NOT NULL,\n"
+    "    name varchar(100) NOT NULL,\n"
+    "    CONSTRAINT customer_pkey PRIMARY KEY (customer_id)\n"
+    ");\n"
+    "\n"
+    "CREATE TABLE orders (\n"
+    "    order_id bigint NOT NULL,\n"
+    "    customer_id bigint NOT NULL,\n"
+    "    amount numeric(12,2),\n"
+    "    CONSTRAINT orders_pkey PRIMARY KEY (order_id),\n"
+    "    CONSTRAINT orders_customer_id_fkey FOREIGN KEY (customer_id)\n"
+    "        REFERENCES customer (customer_id)\n"
+    ");\n"
+)
 
-def test_cs_rev_002_import_ddl_declares_entities_and_foreign_key(tmp_path, capsys):
+
+def test_cs_rev_002_ddl_import_declares_entities_and_foreign_key(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
-    write_project(project)
+    _write_project(str(project))
 
-    ddl_dir = tmp_path / "ddl"
-    ddl_dir.mkdir()
-    ddl_file = ddl_dir / "shop.sql"
+    ddl_file = tmp_path / "schema.sql"
     ddl_file.write_text(DDL)
 
-    code = interop_task.main([
+    argv = [
         "import", "ddl",
         "--dialect", "postgres",
         str(ddl_file),
         "--out", "models/imported",
         "--project-dir", str(project),
         "--profiles-dir", str(project),
-    ])
-    captured = capsys.readouterr()
-    assert code == 0, "import ddl failed (" + repr(code) + "):\n" + captured.out + captured.err
+    ]
+    rc = interop_task.main(argv)
+    assert rc == 0, "dmt import ddl exited " + repr(rc)
 
     out_dir = project / "models" / "imported"
     assert out_dir.is_dir(), "no output directory written"
-    files = sorted(
-        p for p in out_dir.rglob("*") if p.is_file() and p.suffix in (".yml", ".yaml")
-    )
-    assert files, "no model files written under models/imported"
 
-    texts = {p: p.read_text() for p in files}
-    dump = "\n".join("# " + str(p) + "\n" + t for p, t in texts.items())
+    files = sorted(
+        p for p in out_dir.rglob("*")
+        if p.is_file() and p.suffix in (".yml", ".yaml")
+    )
+    assert files, "no model files written"
 
     entities = {}
-    parse_failed = []
-    for path, text in texts.items():
-        try:
-            doc = parse_yaml(text)
-        except _ParseError:
-            parse_failed.append(path)
+    for path in files:
+        text = path.read_text()
+        doc = parse_yaml(text)
+        assert isinstance(doc, dict), "model file is not a mapping: " + str(path)
+        for entity in _as_list(doc.get("entities")):
+            if isinstance(entity, dict) and entity.get("name") is not None:
+                entities[str(entity["name"]).lower()] = entity
+
+    assert "customer" in entities, "customer not declared; got " + repr(sorted(entities))
+    assert "orders" in entities, "orders not declared; got " + repr(sorted(entities))
+
+    orders = entities["orders"]
+    found = False
+
+    for column in _as_list(orders.get("columns")):
+        if not isinstance(column, dict):
             continue
-        if isinstance(doc, dict):
-            for entity in as_list(doc.get("entities")):
-                if isinstance(entity, dict) and entity.get("name") is not None:
-                    entities[str(entity["name"]).lower()] = (entity, path)
+        if str(column.get("name", "")).lower() == "customer_id":
+            if _is_customer_ref(column.get("references")):
+                found = True
 
-    if not parse_failed:
-        assert "customer" in entities, "entity customer not declared:\n" + dump
-        assert "orders" in entities, "entity orders not declared:\n" + dump
-        orders, _ = entities["orders"]
-        assert orders_declares_fk(orders), (
-            "orders does not declare a foreign key on customer_id referencing "
-            "ref('customer'):\n" + dump
-        )
-        return
+    for fk in _as_list(orders.get("foreign_keys")):
+        if not isinstance(fk, dict):
+            continue
+        cols = [str(c).lower() for c in _as_list(fk.get("columns"))]
+        if cols == ["customer_id"] and _is_customer_ref(fk.get("references")):
+            found = True
 
-    # Fallback for YAML beyond the reader's subset: textual checks.
-    flat = {p: "".join(t.split()).replace('"', "'") for p, t in texts.items()}
-    all_flat = "\n".join(flat.values())
-    assert "name:customer" in all_flat or "name:'customer'" in all_flat, (
-        "entity customer not declared:\n" + dump
-    )
-    orders_files = [
-        p for p, t in flat.items() if "name:orders" in t or "name:'orders'" in t
-    ]
-    assert orders_files, "entity orders not declared:\n" + dump
-    assert any(
-        "customer_id" in flat[p] and EXPECTED_REF in flat[p].lower() for p in orders_files
-    ), (
-        "orders does not declare a foreign key on customer_id referencing "
-        "ref('customer'):\n" + dump
+    assert found, (
+        "orders declares no foreign key on customer_id referencing "
+        "ref('customer'): " + repr(orders)
     )

@@ -1,42 +1,26 @@
-# hotdocs-criterion: sha256:9bbb3b740e2516cca66dbd0428c501142e38888b4b5a1a8f84bea54ca0937b8a
-"""AC-RS-009: validate_physical checks the sortkey option (R-RS-004)."""
-
-import pytest
-
+# hotdocs-criterion: sha256:9c832b61f715e159814ebecbcfc67d07ece86ce1e2475c45d913c1f6a3612a5f
 import dialect_redshift
 
 
 def _messages(result):
     assert isinstance(result, list), "validate_physical must return a list, got %r" % (result,)
-    out = []
-    for m in result:
-        assert isinstance(m, str), "each message must be a string, got %r" % (m,)
-        out.append(m)
-    return out
+    return [str(m) for m in result]
 
 
-@pytest.fixture
-def d():
-    return dialect_redshift.dialect()
+def test_ac_rs_009_sortkey_validation():
+    d = dialect_redshift.dialect()
 
-
-@pytest.mark.parametrize(
-    "options",
-    [
+    invalid_inputs = [
         {"sortkey": []},
         {"sortkey": "d"},
         {"sortkey": ["d", 1]},
-    ],
-    ids=["empty-list", "bare-string", "non-string-member"],
-)
-def test_invalid_sortkey_gives_exactly_one_message(d, options):
-    msgs = _messages(d.validate_physical(options))
-    assert len(msgs) == 1, "expected exactly one message for %r, got %r" % (options, msgs)
-    assert msgs[0].startswith("sortkey must be"), (
-        "message for %r should start with 'sortkey must be', got %r" % (options, msgs[0])
-    )
+    ]
+    for options in invalid_inputs:
+        msgs = _messages(d.validate_physical(options))
+        assert len(msgs) == 1, "expected exactly one message for " + repr(options) + ", got " + repr(msgs)
+        assert msgs[0].startswith("sortkey must be"), (
+            "message for " + repr(options) + " does not start with 'sortkey must be': " + repr(msgs[0])
+        )
 
-
-def test_valid_sortkey_gives_no_messages(d):
-    msgs = _messages(d.validate_physical({"sortkey": ["d"]}))
-    assert msgs == []
+    valid = d.validate_physical({"sortkey": ["d"]})
+    assert list(valid) == [], "expected [] for a valid sortkey, got " + repr(valid)

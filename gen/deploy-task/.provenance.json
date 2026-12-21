@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:bcfad96f4c012ff198fa0ca97f7d553548f816e70dcbcf372610ed0a586937d7",
+  "spec_bundle_hash": "sha256:e4545f5f9c5fa100740625653ba4b894724a9741de0fae3f001e12574746c454",
   "spec_bundle_parts": {
-    "spec": "sha256:ab6970f64a1384048000206846030c5aeaf5864b5cdad80a752ed60926f6c85b",
-    "dependency_code": "sha256:069ecd544358f01146fe8fcef67da9e9f5ac82830826a4b21c093a152c45192e"
+    "spec": "sha256:f43dfb317eb42dc3fd400b2e57f43dacfeee3c2a9a49dc148af74be7bf720436",
+    "dependency_code": "sha256:63062d1e374e912736250bb2af0b82e80b09f5be7f31ed75d6b48f21e8899906"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T03:29:39Z",
-  "verification_run_id": "deploy-task-attempt-2",
+  "generated_at": "2026-12-21T08:26:27Z",
+  "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
     "criteria": [
@@ -190,6 +190,12 @@
         "covers": "R-DTASK-014",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-026",
+        "covers": "R-DTASK-005",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -209,25 +215,32 @@
       "R-DTASK-014": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8375,
+    "mutation_score": 0.855072463768116,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 80,
-    "mutation_killed": 67,
+    "mutation_mutants": 138,
+    "mutation_killed": 118,
     "mutation_survivors": [
-      "deploy_task.py:53: existing is not None and os.path.realpath(existing_file) == os.path.realpath(path) -> existing is not None or os.path.realpath(existing_file) == os.path.realpath(path)",
-      "deploy_task.py:156: True -> False",
-      "deploy_task.py:44: base and os.path.isdir(base) -> base or os.path.isdir(base)",
-      "deploy_task.py:154: False -> True",
-      "deploy_task.py:339: status == 'error' -> status != 'error'",
-      "deploy_task.py:556: _get(node, 'resource_type') == 'entity' and (select is None or uid in select) -> _get(node, 'resource_type') == 'entity' or (select is None or uid in select)",
-      "deploy_task.py:304: name and modes.get(name) == 'native' -> name or modes.get(name) == 'native'",
-      "deploy_task.py:312: kind == 'rebuild_table' -> kind != 'rebuild_table'",
-      "deploy_task.py:669: False -> True",
-      "deploy_task.py:316: _get(nodes[uid], 'columns') or [] -> _get(nodes[uid], 'columns') and []",
-      "deploy_task.py:554: False -> True",
-      "deploy_task.py:556: uid in select -> uid not in select",
-      "deploy_task.py:314: mode == 'native' -> mode != 'native'"
+      "deploy_task.py:322: lowered in _SECRET_KEYS or any((part in lowered for part in _SECRET_PARTS)) -> lowered in _SECRET_KEYS and any((part in lowered for part in _SECRET_PARTS))",
+      "deploy_task.py:543: _get(node, 'resource_type') == 'entity' and (select is None or uid in select) -> _get(node, 'resource_type') == 'entity' or (select is None or uid in select)",
+      "deploy_task.py:172: _get(outcome, 'diagnostics') or [] -> _get(outcome, 'diagnostics') and []",
+      "deploy_task.py:190: exc or None -> exc and None",
+      "deploy_task.py:309: status == 'error' -> status != 'error'",
+      "deploy_task.py:569: _get(summary, 'error') or 0 -> _get(summary, 'error') and 0",
+      "deploy_task.py:607: _get(summary, 'error') or 0 -> _get(summary, 'error') and 0",
+      "deploy_task.py:248: _get(summary, 'safe') or 0 -> _get(summary, 'safe') and 0",
+      "deploy_task.py:249: _get(summary, 'destructive') or 0 -> _get(summary, 'destructive') and 0",
+      "deploy_task.py:272: name and _get(modes, name) == 'native' -> name or _get(modes, name) == 'native'",
+      "deploy_task.py:278: kind == 'rebuild_table' -> kind != 'rebuild_table'",
+      "deploy_task.py:288: uid in nodes and mt.relation_key(nodes[uid]).lower() in tables -> uid in nodes or mt.relation_key(nodes[uid]).lower() in tables",
+      "deploy_task.py:455: _get(saved, 'steps') or [] -> _get(saved, 'steps') and []",
+      "deploy_task.py:543: uid in select -> uid not in select",
+      "deploy_task.py:667: False -> True",
+      "deploy_task.py:282: _get(nodes.get(uid), 'columns') or [] -> _get(nodes.get(uid), 'columns') and []",
+      "deploy_task.py:280: mode == 'native' -> mode != 'native'",
+      "deploy_task.py:544: False -> True",
+      "deploy_task.py:281: False -> True",
+      "deploy_task.py:284: True -> False"
     ],
     "assets": [
       {
@@ -271,7 +284,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

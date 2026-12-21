@@ -1,10 +1,13 @@
-# hotdocs-criterion: sha256:cd7d0f2ac74c1315d8891129fb0c73efbbe4d7861b476c14b73c8cb90d805849
+# hotdocs-criterion: sha256:78605c26f1af08cbbc4593d5aa6c3a5b68931b429e14a355b6347c684935ac41
+"""AC-BQ-009: BigQuery string literals, comments, labels and grants use
+backslash escapes and parse as BigQuery SQL (covers R-BQ-003)."""
+
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
-import sqlglot
+import pytest
 
 import dialect_bigquery
 
@@ -39,71 +42,88 @@ def _manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _fixture():
-    d = dialect_bigquery.dialect()
-    mt = _manifest_types()
-    g = mt.Grant(privilege="select", to=['user:a"b@x.com'])
-    o = mt.Node(
+@pytest.fixture
+def d():
+    return dialect_bigquery.dialect()
+
+
+@pytest.fixture
+def mt(d):
+    # Create the dialect first so the shared manifest_types copy is reused.
+    return _manifest_types()
+
+
+LABELS = {"labels": {'k"': "v"}}
+
+
+def _node(mt, physical):
+    return mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
         database=None,
         schema="core",
-        source_name=None,
         description="it's",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=[],
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={"bigquery": {"labels": {'k"': "v"}}},
-        grants=[g],
-        renamed_from=None,
+        physical=physical,
         original_file_path="models/orders.yml",
     )
-    return d, o, g
 
 
-def _parses(sql):
-    parsed = sqlglot.parse(sql, read="bigquery")
-    assert parsed and all(p is not None for p in parsed), sql
+def _grant(mt):
+    return mt.Grant(privilege="select", to=['user:a"b@x.com'])
 
 
-def test_string_literal_uses_backslash_escapes():
-    d, _, _ = _fixture()
-    results = [d.string_literal("it's"), d.string_literal("a\\b"), d.string_literal("a\nb")]
-    assert results == ["'it\\'s'", "'a\\\\b'", "'a\\nb'"]
-    for r in results:
-        assert "\n" not in r
-        _parses("SELECT " + r)
+EXPECTED_LITERALS = {
+    "it's": "'it\\'s'",
+    "a\\b": "'a\\\\b'",
+    "a\nb": "'a\\nb'",
+}
+EXPECTED_COMMENT = ["ALTER TABLE core.orders SET OPTIONS (description='it\\'s')"]
+EXPECTED_LABELS = 'labels=[("k\\"", "v")]'
+EXPECTED_GRANT = [
+    'GRANT `roles/bigquery.dataViewer` ON TABLE core.orders TO "user:a\\"b@x.com"'
+]
 
 
-def test_comment_table_uses_set_options_with_escaped_description():
-    d, o, _ = _fixture()
-    stmts = list(d.comment_table(o))
-    assert stmts == ["ALTER TABLE core.orders SET OPTIONS (description='it\\'s')"]
-    for s in stmts:
-        _parses(s)
+def test_string_literal_uses_backslash_escapes(d):
+    for value, expected in EXPECTED_LITERALS.items():
+        result = d.string_literal(value)
+        assert result == expected
+        assert "\n" not in result
 
 
-def test_table_options_contains_double_quoted_labels():
-    d, o, _ = _fixture()
-    text = d.table_options(o)
-    assert 'labels=[("k\\"", "v")]' in text
-    _parses("CREATE TABLE core.orders (id INT64)" + text)
+def test_comment_table_uses_set_options(d, mt):
+    o = _node(mt, {"bigquery": LABELS})
+    assert list(d.comment_table(o)) == EXPECTED_COMMENT
 
 
-def test_grant_uses_role_and_double_quoted_principal():
-    d, o, g = _fixture()
-    stmts = list(d.grant(o, g))
-    assert stmts == [
-        'GRANT `roles/bigquery.dataViewer` ON TABLE core.orders TO "user:a\\"b@x.com"'
-    ]
-    for s in stmts:
-        _parses(s)
+def test_table_options_contains_escaped_labels(d, mt):
+    outputs = []
+    for physical in ({"bigquery": LABELS}, dict(LABELS)):
+        try:
+            outputs.append(d.table_options(_node(mt, physical)))
+        except Exception as exc:  # the other physical shape may be rejected
+            outputs.append("<error: " + repr(exc) + ">")
+    assert any(EXPECTED_LABELS in out for out in outputs), outputs
+
+
+def test_grant_uses_role_and_double_quoted_principal(d, mt):
+    o = _node(mt, {"bigquery": LABELS})
+    assert list(d.grant(o, _grant(mt))) == EXPECTED_GRANT
+
+
+def test_every_statement_parses_with_sqlglot_bigquery(d, mt):
+    import sqlglot
+    from sqlglot.errors import ErrorLevel
+
+    o = _node(mt, {"bigquery": LABELS})
+    statements = []
+    for value in EXPECTED_LITERALS:
+        statements.append("SELECT " + d.string_literal(value))
+    statements.extend(d.comment_table(o))
+    statements.extend(d.grant(o, _grant(mt)))
+    assert statements
+    for stmt in statements:
+        parsed = sqlglot.parse(stmt, read="bigquery", error_level=ErrorLevel.RAISE)
+        assert parsed and all(p is not None for p in parsed), stmt

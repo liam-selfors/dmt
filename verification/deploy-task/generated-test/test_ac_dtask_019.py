@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:08a98055211782410e82fe79819f5ea54f7be99e90921cc0f60a4e5d03208d8c
+# hotdocs-criterion: sha256:e2ca3267ab1993b6346ddd7784bc06125d6db43791a563ef1a5fad0d48d3765c
+"""AC-DTASK-019: dmt apply confirms convergence by re-planning after a successful apply.
+
+Covers R-DTASK-010.
+"""
 import json
 import os
 
@@ -10,110 +14,134 @@ import deploy_task
 HOOK_SQL = "ALTER TABLE main.customer ADD COLUMN extra INTEGER"
 
 
-def make_project(root, with_hook):
-    root.mkdir(parents=True, exist_ok=True)
-    project_yml = "name: shop\nconfig-version: 1\n"
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def _make_project(base, with_hook):
+    project_dir = str(base)
+    os.makedirs(project_dir, exist_ok=True)
+
+    project_yml = "name: shop\n" + "config-version: 1\n"
     if with_hook:
-        project_yml += "on-apply-end:\n  - " + json.dumps(HOOK_SQL) + "\n"
-    (root / "dmt_project.yml").write_text(project_yml)
+        project_yml = project_yml + "on-apply-end:\n" + "  - " + repr(HOOK_SQL) + "\n"
+    _write(os.path.join(project_dir, "dmt_project.yml"), project_yml)
 
-    db_path = str(root / "dev.duckdb")
-    profiles = (
+    db_path = os.path.join(project_dir, "dev.duckdb")
+    profiles_yml = (
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n"
     )
-    (root / "profiles.yml").write_text(profiles)
+    _write(os.path.join(project_dir, "profiles.yml"), profiles_yml)
 
-    models = root / "models"
-    models.mkdir()
-    (models / "customer.yml").write_text(
+    model_yml = (
         "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: email\n"
-        "        type: string\n"
-        "      - name: name\n"
-        "        type: string\n"
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: email\n"
+        + "        type: string\n"
+        + "      - name: name\n"
+        + "        type: string\n"
     )
-    return root, db_path
+    _write(os.path.join(project_dir, "models", "customer.yml"), model_yml)
+    return project_dir, db_path
 
 
-def read_run_results(root):
-    path = root / "target" / "run_results.json"
-    assert path.is_file(), "run_results.json was not written"
-    with open(path) as fh:
+def _read_run_results(project_dir):
+    path = os.path.join(project_dir, "target", "run_results.json")
+    assert os.path.isfile(path), "run_results.json was not written at " + path
+    with open(path, encoding="utf-8") as fh:
         return json.load(fh)
 
 
-def latest_audit_status(db_path):
+def _latest_audit_status(db_path):
     duckdb = pytest.importorskip("duckdb")
     con = duckdb.connect(database=db_path, read_only=True)
     try:
-        rows = con.execute(
+        schemas = con.execute(
             "SELECT table_schema FROM information_schema.tables "
             "WHERE lower(table_name) = 'dmt_audit'"
         ).fetchall()
-        assert rows, "dmt_audit table not found"
-        schema = rows[0][0]
-        result = con.execute(
+        assert schemas, "dmt_audit table not found in the target database"
+        schema = schemas[0][0]
+        rows = con.execute(
             'SELECT status FROM "' + schema + '".dmt_audit '
-            "ORDER BY started_at DESC NULLS LAST LIMIT 1"
+            "ORDER BY started_at DESC NULLS LAST, finished_at DESC NULLS LAST LIMIT 1"
         ).fetchall()
-        assert result, "dmt_audit has no rows"
-        return result[0][0]
+        assert rows, "dmt_audit has no rows"
+        return rows[0][0]
     finally:
         con.close()
 
 
 @pytest.fixture(autouse=True)
-def clean_env(monkeypatch, tmp_path):
-    pytest.importorskip("duckdb")
+def _clean_env(monkeypatch):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(tmp_path)
+    pytest.importorskip("duckdb")
 
 
-def test_apply_converges(tmp_path, capsys):
-    root, _ = make_project(tmp_path / "converge", with_hook=False)
-    rc = deploy_task.main(["apply", "--project-dir", str(root)])
+def test_apply_converges(tmp_path, monkeypatch, capsys):
+    project_dir, _ = _make_project(tmp_path / "converged", with_hook=False)
+    monkeypatch.chdir(project_dir)
+
+    rc = deploy_task.main(["apply", "--project-dir", project_dir])
     out = capsys.readouterr().out
+
     assert rc == 0, out
     assert "Converged: a fresh plan has no changes." in out
-    assert read_run_results(root)["status"] == "success"
+    rr = _read_run_results(project_dir)
+    assert rr["status"] == "success"
 
 
-def test_apply_not_converged(tmp_path, capsys):
-    root, db_path = make_project(tmp_path / "drift", with_hook=True)
-    rc = deploy_task.main(["apply", "--project-dir", str(root)])
+def test_apply_not_converged(tmp_path, monkeypatch, capsys):
+    project_dir, db_path = _make_project(tmp_path / "not_converged", with_hook=True)
+    monkeypatch.chdir(project_dir)
+
+    rc = deploy_task.main(["apply", "--project-dir", project_dir])
     out = capsys.readouterr().out
+
     assert rc == 1, out
     header = "Apply did not converge: a fresh plan still has 1 change(s):"
-    assert header in out
+    assert header in out, out
     lines = out.splitlines()
     idx = next(i for i, line in enumerate(lines) if header in line)
     assert idx + 1 < len(lines), out
-    nxt = lines[idx + 1]
-    assert nxt.startswith("  [1] "), nxt
-    assert "extra" in nxt, nxt
-    assert read_run_results(root)["status"] == "not_converged"
-    assert latest_audit_status(db_path) == "success"
+    next_line = lines[idx + 1]
+    assert next_line.startswith("  [1] "), next_line
+    assert "extra" in next_line, next_line
+    assert "Converged: a fresh plan has no changes." not in out
+
+    rr = _read_run_results(project_dir)
+    assert rr["status"] == "not_converged"
+
+    assert _latest_audit_status(db_path) == "success"
 
 
-def test_apply_skip_convergence_check(tmp_path, capsys):
-    root, _ = make_project(tmp_path / "skip", with_hook=True)
+def test_apply_skip_convergence_check(tmp_path, monkeypatch, capsys):
+    project_dir, _ = _make_project(tmp_path / "skipped", with_hook=True)
+    monkeypatch.chdir(project_dir)
+
     rc = deploy_task.main(
-        ["apply", "--project-dir", str(root), "--skip-convergence-check"]
+        ["apply", "--project-dir", project_dir, "--skip-convergence-check"]
     )
     out = capsys.readouterr().out
+
     assert rc == 0, out
     assert "Converged" not in out
     assert "did not converge" not in out

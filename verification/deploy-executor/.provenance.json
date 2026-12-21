@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:a966cc71dff502820e040b433b0019509a188b44cf98dc410c8c61c1f8a7078f",
+  "spec_bundle_hash": "sha256:e903db541445e028b2434442ad2a1c130f6fa81d4c52fac9026050cf70c31fb9",
   "spec_bundle_parts": {
-    "spec": "sha256:b9635c46af3c4702b075468879a46fd2a174d84188c5aafa2710ec767ea2e98e",
-    "dependency_code": "sha256:285cb73d2b934ca6ca6c6a68e67f6951daf613e3b25431754ffe7a419c5c4541"
+    "spec": "sha256:ef756bee6d1a2aaeccdf4dfdcdd0ca4c2064f2e4a19c993daaf620ea713c9228",
+    "dependency_code": "sha256:65034c759297a63e226b7d7bd984ef793abd25e93534226df0222bf6e50a87cd"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:24:52Z",
-  "verification_run_id": "deploy-executor-attempt-4",
+  "generated_at": "2026-12-21T05:29:04Z",
+  "verification_run_id": "deploy-executor-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-executor",
     "criteria": [
@@ -94,6 +94,12 @@
         "covers": "R-EXEC-004",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-EXEC-010",
+        "covers": "R-EXEC-009",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -104,18 +110,19 @@
       "R-EXEC-005": "pass",
       "R-EXEC-006": "pass",
       "R-EXEC-007": "pass",
-      "R-EXEC-008": "pass"
+      "R-EXEC-008": "pass",
+      "R-EXEC-009": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9545454545454546,
+    "mutation_score": 0.926829268292683,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 66,
-    "mutation_killed": 63,
+    "mutation_mutants": 41,
+    "mutation_killed": 38,
     "mutation_survivors": [
-      "deploy_executor.py:46: existing_file and os.path.realpath(existing_file) == path -> existing_file or os.path.realpath(existing_file) == path",
-      "deploy_executor.py:291: (time.monotonic() - before) * 1000 -> (time.monotonic() - before) / 1000",
-      "deploy_executor.py:291: time.monotonic() - before -> time.monotonic() + before"
+      "deploy_executor.py:42: existing_file and os.path.realpath(existing_file) == path -> existing_file or os.path.realpath(existing_file) == path",
+      "deploy_executor.py:269: (time.monotonic() - before) * 1000 -> (time.monotonic() - before) / 1000",
+      "deploy_executor.py:269: time.monotonic() - before -> time.monotonic() + before"
     ],
     "assets": [
       {
@@ -159,7 +166,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

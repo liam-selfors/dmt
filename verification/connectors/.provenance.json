@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:38ca1d3e01411b3d043ad567d4d9183e05f6a05581e33584b344060ca94b59b4",
+  "spec_bundle_hash": "sha256:68cc98ed01c41734e7e432475370b17f5dc561bec5ccc35c4b91ecaa3101fd66",
   "spec_bundle_parts": {
-    "spec": "sha256:e1b11812885f71ed096b842b8f40186f3837bf4a426616495f370ee1a0044165",
-    "dependency_code": "sha256:97d2278739f05a9f8c6545d33edc0d48d38827acb8b2bd5eaf13822b6635ae64"
+    "spec": "sha256:183ebf17d3c022e37794edb25e61918d6ab22a2235ba9760b5741ec82c38b271",
+    "dependency_code": "sha256:153ea40901812a9c600ecbe4cdaae189c7bdabcbce81cc4e615e4218fe45341f"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T17:06:02Z",
+  "generated_at": "2026-12-21T04:36:43Z",
   "verification_run_id": "connectors-attempt-1",
   "verification_report": {
     "component_id": "comp-connectors",
@@ -172,7 +172,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -193,12 +193,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],

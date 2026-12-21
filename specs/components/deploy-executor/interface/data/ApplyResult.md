@@ -9,6 +9,7 @@ Dataclasses, fields in this order:
             "duration_ms": 12}]}
 ```
 
-`status`: `success` or `error`. Step `status`: `success`, `error`,
+`status`: `success`, `partial` (every step succeeded except at least one
+step in phase `validate`), or `error`. Step `status`: `success`, `error`,
 `skipped` (not run after an error), or `rolled_back` (ran inside a
 transaction that was rolled back).

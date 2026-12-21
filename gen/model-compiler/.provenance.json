@@ -1,24 +1,13 @@
 {
-  "spec_bundle_hash": "sha256:719e9d2ad3921dc92b78029b555b83240ba53635278d98dfdd2c4126e30569a7",
+  "spec_bundle_hash": "sha256:a06d15d0c20076f90779ab971aec58f035d1abcea76b4eacfbcd1648efddba0c",
   "spec_bundle_parts": {
-    "spec": "sha256:a42fa297270d73b9d233ebe71542b181df10618c811ac73a63856d3e3792b47b",
-    "dependency_code": "sha256:5701766e27351953f5b9b76750964a2aa275cfafb17ac0a7b461ee8b29216d13"
+    "spec": "sha256:1776830565f402f5ade6ec91481258347a1eaf4cc78abbb10226abf708e387a2",
+    "dependency_code": "sha256:430e168d1ddec895c73515471aefa935187293593dad0a12bc2ce8a06497a3cd"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": [
-    "R-COMP-001",
-    "R-COMP-004",
-    "R-COMP-005",
-    "R-COMP-006",
-    "R-COMP-007",
-    "R-COMP-008",
-    "R-COMP-009",
-    "R-COMP-011",
-    "R-COMP-013",
-    "R-COMP-014",
-    "R-COMP-015",
-    "R-COMP-016"
+    "R-COMP-003"
   ],
   "generation": {
     "mode": "single",
@@ -28,7 +17,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
@@ -36,18 +25,7 @@
       "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [
-        "R-COMP-001",
-        "R-COMP-004",
-        "R-COMP-005",
-        "R-COMP-006",
-        "R-COMP-007",
-        "R-COMP-008",
-        "R-COMP-009",
-        "R-COMP-011",
-        "R-COMP-013",
-        "R-COMP-014",
-        "R-COMP-015",
-        "R-COMP-016"
+        "R-COMP-003"
       ],
       "transcript_sha256": null
     },
@@ -55,55 +33,12 @@
       "number": 2,
       "outcome": "verification_failed",
       "retry_feedback": [
-        "R-COMP-001",
-        "R-COMP-004",
-        "R-COMP-005",
-        "R-COMP-006",
-        "R-COMP-007",
-        "R-COMP-008",
-        "R-COMP-009",
-        "R-COMP-011",
-        "R-COMP-013",
-        "R-COMP-014",
-        "R-COMP-015",
-        "R-COMP-016"
+        "R-COMP-003"
       ],
       "error_category": null,
       "failed_requirements": [
-        "R-COMP-001",
-        "R-COMP-004",
-        "R-COMP-005",
-        "R-COMP-006",
-        "R-COMP-007",
-        "R-COMP-008",
-        "R-COMP-009",
-        "R-COMP-011",
-        "R-COMP-013",
-        "R-COMP-014",
-        "R-COMP-015",
-        "R-COMP-016"
+        "R-COMP-003"
       ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 3,
-      "outcome": "passed",
-      "retry_feedback": [
-        "R-COMP-001",
-        "R-COMP-004",
-        "R-COMP-005",
-        "R-COMP-006",
-        "R-COMP-007",
-        "R-COMP-008",
-        "R-COMP-009",
-        "R-COMP-011",
-        "R-COMP-013",
-        "R-COMP-014",
-        "R-COMP-015",
-        "R-COMP-016"
-      ],
-      "error_category": null,
-      "failed_requirements": [],
       "transcript_sha256": null
     }
   ],
@@ -117,8 +52,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:08:36Z",
-  "verification_run_id": "model-compiler-attempt-4",
+  "generated_at": "2026-12-21T04:34:39Z",
+  "verification_run_id": "model-compiler-attempt-2",
   "verification_report": {
     "component_id": "comp-model-compiler",
     "criteria": [
@@ -138,7 +73,13 @@
         "id": "AC-COMP-003",
         "covers": "R-COMP-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-COMP-004",
@@ -235,6 +176,72 @@
         "covers": "R-COMP-019",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-COMP-020",
+        "covers": "R-COMP-018",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-COMP-021",
+        "covers": "R-COMP-020",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-022",
+        "covers": "R-COMP-003",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-COMP-023",
+        "covers": "R-COMP-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-COMP-024",
+        "covers": "R-COMP-008",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-COMP-025",
+        "covers": "R-COMP-005",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -256,36 +263,44 @@
       "R-COMP-016": "pass",
       "R-COMP-017": "pass",
       "R-COMP-018": "pass",
-      "R-COMP-019": "pass"
+      "R-COMP-019": "pass",
+      "R-COMP-020": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8820224719101124,
+    "mutation_score": 0.8362573099415205,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 178,
-    "mutation_killed": 157,
+    "mutation_mutants": 171,
+    "mutation_killed": 143,
     "mutation_survivors": [
-      "model_compiler.py:70: v == 'auto' and folder -> v == 'auto' or folder",
-      "model_compiler.py:134: False -> True",
-      "model_compiler.py:23: True -> False",
-      "model_compiler.py:137: True -> False",
-      "model_compiler.py:140: existing is not None -> existing is None",
-      "model_compiler.py:141: os.path.realpath(existing_file) == path -> os.path.realpath(existing_file) != path",
-      "model_compiler.py:336: 'type' not in raw -> 'type' in raw",
-      "model_compiler.py:644: rc_given is not None -> rc_given is None",
-      "model_compiler.py:369: True -> False",
-      "model_compiler.py:373: raw.get('meta') or {} -> raw.get('meta') and {}",
-      "model_compiler.py:383: c.ptr + '/name' -> c.ptr - '/name'",
-      "model_compiler.py:512: base + _ptr('templates', j) -> base - _ptr('templates', j)",
-      "model_compiler.py:576: data.get('physical') or {} -> data.get('physical') and {}",
-      "model_compiler.py:651: False -> True",
-      "model_compiler.py:709: rec.base + '/name' -> rec.base - '/name'",
-      "model_compiler.py:233: d.path or '' -> d.path and ''",
-      "model_compiler.py:289: base + '/name' -> base - '/name'",
-      "model_compiler.py:292: True -> False",
-      "model_compiler.py:233: d.line is not None -> d.line is None",
-      "model_compiler.py:555: False -> True",
-      "model_compiler.py:577: g.get('to') or [] -> g.get('to') and []"
+      "model_compiler.py:43: False -> True",
+      "model_compiler.py:49: existing is not None -> existing is None",
+      "model_compiler.py:46: True -> False",
+      "model_compiler.py:51: f and os.path.realpath(f) == real -> f or os.path.realpath(f) == real",
+      "model_compiler.py:78: True -> False",
+      "model_compiler.py:391: _get(self.project, 'defaults') or {} -> _get(self.project, 'defaults') and {}",
+      "model_compiler.py:399: subject_area is None -> subject_area is not None",
+      "model_compiler.py:431: True -> False",
+      "model_compiler.py:239: 'type' not in c -> 'type' in c",
+      "model_compiler.py:269: merged.get('description') or '' -> merged.get('description') and ''",
+      "model_compiler.py:472: e.get('description') or '' -> e.get('description') and ''",
+      "model_compiler.py:506: t.get('description') or '' -> t.get('description') and ''",
+      "model_compiler.py:573: tgt['kind'] == 'source' -> tgt['kind'] != 'source'",
+      "model_compiler.py:194: True -> False",
+      "model_compiler.py:343: False -> True",
+      "model_compiler.py:559: raw.get('name') or f'foreign key {text}' -> raw.get('name') and f'foreign key {text}'",
+      "model_compiler.py:560: en is None -> en is not None",
+      "model_compiler.py:570: True -> False",
+      "model_compiler.py:614: cen is None or pen is None or cen['lt'] is None or (pen['lt'] is None) -> cen is None and pen is None and (cen['lt'] is None) and (pen['lt'] is None)",
+      "model_compiler.py:657: r['ptr'] + '/name' -> r['ptr'] - '/name'",
+      "model_compiler.py:153: d.path or '' -> d.path and ''",
+      "model_compiler.py:461: g.get('to') or [] -> g.get('to') and []",
+      "model_compiler.py:631: raw.get('on_delete') or 'no_action' -> raw.get('on_delete') and 'no_action'",
+      "model_compiler.py:632: raw.get('on_update') or 'no_action' -> raw.get('on_update') and 'no_action'",
+      "model_compiler.py:153: d.line is not None -> d.line is None",
+      "model_compiler.py:184: ptr + '/name' -> ptr - '/name'",
+      "model_compiler.py:202: ptr + '/name' -> ptr - '/name'",
+      "model_compiler.py:245: n - 1 -> n + 1"
     ],
     "assets": [
       {

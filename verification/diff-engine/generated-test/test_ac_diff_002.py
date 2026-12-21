@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:5c386ec45654d548b2c964b5cb35d84aeba406792a609a944490904c3cc56282
+# hotdocs-criterion: sha256:ef03b02e31b1bbb0e1cea73e1d347bd1e27d2ad8d0f16c95bbc59a3e2d8b1282
+"""AC-DIFF-002: drop_table for a previously managed relation, unmanaged list,
+audit tables ignored entirely."""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,16 +27,15 @@ def _gen_dir():
     )
 
 
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
-    resolved = str(path.resolve())
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and str(Path(existing_file).resolve()) == resolved:
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
@@ -68,7 +70,7 @@ def _node(unique_id, resource_type, package, name, schema, original_file_path):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [_column("id", "bigint", False)],
+        "columns": [_column("id")],
         "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [],
@@ -94,18 +96,9 @@ def _manifest(mt, project_name, nodes):
     )
 
 
-def _catalog_table(name):
-    return _node("table.core." + name, "table", None, name, "core", None)
-
-
-def _mentions_audit(value):
-    text = repr(value) if value is not None else ""
-    return "dmt_audit" in text or "dmt_deploy_lock" in text
-
-
-def test_ac_diff_002_drop_previous_entity_unmanaged_and_audit_ignored():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
+def test_ac_diff_002_drop_previous_unmanaged_rest_and_ignore_audit_tables():
+    mt = _load_dependency("manifest-types")
+    dc = _load_dependency("dialect-core")
 
     previous = _manifest(
         mt,
@@ -121,22 +114,35 @@ def test_ac_diff_002_drop_previous_entity_unmanaged_and_audit_ignored():
             )
         ],
     )
+
     catalog = _manifest(
         mt,
         None,
         [
-            _catalog_table("old_orders"),
-            _catalog_table("legacy"),
-            _catalog_table("dmt_audit"),
-            _catalog_table("dmt_deploy_lock"),
+            _node("table.core.old_orders", "table", None, "old_orders", "core", None),
+            _node("table.core.legacy", "table", None, "legacy", "core", None),
+            _node("table.core.dmt_audit", "table", None, "dmt_audit", "core", None),
+            _node(
+                "table.core.dmt_deploy_lock",
+                "table",
+                None,
+                "dmt_deploy_lock",
+                "core",
+                None,
+            ),
         ],
     )
+
     manifest = _manifest(mt, "shop", [])
 
     dialect = dc.BaseDialect()
+
     result = diff_engine.diff(manifest, catalog, dialect, {}, previous=previous)
 
     changes = list(field(result, "changes"))
+    unmanaged = list(field(result, "unmanaged"))
+    warnings = list(field(result, "warnings"))
+
     drops = [c for c in changes if field(c, "kind") == "drop_table"]
     assert len(drops) == 1, changes
     drop = drops[0]
@@ -144,12 +150,32 @@ def test_ac_diff_002_drop_previous_entity_unmanaged_and_audit_ignored():
     assert field(drop, "classification") == "destructive"
     assert field(drop, "unique_id") == "table.core.old_orders"
 
-    assert list(field(result, "unmanaged")) == ["core.legacy"]
+    # Nothing else touches old_orders or legacy beyond the single drop.
+    others = [c for c in changes if c is not drop]
+    for c in others:
+        assert field(c, "relation_key") not in ("core.old_orders", "core.legacy"), c
 
-    for change in changes:
-        for name in ("unique_id", "relation_key", "message", "detail"):
-            assert not _mentions_audit(field(change, name)), change
-        assert field(change, "relation_key") != "core.legacy", change
+    assert unmanaged == ["core.legacy"]
 
-    for warning in field(result, "warnings"):
-        assert not _mentions_audit(warning), warning
+    audit_names = ("dmt_audit", "dmt_deploy_lock")
+    for c in changes:
+        text = " ".join(
+            str(field(c, name))
+            for name in (
+                "kind",
+                "unique_id",
+                "relation_key",
+                "column",
+                "constraint",
+                "detail",
+                "message",
+            )
+        )
+        for audit in audit_names:
+            assert audit not in text, c
+    for entry in unmanaged:
+        for audit in audit_names:
+            assert audit not in str(entry)
+    for w in warnings:
+        for audit in audit_names:
+            assert audit not in str(w), w

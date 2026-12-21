@@ -1,15 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:eca2587044eef2aaaa482bf33a261600c8d945aea7aaa7349159c9ab352ad531",
+  "spec_bundle_hash": "sha256:ca1858560ff32dbd0e32c75475249fb3c6b9e4076c76aaababed589b5e34ad02",
   "spec_bundle_parts": {
-    "spec": "sha256:dd39d6db03d3e8300c14896cf6cdcc629ed945210663e793675f2bd24c25666f",
-    "dependency_code": "sha256:4e1e8a50591b8e43c1c9bfa73f8ac76364c8e544cf986253ec79f6d501a67989"
+    "spec": "sha256:76642185cc5a75eab03dc1718f27aa176b92decf103b3a6e0cf9d32a9e7af941",
+    "dependency_code": "sha256:1a126bf371fa797423f7c34d2ad3b2e58798f1a100e2ef7580469a41e02c51c0"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-DIFF-007",
-    "R-DIFF-013"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -18,26 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 12,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-DIFF-007",
-        "R-DIFF-013"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-DIFF-007",
-        "R-DIFF-013"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -53,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:22:20Z",
-  "verification_run_id": "diff-engine-attempt-12",
+  "generated_at": "2026-12-21T05:21:39Z",
+  "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
     "criteria": [
@@ -86,7 +69,13 @@
         "id": "AC-DIFF-005",
         "covers": "R-DIFF-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-006",
@@ -159,6 +148,66 @@
         "covers": "R-DIFF-013",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-018",
+        "covers": "R-DIFF-014",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-019",
+        "covers": "R-DIFF-011",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-020",
+        "covers": "R-DIFF-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DIFF-021",
+        "covers": "R-DIFF-011",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DIFF-022",
+        "covers": "R-DIFF-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DIFF-023",
+        "covers": "R-DIFF-005",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -174,36 +223,35 @@
       "R-DIFF-010": "pass",
       "R-DIFF-011": "pass",
       "R-DIFF-012": "pass",
-      "R-DIFF-013": "pass"
+      "R-DIFF-013": "pass",
+      "R-DIFF-014": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8359375,
+    "mutation_score": 0.8698630136986302,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 128,
-    "mutation_killed": 107,
+    "mutation_mutants": 146,
+    "mutation_killed": 127,
     "mutation_survivors": [
-      "diff_engine.py:105: existing is not None -> existing is None",
-      "diff_engine.py:109: package_dir is not None -> package_dir is None",
-      "diff_engine.py:131: False -> True",
-      "diff_engine.py:140: s.startswith('(') and s.endswith(')') -> s.startswith('(') or s.endswith(')')",
-      "diff_engine.py:107: existing_file and os.path.realpath(existing_file) == path -> existing_file or os.path.realpath(existing_file) == path",
-      "diff_engine.py:126: value is None -> value is not None",
-      "diff_engine.py:133: ch == \"'\" -> ch != \"'\"",
-      "diff_engine.py:223: ta is _PARSE_FAILED or tb is _PARSE_FAILED -> ta is _PARSE_FAILED and tb is _PARSE_FAILED",
-      "diff_engine.py:430: not d_ident and (not c_ident) -> not d_ident or not c_ident",
-      "diff_engine.py:107: os.path.realpath(existing_file) == path -> os.path.realpath(existing_file) != path",
-      "diff_engine.py:319: _g(entity, 'description') or '' -> _g(entity, 'description') and ''",
-      "diff_engine.py:320: _g(cat, 'description') or '' -> _g(cat, 'description') and ''",
-      "diff_engine.py:391: _g(c, 'meta') or {} -> _g(c, 'meta') and {}",
-      "diff_engine.py:446: _g(c, 'description') or '' -> _g(c, 'description') and ''",
-      "diff_engine.py:149: False -> True",
-      "diff_engine.py:582: j is not None -> j is None",
-      "diff_engine.py:406: change == 'narrowing' -> change != 'narrowing'",
-      "diff_engine.py:504: used[j] or _lower_list(_g(c, 'columns')) != d_cols -> used[j] and _lower_list(_g(c, 'columns')) != d_cols",
-      "diff_engine.py:583: True -> False",
-      "diff_engine.py:306: _g(entity, 'physical') or {} -> _g(entity, 'physical') and {}",
-      "diff_engine.py:307: _g(prev_node, 'physical') or {} -> _g(prev_node, 'physical') and {}"
+      "diff_engine.py:104: existing is not None -> existing is None",
+      "diff_engine.py:137: False -> True",
+      "diff_engine.py:145: t.startswith('(') and t.endswith(')') -> t.startswith('(') or t.endswith(')')",
+      "diff_engine.py:106: ef and os.path.realpath(ef) == path -> ef or os.path.realpath(ef) == path",
+      "diff_engine.py:139: ch == \"'\" -> ch != \"'\"",
+      "diff_engine.py:151: v is None -> v is not None",
+      "diff_engine.py:106: os.path.realpath(ef) == path -> os.path.realpath(ef) != path",
+      "diff_engine.py:228: cat is None and renamed_from -> cat is None or renamed_from",
+      "diff_engine.py:371: _g(c, 'description') or '' -> _g(c, 'description') and ''",
+      "diff_engine.py:389: False -> True",
+      "diff_engine.py:402: j in taken or ck != kind -> j in taken and ck != kind",
+      "diff_engine.py:444: kind == 'check' and _g(self.caps, 'constraint_names') -> kind == 'check' or _g(self.caps, 'constraint_names')",
+      "diff_engine.py:256: _g(e, 'description') or '' -> _g(e, 'description') and ''",
+      "diff_engine.py:257: _g(cat, 'description') or '' -> _g(cat, 'description') and ''",
+      "diff_engine.py:364: 'change default of %s.%s from %s to %s' % (rk, name, cd, dd) -> 'change default of %s.%s from %s to %s' // (rk, name, cd, dd)",
+      "diff_engine.py:129: False -> True",
+      "diff_engine.py:281: c.column or c.constraint or '' -> c.column and c.constraint and ''",
+      "diff_engine.py:246: _g(e, 'physical') or {} -> _g(e, 'physical') and {}",
+      "diff_engine.py:247: _g(prev, 'physical') or {} -> _g(prev, 'physical') and {}"
     ],
     "assets": [
       {
@@ -247,7 +295,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

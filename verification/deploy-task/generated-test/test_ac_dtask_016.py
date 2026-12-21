@@ -1,9 +1,10 @@
-# hotdocs-criterion: sha256:d07dc7db3a20d554b1419449043673e96abb43dc28d8c77dbf3429011286d86f
+# hotdocs-criterion: sha256:babe02081b700fd973cede13e2d25af7f5720b19eb659b3e9c6ca40e8c62b71c
 import importlib.util
-import json
 import os
 import sys
 from pathlib import Path
+
+import pytest
 
 import deploy_task
 
@@ -29,21 +30,15 @@ def _dep_path(slug):
     return base / module_name / "__init__.py"
 
 
-def _shared_module(monkeypatch, slug):
+def _shared_module(slug):
     module_name = slug.replace("-", "_")
-    path = _dep_path(slug).resolve()
+    path = _dep_path(slug)
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path:
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
-    # Register under monkeypatch so the entry is restored after the test,
-    # and set it before executing the module (dataclasses need it).
-    spec = importlib.util.spec_from_file_location(module_name, str(path))
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, module_name, module)
-    spec.loader.exec_module(module)
-    return module
+    return load_module(str(path), module_name)
 
 
 def _write_duckdb_project(project_dir):
@@ -58,7 +53,7 @@ def _write_duckdb_project(project_dir):
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      path: " + json.dumps(db_path) + "\n"
+        + "      path: " + repr(db_path) + "\n"
         + "      schema: main\n"
     )
     models = project_dir / "models"
@@ -77,26 +72,32 @@ def _write_duckdb_project(project_dir):
 
 
 def test_ac_dtask_016_query_error_from_introspection_returns_1(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("duckdb")
+
+    connectors = _shared_module("connectors")
+    catalog_introspector = _shared_module("catalog-introspector")
+    assert sys.modules.get("catalog_introspector") is catalog_introspector
+
+    def raising_introspect(connection, dialect, schemas, *, database=None, repo_root=None):
+        raise connectors.QueryError("SELECT 1", "boom")
+
+    monkeypatch.setattr(catalog_introspector, "introspect", raising_introspect)
+
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
     _write_duckdb_project(project_dir)
-
-    connectors = _shared_module(monkeypatch, "connectors")
-    catalog_introspector = _shared_module(monkeypatch, "catalog-introspector")
-
-    QueryError = connectors.QueryError
-
-    def failing_introspect(connection, dialect, schemas, *, database=None, repo_root=None):
-        raise QueryError("SELECT 1", "boom")
-
-    monkeypatch.setattr(catalog_introspector, "introspect", failing_introspect)
-
     d = str(project_dir)
-    result = deploy_task.main(["plan", "--project-dir", d, "--profiles-dir", d])
+
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    rc = deploy_task.main(["plan", "--project-dir", d, "--profiles-dir", d])
 
     captured = capsys.readouterr()
-    assert result == 1, "expected exit 1, got " + repr(result) + "; stderr=" + repr(captured.err)
-    assert "error: " in captured.err, repr(captured.err)
-    assert "boom" in captured.err, repr(captured.err)
+    assert rc == 1, "stdout=" + repr(captured.out) + " stderr=" + repr(captured.err)
+    assert "error: " in captured.err
+    assert "boom" in captured.err
     for line in captured.out.splitlines():
         assert not line.startswith("Plan: "), repr(captured.out)
+    assert "Plan: " not in captured.out

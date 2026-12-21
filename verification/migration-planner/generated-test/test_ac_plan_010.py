@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:bf7c158f8521624317ef10f17412820a8b0c09c61e8fd3436b18955b7db7ee80
+# hotdocs-criterion: sha256:09ea1e450fd197422bf5e190f85b233705efa994d2c7321ea278a6b67e980668
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -25,67 +24,120 @@ def _gen_dir():
     )
 
 
-def _dependency(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), module_name)
 
 
-def _build(mt):
-    entity_col = mt.Column(name="note", type="string(40)")
-    entity = mt.Node(
-        unique_id="entity.shop.t",
-        resource_type="entity",
-        package="shop",
-        name="t",
-        schema="core",
-        columns=[entity_col],
-        original_file_path="models/t.yml",
-    )
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.t": entity},
-    )
+def _column(name, type_text, nullable, physical=None):
+    meta = {}
+    if physical is not None:
+        meta["physical_type"] = physical
+    return {
+        "name": name,
+        "type": type_text,
+        "nullable": nullable,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": meta,
+        "renamed_from": None,
+    }
 
-    catalog_col = mt.Column(
-        name="note", type="string(20)", meta={"physical_type": "VARCHAR(20)"}
-    )
-    table = mt.Node(
-        unique_id="table.core.t",
-        resource_type="table",
-        package=None,
-        name="t",
-        schema="core",
-        columns=[catalog_col],
-        original_file_path=None,
-    )
-    catalog = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.t": table},
-    )
-    return manifest, catalog, entity, entity_col, catalog_col
+
+def _node(unique_id, resource_type, package, columns, original_file_path):
+    return {
+        "unique_id": unique_id,
+        "resource_type": resource_type,
+        "package": package,
+        "name": "t",
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": original_file_path,
+    }
+
+
+def _manifest_dict(mt, project_name, nodes):
+    return {
+        "metadata": mt.new_metadata(),
+        "project_name": project_name,
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": nodes,
+    }
 
 
 def test_ac_plan_010_widening_string_is_one_safe_alter_column_type_step():
-    mt = _dependency("manifest-types")
-    dc = _dependency("dialect-core")
+    mt = _load_dependency("manifest-types")
+    dc = _load_dependency("dialect-core")
 
-    manifest, catalog, entity, entity_col, catalog_col = _build(mt)
+    entity_id = "entity.shop.t"
+    manifest = mt.manifest_from_dict(
+        _manifest_dict(
+            mt,
+            "shop",
+            {
+                entity_id: _node(
+                    entity_id,
+                    "entity",
+                    "shop",
+                    [
+                        _column("id", "bigint", False),
+                        _column("note", "string(40)", True),
+                    ],
+                    "models/t.yml",
+                )
+            },
+        )
+    )
+    catalog_id = "table.core.t"
+    catalog = mt.manifest_from_dict(
+        _manifest_dict(
+            mt,
+            None,
+            {
+                catalog_id: _node(
+                    catalog_id,
+                    "table",
+                    None,
+                    [
+                        _column("id", "bigint", False, "BIGINT"),
+                        _column("note", "string(20)", True, "VARCHAR(20)"),
+                    ],
+                    None,
+                )
+            },
+        )
+    )
 
     p = migration_planner.plan(manifest, catalog, dc.BaseDialect())
 
@@ -93,12 +145,12 @@ def test_ac_plan_010_widening_string_is_one_safe_alter_column_type_step():
     alter_steps = [s for s in steps if field(s, "kind") == "alter_column_type"]
     assert len(alter_steps) == 1, [field(s, "kind") for s in steps]
     step = alter_steps[0]
-
     assert field(step, "classification") == "safe"
 
-    expected_dialect = dc.BaseDialect()
-    expected_dialect.bind(manifest)
-    expected = expected_dialect.alter_column_type(entity, entity_col, old=catalog_col)
+    expected_dialect = dc.BaseDialect().bind(manifest)
+    entity = field(field(manifest, "nodes"), entity_id)
+    note_col = [c for c in field(entity, "columns") if field(c, "name") == "note"][0]
+    expected = expected_dialect.alter_column_type(entity, note_col)
+    assert isinstance(expected, list)
     assert len(expected) == 1, expected
-    assert field(step, "sql").strip().rstrip(";") == expected[0]
-    assert "SET DATA TYPE VARCHAR(40)" in field(step, "sql")
+    assert field(step, "sql") == expected[0]

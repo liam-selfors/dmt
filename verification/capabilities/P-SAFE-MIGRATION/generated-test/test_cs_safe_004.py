@@ -1,6 +1,14 @@
-# hotdocs-criterion: sha256:b88255a947cfeff5f09ad5bba31250771d73311802647831c6858401e64567d1
-"""CS-SAFE-004: a preflight finds existing rows that violate a tightened
-check; plan exits 1 reporting them, apply exits 2 and applies nothing."""
+# hotdocs-criterion: sha256:af490866c43bcfb69a33591bfb830c38981a3695cd904c891187c90569180996
+"""CS-SAFE-004: preflight on postgres refuses a check that existing rows violate.
+
+Given that time_entry project applied to a postgres target, a row (1, 22)
+inserted into time_entry, and the check then changed to
+"hours > 0 and hours <= 20"
+When "dmt plan --preflight" runs, then "dmt apply --preflight"
+Then the plan exits 1 and its output contains "1 existing rows violate";
+the apply exits 2 and applies nothing, so inserting the row (2, 23) into
+time_entry still succeeds.
+"""
 
 import json
 import os
@@ -8,23 +16,7 @@ import uuid
 
 import pytest
 
-import catalog_introspector
-import conformance_task
-import connectors
-import dependency_graph
-import deploy_executor
 import deploy_task
-import dialect_bigquery
-import dialect_databricks
-import dialect_duckdb
-import dialect_oracle
-import dialect_postgres
-import dialect_redshift
-import dialect_snowflake
-import dialect_tsql
-import diff_engine
-import migration_planner
-import type_system
 
 
 DSN_VAR = "DMT_TEST_POSTGRES_DSN"
@@ -40,24 +32,24 @@ def _model_text(check_expression):
         "version: 1\n"
         "entities:\n"
         "  - name: time_entry\n"
+        "    checks:\n"
+        "      - expression: " + json.dumps(check_expression) + "\n"
         "    columns:\n"
         "      - name: id\n"
         "        type: bigint\n"
         "        primary_key: true\n"
         "      - name: hours\n"
         "        type: integer\n"
-        "    checks:\n"
-        "      - expression: " + json.dumps(check_expression) + "\n"
     )
 
 
-def _make_project(project_dir, dsn, schema):
+def _make_project(root, dsn, schema):
     _write(
-        os.path.join(project_dir, "dmt_project.yml"),
+        os.path.join(root, "dmt_project.yml"),
         "name: shop\nconfig-version: 1\n",
     )
     _write(
-        os.path.join(project_dir, "profiles.yml"),
+        os.path.join(root, "profiles.yml"),
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -66,92 +58,87 @@ def _make_project(project_dir, dsn, schema):
         "      dsn: " + json.dumps(dsn) + "\n"
         "      schema: " + json.dumps(schema) + "\n",
     )
-    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    os.makedirs(os.path.join(root, "models"), exist_ok=True)
     _write(
-        os.path.join(project_dir, "models", "time_entry.yml"),
+        os.path.join(root, "models", "time_entry.yml"),
         _model_text("hours > 0 and hours <= 24"),
     )
 
 
-def _run(verb_args, project_dir):
+def _run(verb_args, project_dir, capfd):
+    capfd.readouterr()
     argv = list(verb_args) + [
-        "--project-dir", project_dir,
-        "--profiles-dir", project_dir,
+        "--project-dir",
+        project_dir,
+        "--profiles-dir",
+        project_dir,
     ]
-    return deploy_task.main(argv)
-
-
-def _output(capfd):
+    code = deploy_task.main(argv)
     captured = capfd.readouterr()
-    return (captured.out or "") + (captured.err or "")
+    return code, captured.out + captured.err
 
 
-def test_cs_safe_004_preflight_reports_violations_and_apply_applies_nothing(
-    tmp_path, capfd
-):
+def _qi(name):
+    return '"' + name.replace('"', '""') + '"'
+
+
+def test_cs_safe_004_preflight_refuses_violating_check(tmp_path, capfd):
     dsn = os.environ.get(DSN_VAR)
     if not dsn:
         pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
 
-    project_dir = str(tmp_path.resolve())
-    schema = "dmt_cs_safe_004_" + uuid.uuid4().hex[:12]
+    schema = "dmt_cs_safe_004_" + uuid.uuid4().hex[:10]
+    project_dir = str(tmp_path)
     _make_project(project_dir, dsn, schema)
 
-    def sql(statement):
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute(statement)
-
-    table = '"' + schema + '"."time_entry"'
+    relation = _qi(schema) + "." + _qi("time_entry")
 
     try:
-        # Given: the time_entry project applied to a postgres target.
-        _output(capfd)
-        rc = _run(["apply"], project_dir)
-        out = _output(capfd)
-        assert rc == 0, "initial apply failed (exit %r):\n%s" % (rc, out)
+        # Given: the project applied to the postgres target.
+        code, out = _run(["apply"], project_dir, capfd)
+        assert code == 0, "initial apply failed (" + str(code) + "):\n" + out
 
-        # A row (1, 22) is inserted, valid under the current check (<= 24).
-        sql("INSERT INTO " + table + " (id, hours) VALUES (1, 22)")
+        # A row (1, 22) inserted into time_entry.
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(
+                "INSERT INTO " + relation + " (id, hours) VALUES (1, 22)"
+            )
 
-        # The check is then tightened to "hours > 0 and hours <= 20".
+        # The check then changed to "hours > 0 and hours <= 20".
         _write(
             os.path.join(project_dir, "models", "time_entry.yml"),
             _model_text("hours > 0 and hours <= 20"),
         )
 
-        # When: dmt plan --preflight runs.
-        _output(capfd)
-        plan_rc = _run(["plan", "--preflight"], project_dir)
-        plan_out = _output(capfd)
-
-        # Then: the plan exits 1 and reports the violating existing row.
-        assert plan_rc == 1, (
-            "plan --preflight exit %r, expected 1:\n%s" % (plan_rc, plan_out)
+        # When: "dmt plan --preflight".
+        plan_code, plan_out = _run(["plan", "--preflight"], project_dir, capfd)
+        assert plan_code == 1, (
+            "plan --preflight exited " + str(plan_code) + ":\n" + plan_out
         )
         assert "1 existing rows violate" in plan_out, plan_out
 
-        # When: dmt apply --preflight runs.
-        _output(capfd)
-        apply_rc = _run(["apply", "--preflight"], project_dir)
-        apply_out = _output(capfd)
-
-        # Then: the apply exits 2.
-        assert apply_rc == 2, (
-            "apply --preflight exit %r, expected 2:\n%s" % (apply_rc, apply_out)
+        # Then "dmt apply --preflight".
+        apply_code, apply_out = _run(
+            ["apply", "--preflight"], project_dir, capfd
+        )
+        assert apply_code == 2, (
+            "apply --preflight exited " + str(apply_code) + ":\n" + apply_out
         )
 
-        # And it applied nothing: the new check (<= 20) is not in force,
-        # so inserting (2, 23) still succeeds.
-        try:
-            sql("INSERT INTO " + table + " (id, hours) VALUES (2, 23)")
-        except Exception as exc:  # pragma: no cover - failure path
-            pytest.fail(
-                "inserting (2, 23) failed, so apply --preflight changed the "
-                "table: " + repr(exc)
+        # Nothing applied: the old check (hours <= 24) still governs, so
+        # inserting (2, 23) succeeds.
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(
+                "INSERT INTO " + relation + " (id, hours) VALUES (2, 23)"
             )
+            rows = conn.execute(
+                "SELECT id, hours FROM " + relation + " ORDER BY id"
+            ).fetchall()
+        assert [tuple(r) for r in rows] == [(1, 22), (2, 23)]
     finally:
         try:
-            sql('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+            with psycopg.connect(dsn, autocommit=True) as conn:
+                conn.execute("DROP SCHEMA IF EXISTS " + _qi(schema) + " CASCADE")
         except Exception:
             pass

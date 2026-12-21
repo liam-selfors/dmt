@@ -7,6 +7,6 @@ The catalog has `core.orders` (columns `id`, `amount`, `customer_id`; indexes `i
 
 ```gherkin
 Given BaseDialect and that catalog and manifest
-When plan is called with allow_destructive true
-Then the orders steps are, in order: drop_index ix_amt (drop_constraint phase), create_index ix_amt on [amount, customer_id] and create_index ix_cust (index phase), drop_index ix_gone (drop phase); ix_amt is dropped exactly once and created exactly once, and its drop step comes before its create step
+When plan is called
+Then the orders steps are, in order: drop_index ix_amt (drop_constraint phase), add_index ix_amt on [amount, customer_id] and add_index ix_cust (index phase), drop_index ix_gone (drop phase); ix_amt is dropped exactly once and created exactly once, and its drop step comes before its create step
 ```

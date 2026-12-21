@@ -1,8 +1,7 @@
-# hotdocs-criterion: sha256:0a9e2cd8346ecbeadf805b7567ae5f35b289f000fa037c49c36e33679c0a2f4c
-"""AC-DTASK-025: plan prints the plan's warnings as `Warning: ...` lines.
+# hotdocs-criterion: sha256:6021881469f9c72aba74c9b9ad0348c152d92b4c8b62ee56d411d45d1aacdccb
+"""AC-DTASK-025: `dmt plan` prints the plan's warnings as `Warning: <warning>`
+lines after the rendered SQL and before the closing line (R-DTASK-014)."""
 
-Covers R-DTASK-014.
-"""
 import os
 
 import pytest
@@ -10,10 +9,33 @@ import pytest
 import deploy_task
 
 
-pytest.importorskip("duckdb")
+WARNING_LINE = "Warning: drop_table changes are skipped when selecting"
+HEADER_PREFIX = "-- dmt plan for shop"
 
 
-CUSTOMER_ENTITY = (
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
+
+MODEL_WITH_NOTE = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: email\n"
+    "        type: string\n"
+    "      - name: name\n"
+    "        type: string\n"
+    "  - name: note\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+)
+
+MODEL_WITHOUT_NOTE = (
+    "version: 1\n"
+    "entities:\n"
     "  - name: customer\n"
     "    columns:\n"
     "      - name: id\n"
@@ -25,93 +47,70 @@ CUSTOMER_ENTITY = (
     "        type: string\n"
 )
 
-NOTE_ENTITY = (
-    "  - name: note\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-)
 
-
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def make_project(root):
-    project_dir = os.path.join(root, "shop")
-    os.makedirs(project_dir)
-    write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\nconfig-version: 1\n",
-    )
-    db_path = os.path.join(root, "shop.duckdb")
-    write(
-        os.path.join(project_dir, "profiles.yml"),
+def _profiles_yml(db_path):
+    return (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
+        "      path: " + repr(str(db_path)) + "\n"
+        "      schema: main\n"
     )
-    write(
-        os.path.join(project_dir, "models", "shop.yml"),
-        "version: 1\nentities:\n" + CUSTOMER_ENTITY + NOTE_ENTITY,
-    )
-    return project_dir
 
 
-def output_lines(text):
-    lines = text.splitlines()
-    while lines and lines[-1].strip() == "":
-        lines.pop()
-    return lines
+def _make_project(tmp_path):
+    project = tmp_path / "shop"
+    (project / "models").mkdir(parents=True)
+    (project / "dmt_project.yml").write_text(PROJECT_YML)
+    (project / "profiles.yml").write_text(_profiles_yml(tmp_path / "shop.duckdb"))
+    (project / "models" / "shop.yml").write_text(MODEL_WITH_NOTE)
+    return project
 
 
-def test_plan_prints_drop_table_skip_warning_between_header_and_summary(
-    tmp_path, monkeypatch, capsys
-):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
+@pytest.fixture
+def clean_env(monkeypatch, tmp_path):
+    for var in ("DMT_PROFILES_DIR", "DMT_TARGET"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    os.makedirs(str(tmp_path / "home"), exist_ok=True)
     monkeypatch.chdir(tmp_path)
 
-    project_dir = make_project(str(tmp_path))
+
+def test_ac_dtask_025_plan_prints_warning_lines(tmp_path, capsys, clean_env):
+    project = _make_project(tmp_path)
+    d = str(project)
 
     # Apply the project once.
-    rc = deploy_task.main(["apply", "--project-dir", project_dir])
-    captured = capsys.readouterr()
-    assert rc == 0, captured.out + captured.err
+    rc = deploy_task.main(["apply", "--project-dir", d])
+    out = capsys.readouterr()
+    assert rc == 0, out.out + out.err
 
     # A plan of the unchanged project prints no warning line.
-    rc = deploy_task.main(["plan", "--project-dir", project_dir])
-    captured = capsys.readouterr()
-    assert rc == 0, captured.out + captured.err
-    unchanged_lines = output_lines(captured.out)
-    assert not [l for l in unchanged_lines if l.startswith("Warning: ")], captured.out
+    rc = deploy_task.main(["plan", "--project-dir", d])
+    out = capsys.readouterr()
+    assert rc == 0, out.out + out.err
+    unchanged_lines = out.out.splitlines()
+    assert not [l for l in unchanged_lines if l.startswith("Warning: ")], out.out
 
-    # Remove entity note from the model file.
-    write(
-        os.path.join(project_dir, "models", "shop.yml"),
-        "version: 1\nentities:\n" + CUSTOMER_ENTITY,
-    )
+    # Remove entity note from the model file, then plan selecting customer.
+    (project / "models" / "shop.yml").write_text(MODEL_WITHOUT_NOTE)
 
-    rc = deploy_task.main(
-        ["plan", "--project-dir", project_dir, "--select", "customer"]
-    )
-    captured = capsys.readouterr()
-    assert rc == 0, captured.out + captured.err
+    rc = deploy_task.main(["plan", "--project-dir", d, "--select", "customer"])
+    out = capsys.readouterr()
+    assert rc == 0, out.out + out.err
 
-    lines = output_lines(captured.out)
-    warning = "Warning: drop_table changes are skipped when selecting"
-    assert warning in lines, captured.out
+    lines = [l.rstrip() for l in out.out.splitlines()]
+    while lines and lines[-1] == "":
+        lines.pop()
 
-    header_indexes = [
-        i for i, l in enumerate(lines) if l.startswith("-- dmt plan for shop")
-    ]
-    assert header_indexes, captured.out
-    warning_index = lines.index(warning)
-    assert warning_index > header_indexes[0], captured.out
-    assert warning_index < len(lines) - 1, captured.out
+    assert WARNING_LINE in lines, out.out
+    warning_index = lines.index(WARNING_LINE)
+
+    header_indexes = [i for i, l in enumerate(lines) if l.startswith(HEADER_PREFIX)]
+    assert header_indexes, out.out
+    header_index = header_indexes[0]
+
+    assert header_index < warning_index, out.out
+    assert warning_index < len(lines) - 1, out.out

@@ -8,7 +8,7 @@
 ```
 
 For `test`, each result is a `TestResult` of `integrity-tests` as a dict.
-`status` is `success`, `error`, `refused` or `not_converged` for apply;
+`status` is `success`, `partial`, `error`, `refused` or `not_converged` for apply;
 `pass` or `fail` for test. For `test --fixtures`, each result is a
 `constraint-fixtures` `FixtureResult` as a dict and `status` is the
 `FixtureRun`'s.

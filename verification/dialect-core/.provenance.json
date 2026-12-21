@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:0fc826231f8adf6d30346dcb52734b963afd2e7d47ac049cf583f10a6c9176b7",
+  "spec_bundle_hash": "sha256:f3a3cb75713c3f7efb3d5f3ce1c66a3d125dd1e9ba77ce54c7571979389b5636",
   "spec_bundle_parts": {
-    "spec": "sha256:1e89fb506ab18c353b5b889a41b98e2b13f8d426a39aaecc8a7c5d1cf597cba7",
+    "spec": "sha256:a675c8b86fbf4398868d6527eb4dda7cc7f134b4284224f8d81ea7dc44a6a8f5",
     "dependency_code": "sha256:8fda2d24428f7e8b8f067f9c1e9ada3288488db3c2b4454178b441b714e829c0"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:05:41Z",
-  "verification_run_id": "dialect-core-attempt-2",
+  "generated_at": "2026-12-21T03:35:16Z",
+  "verification_run_id": "dialect-core-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-core",
     "criteria": [
@@ -130,6 +130,18 @@
         "covers": "R-DCORE-005",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-016",
+        "covers": "R-DCORE-010",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-017",
+        "covers": "R-DCORE-005",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -141,25 +153,26 @@
       "R-DCORE-006": "pass",
       "R-DCORE-007": "pass",
       "R-DCORE-008": "pass",
-      "R-DCORE-009": "pass"
+      "R-DCORE-009": "pass",
+      "R-DCORE-010": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9090909090909091,
+    "mutation_score": 0.9401197604790419,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 110,
-    "mutation_killed": 100,
+    "mutation_mutants": 167,
+    "mutation_killed": 157,
     "mutation_survivors": [
-      "dialect_core.py:38: existing is not None -> existing is None",
-      "dialect_core.py:39: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
-      "dialect_core.py:304: s.startswith('(') and s.endswith(')') -> s.startswith('(') or s.endswith(')')",
-      "dialect_core.py:364: True -> False",
-      "dialect_core.py:391: _get(n, 'columns') or [] -> _get(n, 'columns') and []",
-      "dialect_core.py:394: _get(n, 'indexes') or [] -> _get(n, 'indexes') and []",
-      "dialect_core.py:372: _get(n, 'unique_keys') or [] -> _get(n, 'unique_keys') and []",
-      "dialect_core.py:373: _get(n, 'checks') or [] -> _get(n, 'checks') and []",
-      "dialect_core.py:496: _get(new, 'checks') or [] -> _get(new, 'checks') and []",
-      "dialect_core.py:503: False -> True"
+      "dialect_core.py:35: os.path.realpath(existing_file) == path -> os.path.realpath(existing_file) != path",
+      "dialect_core.py:205: s.startswith('(') and s.endswith(')') -> s.startswith('(') or s.endswith(')')",
+      "dialect_core.py:366: True -> False",
+      "dialect_core.py:414: True -> False",
+      "dialect_core.py:281: 'foreign key target %s is not in the bound manifest' % uid -> 'foreign key target %s is not in the bound manifest' // uid",
+      "dialect_core.py:445: 'rename_table is not supported on %s' % self.name -> 'rename_table is not supported on %s' // self.name",
+      "dialect_core.py:462: 'alter_column_type is not supported on %s' % self.name -> 'alter_column_type is not supported on %s' // self.name",
+      "dialect_core.py:496: 'drop_constraint is not supported on %s' % self.name -> 'drop_constraint is not supported on %s' // self.name",
+      "dialect_core.py:560: False -> True",
+      "dialect_core.py:714: (s, tb) != key -> (s, tb) == key"
     ],
     "assets": [
       {
@@ -203,7 +216,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

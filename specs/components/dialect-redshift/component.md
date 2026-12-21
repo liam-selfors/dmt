@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- The exact capabilities list includes `not_valid`, false here (AC-RS-007, liam-selfors/dmt#7).

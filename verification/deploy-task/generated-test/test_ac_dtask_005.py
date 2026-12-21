@@ -1,7 +1,7 @@
-# hotdocs-criterion: sha256:ca29a8a1371c97427d69e5309b19ebb1df56ad79b71200b756b8fa10b5b37fc3
-"""AC-DTASK-005: a destructive plan is refused without --allow-destructive
-(exit 2, stderr names the step, nothing applied) and applied with it
-(exit 0, the column is gone)."""
+# hotdocs-criterion: sha256:d03f3cd9bf86af8bfc7cf6ad0559dbbbb7b4003297e31e677e2be5fbf2d81d65
+"""AC-DTASK-005: dmt apply refuses a destructive plan without --allow-destructive
+(exit 2, the destructive step named on stderr, the column kept) and applies it
+with --allow-destructive (exit 0, the column gone)."""
 
 import os
 
@@ -9,9 +9,10 @@ import pytest
 
 import deploy_task
 
-
 duckdb = pytest.importorskip("duckdb")
 
+
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
 
 MODEL_WITH_EMAIL = (
     "version: 1\n"
@@ -22,7 +23,7 @@ MODEL_WITH_EMAIL = (
     "        type: integer\n"
     "        primary_key: true\n"
     "      - name: email\n"
-    "        type: string(255)\n"
+    "        type: string(200)\n"
 )
 
 MODEL_WITHOUT_EMAIL = (
@@ -36,77 +37,87 @@ MODEL_WITHOUT_EMAIL = (
 )
 
 
-def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def _make_project(tmp_path):
-    project = tmp_path / "proj"
-    project.mkdir()
-    db_path = tmp_path / "dev.duckdb"
-    _write(
-        project / "dmt_project.yml",
-        "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
-    )
-    _write(
-        project / "profiles.yml",
+def profiles_yml(db_path):
+    return (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + repr(str(db_path)) + "\n"
-        "      schema: main\n",
+        "      schema: main\n"
+        "      path: " + repr(db_path) + "\n"
     )
-    _write(project / "models" / "customer.yml", MODEL_WITH_EMAIL)
-    return project, db_path
 
 
-def _customer_columns(db_path):
-    con = duckdb.connect(str(db_path))
+def email_column_exists(db_path):
+    con = duckdb.connect(database=db_path, read_only=False)
     try:
         rows = con.execute(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE lower(table_name) = 'customer' AND lower(table_schema) = 'main'"
+            "WHERE lower(table_name) = 'customer' AND lower(column_name) = 'email'"
         ).fetchall()
     finally:
         con.close()
-    return {str(r[0]).lower() for r in rows}
+    return len(rows) > 0
 
 
-def test_ac_dtask_005_destructive_refused_then_allowed(tmp_path, monkeypatch, capsys):
+def customer_table_exists(db_path):
+    con = duckdb.connect(database=db_path, read_only=False)
+    try:
+        rows = con.execute(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE lower(table_name) = 'customer'"
+        ).fetchall()
+    finally:
+        con.close()
+    return len(rows) > 0
+
+
+def test_apply_refuses_destructive_then_applies_with_allow_destructive(
+    tmp_path, capsys, monkeypatch
+):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(tmp_path)
 
-    project, db_path = _make_project(tmp_path)
-    proj = str(project)
+    project_dir = str(tmp_path / "shop")
+    db_path = str(tmp_path / "dev.duckdb")
+    write(os.path.join(project_dir, "dmt_project.yml"), PROJECT_YML)
+    write(os.path.join(project_dir, "profiles.yml"), profiles_yml(db_path))
+    model_path = os.path.join(project_dir, "models", "customer.yml")
+    write(model_path, MODEL_WITH_EMAIL)
 
-    # Given: the project has been applied.
-    rc0 = deploy_task.main(["apply", "--project-dir", proj])
-    first_out = capsys.readouterr()
-    assert rc0 == 0, first_out.out + first_out.err
-    assert "email" in _customer_columns(db_path)
+    common = ["--project-dir", project_dir, "--profiles-dir", project_dir]
 
-    # ... and customer.email is then deleted from its model file.
-    _write(project / "models" / "customer.yml", MODEL_WITHOUT_EMAIL)
+    # Given: the project is applied.
+    rc0 = deploy_task.main(["apply"] + common)
+    captured = capsys.readouterr()
+    assert rc0 == 0, captured.out + captured.err
+    assert customer_table_exists(db_path)
+    assert email_column_exists(db_path)
+
+    # ... then the column customer.email is deleted from its model file.
+    write(model_path, MODEL_WITHOUT_EMAIL)
 
     # When: apply without --allow-destructive.
-    rc1 = deploy_task.main(["apply", "--project-dir", proj])
-    refused = capsys.readouterr()
+    rc1 = deploy_task.main(["apply"] + common)
+    first = capsys.readouterr()
 
     # Then: refused with 2, stderr names the destructive step, column kept.
-    assert rc1 == 2, refused.out + refused.err
-    assert "email" in refused.err.lower(), refused.err
-    assert "email" in _customer_columns(db_path)
+    assert rc1 == 2, first.out + first.err
+    assert "email" in first.err.lower(), first.err
+    assert email_column_exists(db_path)
 
     # When: apply with --allow-destructive.
-    rc2 = deploy_task.main(["apply", "--project-dir", proj, "--allow-destructive"])
-    allowed = capsys.readouterr()
+    rc2 = deploy_task.main(["apply"] + common + ["--allow-destructive"])
+    second = capsys.readouterr()
 
     # Then: returns 0 and the column is gone.
-    assert rc2 == 0, allowed.out + allowed.err
-    cols = _customer_columns(db_path)
-    assert "customer_id" in cols
-    assert "email" not in cols
+    assert rc2 == 0, second.out + second.err
+    assert customer_table_exists(db_path)
+    assert not email_column_exists(db_path)
