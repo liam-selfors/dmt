@@ -1,6 +1,6 @@
 # AC-DIFF-021
 
-Covers: R-DIFF-001 R-DIFF-011
+Covers: R-DIFF-011
 Kind: generated-test
 
 ```gherkin

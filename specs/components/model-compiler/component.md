@@ -52,6 +52,6 @@ None.
 
 - Initial draft.
 - The manifest's `defaults` carry `constraint_validation` (R-COMP-019, liam-selfors/dmt#7).
-- What the committed code did and no criterion checked: a source key naming an undeclared column is `E211`, `+enabled: 0` disables, a repeated column is still checked, and default names use the declared spelling. New: the keys of a source table with no columns are kept as written (R-COMP-003, R-COMP-006, R-COMP-008, R-COMP-018, AC-COMP-020).
+- What the committed code did and no criterion checked: a source key naming an undeclared column is `E211`, `+enabled: 0` disables, a repeated column is still checked, and default names use the declared spelling. New: the keys of a source table with no columns are kept as written (R-COMP-003, R-COMP-006, R-COMP-008, R-COMP-018, AC-COMP-020, AC-COMP-022, AC-COMP-023, AC-COMP-024).
 - The manifest lists its nodes by unique id, as the committed code did and no criterion checked (R-COMP-020, AC-COMP-021).
-- An empty folder key counts as not given. The committed code already kept entities enabled under an empty `+enabled`, but gave an empty `+owner` or `+subject_area` as null instead of `""`. Also pinned, as before: a repeated column of a source table is `E202` (R-COMP-003, R-COMP-005, AC-COMP-022).
+- An empty `+enabled` leaves entities enabled, and a repeated column of a source table is `E202`, as the committed code did and no criterion checked (R-COMP-003, R-COMP-005, AC-COMP-022, AC-COMP-025).
