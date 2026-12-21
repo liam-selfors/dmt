@@ -1,12 +1,16 @@
 {
-  "spec_bundle_hash": "sha256:8ec75f33f6a05f1d21ce7eae0dd9e73059e42d13ed4a9fb6db2fbb73ce5a7c55",
+  "spec_bundle_hash": "sha256:34d7a5adc678bb41a7d26262e3a898e1d5a1991eea1abb0922f39a342f7bdd20",
   "spec_bundle_parts": {
-    "spec": "sha256:bb736aa1343e9f98a50045b3dc478aa94ebbef4f5b6f5a4c07529d018fb84e18",
+    "spec": "sha256:cc055746926e790bd6128f07d8b912826708af452a35256b42bc21a287e21579",
     "dependency_code": "sha256:6f45774f337b61ab3d10488c6d592ad7eaacfc1b0aac58605827e6831052a1ca"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-CTASK-004",
+    "R-CTASK-005",
+    "R-CTASK-006"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +19,28 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-CTASK-004",
+        "R-CTASK-005",
+        "R-CTASK-006"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-CTASK-004",
+        "R-CTASK-005",
+        "R-CTASK-006"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +56,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T17:25:55Z",
-  "verification_run_id": "compile-task-attempt-1",
+  "generated_at": "2026-12-21T19:17:15Z",
+  "verification_run_id": "compile-task-attempt-2",
   "verification_report": {
     "component_id": "comp-compile-task",
     "criteria": [
@@ -112,6 +132,12 @@
         "covers": "R-CTASK-002",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-CTASK-013",
+        "covers": "R-CTASK-011",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -124,18 +150,22 @@
       "R-CTASK-007": "pass",
       "R-CTASK-008": "pass",
       "R-CTASK-009": "pass",
-      "R-CTASK-010": "pass"
+      "R-CTASK-010": "pass",
+      "R-CTASK-011": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.926829268292683,
+    "mutation_score": 0.9032258064516129,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 41,
-    "mutation_killed": 38,
+    "mutation_mutants": 62,
+    "mutation_killed": 56,
     "mutation_survivors": [
-      "compile_task.py:76: False -> True",
-      "compile_task.py:187: args.log_format or os.environ.get('DMT_LOG_FORMAT') -> args.log_format and os.environ.get('DMT_LOG_FORMAT')",
-      "compile_task.py:358: column is None -> column is not None"
+      "compile_task.py:77: False -> True",
+      "compile_task.py:204: args.log_format or os.environ.get('DMT_LOG_FORMAT') -> args.log_format and os.environ.get('DMT_LOG_FORMAT')",
+      "compile_task.py:442: column is None -> column is not None",
+      "compile_task.py:442: '%s.%s' % (node, column) -> '%s.%s' // (node, column)",
+      "compile_task.py:467: ' %s' % commit -> ' %s' // commit",
+      "compile_task.py:105: '--vars is not valid YAML: %s' % exc -> '--vars is not valid YAML: %s' // exc"
     ],
     "assets": [
       {
