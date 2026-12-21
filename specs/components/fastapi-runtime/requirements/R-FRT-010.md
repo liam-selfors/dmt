@@ -1,0 +1,3 @@
+# R-FRT-010
+
+**R-FRT-010** — `install(app, max_body_bytes=n)` MUST make the app answer: a request whose body is longer than `n` bytes, by its `Content-Length` or, without one, once more than `n` bytes have arrived, 413 `body_too_large` without running a route; a FastAPI `RequestValidationError` 422 with `{"error": "invalid_field", "detail": [...]}`, each item having exactly the keys `loc`, `msg` and `type` and none holding the value that was sent; and what `signed_in` raises, 401 `not_signed_in`. A body of exactly `n` bytes MUST reach the route unchanged. Other answers of the app, `HTTPException`s included, MUST stay as FastAPI makes them.

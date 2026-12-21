@@ -1,0 +1,3 @@
+# R-FRT-001
+
+**R-FRT-001** — `run` MUST, in one database transaction and this order: take the route's lock; read the user's row, when `user` is not `None`; answer 401 `not_signed_in` when the route's `access` is `signed_in` and there is no such row; call `guard` with that row and answer 403 `forbidden` when it returns a false value; read each lookup's row by its columns' path values, answering 404 with its `missing` code at the first that has none; and call `work` with the Context. `ctx.user` MUST be `None` when the key has no row. An answer that is not a success, and any exception, MUST roll the transaction back.
