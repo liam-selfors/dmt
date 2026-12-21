@@ -1,6 +1,8 @@
-# hotdocs-criterion: sha256:efb6769adf7d182c49a6bdc0c6c0abd1460ed87b2d606e21a8b2aa407ab5f777
+# hotdocs-criterion: sha256:d69e0183403a3be45f96db984c3454859d05d2f6a8bcdd78f866bf709f05ef91
+"""CS-MPD-002: a synapse offline plan declares no FOREIGN KEY and lists the
+orders-to-customer foreign key with enforcement mode "test"."""
+
 import json
-import os
 from pathlib import Path
 
 import deploy_task
@@ -10,106 +12,107 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+MODEL = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: email\n"
+    "        type: string(320)\n"
+    "        nullable: false\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "        references: \"ref('customer')\"\n"
+    "      - name: amount\n"
+    "        type: \"decimal(12,2)\"\n"
+)
+
+
 def _write_project(project_dir):
     project_dir = Path(project_dir)
+    (project_dir / "models").mkdir(parents=True, exist_ok=True)
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" "config-version: 1\n", encoding="utf-8"
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    dev_path = str(project_dir / "dev.duckdb")
-    (project_dir / "profiles.yml").write_text(
+    duckdb_path = str((project_dir / "dev.duckdb").resolve())
+    profiles = (
         "shop:\n"
-        "  target: synapse\n"
+        "  target: syn\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + json.dumps(dev_path) + "\n"
+        "      path: " + json.dumps(duckdb_path) + "\n"
         "      schema: main\n"
-        "    synapse:\n"
+        "    syn:\n"
         "      type: synapse\n"
-        "      schema: main\n",
-        encoding="utf-8",
+        "      schema: main\n"
     )
-    models = project_dir / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: email\n"
-        "        type: string(320)\n"
-        "        nullable: false\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        nullable: false\n"
-        "        references: \"ref('customer')\"\n"
-        "      - name: amount\n"
-        "        type: \"decimal(12,2)\"\n",
-        encoding="utf-8",
-    )
+    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
+    (project_dir / "models" / "shop.yml").write_text(MODEL, encoding="utf-8")
 
 
-def test_cs_mpd_002_synapse_foreign_key_is_test_mode(tmp_path, capsys):
+def test_cs_mpd_002_synapse_plan_has_no_foreign_key_and_lists_it_as_test(tmp_path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     _write_project(project_dir)
-    d = str(project_dir)
 
     code = deploy_task.main(
         [
             "plan",
             "--offline",
-            "--target",
-            "synapse",
             "--project-dir",
-            d,
+            str(project_dir),
             "--profiles-dir",
-            d,
+            str(project_dir),
         ]
     )
-    out = capsys.readouterr()
-    assert code == 0, "plan failed: " + out.out + out.err
+    assert code == 0
 
     plan_path = project_dir / "target" / "plan.json"
-    assert plan_path.is_file(), "plan.json was not written"
+    assert plan_path.is_file(), "dmt plan did not write target/plan.json"
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
 
-    assert plan.get("adapter_type") == "synapse"
+    assert field(plan, "adapter_type") == "synapse"
 
-    steps = plan["steps"]
-    assert steps, "plan has no steps"
-    sqls = [field(s, "sql") or "" for s in steps]
-    assert any("CREATE TABLE" in s.upper() for s in sqls), sqls
-    for s in sqls:
-        assert "FOREIGN KEY" not in s.upper(), "statement contains FOREIGN KEY: " + s
+    steps = field(plan, "steps")
+    assert steps, "the offline plan against an empty catalog should have steps"
+    for step in steps:
+        sql = field(step, "sql") or ""
+        assert "FOREIGN KEY" not in sql.upper(), (
+            "statement contains FOREIGN KEY: " + sql
+        )
 
-    plan_sql = project_dir / "target" / "plan.sql"
-    if plan_sql.is_file():
-        assert "FOREIGN KEY" not in plan_sql.read_text(encoding="utf-8").upper()
+    plan_sql_path = project_dir / "target" / "plan.sql"
+    if plan_sql_path.is_file():
+        assert "FOREIGN KEY" not in plan_sql_path.read_text(encoding="utf-8").upper()
 
-    enforcement = plan["enforcement"]
-    orders_keys = [
-        k for k in enforcement if k == "entity.shop.orders" or k.endswith(".orders")
+    enforcement = field(plan, "enforcement")
+    orders_ids = [
+        uid for uid in enforcement if uid == "entity.shop.orders" or uid.endswith(".orders")
     ]
-    assert orders_keys, "orders missing from enforcement: " + repr(enforcement)
-    orders_modes = enforcement[orders_keys[0]]
+    assert orders_ids, "plan enforcement does not list the orders entity: " + repr(
+        sorted(enforcement)
+    )
+    orders_modes = enforcement[orders_ids[0]]
 
     fk_entries = {
         name: mode
         for name, mode in orders_modes.items()
-        if "customer" in name.lower() or name.lower().startswith("fk")
+        if "customer" in name.lower() and not name.lower().startswith("pk")
     }
-    assert fk_entries, "no orders-to-customer foreign key in enforcement: " + repr(
-        orders_modes
+    assert fk_entries, (
+        "orders-to-customer foreign key not listed in plan enforcement: "
+        + repr(orders_modes)
     )
     assert any(mode == "test" for mode in fk_entries.values()), (
-        "foreign key not in test mode: " + repr(fk_entries)
+        "orders-to-customer foreign key is not in mode test: " + repr(fk_entries)
     )

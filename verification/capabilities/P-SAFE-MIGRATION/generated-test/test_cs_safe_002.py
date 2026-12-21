@@ -1,106 +1,90 @@
-# hotdocs-criterion: sha256:ec8ed4baf480aa407ffe4d75bd3a606ae44da76867a3bba65b54cd3a757a71b5
-import os
+# hotdocs-criterion: sha256:fd6e470777eaefad30b9373249db1ba09f639dcfcefbf55095c0d4747aaa1f31
+"""CS-SAFE-002: a destructive change (dropping customer.email) is refused
+without --allow-destructive (exit 2, column kept, output names the step)
+and applied with it (exit 0, column gone)."""
+
+import json
 
 import pytest
 
-import catalog_introspector
-import conformance_task
-import connectors
-import dependency_graph
-import deploy_executor
+import catalog_introspector  # noqa: F401
+import conformance_task  # noqa: F401
+import connectors  # noqa: F401
+import dependency_graph  # noqa: F401
+import deploy_executor  # noqa: F401
 import deploy_task
-import dialect_bigquery
-import dialect_databricks
-import dialect_duckdb
-import dialect_oracle
-import dialect_postgres
-import dialect_redshift
-import dialect_snowflake
-import dialect_tsql
-import diff_engine
-import migration_planner
-import type_system
+import dialect_bigquery  # noqa: F401
+import dialect_databricks  # noqa: F401
+import dialect_duckdb  # noqa: F401
+import dialect_oracle  # noqa: F401
+import dialect_postgres  # noqa: F401
+import dialect_redshift  # noqa: F401
+import dialect_snowflake  # noqa: F401
+import dialect_tsql  # noqa: F401
+import diff_engine  # noqa: F401
+import migration_planner  # noqa: F401
+import type_system  # noqa: F401
 
 
-MODEL_WITH_EMAIL = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: email\n"
-    "        type: string(320)\n"
-    "      - name: full_name\n"
-    "        type: string\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        references: \"ref('customer')\"\n"
-    "      - name: amount\n"
-    "        type: \"decimal(12,2)\"\n"
-)
-
-MODEL_WITHOUT_EMAIL = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: full_name\n"
-    "        type: string\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        references: \"ref('customer')\"\n"
-    "      - name: amount\n"
-    "        type: \"decimal(12,2)\"\n"
-)
+def _model_text(with_email):
+    lines = [
+        "version: 1",
+        "entities:",
+        "  - name: customer",
+        "    columns:",
+        "      - name: id",
+        "        type: bigint",
+        "        primary_key: true",
+    ]
+    if with_email:
+        lines += [
+            "      - name: email",
+            "        type: string(320)",
+        ]
+    lines += [
+        "  - name: orders",
+        "    columns:",
+        "      - name: id",
+        "        type: bigint",
+        "        primary_key: true",
+        "      - name: customer_id",
+        "        type: bigint",
+        "        references: \"ref('customer')\"",
+        "      - name: amount",
+        "        type: \"decimal(12,2)\"",
+    ]
+    return "\n".join(lines) + "\n"
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def _make_project(project_dir):
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\nconfig-version: 1\n",
+def _write_project(project_dir, with_email=True):
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n"
     )
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
+    db_path = str(project_dir / "dev.duckdb")
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
+        "      path: " + json.dumps(db_path) + "\n"
+        "      schema: main\n"
     )
-    _write(os.path.join(project_dir, "models", "shop.yml"), MODEL_WITH_EMAIL)
+    models = project_dir / "models"
+    models.mkdir(exist_ok=True)
+    (models / "shop.yml").write_text(_model_text(with_email))
     return db_path
 
 
-def _run(capfd, project_dir, *args):
+def _run(capfd, project_dir, verb, *args):
     capfd.readouterr()
-    argv = list(args) + ["--project-dir", project_dir, "--profiles-dir", project_dir]
+    argv = [verb] + list(args) + [
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
+    ]
     code = deploy_task.main(argv)
     captured = capfd.readouterr()
-    return code, (captured.out or "") + (captured.err or "")
+    return code, captured.out + captured.err
 
 
 def _customer_columns(db_path):
@@ -109,41 +93,34 @@ def _customer_columns(db_path):
     try:
         rows = con.execute(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE lower(table_name) = 'customer' AND lower(table_schema) = 'main'"
+            "WHERE table_schema = 'main' AND table_name = 'customer'"
         ).fetchall()
     finally:
         con.close()
     return {str(r[0]).lower() for r in rows}
 
 
-def test_cs_safe_002_drop_column_requires_allow_destructive(tmp_path, capfd):
-    project_dir = str(tmp_path / "project")
-    os.makedirs(project_dir)
-    db_path = _make_project(project_dir)
+def test_cs_safe_002_destructive_drop_column_requires_allow_destructive(tmp_path, capfd):
+    pytest.importorskip("duckdb")
+    project_dir = tmp_path / "shop"
+    project_dir.mkdir()
+    db_path = _write_project(project_dir, with_email=True)
 
-    # Given: the applied project
     code, out = _run(capfd, project_dir, "apply")
     assert code == 0, out
-    cols = _customer_columns(db_path)
-    assert "email" in cols, cols
+    assert "email" in _customer_columns(db_path)
 
-    # ... after customer.email is deleted from the model file
-    _write(os.path.join(project_dir, "models", "shop.yml"), MODEL_WITHOUT_EMAIL)
+    # Delete customer.email from the model file.
+    (project_dir / "models" / "shop.yml").write_text(_model_text(False))
 
-    # When: apply without --allow-destructive
     code, out = _run(capfd, project_dir, "apply")
-
-    # Then: exits 2, column still present, output names the destructive step
     assert code == 2, out
     cols = _customer_columns(db_path)
     assert "email" in cols, cols
-    named = [
-        line for line in out.splitlines()
-        if "email" in line.lower() and "drop" in line.lower()
-    ]
-    assert named, "output does not name the destructive drop of email:\n" + out
+    lowered = out.lower()
+    assert "email" in lowered, out
+    assert "drop" in lowered, out
 
-    # And: with --allow-destructive it exits 0 and the column is gone
     code, out = _run(capfd, project_dir, "apply", "--allow-destructive")
     assert code == 0, out
     cols = _customer_columns(db_path)

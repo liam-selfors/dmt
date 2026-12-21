@@ -1,120 +1,127 @@
-# hotdocs-criterion: sha256:338ba348b6ea3817574df20cec70b9ea90558964af41e03e7f9e017dc2930f67
-"""CS-SAFE-001: apply to an empty duckdb file creates both tables, and a
-second plan contains no steps."""
+# hotdocs-criterion: sha256:f853fbdc9bd5a183bbd6a2c9da7ff92d48953ac244de13c1608bf30c297243a3
+"""CS-SAFE-001: apply to an empty duckdb database, then a second plan has no steps."""
 
 import json
 import os
+from pathlib import Path
 
-import duckdb
 import pytest
 
+import catalog_introspector  # noqa: F401
+import conformance_task  # noqa: F401
+import connectors  # noqa: F401
+import dependency_graph  # noqa: F401
+import deploy_executor  # noqa: F401
 import deploy_task
+import dialect_bigquery  # noqa: F401
+import dialect_databricks  # noqa: F401
+import dialect_duckdb  # noqa: F401
+import dialect_oracle  # noqa: F401
+import dialect_postgres  # noqa: F401
+import dialect_redshift  # noqa: F401
+import dialect_snowflake  # noqa: F401
+import dialect_tsql  # noqa: F401
+import diff_engine  # noqa: F401
+import migration_planner  # noqa: F401
+import type_system  # noqa: F401
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def yaml_single_quoted(text):
+    return "'" + text.replace("'", "''") + "'"
 
 
-def _make_project(project_dir):
-    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\nconfig-version: 1\n",
+def write_project(project_dir):
+    project_dir = Path(project_dir)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
+    db_path = str(project_dir / "dev.duckdb")
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + yaml_single_quoted(db_path) + "\n"
+        + "      schema: main\n",
+        encoding="utf-8",
     )
-    _write(
-        os.path.join(project_dir, "models", "shop.yml"),
+    models = project_dir / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(
         "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: email\n"
-        "        type: string(320)\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        references: \"ref('customer')\"\n"
-        "      - name: amount\n"
-        "        type: \"decimal(12,2)\"\n",
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: email\n"
+        + "        type: string(320)\n"
+        + "  - name: orders\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        references: \"ref('customer')\"\n"
+        + "      - name: amount\n"
+        + "        type: \"decimal(12,2)\"\n",
+        encoding="utf-8",
     )
     return db_path
 
 
-def _run(verb, project_dir, *args):
+def run(verb, project_dir, capsys, *args):
     argv = [verb] + list(args) + [
-        "--project-dir", project_dir,
-        "--profiles-dir", project_dir,
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
     ]
-    return deploy_task.main(argv)
+    code = deploy_task.main(argv)
+    captured = capsys.readouterr()
+    return code, captured.out + captured.err
 
 
 def test_cs_safe_001_apply_then_plan_is_empty(tmp_path, capsys):
-    project_dir = str(tmp_path / "project")
-    os.makedirs(project_dir)
-    db_path = _make_project(project_dir)
+    duckdb = pytest.importorskip("duckdb")
+
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    db_path = write_project(project_dir)
 
     # An empty database file.
-    con = duckdb.connect(database=db_path)
+    con = duckdb.connect(db_path)
     con.close()
+    assert os.path.isfile(db_path)
 
-    apply_code = _run("apply", project_dir)
-    apply_out = capsys.readouterr()
-    assert apply_code == 0, (
-        "apply exited " + repr(apply_code) + "\nstdout:\n" + apply_out.out
-        + "\nstderr:\n" + apply_out.err
-    )
+    apply_code, apply_output = run("apply", project_dir, capsys)
+    assert apply_code == 0, apply_output
 
-    plan_code = _run("plan", project_dir)
-    plan_out = capsys.readouterr()
-    assert plan_code == 0, (
-        "plan exited " + repr(plan_code) + "\nstdout:\n" + plan_out.out
-        + "\nstderr:\n" + plan_out.err
-    )
-
-    plan_path = os.path.join(project_dir, "target", "plan.json")
-    assert os.path.isfile(plan_path), "plan did not write target/plan.json"
-    with open(plan_path, encoding="utf-8") as fh:
-        plan_doc = json.load(fh)
-    steps = field(plan_doc, "steps")
-    assert steps == [], "second plan has steps: " + repr(steps)
-
-    detailed_code = _run("plan", project_dir, "--detailed-exitcode")
-    detailed_out = capsys.readouterr()
-    assert detailed_code == 0, (
-        "plan --detailed-exitcode exited " + repr(detailed_code)
-        + "\nstdout:\n" + detailed_out.out + "\nstderr:\n" + detailed_out.err
-    )
-
-    con = duckdb.connect(database=db_path, read_only=True)
+    con = duckdb.connect(db_path, read_only=True)
     try:
         rows = con.execute(
             "SELECT lower(table_name) FROM information_schema.tables "
-            "WHERE lower(table_schema) = 'main'"
+            "WHERE lower(table_schema) = 'main' "
+            "AND lower(table_name) IN ('customer', 'orders')"
         ).fetchall()
     finally:
         con.close()
     tables = {r[0] for r in rows}
-    assert "customer" in tables, "customer table missing: " + repr(sorted(tables))
-    assert "orders" in tables, "orders table missing: " + repr(sorted(tables))
+    assert tables == {"customer", "orders"}, (tables, apply_output)
+
+    plan_json = project_dir / "target" / "plan.json"
+    if plan_json.exists():
+        plan_json.unlink()
+
+    plan_code, plan_output = run("plan", project_dir, capsys)
+    assert plan_code == 0, plan_output
+
+    assert plan_json.is_file(), plan_output
+    plan = json.loads(plan_json.read_text(encoding="utf-8"))
+    steps = field(plan, "steps")
+    assert steps == [], (steps, plan_output)

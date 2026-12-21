@@ -1,16 +1,7 @@
-# hotdocs-criterion: sha256:af490866c43bcfb69a33591bfb830c38981a3695cd904c891187c90569180996
-"""CS-SAFE-004: preflight on postgres refuses a check that existing rows violate.
+# hotdocs-criterion: sha256:2f0b95c5ad092f79c6510494162300033b7e0275f8948c021a2160b4d3d298a8
+"""CS-SAFE-004: a preflight finds existing rows that violate a narrowed
+check; the plan exits 1 and the apply exits 2 and applies nothing."""
 
-Given that time_entry project applied to a postgres target, a row (1, 22)
-inserted into time_entry, and the check then changed to
-"hours > 0 and hours <= 20"
-When "dmt plan --preflight" runs, then "dmt apply --preflight"
-Then the plan exits 1 and its output contains "1 existing rows violate";
-the apply exits 2 and applies nothing, so inserting the row (2, 23) into
-time_entry still succeeds.
-"""
-
-import json
 import os
 import uuid
 
@@ -27,13 +18,13 @@ def _write(path, text):
         fh.write(text)
 
 
-def _model_text(check_expression):
+def _model_text(max_hours):
     return (
         "version: 1\n"
         "entities:\n"
         "  - name: time_entry\n"
         "    checks:\n"
-        "      - expression: " + json.dumps(check_expression) + "\n"
+        "      - expression: " + repr("hours > 0 and hours <= " + str(max_hours)).replace("'", '"') + "\n"
         "    columns:\n"
         "      - name: id\n"
         "        type: bigint\n"
@@ -43,102 +34,73 @@ def _model_text(check_expression):
     )
 
 
-def _make_project(root, dsn, schema):
-    _write(
-        os.path.join(root, "dmt_project.yml"),
-        "name: shop\nconfig-version: 1\n",
-    )
-    _write(
-        os.path.join(root, "profiles.yml"),
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: postgres\n"
-        "      dsn: " + json.dumps(dsn) + "\n"
-        "      schema: " + json.dumps(schema) + "\n",
-    )
-    os.makedirs(os.path.join(root, "models"), exist_ok=True)
-    _write(
-        os.path.join(root, "models", "time_entry.yml"),
-        _model_text("hours > 0 and hours <= 24"),
-    )
-
-
 def _run(verb_args, project_dir, capfd):
     capfd.readouterr()
     argv = list(verb_args) + [
-        "--project-dir",
-        project_dir,
-        "--profiles-dir",
-        project_dir,
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
     ]
     code = deploy_task.main(argv)
     captured = capfd.readouterr()
     return code, captured.out + captured.err
 
 
-def _qi(name):
-    return '"' + name.replace('"', '""') + '"'
-
-
-def test_cs_safe_004_preflight_refuses_violating_check(tmp_path, capfd):
+def test_cs_safe_004_preflight_refuses_violating_rows(tmp_path, capfd, monkeypatch):
     dsn = os.environ.get(DSN_VAR)
     if not dsn:
         pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
 
+    monkeypatch.chdir(tmp_path)
     schema = "dmt_cs_safe_004_" + uuid.uuid4().hex[:10]
-    project_dir = str(tmp_path)
-    _make_project(project_dir, dsn, schema)
+    project_dir = tmp_path
 
-    relation = _qi(schema) + "." + _qi("time_entry")
+    _write(
+        os.path.join(str(project_dir), "dmt_project.yml"),
+        "name: shop\nconfig-version: 1\n",
+    )
+    _write(
+        os.path.join(str(project_dir), "profiles.yml"),
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: postgres\n"
+        "      dsn: " + repr(dsn).replace("\\\\", "\\") + "\n"
+        "      schema: " + schema + "\n",
+    )
+    os.makedirs(os.path.join(str(project_dir), "models"))
+    model_path = os.path.join(str(project_dir), "models", "time_entry.yml")
+    _write(model_path, _model_text(24))
 
+    table = schema + ".time_entry"
+    conn = psycopg.connect(dsn, autocommit=True)
     try:
-        # Given: the project applied to the postgres target.
         code, out = _run(["apply"], project_dir, capfd)
-        assert code == 0, "initial apply failed (" + str(code) + "):\n" + out
+        assert code == 0, out
 
-        # A row (1, 22) inserted into time_entry.
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute(
-                "INSERT INTO " + relation + " (id, hours) VALUES (1, 22)"
-            )
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO " + table + " (id, hours) VALUES (1, 22)")
 
-        # The check then changed to "hours > 0 and hours <= 20".
-        _write(
-            os.path.join(project_dir, "models", "time_entry.yml"),
-            _model_text("hours > 0 and hours <= 20"),
-        )
+        _write(model_path, _model_text(20))
 
-        # When: "dmt plan --preflight".
         plan_code, plan_out = _run(["plan", "--preflight"], project_dir, capfd)
-        assert plan_code == 1, (
-            "plan --preflight exited " + str(plan_code) + ":\n" + plan_out
-        )
+        assert plan_code == 1, plan_out
         assert "1 existing rows violate" in plan_out, plan_out
 
-        # Then "dmt apply --preflight".
-        apply_code, apply_out = _run(
-            ["apply", "--preflight"], project_dir, capfd
-        )
-        assert apply_code == 2, (
-            "apply --preflight exited " + str(apply_code) + ":\n" + apply_out
-        )
+        apply_code, apply_out = _run(["apply", "--preflight"], project_dir, capfd)
+        assert apply_code == 2, apply_out
 
-        # Nothing applied: the old check (hours <= 24) still governs, so
-        # inserting (2, 23) succeeds.
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute(
-                "INSERT INTO " + relation + " (id, hours) VALUES (2, 23)"
-            )
-            rows = conn.execute(
-                "SELECT id, hours FROM " + relation + " ORDER BY id"
-            ).fetchall()
+        # Nothing was applied: the old check (hours <= 24) is still the one
+        # in force, so a row with 23 hours is still accepted.
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO " + table + " (id, hours) VALUES (2, 23)")
+            cur.execute("SELECT id, hours FROM " + table + " ORDER BY id")
+            rows = cur.fetchall()
         assert [tuple(r) for r in rows] == [(1, 22), (2, 23)]
     finally:
         try:
-            with psycopg.connect(dsn, autocommit=True) as conn:
-                conn.execute("DROP SCHEMA IF EXISTS " + _qi(schema) + " CASCADE")
-        except Exception:
-            pass
+            with conn.cursor() as cur:
+                cur.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+        finally:
+            conn.close()
