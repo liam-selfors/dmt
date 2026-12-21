@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:992f094d012174c298a23384a92dddc068d171ea4e9279d142f2e19076d761b1",
+  "spec_bundle_hash": "sha256:d66192bbec650dce5c323b9569fa921da1f2be5410cd203f5c87bfd265ce6429",
   "spec_bundle_parts": {
-    "spec": "sha256:99389b1bfe1cc64cbb238231c43f2d79efe64dc1810be1378191f3e865379a1d",
-    "dependency_code": "sha256:b989f41f42873ee945e3a37368ae2bc5385a57a3de44c7a8e995da46cb219129"
+    "spec": "sha256:1835e5d258a2b2f90c8f4c1ffdab38e6faf1a08828bbbe6c858443d92569e9ba",
+    "dependency_code": "sha256:23f68222ffaf1e651ef30f43b0ca26f35754cb5114bff841accd27d6e8bf454a"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -19,7 +19,7 @@
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T17:29:48Z",
+  "generated_at": "2026-12-21T03:46:15Z",
   "verification_run_id": "dialect-postgres-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-postgres",
@@ -93,7 +93,13 @@
         "id": "AC-PG-009",
         "covers": "R-PG-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-PG-010",
@@ -112,6 +118,36 @@
         "covers": "R-PG-007",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-PG-013",
+        "covers": "R-PG-007",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-PG-014",
+        "covers": "R-PG-008",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-PG-015",
+        "covers": "R-PG-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -128,22 +164,19 @@
       "R-PG-011": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8360655737704918,
+    "mutation_score": 0.8478260869565217,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 61,
-    "mutation_killed": 51,
+    "mutation_mutants": 46,
+    "mutation_killed": 39,
     "mutation_survivors": [
-      "dialect_postgres.py:38: existing is not None -> existing is None",
-      "dialect_postgres.py:370: name == 'PostgresDialect' -> name != 'PostgresDialect'",
-      "dialect_postgres.py:40: existing_file and os.path.realpath(existing_file) == os.path.realpath(path) -> existing_file or os.path.realpath(existing_file) == os.path.realpath(path)",
-      "dialect_postgres.py:106: ch == '(' -> ch != '('",
-      "dialect_postgres.py:130: False -> True",
-      "dialect_postgres.py:355: cls._core is not core -> cls._core is core",
-      "dialect_postgres.py:40: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
-      "dialect_postgres.py:110: depth == 0 -> depth != 0",
-      "dialect_postgres.py:111: False -> True",
-      "dialect_postgres.py:211: not isinstance(value, str) or not value -> not isinstance(value, str) and (not value)"
+      "dialect_postgres.py:31: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == real -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == real",
+      "dialect_postgres.py:126: False -> True",
+      "dialect_postgres.py:362: name == 'PostgresDialect' -> name != 'PostgresDialect'",
+      "dialect_postgres.py:31: existing is not None -> existing is None",
+      "dialect_postgres.py:31: os.path.realpath(getattr(existing, '__file__', None) or '') == real -> os.path.realpath(getattr(existing, '__file__', None) or '') != real",
+      "dialect_postgres.py:148: False -> True",
+      "dialect_postgres.py:31: getattr(existing, '__file__', None) or '' -> getattr(existing, '__file__', None) and ''"
     ],
     "assets": [
       {
@@ -187,7 +220,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -208,12 +241,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 63
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 46
+        "line": 49
       }
     ],
     "digests": [],

@@ -1,10 +1,12 @@
-# hotdocs-criterion: sha256:37fa14c10f1e47efd0c5aa71d0a4f165d3f234c7ddb4d3f0a0851c9c446e517d
+# hotdocs-criterion: sha256:43d2200e0a1e04430665d21f7e60c6d670d734c02a7265ba74350830245e62a1
 import dataclasses
 import importlib.util
 import sys
 from pathlib import Path
 
 import pytest
+
+import dialect_core
 
 
 def field(value, name):
@@ -19,10 +21,8 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types(dialect_core):
-    gen = next(
-        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
-    )
+def _load_manifest_types():
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
@@ -34,36 +34,42 @@ def _manifest_types(dialect_core):
     return load_module(str(path), "manifest_types")
 
 
-def _restricted_capabilities(base_caps):
-    alter_add = dict(field(base_caps, "alter_add"))
-    alter_add["foreign_key"] = False
-    changes = {
-        "indexes": False,
-        "comments": False,
-        "rename_column": False,
-        "alter_add": alter_add,
-    }
-    if isinstance(base_caps, dict):
-        new_caps = dict(base_caps)
-        new_caps.update(changes)
-        return new_caps
-    return dataclasses.replace(base_caps, **changes)
+def _restricted_capabilities():
+    base_caps = dialect_core.BaseDialect().capabilities
+    alter_add = field(base_caps, "alter_add")
+    if isinstance(alter_add, dict):
+        new_alter_add = dict(alter_add)
+        new_alter_add["foreign_key"] = False
+    else:
+        new_alter_add = dataclasses.replace(alter_add, foreign_key=False)
+    return dataclasses.replace(
+        base_caps,
+        indexes=False,
+        comments=False,
+        rename_column=False,
+        alter_add=new_alter_add,
+    )
 
 
-def _make_dialect(dialect_core):
-    restricted = _restricted_capabilities(dialect_core.BaseDialect().capabilities)
+def _make_dialect():
+    caps = _restricted_capabilities()
 
     class RestrictedDialect(dialect_core.BaseDialect):
-        capabilities = restricted
+        capabilities = caps
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             try:
-                self.capabilities = restricted
-            except AttributeError:
+                self.capabilities = caps
+            except Exception:
                 pass
 
-    return RestrictedDialect()
+    dialect = RestrictedDialect()
+    assert field(dialect.capabilities, "indexes") is False
+    assert field(dialect.capabilities, "comments") is False
+    assert field(dialect.capabilities, "rename_column") is False
+    assert field(field(dialect.capabilities, "alter_add"), "foreign_key") is False
+    return dialect
 
 
 def _build(mt):
@@ -74,7 +80,9 @@ def _build(mt):
         name="customer",
         schema="core",
         description="Customers",
-        columns=[mt.Column(name="customer_id", type="bigint", nullable=False)],
+        columns=[
+            mt.Column(name="customer_id", type="bigint", nullable=False, description="id"),
+        ],
         primary_key=mt.KeyConstraint(name="pk_customer", columns=["customer_id"]),
         original_file_path="models/customer.yml",
     )
@@ -84,17 +92,17 @@ def _build(mt):
         ref_unique_id="entity.shop.customer",
         referenced_columns=["customer_id"],
     )
-    index = mt.Index(name="ix_orders_customer_id", columns=["customer_id"])
+    index = mt.Index(name="ix_orders_customer_id", columns=["customer_id"], unique=False)
     orders = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
         schema="core",
-        description="Orders placed by customers",
+        description="All orders",
         columns=[
-            mt.Column(name="order_id", type="bigint", nullable=False),
-            mt.Column(name="customer_id", type="bigint", nullable=False),
+            mt.Column(name="order_id", type="bigint", nullable=False, description="order id"),
+            mt.Column(name="customer_id", type="bigint", nullable=False, description="customer"),
         ],
         primary_key=mt.KeyConstraint(name="pk_orders", columns=["order_id"]),
         foreign_keys=[fk],
@@ -113,21 +121,15 @@ def _build(mt):
 
 
 def test_ac_dcore_007_unsupported_renderers():
-    import dialect_core
-
-    mt = _manifest_types(dialect_core)
+    mt = _load_manifest_types()
     manifest, orders, fk, index = _build(mt)
-
-    dialect = _make_dialect(dialect_core)
-    caps = dialect.capabilities
-    assert field(caps, "indexes") is False
-    assert field(caps, "comments") is False
-    assert field(caps, "rename_column") is False
-    assert field(caps, "alter_add")["foreign_key"] is False
-
-    bound = dialect.bind(manifest)
-    if bound is not None:
-        dialect = bound
+    dialect = _make_dialect()
+    try:
+        bound = dialect.bind(manifest)
+        if bound is not None:
+            dialect = bound
+    except Exception:
+        pass
 
     assert dialect.create_index(orders, index) == []
     assert dialect.comment_table(orders) == []

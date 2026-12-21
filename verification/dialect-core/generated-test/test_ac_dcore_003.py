@@ -1,9 +1,14 @@
-# hotdocs-criterion: sha256:235131843c49b8939d143517f30e5ff95cc51baed1b04ef963e8022eddbcd2cc
+# hotdocs-criterion: sha256:c654f8ebecf83d9fdc4c3f453977fbd93ed5ed18e25774f0062d7401ead06ce1
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import dialect_core
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -12,10 +17,6 @@ def load_module(path, module_name):
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _manifest_types():
@@ -28,45 +29,69 @@ def _manifest_types():
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _orders_node():
-    mt = _manifest_types()
-    columns = [
-        mt.Column(name="status", type="string", accepted_values=["new", "it's"]),
-        mt.Column(name="qty", type="decimal(10,2)", accepted_values=[1, 2.5]),
-        mt.Column(name="flag", type="boolean", accepted_values=[True]),
-        mt.Column(name="note", type="string", accepted_values=None),
-    ]
+def _column(mt, name, type_, accepted_values):
+    return mt.Column(
+        name=name,
+        type=type_,
+        nullable=True,
+        default=None,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=accepted_values,
+        meta={},
+        renamed_from=None,
+    )
+
+
+def _node(mt):
     return mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
+        database=None,
         schema="core",
-        columns=columns,
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=[
+            _column(mt, "status", "string", ["new", "it's"]),
+            _column(mt, "qty", "float64", [1, 2.5]),
+            _column(mt, "flag", "boolean", [True]),
+            _column(mt, "note", "string", None),
+        ],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path="models/orders.yml",
     )
 
 
 def test_ac_dcore_003_accepted_value_checks():
-    node = _orders_node()
+    mt = _manifest_types()
+    node = _node(mt)
 
     checks = dialect_core.accepted_value_checks(node)
+    checks = list(checks)
 
-    got = [
-        (
-            field(c, "name"),
-            field(c, "expression"),
-            field(c, "enforcement"),
-        )
-        for c in checks
-    ]
-
+    got = [(field(c, "name"), field(c, "expression")) for c in checks]
     assert got == [
-        ("ck_orders_status_values", "status IN ('new', 'it''s')", "auto"),
-        ("ck_orders_qty_values", "qty IN (1, 2.5)", "auto"),
-        ("ck_orders_flag_values", "flag IN (TRUE)", "auto"),
+        ("ck_orders_status_values", "status IN ('new', 'it''s')"),
+        ("ck_orders_qty_values", "qty IN (1, 2.5)"),
+        ("ck_orders_flag_values", "flag IN (TRUE)"),
     ]

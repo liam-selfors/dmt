@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:485c6285f41ed33fcc457d7c4a0a8878b92bed61dc080f5b75ce7ecbf1875f8a",
+  "spec_bundle_hash": "sha256:db52dcb64b805635fbae5525d4d7230a0a2784bb4f4a9748e9d89aa07abeab11",
   "spec_bundle_parts": {
-    "spec": "sha256:629b992faf5ea3499e87186b951a78623f489c4aff3a7b6f7bc5b03cfbfdce1f",
-    "dependency_code": "sha256:39e37b4bfdf8992151d4007ac3ab63d1e110c0a195c5da3ea4a510386a6e6c8f"
+    "spec": "sha256:ae38ae2d83310389d6e4fe5af2f72eb511273864274908643808e001cd2122b0",
+    "dependency_code": "sha256:1a126bf371fa797423f7c34d2ad3b2e58798f1a100e2ef7580469a41e02c51c0"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T18:37:17Z",
+  "generated_at": "2026-12-21T04:24:41Z",
   "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -148,6 +148,30 @@
         "covers": "R-DIFF-014",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-019",
+        "covers": "R-DIFF-011",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-020",
+        "covers": "R-DIFF-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-021",
+        "covers": "R-DIFF-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-022",
+        "covers": "R-DIFF-005",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -167,31 +191,31 @@
       "R-DIFF-014": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8642857142857143,
+    "mutation_score": 0.8698630136986302,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 140,
-    "mutation_killed": 121,
+    "mutation_mutants": 146,
+    "mutation_killed": 127,
     "mutation_survivors": [
-      "diff_engine.py:111: existing is not None -> existing is None",
-      "diff_engine.py:190: False -> True",
-      "diff_engine.py:198: s.startswith('(') and s.endswith(')') -> s.startswith('(') or s.endswith(')')",
-      "diff_engine.py:113: ef and os.path.realpath(ef) == os.path.realpath(path) -> ef or os.path.realpath(ef) == os.path.realpath(path)",
-      "diff_engine.py:192: ch == \"'\" -> ch != \"'\"",
-      "diff_engine.py:228: value is None -> value is not None",
-      "diff_engine.py:261: cat is None and _get(entity, 'renamed_from') -> cat is None or _get(entity, 'renamed_from')",
-      "diff_engine.py:113: os.path.realpath(ef) == os.path.realpath(path) -> os.path.realpath(ef) != os.path.realpath(path)",
-      "diff_engine.py:327: _get(entity, 'description') or '' -> _get(entity, 'description') and ''",
-      "diff_engine.py:328: _get(cat, 'description') or '' -> _get(cat, 'description') and ''",
-      "diff_engine.py:421: d_ident or c_ident -> d_ident and c_ident",
-      "diff_engine.py:434: _get(cc, 'description') or '' -> _get(cc, 'description') and ''",
-      "diff_engine.py:178: False -> True",
-      "diff_engine.py:523: found is not None and by_name -> found is not None or by_name",
-      "diff_engine.py:292: c.column or c.constraint or '' -> c.column and c.constraint and ''",
-      "diff_engine.py:538: found is not None -> found is None",
-      "diff_engine.py:336: _get(prev, 'physical') or {} -> _get(prev, 'physical') and {}",
-      "diff_engine.py:337: _get(entity, 'physical') or {} -> _get(entity, 'physical') and {}",
-      "diff_engine.py:427: 'change default of %s.%s from %s to %s' % (rk, name, current, desired) -> 'change default of %s.%s from %s to %s' // (rk, name, current, desired)"
+      "diff_engine.py:104: existing is not None -> existing is None",
+      "diff_engine.py:137: False -> True",
+      "diff_engine.py:145: t.startswith('(') and t.endswith(')') -> t.startswith('(') or t.endswith(')')",
+      "diff_engine.py:106: ef and os.path.realpath(ef) == path -> ef or os.path.realpath(ef) == path",
+      "diff_engine.py:139: ch == \"'\" -> ch != \"'\"",
+      "diff_engine.py:151: v is None -> v is not None",
+      "diff_engine.py:106: os.path.realpath(ef) == path -> os.path.realpath(ef) != path",
+      "diff_engine.py:228: cat is None and renamed_from -> cat is None or renamed_from",
+      "diff_engine.py:371: _g(c, 'description') or '' -> _g(c, 'description') and ''",
+      "diff_engine.py:389: False -> True",
+      "diff_engine.py:402: j in taken or ck != kind -> j in taken and ck != kind",
+      "diff_engine.py:444: kind == 'check' and _g(self.caps, 'constraint_names') -> kind == 'check' or _g(self.caps, 'constraint_names')",
+      "diff_engine.py:256: _g(e, 'description') or '' -> _g(e, 'description') and ''",
+      "diff_engine.py:257: _g(cat, 'description') or '' -> _g(cat, 'description') and ''",
+      "diff_engine.py:364: 'change default of %s.%s from %s to %s' % (rk, name, cd, dd) -> 'change default of %s.%s from %s to %s' // (rk, name, cd, dd)",
+      "diff_engine.py:129: False -> True",
+      "diff_engine.py:281: c.column or c.constraint or '' -> c.column and c.constraint and ''",
+      "diff_engine.py:246: _g(e, 'physical') or {} -> _g(e, 'physical') and {}",
+      "diff_engine.py:247: _g(prev, 'physical') or {} -> _g(prev, 'physical') and {}"
     ],
     "assets": [
       {
@@ -256,12 +280,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 63
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 46
+        "line": 49
       }
     ],
     "digests": [],

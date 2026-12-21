@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:3667351a5f04b3493d66077901c18fd1357b9f13f2db01f23ad7ffb4086b5ed3
+# hotdocs-criterion: sha256:d3dddc4309c237151d12b687b17ac846cd0515acd2d5e92c1b351e4571866022
+"""AC-DIFF-011: physical options changed -> only rebuild_table (destructive)."""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,10 +21,12 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -38,7 +42,7 @@ def _load_dep(slug):
 def _column(name, type_text, physical_type=None):
     meta = {}
     if physical_type is not None:
-        meta = {"physical_type": physical_type}
+        meta["physical_type"] = physical_type
     return {
         "name": name,
         "type": type_text,
@@ -82,73 +86,103 @@ def _node(unique_id, resource_type, package, columns, physical, original_file_pa
 
 
 def _manifest(mt, project_name, nodes):
-    return mt.manifest_from_dict({
-        "metadata": mt.new_metadata(),
-        "project_name": project_name,
-        "target_name": "dev",
-        "adapter_type": "snowflake",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": nodes,
-    })
+    return mt.manifest_from_dict(
+        {
+            "metadata": mt.new_metadata(),
+            "project_name": project_name,
+            "target_name": "dev",
+            "adapter_type": "snowflake",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {n["unique_id"]: n for n in nodes},
+        }
+    )
 
 
-def test_ac_diff_011_physical_options_change_rebuilds_table():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
-
+def _fake_snowflake_dialect(dc):
     class FakeSnowflakeDialect(dc.BaseDialect):
-        pass
+        name = "snowflake"
+        variant = None
+
+        def validate_physical(self, options):
+            return []
 
     dialect = FakeSnowflakeDialect()
     dialect.name = "snowflake"
     dialect.variant = None
-    try:
-        dialect.capabilities.dialect = "snowflake"
-    except Exception:
-        pass
+    return dialect
+
+
+def test_ac_diff_011_physical_options_changed_only_rebuild():
+    mt = _load_dependency("manifest-types")
+    dc = _load_dependency("dialect-core")
+    dialect = _fake_snowflake_dialect(dc)
 
     uid = "entity.shop.t"
 
-    previous_node = _node(
-        uid, "entity", "shop",
-        [_column("a", "integer"), _column("b", "integer")],
-        {"snowflake": {"cluster_by": ["a"]}},
-        "models/t.yml",
+    previous = _manifest(
+        mt,
+        "shop",
+        [
+            _node(
+                uid,
+                "entity",
+                "shop",
+                [_column("a", "integer"), _column("b", "string")],
+                {"snowflake": {"cluster_by": ["a"]}},
+                "models/t.yml",
+            )
+        ],
     )
-    desired_node = _node(
-        uid, "entity", "shop",
-        [_column("a", "integer"), _column("b", "bigint")],
-        {"snowflake": {"cluster_by": ["b"]}, "bigquery": {"x": 1}},
-        "models/t.yml",
+
+    desired = _manifest(
+        mt,
+        "shop",
+        [
+            _node(
+                uid,
+                "entity",
+                "shop",
+                [_column("a", "bigint"), _column("b", "string")],
+                {"snowflake": {"cluster_by": ["b"]}, "bigquery": {"x": 1}},
+                "models/t.yml",
+            )
+        ],
     )
-    catalog_node = _node(
-        "table.core.t", "table", None,
-        [_column("a", "integer", "INTEGER"), _column("b", "integer", "INTEGER")],
-        {},
+
+    catalog = _manifest(
+        mt,
         None,
+        [
+            _node(
+                "table.core.t",
+                "table",
+                None,
+                [
+                    _column("a", "integer", "INTEGER"),
+                    _column("b", "string", "VARCHAR"),
+                ],
+                {},
+                None,
+            )
+        ],
     )
 
-    previous = _manifest(mt, "shop", {uid: previous_node})
-    manifest = _manifest(mt, "shop", {uid: desired_node})
-    catalog = _manifest(mt, None, {"table.core.t": catalog_node})
+    modes = {uid: {}}
 
-    result = diff_engine.diff(
-        manifest,
-        catalog,
-        dialect,
-        {uid: {}},
-        previous=previous,
-        repo_root=str(_gen_dir().parent),
-    )
+    result = diff_engine.diff(desired, catalog, dialect, modes, previous=previous)
 
-    changes = field(result, "changes")
+    changes = list(field(result, "changes"))
     for_t = [
-        c for c in changes
+        c
+        for c in changes
         if field(c, "relation_key") == "core.t" or field(c, "unique_id") == uid
     ]
-    assert len(for_t) == 1, [(field(c, "kind"), field(c, "message")) for c in for_t]
+
+    assert len(for_t) == 1, [
+        (field(c, "kind"), field(c, "detail")) for c in for_t
+    ]
     change = for_t[0]
     assert field(change, "kind") == "rebuild_table"
     assert field(change, "classification") == "destructive"
     detail = field(change, "detail")
-    assert field(detail, "reason") == "physical options changed"
+    assert detail["reason"] == "physical options changed"

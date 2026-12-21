@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:b68646b2083fba937504c8c2db2b1fe303331a580994e0681e3c76212da39825
+# hotdocs-criterion: sha256:d2d51771d26bcdd344a628ec4885109ab0d0e23c06a1f1ce2f38ffd121b9261b
+"""AC-DCORE-008: build_catalog builds a catalog Manifest from introspection rows."""
+
 import dialect_core
 
 
@@ -62,36 +64,34 @@ def _rows():
     }
 
 
-def test_ac_dcore_008_build_catalog():
+def test_ac_dcore_008_build_catalog_from_rows():
     dialect = dialect_core.BaseDialect()
-    catalog = dialect.build_catalog(_rows())
+    manifest = dialect.build_catalog(_rows())
 
-    nodes = field(catalog, "nodes")
+    nodes = field(manifest, "nodes")
     assert "table.core.orders" in nodes
     node = nodes["table.core.orders"]
 
-    columns = field(node, "columns")
-    by_name = {field(c, "name"): c for c in columns}
+    columns = list(field(node, "columns"))
     assert [field(c, "name") for c in columns] == ["id", "note"]
+    id_col, note_col = columns
 
-    id_col = by_name["id"]
     assert field(id_col, "type") == "bigint"
     assert field(id_col, "nullable") is False
     assert field(id_col, "identity") is True
 
-    note = by_name["note"]
-    assert field(note, "type") == "string(20)"
-    meta = field(note, "meta")
-    assert meta["physical_type"] == "VARCHAR(20)"
-    assert field(note, "default") == "'x'"
-    assert field(note, "description") == "a note"
+    assert field(note_col, "type") == "string(20)"
+    note_meta = field(note_col, "meta")
+    assert field(note_meta, "physical_type") == "VARCHAR(20)"
+    assert field(note_col, "default") == "'x'"
+    assert field(note_col, "description") == "a note"
 
     pk = field(node, "primary_key")
     assert pk is not None
     assert field(pk, "name") == "pk_orders"
     assert list(field(pk, "columns")) == ["id"]
 
-    fks = field(node, "foreign_keys")
+    fks = list(field(node, "foreign_keys"))
     assert len(fks) == 1
     fk = fks[0]
     assert field(fk, "name") == "fk_orders_c"

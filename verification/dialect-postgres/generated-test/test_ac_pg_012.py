@@ -1,7 +1,8 @@
-# hotdocs-criterion: sha256:e2b26222e96c7fa0b349029e7891b0feed32812223ece22b4ecd98f7c47077ac
-"""AC-PG-012: NOT VALID foreign keys and checks are introspected as
-unvalidated, and lose that marker once validated (R-PG-007)."""
+# hotdocs-criterion: sha256:9b4c29d602aa6f865551b9445f80f0808858615836ce96d447580d1a50836e4f
+"""AC-PG-012: NOT VALID constraints are introspected as unvalidated until validated.
 
+Covers R-PG-007.
+"""
 import importlib.util
 import os
 import sys
@@ -11,6 +12,9 @@ from pathlib import Path
 import pytest
 
 import dialect_postgres
+
+
+# ---------------------------------------------------------------- helpers
 
 
 def field(value, name):
@@ -25,12 +29,15 @@ def load_module(path, module_name):
     return module
 
 
-def _load_dependency(slug):
-    module_name = slug.replace("-", "_")
-    gen = next(
+def _gen_dir():
+    return next(
         p for p in Path(dialect_postgres.__file__).resolve().parents if p.name == "gen"
     )
-    base = gen / slug
+
+
+def _dependency(slug):
+    module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
@@ -38,41 +45,40 @@ def _load_dependency(slug):
         existing_file = getattr(existing, "__file__", None)
         if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
-    return load_module(str(path), module_name)
+    return load_module(path, module_name)
 
 
 def _connect():
+    candidates = []
+    for var in ("DMT_POSTGRES_DSN", "DMT_PG_DSN", "POSTGRES_DSN", "PG_DSN", "DATABASE_URL"):
+        if os.environ.get(var):
+            candidates.append(os.environ[var])
+    candidates.append("")  # libpq defaults / PG* environment variables
+
+    errors = []
     try:
         import psycopg  # type: ignore
 
-        driver = "psycopg"
+        for dsn in candidates:
+            try:
+                return psycopg.connect(dsn, autocommit=True)
+            except Exception as exc:  # pragma: no cover - environment dependent
+                errors.append(repr(exc))
     except ImportError:
-        try:
-            import psycopg2 as psycopg  # type: ignore
-
-            driver = "psycopg2"
-        except ImportError:
-            pytest.skip("no PostgreSQL driver (psycopg or psycopg2) installed")
-    dsn = None
-    for name in (
-        "DMT_TEST_POSTGRES_DSN",
-        "DMT_POSTGRES_DSN",
-        "DMT_PG_DSN",
-        "POSTGRES_DSN",
-        "PG_DSN",
-        "DATABASE_URL",
-    ):
-        if os.environ.get(name):
-            dsn = os.environ[name]
-            break
-    if dsn is None:
-        dsn = ""
+        pass
     try:
-        conn = psycopg.connect(dsn)
-    except Exception as exc:  # pragma: no cover - environment dependent
-        pytest.skip("no live PostgreSQL server reachable: " + str(exc))
-    conn.autocommit = True
-    return conn, driver
+        import psycopg2  # type: ignore
+
+        for dsn in candidates:
+            try:
+                conn = psycopg2.connect(dsn)
+                conn.autocommit = True
+                return conn
+            except Exception as exc:  # pragma: no cover - environment dependent
+                errors.append(repr(exc))
+    except ImportError:
+        pass
+    pytest.skip("no live PostgreSQL server reachable: " + "; ".join(errors))
 
 
 def _sqlstate(exc):
@@ -86,27 +92,50 @@ def _sqlstate(exc):
     return None
 
 
-def _execute(conn, sql):
+def _execute(conn, sql, params=None):
     cur = conn.cursor()
     try:
-        cur.execute(sql)
+        if params is None:
+            cur.execute(sql)
+        else:
+            cur.execute(sql, params)
     finally:
         cur.close()
 
 
-def _query(conn, sql):
+def _query_rows(conn, sql):
     cur = conn.cursor()
     try:
         cur.execute(sql)
-        names = [d[0] for d in cur.description]
+        names = [d[0] if not hasattr(d, "name") else d.name for d in cur.description]
         return [dict(zip(names, row)) for row in cur.fetchall()]
     finally:
         cur.close()
 
 
-def _node(nid, name, schema, columns, pk, fks=None, checks=None):
+def _introspect(dialect, conn, schema):
+    queries = dialect.introspection_queries([schema])
+    rows = {}
+    for name, sql in queries.items():
+        rows[name] = _query_rows(conn, sql)
+    return dialect.build_catalog(rows)
+
+
+def _orders_node(catalog, schema):
+    nodes = field(catalog, "nodes")
+    matches = [
+        n
+        for n in nodes.values()
+        if str(field(n, "name")).lower() == "orders"
+        and str(field(n, "schema")).lower() == schema.lower()
+    ]
+    assert len(matches) == 1, "expected exactly one orders node, got " + repr(list(nodes))
+    return matches[0]
+
+
+def _node_dict(name, schema, columns, primary_key, foreign_keys=None, checks=None):
     return {
-        "unique_id": nid,
+        "unique_id": "entity.shop." + name,
         "resource_type": "entity",
         "package": "shop",
         "name": name,
@@ -118,25 +147,10 @@ def _node(nid, name, schema, columns, pk, fks=None, checks=None):
         "tags": [],
         "owner": None,
         "meta": {},
-        "columns": [
-            {
-                "name": c,
-                "type": t,
-                "nullable": c != "id",
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
-            for c, t in columns
-        ],
-        "primary_key": {"name": pk, "columns": ["id"], "enforcement": "auto"},
+        "columns": columns,
+        "primary_key": primary_key,
         "unique_keys": [],
-        "foreign_keys": fks or [],
+        "foreign_keys": foreign_keys or [],
         "checks": checks or [],
         "indexes": [],
         "physical": {},
@@ -146,154 +160,160 @@ def _node(nid, name, schema, columns, pk, fks=None, checks=None):
     }
 
 
-def _introspect(conn, d, schema):
-    queries = d.introspection_queries([schema])
-    rows = {}
-    for qname, sql in queries.items():
-        rows[qname] = _query(conn, sql)
-    catalog = d.build_catalog(rows)
-    nodes = field(catalog, "nodes")
-    matches = [
-        n
-        for n in nodes.values()
-        if str(field(n, "name")).lower() == "orders"
-        and str(field(n, "schema")).lower() == schema.lower()
-    ]
-    assert len(matches) == 1, "expected one orders node in the catalog"
-    return matches[0]
+def _column(name, type_text, nullable=True):
+    return {
+        "name": name,
+        "type": type_text,
+        "nullable": nullable,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
 
 
-def test_ac_pg_012_not_valid_constraints_introspected_then_validated():
-    manifest_types = _load_dependency("manifest-types")
-    conn, _driver = _connect()
+def _manifest_dict(schema):
+    customer = _node_dict(
+        "customer",
+        schema,
+        [_column("id", "bigint", nullable=False)],
+        {"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
+    )
+    orders = _node_dict(
+        "orders",
+        schema,
+        [
+            _column("id", "bigint", nullable=False),
+            _column("customer_id", "bigint"),
+            _column("amount", "integer"),
+        ],
+        {"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
+        foreign_keys=[
+            {
+                "name": "fk_orders_customer",
+                "columns": ["customer_id"],
+                "ref_unique_id": "entity.shop.customer",
+                "referenced_columns": ["id"],
+                "on_delete": "no_action",
+                "on_update": "no_action",
+                "cardinality": "many_to_one",
+                "optional": False,
+                "enforcement": "auto",
+            }
+        ],
+        checks=[{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
+    )
+    return {
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.0.0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "ac-pg-012",
+        },
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "postgres",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {
+            "entity.shop.customer": customer,
+            "entity.shop.orders": orders,
+        },
+    }
+
+
+# ---------------------------------------------------------------- fixtures
+
+
+@pytest.fixture
+def live():
+    conn = _connect()
     schema = "dmt_ac_pg_012_" + uuid.uuid4().hex[:10]
+    _execute(conn, "CREATE SCHEMA " + schema)
     try:
-        _execute(conn, "CREATE SCHEMA " + schema)
-        _execute(
-            conn,
-            "CREATE TABLE " + schema + ".customer (id bigint PRIMARY KEY)",
-        )
-        _execute(
-            conn,
-            "CREATE TABLE " + schema + ".orders "
-            "(id bigint PRIMARY KEY, customer_id bigint, amount integer)",
-        )
-        _execute(conn, "INSERT INTO " + schema + ".customer (id) VALUES (1)")
-        _execute(
-            conn,
-            "INSERT INTO " + schema + ".orders (id, customer_id, amount) "
-            "VALUES (1, 99, -5)",
-        )
-
-        fk = {
-            "name": "fk_orders_customer",
-            "columns": ["customer_id"],
-            "ref_unique_id": "entity.shop.customer",
-            "referenced_columns": ["id"],
-            "on_delete": "no_action",
-            "on_update": "no_action",
-            "cardinality": "many_to_one",
-            "optional": False,
-            "enforcement": "auto",
-        }
-        ck = {"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}
-        manifest_dict = {
-            "metadata": {
-                "dmt_schema_version": 1,
-                "dmt_version": "0.1.0a1",
-                "generated_at": "2026-11-16T10:00:00Z",
-                "invocation_id": "00000000-0000-0000-0000-000000000000",
-            },
-            "project_name": "shop",
-            "target_name": "dev",
-            "adapter_type": "postgres",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {
-                "entity.shop.customer": _node(
-                    "entity.shop.customer",
-                    "customer",
-                    schema,
-                    [("id", "bigint")],
-                    "pk_customer",
-                ),
-                "entity.shop.orders": _node(
-                    "entity.shop.orders",
-                    "orders",
-                    schema,
-                    [("id", "bigint"), ("customer_id", "bigint"), ("amount", "integer")],
-                    "pk_orders",
-                    fks=[fk],
-                    checks=[ck],
-                ),
-            },
-        }
-        manifest = manifest_types.manifest_from_dict(manifest_dict)
-        orders = field(manifest, "nodes")["entity.shop.orders"]
-        fk_obj = field(orders, "foreign_keys")[0]
-        ck_obj = field(orders, "checks")[0]
-
-        d = dialect_postgres.dialect()
-        assert d.bind(manifest) is d
-
-        # When: add both constraints NOT VALID
-        statements = []
-        statements += d.add_constraint(
-            orders, "foreign_key", fk_obj, "native", not_valid=True
-        )
-        statements += d.add_constraint(orders, "check", ck_obj, "native", not_valid=True)
-        assert statements
-        for sql in statements:
-            _execute(conn, sql)  # Then: both statements succeed
-
-        node = _introspect(conn, d, schema)
-        meta = field(node, "meta") or {}
-        assert meta.get("unvalidated_constraints") == [
-            "fk_orders_customer",
-            "ck_orders_1",
-        ]
-
-        # The foreign key is enforced for new rows
-        with pytest.raises(Exception) as excinfo:
-            _execute(
-                conn,
-                "INSERT INTO " + schema + ".orders (id, customer_id, amount) "
-                "VALUES (2, 98, 1)",
-            )
-        assert _sqlstate(excinfo.value) == "23503", (
-            "expected a foreign key violation, got " + repr(excinfo.value)
-        )
-
-        # When: fix the data and validate both inside one transaction
-        _execute(conn, "DELETE FROM " + schema + ".orders WHERE id = 1")
-        validate = []
-        validate += d.validate_constraint(orders, "foreign_key", "fk_orders_customer")
-        validate += d.validate_constraint(orders, "check", "ck_orders_1")
-        assert validate
-        conn.autocommit = False
-        try:
-            cur = conn.cursor()
-            try:
-                for sql in validate:
-                    cur.execute(sql)
-            finally:
-                cur.close()
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.autocommit = True
-
-        node = _introspect(conn, d, schema)
-        meta = field(node, "meta") or {}
-        assert "unvalidated_constraints" not in meta
+        yield conn, schema
     finally:
         try:
-            try:
-                conn.rollback()
-            except Exception:
-                pass
-            conn.autocommit = True
+            _execute(conn, "ROLLBACK")
+        except Exception:
+            pass
+        try:
             _execute(conn, "DROP SCHEMA IF EXISTS " + schema + " CASCADE")
         finally:
             conn.close()
+
+
+# ---------------------------------------------------------------- test
+
+
+def test_ac_pg_012_not_valid_constraints_introspected_as_unvalidated(live):
+    conn, schema = live
+
+    _execute(conn, "CREATE TABLE " + schema + ".customer (id bigint PRIMARY KEY)")
+    _execute(
+        conn,
+        "CREATE TABLE " + schema + ".orders "
+        "(id bigint PRIMARY KEY, customer_id bigint, amount integer)",
+    )
+    _execute(conn, "INSERT INTO " + schema + ".customer (id) VALUES (1)")
+    _execute(
+        conn,
+        "INSERT INTO " + schema + ".orders (id, customer_id, amount) VALUES (1, 99, -5)",
+    )
+
+    manifest_types = _dependency("manifest-types")
+    manifest = manifest_types.manifest_from_dict(_manifest_dict(schema))
+
+    d = dialect_postgres.dialect()
+    bound = d.bind(manifest)
+    assert bound is d
+
+    orders = field(manifest, "nodes")["entity.shop.orders"]
+    fk = [k for k in field(orders, "foreign_keys") if field(k, "name") == "fk_orders_customer"][0]
+    ck = [k for k in field(orders, "checks") if field(k, "name") == "ck_orders_1"][0]
+
+    fk_statements = d.add_constraint(orders, "foreign_key", fk, "native", not_valid=True)
+    ck_statements = d.add_constraint(orders, "check", ck, "native", not_valid=True)
+    assert fk_statements and ck_statements
+
+    # Both statements succeed despite the violating existing row.
+    for sql in list(fk_statements) + list(ck_statements):
+        _execute(conn, sql)
+
+    catalog = _introspect(d, conn, schema)
+    orders_node = _orders_node(catalog, schema)
+    meta = field(orders_node, "meta")
+    assert meta.get("unvalidated_constraints") == ["fk_orders_customer", "ck_orders_1"]
+
+    # New rows are checked: a missing customer is a foreign key violation.
+    with pytest.raises(Exception) as excinfo:
+        _execute(
+            conn,
+            "INSERT INTO " + schema + ".orders (id, customer_id, amount) VALUES (2, 98, 1)",
+        )
+    assert _sqlstate(excinfo.value) == "23503", repr(excinfo.value)
+
+    # Fix the data, then validate both constraints in one transaction.
+    _execute(conn, "DELETE FROM " + schema + ".orders WHERE id = 1")
+
+    validate_statements = list(
+        d.validate_constraint(orders, "foreign_key", "fk_orders_customer")
+    ) + list(d.validate_constraint(orders, "check", "ck_orders_1"))
+    assert validate_statements
+
+    _execute(conn, "BEGIN")
+    try:
+        for sql in validate_statements:
+            _execute(conn, sql)
+    except Exception:
+        _execute(conn, "ROLLBACK")
+        raise
+    _execute(conn, "COMMIT")
+
+    catalog = _introspect(d, conn, schema)
+    orders_node = _orders_node(catalog, schema)
+    meta = field(orders_node, "meta")
+    assert "unvalidated_constraints" not in meta

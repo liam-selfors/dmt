@@ -1,6 +1,14 @@
-# hotdocs-criterion: sha256:55de543feb43cfd60e0b03f951ff72004b86161a932e579f502a845be7fddb6c
+# hotdocs-criterion: sha256:a8111a55c8a7c6171f1eb949a5ad8f52568ec5f32025b9b9cdec704c49907a39
+"""AC-DCORE-002: resolve_enforcement resolves exactly the node's constraints.
+
+Given a node with primary key pk_t, unique key uq_t_a, foreign key fk_t_p,
+check ck_t_1 and column status with accepted_values ["a", "b"]
+When resolve_enforcement is called with the base Capabilities
+Then modes has exactly pk_t, uq_t_a, fk_t_p, ck_t_1 and ck_t_status_values,
+and kinds maps them to primary_key, unique, foreign_key, check, check.
+"""
+
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -20,17 +28,16 @@ def field(value, name):
 
 
 def _manifest_types():
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and hasattr(existing, "Node"):
+        return existing
     gen = next(
         p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
     )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), "manifest_types")
+    return load_module(path, "manifest_types")
 
 
 def _build_node(mt):
@@ -38,7 +45,6 @@ def _build_node(mt):
         mt.Column(name="id", type="bigint", nullable=False),
         mt.Column(name="a", type="string"),
         mt.Column(name="p_id", type="bigint"),
-        mt.Column(name="amount", type="integer"),
         mt.Column(name="status", type="string", accepted_values=["a", "b"]),
     ]
     return mt.Node(
@@ -72,7 +78,7 @@ def _build_node(mt):
                 enforcement="auto",
             )
         ],
-        checks=[mt.Check(name="ck_t_1", expression="amount >= 0", enforcement="auto")],
+        checks=[mt.Check(name="ck_t_1", expression="id >= 0", enforcement="auto")],
         indexes=[],
         physical={},
         grants=[],
@@ -81,24 +87,24 @@ def _build_node(mt):
     )
 
 
-def test_ac_dcore_002_resolved_constraints_are_exactly_the_nodes_constraints():
+def test_resolve_enforcement_resolves_exactly_the_node_constraints():
     mt = _manifest_types()
     node = _build_node(mt)
     caps = dialect_core.BaseDialect().capabilities
 
-    result = dialect_core.resolve_enforcement(node, caps)
+    resolved = dialect_core.resolve_enforcement(node, caps)
 
-    modes = field(result, "modes")
-    kinds = field(result, "kinds")
+    modes = field(resolved, "modes")
+    kinds = field(resolved, "kinds")
 
-    expected = {
+    expected_names = {"pk_t", "uq_t_a", "fk_t_p", "ck_t_1", "ck_t_status_values"}
+    assert set(modes.keys()) == expected_names
+    assert len(modes) == 5
+
+    assert dict(kinds) == {
         "pk_t": "primary_key",
         "uq_t_a": "unique",
         "fk_t_p": "foreign_key",
         "ck_t_1": "check",
         "ck_t_status_values": "check",
     }
-
-    assert set(modes.keys()) == set(expected.keys())
-    assert len(modes) == 5
-    assert dict(kinds) == expected

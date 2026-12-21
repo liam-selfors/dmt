@@ -1,63 +1,28 @@
-"""Project Config: loads dmt_project.yml and profiles.yml targets, renders
-Jinja configuration text and computes folder-scoped model config."""
+"""Project Config: loads dmt_project.yml and profiles.yml, renders Jinja,
+and computes folder-scoped model config."""
 
 import importlib.util
 import json
 import os
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import jinja2
 import yaml
 
 
-ADAPTER_TYPES = [
-    "snowflake",
-    "bigquery",
-    "redshift",
-    "databricks",
-    "sqlserver",
-    "synapse",
-    "fabric",
-    "postgres",
-    "oracle",
-    "duckdb",
+__all__ = [
+    "ConfigError",
+    "ProjectConfig",
+    "TargetConfig",
+    "load_project",
+    "find_profiles_dir",
+    "load_target",
+    "render_text",
+    "folder_config",
 ]
-
-SECRET_KEYS = (
-    "password",
-    "private_key",
-    "private_key_passphrase",
-    "token",
-    "client_secret",
-    "keyfile_json",
-)
-
-PROJECT_KEYS = (
-    "name",
-    "version",
-    "config-version",
-    "profile",
-    "model-paths",
-    "fixture-paths",
-    "target-path",
-    "packages-install-path",
-    "vars",
-    "defaults",
-    "models",
-    "lint",
-    "quoting",
-    "on-apply-start",
-    "on-apply-end",
-)
-
-ENFORCEMENT_MODES = ("auto", "native", "informational", "test")
-CONSTRAINT_VALIDATION_MODES = ("immediate", "deferred")
-FOLDER_CONFIG_KEYS = ("schema", "tags", "subject_area", "owner", "enabled", "enforcement", "meta")
-
-_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class ConfigError(Exception):
@@ -75,21 +40,21 @@ class ConfigError(Exception):
 @dataclass
 class ProjectConfig:
     name: str
-    version: str
-    project_dir: str
-    profile: str
-    model_paths: list
-    fixture_paths: list
-    target_path: str
-    packages_install_path: str
-    vars: dict
-    cli_vars: dict
-    defaults: dict
-    models: dict
-    lint: dict
-    quoting: dict
-    on_apply_start: list
-    on_apply_end: list
+    version: str = "0.1.0"
+    project_dir: str = ""
+    profile: str = ""
+    model_paths: list = field(default_factory=lambda: ["models"])
+    fixture_paths: list = field(default_factory=lambda: ["fixtures"])
+    target_path: str = "target"
+    packages_install_path: str = "dmt_packages"
+    vars: dict = field(default_factory=dict)
+    cli_vars: dict = field(default_factory=dict)
+    defaults: dict = field(default_factory=dict)
+    models: dict = field(default_factory=dict)
+    lint: dict = field(default_factory=dict)
+    quoting: dict = field(default_factory=lambda: {"identifier": False})
+    on_apply_start: list = field(default_factory=list)
+    on_apply_end: list = field(default_factory=list)
 
 
 @dataclass
@@ -98,9 +63,65 @@ class TargetConfig:
     target_name: str
     type: str
     schema: str
-    database: object
-    threads: int
-    credentials: dict
+    database: object = None
+    threads: int = 4
+    credentials: dict = field(default_factory=dict)
+
+
+_PROJECT_KEYS = (
+    "name",
+    "version",
+    "config-version",
+    "profile",
+    "model-paths",
+    "fixture-paths",
+    "target-path",
+    "packages-install-path",
+    "vars",
+    "defaults",
+    "models",
+    "lint",
+    "quoting",
+    "on-apply-start",
+    "on-apply-end",
+)
+
+_ENFORCEMENT = ("auto", "native", "informational", "test")
+_CONSTRAINT_VALIDATION = ("immediate", "deferred")
+
+_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+_SECRET_KEYS = (
+    "password",
+    "private_key",
+    "private_key_passphrase",
+    "token",
+    "client_secret",
+    "keyfile_json",
+)
+
+_ADAPTER_TYPES = (
+    "snowflake",
+    "bigquery",
+    "redshift",
+    "databricks",
+    "sqlserver",
+    "synapse",
+    "fabric",
+    "postgres",
+    "oracle",
+    "duckdb",
+)
+
+_FOLDER_KEYS = (
+    "schema",
+    "tags",
+    "subject_area",
+    "owner",
+    "enabled",
+    "enforcement",
+    "meta",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -108,8 +129,7 @@ class TargetConfig:
 # ---------------------------------------------------------------------------
 
 def _tool_root():
-    here = Path(__file__).resolve()
-    for parent in here.parents:
+    for parent in Path(__file__).resolve().parents:
         if parent.name == "gen":
             return parent.parent
     return None
@@ -123,20 +143,20 @@ def _load_dependency(repo_root, slug, module_name):
             base = candidate
     if base is None:
         base = _tool_root() / "gen" / slug
-    flat = base / f"{module_name}.py"
-    if flat.is_file():
-        file_path = flat
-        search = None
-    else:
-        file_path = base / module_name / "__init__.py"
-        search = [str(file_path.parent)]
-    resolved = os.path.realpath(str(file_path))
+
+    module_file = base / f"{module_name}.py"
+    search_locations = None
+    if not module_file.is_file():
+        module_file = base / module_name / "__init__.py"
+        search_locations = [str(module_file.parent)]
+
     existing = sys.modules.get(module_name)
     existing_file = getattr(existing, "__file__", None)
-    if existing_file is not None and os.path.realpath(existing_file) == resolved:
+    if existing_file and Path(existing_file).resolve() == module_file.resolve():
         return existing
+
     spec = importlib.util.spec_from_file_location(
-        module_name, str(file_path), submodule_search_locations=search
+        module_name, str(module_file), submodule_search_locations=search_locations
     )
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
@@ -148,24 +168,12 @@ def _load_dependency(repo_root, slug, module_name):
 # Jinja rendering
 # ---------------------------------------------------------------------------
 
-def _target_context(target):
-    ctx = {k: v for k, v in target.credentials.items() if k not in SECRET_KEYS}
-    ctx.update(
-        {
-            "name": target.target_name,
-            "type": target.type,
-            "schema": target.schema,
-            "database": target.database,
-            "threads": target.threads,
-            "profile_name": target.profile_name,
-        }
-    )
-    return ctx
-
-
 def render_text(text, *, project=None, target=None, source_name="<string>"):
-    project_vars = project.vars if project is not None else {}
-    cli_vars = project.cli_vars if project is not None else {}
+    cli_vars = {}
+    project_vars = {}
+    if project is not None:
+        cli_vars = project.cli_vars
+        project_vars = project.vars
 
     def env_var(name, default=None):
         value = os.environ.get(name)
@@ -173,7 +181,7 @@ def render_text(text, *, project=None, target=None, source_name="<string>"):
             return value
         if default is not None:
             return default
-        raise ConfigError(f"environment variable {name} is not set", source_name)
+        raise ConfigError(f"environment variable {name} is not set", path=source_name)
 
     def var(name, default=None):
         if name in cli_vars:
@@ -182,11 +190,20 @@ def render_text(text, *, project=None, target=None, source_name="<string>"):
             return project_vars[name]
         if default is not None:
             return default
-        raise ConfigError(f"undefined var {name}", source_name)
+        raise ConfigError(f"undefined var {name}", path=source_name)
 
     context = {"env_var": env_var, "var": var}
     if target is not None:
-        context["target"] = _target_context(target)
+        exposed = {
+            k: v for k, v in target.credentials.items() if k not in _SECRET_KEYS
+        }
+        exposed["name"] = target.target_name
+        exposed["type"] = target.type
+        exposed["schema"] = target.schema
+        exposed["database"] = target.database
+        exposed["threads"] = target.threads
+        exposed["profile_name"] = target.profile_name
+        context["target"] = exposed
 
     env = jinja2.Environment(
         undefined=jinja2.StrictUndefined,
@@ -194,53 +211,61 @@ def render_text(text, *, project=None, target=None, source_name="<string>"):
         keep_trailing_newline=True,
     )
     try:
-        return env.from_string(text).render(context)
+        return env.from_string(text).render(**context)
     except jinja2.TemplateError as exc:
-        raise ConfigError(str(exc), source_name) from None
+        raise ConfigError(str(exc), path=source_name) from None
 
 
 # ---------------------------------------------------------------------------
 # dmt_project.yml
 # ---------------------------------------------------------------------------
 
-def _parse_yaml(text, path):
-    try:
-        return yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        problem = getattr(exc, "problem", None) or str(exc)
-        mark = getattr(exc, "problem_mark", None)
-        line = mark.line + 1 if mark is not None else "?"
-        raise ConfigError(f"invalid YAML: {problem} (line {line})", path) from None
+def _yaml_error_message(exc):
+    problem = getattr(exc, "problem", None) or str(exc)
+    mark = getattr(exc, "problem_mark", None)
+    if mark is not None:
+        return f"invalid YAML: {problem} at line {mark.line + 1}"
+    return f"invalid YAML: {problem}"
 
 
 def load_project(project_dir, *, cli_vars=None):
-    path = os.path.join(project_dir, "dmt_project.yml")
+    abs_dir = os.path.abspath(project_dir)
+    path = os.path.join(abs_dir, "dmt_project.yml")
     if not os.path.isfile(path):
         raise ConfigError(f"no dmt_project.yml found in {project_dir}")
+
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
     rendered = render_text(text, source_name=path)
-    data = _parse_yaml(rendered, path)
+    try:
+        data = yaml.safe_load(rendered)
+    except yaml.YAMLError as exc:
+        raise ConfigError(_yaml_error_message(exc), path=path) from None
 
     if not isinstance(data, dict):
-        raise ConfigError("dmt_project.yml must be a mapping", path)
+        raise ConfigError("top level of dmt_project.yml must be a mapping", path=path)
+
+    for key in data:
+        if key not in _PROJECT_KEYS:
+            raise ConfigError(f"unknown key {key!r} in dmt_project.yml", path=path)
 
     name = data.get("name")
     if name is None:
-        raise ConfigError("missing required key 'name'", path)
+        raise ConfigError("missing required key 'name'", path=path)
     if not isinstance(name, str) or not _NAME_RE.match(name):
-        raise ConfigError(f"invalid project name {name!r}", path)
+        raise ConfigError(f"invalid project name {name!r}", path=path)
 
-    if "config-version" not in data:
-        raise ConfigError("missing required key 'config-version'", path)
-    if data["config-version"] != 1:
+    config_version = data.get("config-version")
+    if config_version is None:
+        raise ConfigError("missing required key 'config-version'", path=path)
+    if isinstance(config_version, bool) or config_version != 1:
         raise ConfigError(
-            f"config-version must be 1, got {data['config-version']!r}", path
+            f"config-version must be 1, got {config_version!r}", path=path
         )
 
-    unknown = sorted(str(k) for k in data if k not in PROJECT_KEYS)
-    if unknown:
-        raise ConfigError(f"unknown key(s): {', '.join(unknown)}", path)
+    def opt(key, default):
+        value = data.get(key)
+        return default if value is None else value
 
     defaults = {
         "schema": None,
@@ -249,41 +274,41 @@ def load_project(project_dir, *, cli_vars=None):
         "audit_schema": None,
         "constraint_validation": "immediate",
     }
-    defaults.update(data.get("defaults", {}))
-    if defaults["enforcement"] not in ENFORCEMENT_MODES:
+    defaults.update(opt("defaults", {}))
+    if defaults["enforcement"] not in _ENFORCEMENT:
         raise ConfigError(
-            f"defaults.enforcement must be one of {', '.join(ENFORCEMENT_MODES)}, "
+            f"defaults.enforcement must be one of {', '.join(_ENFORCEMENT)}, "
             f"got {defaults['enforcement']!r}",
-            path,
+            path=path,
         )
-    if defaults["constraint_validation"] not in CONSTRAINT_VALIDATION_MODES:
+    if defaults["constraint_validation"] not in _CONSTRAINT_VALIDATION:
         raise ConfigError(
             "defaults.constraint_validation must be one of "
-            f"{', '.join(CONSTRAINT_VALIDATION_MODES)}, "
+            f"{', '.join(_CONSTRAINT_VALIDATION)}, "
             f"got {defaults['constraint_validation']!r}",
-            path,
+            path=path,
         )
 
     quoting = {"identifier": False}
-    quoting.update(data.get("quoting", {}))
+    quoting.update(opt("quoting", {}))
 
     return ProjectConfig(
         name=name,
-        version=data.get("version", "0.1.0"),
-        project_dir=os.path.abspath(project_dir),
-        profile=data.get("profile", name),
-        model_paths=data.get("model-paths", ["models"]),
-        fixture_paths=data.get("fixture-paths", ["fixtures"]),
-        target_path=data.get("target-path", "target"),
-        packages_install_path=data.get("packages-install-path", "dmt_packages"),
-        vars=data.get("vars", {}),
+        version=opt("version", "0.1.0"),
+        project_dir=abs_dir,
+        profile=opt("profile", name),
+        model_paths=opt("model-paths", ["models"]),
+        fixture_paths=opt("fixture-paths", ["fixtures"]),
+        target_path=opt("target-path", "target"),
+        packages_install_path=opt("packages-install-path", "dmt_packages"),
+        vars=opt("vars", {}),
         cli_vars=dict(cli_vars or {}),
         defaults=defaults,
-        models=data.get("models", {}),
-        lint=data.get("lint", {}),
+        models=opt("models", {}),
+        lint=opt("lint", {}),
         quoting=quoting,
-        on_apply_start=data.get("on-apply-start", []),
-        on_apply_end=data.get("on-apply-end", []),
+        on_apply_start=opt("on-apply-start", []),
+        on_apply_end=opt("on-apply-end", []),
     )
 
 
@@ -291,20 +316,27 @@ def load_project(project_dir, *, cli_vars=None):
 # profiles.yml
 # ---------------------------------------------------------------------------
 
+def _has_profiles(directory):
+    return (Path(directory) / "profiles.yml").is_file()
+
+
 def find_profiles_dir(project_dir, *, profiles_dir=None):
     if profiles_dir is not None:
-        if not os.path.isfile(os.path.join(profiles_dir, "profiles.yml")):
-            raise ConfigError(f"no profiles.yml found in {profiles_dir}")
-        return profiles_dir
+        if _has_profiles(profiles_dir):
+            return str(profiles_dir)
+        raise ConfigError(f"no profiles.yml found in {profiles_dir}")
+
+    candidates = []
+    env_dir = os.environ.get("DMT_PROFILES_DIR")
+    if env_dir:
+        candidates.append(env_dir)
+    candidates.append(str(project_dir))
     home = Path.home()
-    candidates = [
-        os.environ.get("DMT_PROFILES_DIR"),
-        project_dir,
-        str(home / ".dmt"),
-        str(home / ".dbt"),
-    ]
+    candidates.append(str(home / ".dmt"))
+    candidates.append(str(home / ".dbt"))
+
     for candidate in candidates:
-        if candidate and os.path.isfile(os.path.join(candidate, "profiles.yml")):
+        if _has_profiles(candidate):
             return candidate
     return None
 
@@ -313,52 +345,47 @@ def load_target(project, *, profiles_dir=None, target=None, repo_root=None):
     directory = find_profiles_dir(project.project_dir, profiles_dir=profiles_dir)
     if directory is None:
         raise ConfigError(
-            "no profiles.yml found (searched --profiles-dir, DMT_PROFILES_DIR, "
-            f"{project.project_dir}, ~/.dmt, ~/.dbt)"
+            "no profiles.yml found (searched DMT_PROFILES_DIR, the project "
+            "directory, ~/.dmt and ~/.dbt)"
         )
     path = os.path.join(directory, "profiles.yml")
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
     rendered = render_text(text, project=project, source_name=path)
-    data = yaml.safe_load(rendered) or {}
+    data = yaml.safe_load(rendered)
+    profiles = data if isinstance(data, dict) else {}
 
-    profile = data.get(project.profile)
+    profile_name = project.profile
+    profile = profiles.get(profile_name)
     if not isinstance(profile, dict):
-        raise ConfigError(f"profile {project.profile} not found", path)
+        raise ConfigError(f"profile {profile_name} not found in profiles.yml", path=path)
 
     target_name = target or os.environ.get("DMT_TARGET") or profile.get("target")
+    if target_name is None:
+        raise ConfigError(f"no target selected for profile {profile_name}", path=path)
+
     outputs = profile.get("outputs") or {}
-    if target_name is None or not isinstance(outputs.get(target_name), dict):
+    output = outputs.get(target_name)
+    if not isinstance(output, dict):
         raise ConfigError(
-            f"target {target_name} not found in profile {project.profile}", path
+            f"target {target_name} not found in profile {profile_name}", path=path
         )
-    output = outputs[target_name]
+
+    adapter_type = output.get("type")
+    if adapter_type is None:
+        raise ConfigError(f"target {target_name} has no type", path=path)
+    if output.get("schema") is None:
+        raise ConfigError(f"target {target_name} has no schema", path=path)
+    if adapter_type not in _ADAPTER_TYPES:
+        raise ConfigError(
+            f"target {target_name} has invalid type {adapter_type!r}; "
+            f"valid types: {', '.join(_ADAPTER_TYPES)}",
+            path=path,
+        )
 
     credentials = {
         k: v for k, v in output.items() if k not in ("type", "schema", "threads")
     }
-
-    dmt_logging = _load_dependency(repo_root, "dmt-logging", "dmt_logging")
-    for key in SECRET_KEYS:
-        if key in credentials:
-            value = credentials[key]
-            if not isinstance(value, str):
-                value = json.dumps(value)
-            dmt_logging.register_secret(value)
-
-    for required in ("type", "schema"):
-        if output.get(required) is None:
-            raise ConfigError(
-                f"target {target_name} of profile {project.profile} "
-                f"is missing '{required}'",
-                path,
-            )
-    if output["type"] not in ADAPTER_TYPES:
-        raise ConfigError(
-            f"unknown adapter type {output['type']!r}; valid types: "
-            f"{', '.join(ADAPTER_TYPES)}",
-            path,
-        )
 
     database = None
     for key in ("database", "project", "catalog", "dbname"):
@@ -366,13 +393,28 @@ def load_target(project, *, profiles_dir=None, target=None, repo_root=None):
             database = output[key]
             break
 
+    threads = output.get("threads")
+    if threads is None:
+        threads = 4
+
+    logging_mod = _load_dependency(repo_root, "dmt-logging", "dmt_logging")
+    for key in _SECRET_KEYS:
+        value = credentials.get(key)
+        if value is None:
+            continue
+        if key == "keyfile_json" and not isinstance(value, str):
+            secret = json.dumps(value)
+        else:
+            secret = str(value)
+        logging_mod.register_secret(secret)
+
     return TargetConfig(
-        profile_name=project.profile,
+        profile_name=profile_name,
         target_name=target_name,
-        type=output["type"],
+        type=adapter_type,
         schema=output["schema"],
         database=database,
-        threads=output.get("threads", 4),
+        threads=threads,
         credentials=credentials,
     )
 
@@ -382,33 +424,35 @@ def load_target(project, *, profiles_dir=None, target=None, repo_root=None):
 # ---------------------------------------------------------------------------
 
 def folder_config(project, package, rel_dir):
-    path = os.path.join(project.project_dir, "dmt_project.yml")
-    result = {}
+    node = project.models.get(package)
+    if not isinstance(node, dict):
+        return {}
 
-    def apply(level):
-        for raw_key, value in level.items():
-            if not str(raw_key).startswith("+"):
+    levels = [node]
+    if rel_dir:
+        for segment in rel_dir.split("/"):
+            child = node.get(segment)
+            if not isinstance(child, dict):
+                break
+            node = child
+            levels.append(node)
+
+    result = {}
+    for level in levels:
+        for key, value in level.items():
+            if not isinstance(key, str) or not key.startswith("+"):
                 continue
-            key = raw_key[1:]
-            if key not in FOLDER_CONFIG_KEYS:
-                raise ConfigError(f"unknown folder config key {raw_key}", path)
-            if key == "tags":
+            name = key[1:]
+            if name not in _FOLDER_KEYS:
+                raise ConfigError(f"unknown folder config key {key}")
+            if name == "tags":
                 tags = result.setdefault("tags", [])
                 for tag in value:
                     if tag not in tags:
                         tags.append(tag)
-            elif key == "meta":
-                result.setdefault("meta", {}).update(value)
+            elif name == "meta":
+                meta = result.setdefault("meta", {})
+                meta.update(value)
             else:
-                result[key] = value
-
-    segments = rel_dir.split("/") if rel_dir else []
-    node = project.models.get(package)
-    index = 0
-    while isinstance(node, dict):
-        apply(node)
-        if index == len(segments):
-            break
-        node = node.get(segments[index])
-        index += 1
+                result[name] = value
     return result

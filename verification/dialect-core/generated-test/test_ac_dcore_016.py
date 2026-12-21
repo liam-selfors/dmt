@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:03b625d05fadd1fbc8752b8196bf83fcc7d2a805bf28f94945332e503454433c
+# hotdocs-criterion: sha256:07d97ab3f77d9de4583c7b2c2592b5bf56807049aae73e660f040c408c1077c1
+"""AC-DCORE-016: NOT VALID / VALIDATE CONSTRAINT rendering and
+meta.unvalidated_constraints in build_catalog (covers R-DCORE-010)."""
+
 import importlib.util
 import os
 import sys
@@ -19,137 +22,123 @@ def load_module(path, module_name):
     return module
 
 
+def _dependency_path(slug):
+    module_name = slug.replace("-", "_")
+    gen = next(
+        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat
+    return base / module_name / "__init__.py"
+
+
 def _manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    path = _dependency_path("manifest-types")
     existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
     return load_module(str(path), "manifest_types")
 
 
-def _node_dict(name, foreign_keys, checks, columns):
-    return {
-        "unique_id": "entity.shop." + name,
-        "resource_type": "entity",
-        "package": "shop",
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": foreign_keys,
-        "checks": checks,
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/" + name + ".yml",
-    }
-
-
-def _column(name, type_text):
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": False,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
-
-
-def _build_manifest():
+def _bound_dialect():
     mt = _manifest_types()
-    fk = {
-        "name": "fk_orders_customer",
-        "columns": ["customer_id"],
-        "ref_unique_id": "entity.shop.customer",
-        "referenced_columns": ["id"],
-        "on_delete": "no_action",
-        "on_update": "no_action",
-        "cardinality": "many_to_one",
-        "optional": False,
-        "enforcement": "auto",
-    }
-    ck = {"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}
-    orders = _node_dict(
-        "orders",
-        [fk],
-        [ck],
-        [_column("id", "bigint"), _column("customer_id", "bigint"), _column("amount", "decimal(18,2)")],
+    customer = mt.Node(
+        unique_id="entity.shop.customer",
+        resource_type="entity",
+        package="shop",
+        name="customer",
+        schema="core",
+        columns=[mt.Column(name="id", type="bigint", nullable=False)],
+        primary_key=mt.KeyConstraint(name="pk_customer", columns=["id"]),
+        original_file_path="models/customer.yml",
     )
-    customer = _node_dict("customer", [], [], [_column("id", "bigint")])
-    d = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0a1",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
-        },
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "postgres",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "entity.shop.orders": orders,
+    fk = mt.ForeignKey(
+        name="fk_orders_customer",
+        columns=["customer_id"],
+        ref_unique_id="entity.shop.customer",
+        referenced_columns=["id"],
+    )
+    ck = mt.Check(name="ck_orders_1", expression="amount >= 0")
+    orders = mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        schema="core",
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=False),
+            mt.Column(name="customer_id", type="bigint", nullable=False),
+            mt.Column(name="amount", type="decimal(10,2)"),
+        ],
+        foreign_keys=[fk],
+        checks=[ck],
+        original_file_path="models/orders.yml",
+    )
+    manifest = mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="postgres",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={
             "entity.shop.customer": customer,
+            "entity.shop.orders": orders,
         },
-    }
-    return mt.manifest_from_dict(d)
-
-
-def test_ac_dcore_016_render_not_valid_and_validate():
-    manifest = _build_manifest()
+    )
     dialect = dialect_core.BaseDialect()
     bound = dialect.bind(manifest)
     assert bound is dialect
+    return dialect, orders, fk, ck
 
-    nodes = field(manifest, "nodes")
-    orders = nodes["entity.shop.orders"]
-    fk = field(orders, "foreign_keys")[0]
-    ck = field(orders, "checks")[0]
-    assert field(fk, "name") == "fk_orders_customer"
-    assert field(ck, "name") == "ck_orders_1"
+
+def test_add_constraint_not_valid_and_validate_constraint():
+    dialect, orders, fk, ck = _bound_dialect()
 
     fk_sql = dialect.add_constraint(orders, "foreign_key", fk, "native", not_valid=True)
     ck_sql = dialect.add_constraint(orders, "check", ck, "native")
-    val_sql = dialect.validate_constraint(orders, "foreign_key", "fk_orders_customer")
+    validate_sql = dialect.validate_constraint(orders, "foreign_key", "fk_orders_customer")
 
     assert list(fk_sql) == [
-        "ALTER TABLE core.orders ADD CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) "
-        "REFERENCES core.customer (id) NOT VALID"
+        "ALTER TABLE core.orders ADD CONSTRAINT fk_orders_customer FOREIGN KEY "
+        "(customer_id) REFERENCES core.customer (id) NOT VALID"
     ]
-    assert list(ck_sql) == ["ALTER TABLE core.orders ADD CONSTRAINT ck_orders_1 CHECK (amount >= 0)"]
-    assert list(val_sql) == ["ALTER TABLE core.orders VALIDATE CONSTRAINT fk_orders_customer"]
-
+    assert list(ck_sql) == [
+        "ALTER TABLE core.orders ADD CONSTRAINT ck_orders_1 CHECK (amount >= 0)"
+    ]
+    assert list(validate_sql) == [
+        "ALTER TABLE core.orders VALIDATE CONSTRAINT fk_orders_customer"
+    ]
     assert field(dialect.capabilities, "not_valid") is False
 
 
-def test_ac_dcore_016_build_catalog_unvalidated_constraints():
-    dialect = dialect_core.BaseDialect()
-    rows = {
+def _catalog_rows():
+    def col(table, name, pos, data_type, nullable):
+        return {
+            "table_schema": "core",
+            "table_name": table,
+            "column_name": name,
+            "ordinal_position": pos,
+            "data_type": data_type,
+            "is_nullable": nullable,
+            "column_default": None,
+            "comment": None,
+            "is_identity": "NO",
+        }
+
+    return {
         "tables": [
             {"table_schema": "core", "table_name": "orders", "comment": None},
             {"table_schema": "core", "table_name": "customer", "comment": None},
+        ],
+        "columns": [
+            col("orders", "id", 1, "BIGINT", "NO"),
+            col("orders", "customer_id", 2, "BIGINT", "NO"),
+            col("orders", "amount", 3, "DECIMAL(10,2)", "YES"),
+            col("customer", "id", 1, "BIGINT", "NO"),
         ],
         "foreign_keys": [
             {
@@ -164,7 +153,7 @@ def test_ac_dcore_016_build_catalog_unvalidated_constraints():
                 "on_delete": "NO ACTION",
                 "on_update": "NO ACTION",
                 "is_validated": False,
-            },
+            }
         ],
         "checks": [
             {
@@ -190,13 +179,20 @@ def test_ac_dcore_016_build_catalog_unvalidated_constraints():
         ],
     }
 
-    catalog = dialect.build_catalog(rows)
+
+def test_build_catalog_records_unvalidated_constraints():
+    dialect = dialect_core.BaseDialect()
+    catalog = dialect.build_catalog(_catalog_rows())
     nodes = field(catalog, "nodes")
-    assert "table.core.orders" in nodes
-    assert "table.core.customer" in nodes
 
-    orders_meta = field(nodes["table.core.orders"], "meta")
-    assert list(orders_meta["unvalidated_constraints"]) == ["fk_orders_customer", "ck_orders_2"]
+    orders = nodes["table.core.orders"]
+    customer = nodes["table.core.customer"]
 
-    customer_meta = field(nodes["table.core.customer"], "meta")
+    orders_meta = field(orders, "meta")
+    assert list(orders_meta["unvalidated_constraints"]) == [
+        "fk_orders_customer",
+        "ck_orders_2",
+    ]
+
+    customer_meta = field(customer, "meta")
     assert "unvalidated_constraints" not in customer_meta

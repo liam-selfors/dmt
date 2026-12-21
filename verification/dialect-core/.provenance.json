@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:494c67f647f5f0c1e3a7835e6c767cb021e012c3a040f91b41208b0734e3c047",
+  "spec_bundle_hash": "sha256:f3a3cb75713c3f7efb3d5f3ce1c66a3d125dd1e9ba77ce54c7571979389b5636",
   "spec_bundle_parts": {
-    "spec": "sha256:f72ab00da86005caeb372af8a9568a57ea38bf95e89f27cf17d619776d7f90a3",
-    "dependency_code": "sha256:250d07a3d1289e078879ba9ac8341ea20f3f1c1ce21d702f7217f95554baf9cb"
+    "spec": "sha256:a675c8b86fbf4398868d6527eb4dda7cc7f134b4284224f8d81ea7dc44a6a8f5",
+    "dependency_code": "sha256:8fda2d24428f7e8b8f067f9c1e9ada3288488db3c2b4454178b441b714e829c0"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T16:32:09Z",
+  "generated_at": "2026-12-21T03:35:16Z",
   "verification_run_id": "dialect-core-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-core",
@@ -136,6 +136,12 @@
         "covers": "R-DCORE-010",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-017",
+        "covers": "R-DCORE-005",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -151,19 +157,22 @@
       "R-DCORE-010": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.93,
+    "mutation_score": 0.9401197604790419,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 100,
-    "mutation_killed": 93,
+    "mutation_mutants": 167,
+    "mutation_killed": 157,
     "mutation_survivors": [
-      "dialect_core.py:32: path == package -> path != package",
-      "dialect_core.py:30: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
-      "dialect_core.py:302: text.startswith('(') and text.endswith(')') -> text.startswith('(') or text.endswith(')')",
-      "dialect_core.py:363: True -> False",
-      "dialect_core.py:651: node is None -> node is not None",
-      "dialect_core.py:654: gkey not in indexes -> gkey in indexes",
-      "dialect_core.py:507: False -> True"
+      "dialect_core.py:35: os.path.realpath(existing_file) == path -> os.path.realpath(existing_file) != path",
+      "dialect_core.py:205: s.startswith('(') and s.endswith(')') -> s.startswith('(') or s.endswith(')')",
+      "dialect_core.py:366: True -> False",
+      "dialect_core.py:414: True -> False",
+      "dialect_core.py:281: 'foreign key target %s is not in the bound manifest' % uid -> 'foreign key target %s is not in the bound manifest' // uid",
+      "dialect_core.py:445: 'rename_table is not supported on %s' % self.name -> 'rename_table is not supported on %s' // self.name",
+      "dialect_core.py:462: 'alter_column_type is not supported on %s' % self.name -> 'alter_column_type is not supported on %s' // self.name",
+      "dialect_core.py:496: 'drop_constraint is not supported on %s' % self.name -> 'drop_constraint is not supported on %s' // self.name",
+      "dialect_core.py:560: False -> True",
+      "dialect_core.py:714: (s, tb) != key -> (s, tb) == key"
     ],
     "assets": [
       {
@@ -228,12 +237,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],

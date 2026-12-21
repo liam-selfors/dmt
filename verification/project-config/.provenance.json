@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:e6983aff6a9c160036cebd262b0e7abca32c0dfb0206bacf95a5ef7beb628876",
+  "spec_bundle_hash": "sha256:5709ec932da611d5aaf338b3b8ae0b4383ae8ad2393d40c81e65339c974a5f5c",
   "spec_bundle_parts": {
-    "spec": "sha256:b18d8e343912618078ae15f87b4279d8f98dd80e87f6c3de75315f30714b7978",
+    "spec": "sha256:48032ac52bc5a8982e145b4794c94b4f4bc90476f75018e383ce761f84dcdb4b",
     "dependency_code": "sha256:b6c6cf9fcf6aa9a9041fb5ebba8a921e1a6da034463b4bfd2fb544e1cf6eaa38"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -15,18 +15,10 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "generation_failed",
-      "retry_feedback": [],
-      "error_category": "empty_response",
-      "failed_requirements": [],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
       "retry_feedback": [],
       "error_category": null,
@@ -44,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T16:15:10Z",
-  "verification_run_id": "project-config-attempt-2",
+  "generated_at": "2026-12-21T03:49:12Z",
+  "verification_run_id": "project-config-attempt-1",
   "verification_report": {
     "component_id": "comp-project-config",
     "criteria": [
@@ -90,6 +82,18 @@
         "covers": "R-CFG-007",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-CFG-008",
+        "covers": "R-CFG-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-CFG-009",
+        "covers": "R-CFG-007",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -102,21 +106,22 @@
       "R-CFG-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8448275862068966,
+    "mutation_score": 0.8360655737704918,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 58,
-    "mutation_killed": 49,
+    "mutation_mutants": 61,
+    "mutation_killed": 51,
     "mutation_survivors": [
-      "project_config.py:131: base / module_name / '__init__.py' -> base / module_name * '__init__.py'",
-      "project_config.py:136: os.path.realpath(existing_file) == resolved -> os.path.realpath(existing_file) != resolved",
-      "project_config.py:267: False -> True",
-      "project_config.py:131: base / module_name -> base * module_name",
-      "project_config.py:193: False -> True",
-      "project_config.py:194: True -> False",
-      "project_config.py:210: getattr(exc, 'problem', None) or str(exc) -> getattr(exc, 'problem', None) and str(exc)",
-      "project_config.py:212: mark is not None -> mark is None",
-      "project_config.py:212: mark.line + 1 -> mark.line - 1"
+      "project_config.py:224: getattr(exc, 'problem', None) or str(exc) -> getattr(exc, 'problem', None) and str(exc)",
+      "project_config.py:150: base / module_name / '__init__.py' -> base / module_name * '__init__.py'",
+      "project_config.py:155: Path(existing_file).resolve() == module_file.resolve() -> Path(existing_file).resolve() != module_file.resolve()",
+      "project_config.py:405: key == 'keyfile_json' and (not isinstance(value, str)) -> key == 'keyfile_json' or not isinstance(value, str)",
+      "project_config.py:150: base / module_name -> base * module_name",
+      "project_config.py:210: False -> True",
+      "project_config.py:211: True -> False",
+      "project_config.py:405: key == 'keyfile_json' -> key != 'keyfile_json'",
+      "project_config.py:227: mark.line + 1 -> mark.line - 1",
+      "project_config.py:55: False -> True"
     ],
     "assets": [
       {
@@ -181,12 +186,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],

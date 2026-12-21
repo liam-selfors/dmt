@@ -1,10 +1,7 @@
-# hotdocs-criterion: sha256:970a4a70df307053e7dfc3366fcae8e29d6d63dfbc08a056966534f5b5733929
-"""AC-DCORE-013: introspection_queries / build_catalog round trip over DuckDB."""
-
+# hotdocs-criterion: sha256:e031c14d9a1d8280361575a0033dba8053f12a054703b2d1a310e6c894e2d838
 import re
 
 import duckdb
-import pytest
 
 import dialect_core
 
@@ -53,8 +50,7 @@ EXPECTED_COLUMNS = {
     ],
 }
 
-# Queries that may carry a trailing optional `is_validated` column.
-OPTIONAL_VALIDATED = {"foreign_keys", "checks"}
+OPTIONALLY_VALIDATED = {"foreign_keys", "checks"}
 
 
 def field(value, name):
@@ -66,8 +62,7 @@ def _make_connection():
     con.execute("CREATE SCHEMA core")
     con.execute("CREATE SCHEMA other")
     con.execute(
-        "CREATE TABLE core.customers (id INTEGER NOT NULL PRIMARY KEY, "
-        "email VARCHAR UNIQUE)"
+        "CREATE TABLE core.customers (id INTEGER NOT NULL PRIMARY KEY, email VARCHAR UNIQUE)"
     )
     con.execute(
         "CREATE TABLE core.orders (id INTEGER NOT NULL PRIMARY KEY, "
@@ -79,79 +74,64 @@ def _make_connection():
 
 
 def _run(con, sql):
-    res = con.execute(sql)
-    names = [d[0] for d in res.description]
-    rows = [dict(zip(names, r)) for r in res.fetchall()]
+    cur = con.cursor()
+    cur.execute(sql)
+    raw = cur.fetchall()
+    names = [desc[0] for desc in cur.description]
+    rows = [dict(zip(names, r)) for r in raw]
     return names, rows
 
 
-@pytest.fixture
-def catalog_run():
+def test_introspect_duckdb_and_build_catalog():
     con = _make_connection()
     d = dialect_core.BaseDialect()
     queries = d.introspection_queries(["CORE"])
-    names_by_query = {}
-    rows_by_query = {}
-    for qname, sql in queries.items():
-        names, rows = _run(con, sql)
-        names_by_query[qname] = names
-        rows_by_query[qname] = rows
-    catalog = d.build_catalog(rows_by_query)
-    con.close()
-    return queries, names_by_query, catalog
-
-
-def _nodes(catalog):
-    return field(catalog, "nodes")
-
-
-def test_query_column_names_match_catalog_rows(catalog_run):
-    queries, names_by_query, _ = catalog_run
     assert set(queries.keys()) == set(EXPECTED_COLUMNS.keys())
-    for qname, expected in EXPECTED_COLUMNS.items():
-        got = names_by_query[qname]
-        if qname in OPTIONAL_VALIDATED and got == expected + ["is_validated"]:
-            continue
-        assert got == expected, (qname, got)
 
+    rows = {}
+    for qname, sql in queries.items():
+        names, qrows = _run(con, sql)
+        expected = EXPECTED_COLUMNS[qname]
+        if qname in OPTIONALLY_VALIDATED:
+            assert names == expected or names == expected + ["is_validated"], (
+                qname,
+                names,
+            )
+        else:
+            assert names == expected, (qname, names)
+        rows[qname] = qrows
 
-def test_nodes_are_exactly_core_tables(catalog_run):
-    _, _, catalog = catalog_run
-    nodes = _nodes(catalog)
+    catalog = d.build_catalog(rows)
+    nodes = field(catalog, "nodes")
     assert set(nodes.keys()) == {"table.core.customers", "table.core.orders"}
-    for uid, node in nodes.items():
-        assert field(node, "description") == "", uid
 
+    for node in nodes.values():
+        assert field(node, "description") == ""
+        assert list(field(node, "indexes")) == []
 
-def test_orders_columns(catalog_run):
-    _, _, catalog = catalog_run
-    orders = _nodes(catalog)["table.core.orders"]
-    cols = field(orders, "columns")
+    orders = nodes["table.core.orders"]
+    customers = nodes["table.core.customers"]
+
+    cols = list(field(orders, "columns"))
     assert [field(c, "name") for c in cols] == ["id", "customer_id", "amount"]
     assert [field(c, "type") for c in cols] == ["integer", "integer", "decimal(10,2)"]
-    assert [field(c, "nullable") for c in cols] == [False, True, False]
+    nullables = [field(c, "nullable") for c in cols]
+    assert [bool(v) for v in nullables] == [False, True, False]
+    assert all(isinstance(v, bool) for v in nullables)
     assert [field(c, "default") for c in cols] == [None, None, "0"]
     assert [field(c, "description") for c in cols] == ["", "", ""]
 
+    cpk = field(customers, "primary_key")
+    assert cpk is not None
+    assert list(field(cpk, "columns")) == ["id"]
+    cuks = list(field(customers, "unique_keys"))
+    assert len(cuks) == 1
+    assert list(field(cuks[0], "columns")) == ["email"]
 
-def test_customers_keys(catalog_run):
-    _, _, catalog = catalog_run
-    customers = _nodes(catalog)["table.core.customers"]
-    pk = field(customers, "primary_key")
-    assert pk is not None
-    assert list(field(pk, "columns")) == ["id"]
-    uks = field(customers, "unique_keys")
-    assert len(uks) == 1
-    assert list(field(uks[0], "columns")) == ["email"]
-
-
-def test_orders_keys_and_foreign_key(catalog_run):
-    _, _, catalog = catalog_run
-    orders = _nodes(catalog)["table.core.orders"]
-    pk = field(orders, "primary_key")
-    assert pk is not None
-    assert list(field(pk, "columns")) == ["id"]
-    fks = field(orders, "foreign_keys")
+    opk = field(orders, "primary_key")
+    assert opk is not None
+    assert list(field(opk, "columns")) == ["id"]
+    fks = list(field(orders, "foreign_keys"))
     assert len(fks) == 1
     fk = fks[0]
     assert list(field(fk, "columns")) == ["customer_id"]
@@ -160,27 +140,24 @@ def test_orders_keys_and_foreign_key(catalog_run):
     assert field(fk, "on_delete") == "no_action"
     assert field(fk, "on_update") == "no_action"
 
-
-def test_orders_check_and_no_indexes(catalog_run):
-    _, _, catalog = catalog_run
-    nodes = _nodes(catalog)
-    orders = nodes["table.core.orders"]
-    checks = field(orders, "checks")
-    assert any("amount >= 0" in field(c, "expression") for c in checks), [
-        field(c, "expression") for c in checks
+    checks = list(field(orders, "checks"))
+    assert any("amount >= 0" in field(ck, "expression") for ck in checks), [
+        field(ck, "expression") for ck in checks
     ]
-    for uid, node in nodes.items():
-        assert list(field(node, "indexes")) == [], uid
 
 
-def test_introspection_queries_with_database_prefix():
+def test_introspection_queries_database_prefix():
     d = dialect_core.BaseDialect()
     queries = d.introspection_queries(["core"], "wh")
     assert set(queries.keys()) == set(EXPECTED_COLUMNS.keys())
+    assert len(queries) == 6
     total = 0
     for qname, sql in queries.items():
-        for m in re.finditer("information_schema", sql, flags=re.IGNORECASE):
+        for m in re.finditer(r"information_schema", sql, flags=re.IGNORECASE):
             total += 1
             start = m.start()
-            assert start >= 3 and sql[start - 3:start] == "wh.", (qname, sql)
+            assert start >= 3 and sql[start - 3:start] == "wh.", (
+                qname,
+                sql[max(0, start - 10):start + 20],
+            )
     assert total > 0
