@@ -6,6 +6,18 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## 0.1.0a6 (2026-12-22)
+
+### Changed
+- `dmt plan` (exit 1) and `dmt apply` (exit 2) refuse to add a column
+  that is `nullable: false` and has no `default` to a table that has
+  rows, and say what to do. The plan used to show it as additive and the
+  apply failed at that step (#42).
+
+### Fixed
+- A column added with a `description` gets its comment in the same plan,
+  so one apply converges (#42).
+
 ## 0.1.0a5 (2026-12-21)
 
 ### Security
