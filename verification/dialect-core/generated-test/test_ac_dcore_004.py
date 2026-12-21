@@ -1,5 +1,8 @@
-# hotdocs-criterion: sha256:b1f25666cffd07c49699174b66fcfc0d95c1903d7562677e7ee5009dd094d9fc
-"""AC-DCORE-004: sql_string wraps in single quotes and doubles embedded quotes."""
+# hotdocs-criterion: sha256:b6f3550b329eb35c20d0db9fdebd850b950e1e5fc656c6f031438508771d7576
+"""AC-DCORE-004: sql_string wraps in single quotes and doubles embedded quotes.
+
+Covers: R-DCORE-004
+"""
 
 import dialect_core
 

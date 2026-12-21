@@ -54,7 +54,7 @@ this file, the glossary and the interfaces of the realizing components:
   foreign key to that entity's primary key. An entity may also have
   `indexes` (a list of `{name: <index name>, columns: [<column>, ...]}`
   mappings, whose `name` is optional) and `unique_keys` (a list of
-  `{columns: [<column>, ...]}` mappings). A model file may also have
+  `{name: <key name>, columns: [<column>, ...]}` mappings). A model file may also have
   `domains`, a list of `{name: <domain>, type: <type>, checks:
   ["{column} >= 0", ...]}` mappings, where the token `{column}` stands
   for the column; a column then has `domain: <domain>` in place of
@@ -255,8 +255,8 @@ Kind: generated-test
 ```gherkin
 Given, for each of a duckdb target and a postgres target, a project with
   the entity "pair" (columns id bigint primary key, a_b integer, c
-  integer, a integer and b_c integer) and the unique_keys [a_b, c] and
-  [a, b_c], whose names DuckDB makes the same
+  integer, a integer and b_c integer) and the unique_keys uq_one on
+  [a_b, c] and uq_two on [a, b_c], which DuckDB gives one name
 When "dmt apply" runs, then "dmt plan --detailed-exitcode"
 Then the apply exits 0 and its output contains "Converged", and the plan
   exits 0
