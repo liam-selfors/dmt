@@ -53,3 +53,4 @@ None.
 
 - Initial draft.
 - `defaults.constraint_validation` (`immediate` or `deferred`) (R-CFG-002, AC-CFG-001, AC-CFG-002, liam-selfors/dmt#7).
+- An optional top-level key of `dmt_project.yml` with no value takes its default: what the committed code did for the mappings and hooks and no criterion checked, now for every optional key (R-CFG-001, AC-CFG-008).
