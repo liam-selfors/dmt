@@ -6,7 +6,7 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
-## Unreleased
+## 0.1.0a3 (2026-12-21)
 
 ### Added
 - `defaults: {constraint_validation: deferred}` in `dmt_project.yml`. On
@@ -19,6 +19,10 @@ below.
 - A `require-fixture` lint rule for constraints no fixture names (#5).
 
 ### Changed
+- The PostgreSQL driver is an extra, like the cloud drivers: install
+  `biform-dmt[postgres]` to use a postgres target. A plain install no
+  longer carries psycopg-binary's bundled libraries, which broke
+  Homebrew installs (#33).
 - `plan.json` can hold a new last phase, `validate`, and `create_schema`
   steps now have a `relation_key`.
 

@@ -54,7 +54,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install --no-deps -e .
-          python -m pip install pytest
+          python -m pip install pytest 'psycopg[binary]==3.3.9'
           python -m pip check
       - name: Run acceptance tests
         run: >-

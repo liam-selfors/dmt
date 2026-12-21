@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "biform-dmt"
-version = "0.1.0a2"
+version = "0.1.0a3"
 description = "dmt: the data model as code. Compile, plan and deploy warehouse schemas with constraints and referential integrity."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -34,6 +34,7 @@ Issues = "https://github.com/liam-selfors/dmt/issues"
 Changelog = "https://github.com/liam-selfors/dmt/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
 snowflake = ["snowflake-connector-python>=3.12"]
 bigquery = ["google-cloud-bigquery>=3.25"]
 redshift = ["redshift_connector>=2.1"]
@@ -41,6 +42,7 @@ databricks = ["databricks-sql-connector>=3.4"]
 sqlserver = ["pyodbc>=5.1"]
 oracle = ["oracledb>=2.4"]
 all = [
+  "psycopg[binary]>=3.2",
   "snowflake-connector-python>=3.12", "google-cloud-bigquery>=3.25",
   "redshift_connector>=2.1", "databricks-sql-connector>=3.4",
   "pyodbc>=5.1", "oracledb>=2.4",

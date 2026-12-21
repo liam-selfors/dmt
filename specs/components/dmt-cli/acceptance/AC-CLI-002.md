@@ -6,5 +6,5 @@ Kind: generated-test
 ```gherkin
 Given any tool root
 When main is called with ["--version"], ["-V"], [], ["help"], ["--help"], ["-h"], ["frobnicate"] and ["--nope"]
-Then the first two print "dmt 0.1.0a2" and return 0, the next four print the usage line and a line for every verb of verbs() and return 0, and the last two return 3 printing "dmt: unknown verb"
+Then the first two print "dmt 0.1.0a3" and return 0, the next four print the usage line and a line for every verb of verbs() and return 0, and the last two return 3 printing "dmt: unknown verb"
 ```

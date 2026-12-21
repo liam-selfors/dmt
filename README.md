@@ -6,7 +6,7 @@ in YAML, compile them into a manifest, and dmt plans and applies the
 DDL that makes a warehouse match, safely and repeatably, on every major
 platform.
 
-> **Alpha (0.1.0a2).** dmt is usable today on PostgreSQL and DuckDB, and
+> **Alpha (0.1.0a3).** dmt is usable today on PostgreSQL and DuckDB, and
 > experimental on six cloud platforms (see [Platform status](#platform-status)).
 > Command-line options, the model file format and `plan.json` may still
 > change between alpha releases; each change is listed in
@@ -85,6 +85,7 @@ models/*.yml ──compile──▶ target/manifest.json
 ```
 python -m venv .venv && . .venv/bin/activate
 pip install biform-dmt                  # from PyPI; installs the `dmt` command
+pip install 'biform-dmt[postgres]'      # plus the PostgreSQL driver
 pip install 'biform-dmt[snowflake]'     # plus a cloud driver: snowflake, bigquery,
                                         # redshift, databricks, sqlserver, oracle, all
 ```
@@ -105,11 +106,12 @@ pip install --require-hashes -r requirements.lock
 pip install --no-deps -e .
 ```
 
-DuckDB and PostgreSQL drivers are always installed. Every build ships
+The DuckDB driver is always installed; every other driver, PostgreSQL
+included, is an extra. Every build ships
 the generated components, so `python -m build` (or
 `python tools/build_wheel.py`) gives a self-contained wheel. A tool built
 on dmt depends on the published package with an exact pin, for example
-`biform-dmt==0.1.0a2`, and moves the pin when a new release is out; a
+`biform-dmt==0.1.0a3`, and moves the pin when a new release is out; a
 git install is only for trying unreleased changes.
 
 ## Quick start
