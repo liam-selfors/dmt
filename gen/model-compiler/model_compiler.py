@@ -1,20 +1,17 @@
 """Model compiler: turns a project's RawDocuments into one validated Manifest."""
-from __future__ import annotations
-
+import dataclasses
 import importlib.util
 import os
 import re
 import sys
-from dataclasses import dataclass, field
-from typing import Any, List, Optional
+from typing import Any, Optional
 
 import sqlglot
-import sqlglot.errors
 from sqlglot import exp
 
 
 # ---------------------------------------------------------------------------
-# Dependency loading
+# helpers
 # ---------------------------------------------------------------------------
 
 def _get(obj, key, default=None):
@@ -30,54 +27,55 @@ def _tool_root():
             return os.path.dirname(d)
         parent = os.path.dirname(d)
         if parent == d:
-            return None
+            return d
         d = parent
 
 
-def _dep_dir(slug, repo_root):
+def _load_dep(repo_root, slug, modname):
+    base = None
     if repo_root is not None:
         cand = os.path.join(repo_root, "gen", slug)
         if os.path.isdir(cand):
-            return cand
-    return os.path.join(_tool_root(), "gen", slug)
-
-
-def _load_dep(slug, modname, repo_root):
-    d = _dep_dir(slug, repo_root)
-    path = os.path.join(d, modname + ".py")
-    search = None
+            base = cand
+    if base is None:
+        base = os.path.join(_tool_root(), "gen", slug)
+    path = os.path.join(base, modname + ".py")
+    is_pkg = False
     if not os.path.isfile(path):
-        path = os.path.join(d, modname, "__init__.py")
-        search = [os.path.dirname(path)]
-    path = os.path.realpath(path)
+        path = os.path.join(base, modname, "__init__.py")
+        is_pkg = True
+    real = os.path.realpath(path)
     existing = sys.modules.get(modname)
     if existing is not None:
         f = getattr(existing, "__file__", None)
-        if f and os.path.realpath(f) == path:
+        if f and os.path.realpath(f) == real:
             return existing
-    spec = importlib.util.spec_from_file_location(
-        modname, path, submodule_search_locations=search
-    )
+    if is_pkg:
+        spec = importlib.util.spec_from_file_location(
+            modname, path, submodule_search_locations=[os.path.dirname(path)])
+    else:
+        spec = importlib.util.spec_from_file_location(modname, path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[modname] = mod
     spec.loader.exec_module(mod)
     return mod
 
 
-class _Deps:
-    def __init__(self, repo_root):
-        self.mt = _load_dep("manifest-types", "manifest_types", repo_root)
-        self.mfl = _load_dep("model-file-loader", "model_file_loader", repo_root)
-        self.ms = _load_dep("model-schema", "model_schema", repo_root)
-        self.pc = _load_dep("project-config", "project_config", repo_root)
-        self.ts = _load_dep("type-system", "type_system", repo_root)
+_DEFAULT_RE = re.compile(
+    r"(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)|'(?:[^']|'')*'|true|false|null|current_timestamp|current_date)",
+    re.IGNORECASE,
+)
+_REF1 = re.compile(r"""ref\(\s*(['"])([^'"]*)\1\s*\)""")
+_REF2 = re.compile(r"""ref\(\s*(['"])([^'"]*)\1\s*,\s*(['"])([^'"]*)\3\s*\)""")
+_SRC = re.compile(r"""source\(\s*(['"])([^'"]*)\1\s*,\s*(['"])([^'"]*)\3\s*\)""")
+_INT_TYPES = ("smallint", "integer", "bigint")
 
 
 # ---------------------------------------------------------------------------
-# Public types
+# public types
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class Diagnostic:
     severity: str
     code: str
@@ -90,10 +88,10 @@ class Diagnostic:
         return f"{self.path}:{self.line}: {self.severity} {self.code}: {self.message}"
 
 
-@dataclass
+@dataclasses.dataclass
 class CompileResult:
     manifest: Any = None
-    diagnostics: List[Diagnostic] = field(default_factory=list)
+    diagnostics: list = dataclasses.field(default_factory=list)
 
     @property
     def ok(self):
@@ -101,638 +99,580 @@ class CompileResult:
 
 
 # ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-_DEFAULT_RE = re.compile(
-    r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
-    r"|'(?:[^']|'')*'"
-    r"|true|false|null|current_timestamp|current_date",
-    re.IGNORECASE,
-)
-
-_REF_RE = re.compile(
-    r"""\s*ref\(\s*(['"])([^'"]*)\1\s*(?:,\s*(['"])([^'"]*)\3\s*)?\)\s*"""
-)
-_SRC_RE = re.compile(
-    r"""\s*source\(\s*(['"])([^'"]*)\1\s*,\s*(['"])([^'"]*)\3\s*\)\s*"""
-)
-
-_IDENTITY_TYPES = ("smallint", "integer", "bigint")
-
-
-def _parse_ref(text):
-    m = _REF_RE.fullmatch(text)
-    if m:
-        if m.group(3) is None:
-            return ("entity", None, m.group(2))
-        return ("entity", m.group(2), m.group(4))
-    m = _SRC_RE.fullmatch(text)
-    if m:
-        return ("source", m.group(2), m.group(4))
-    return None
-
-
-def _valid_default(value):
-    text = value if isinstance(value, str) else str(value)
-    return _DEFAULT_RE.fullmatch(text) is not None
-
-
-def _resolve_named(registry, ref, pkg):
-    if "." in ref:
-        p, n = ref.split(".", 1)
-    else:
-        p, n = pkg, ref
-    return registry.get((p.lower(), n.lower()))
-
-
-def _enf(value, default):
-    return default if value in (None, "auto") else value
-
-
-def _fcv(fc, key):
-    v = _get(fc, key)
-    if v is None:
-        v = _get(fc, "+" + key)
-    return v
-
-
-# ---------------------------------------------------------------------------
-# Compiler
+# compiler
 # ---------------------------------------------------------------------------
 
 class _Compiler:
-    def __init__(self, docs, project, target, deps):
-        self.docs = list(docs)
+    def __init__(self, project, target, repo_root):
+        self.mt = _load_dep(repo_root, "manifest-types", "manifest_types")
+        self.mfl = _load_dep(repo_root, "model-file-loader", "model_file_loader")
+        self.ms = _load_dep(repo_root, "model-schema", "model_schema")
+        self.pc = _load_dep(repo_root, "project-config", "project_config")
+        self.ts = _load_dep(repo_root, "type-system", "type_system")
         self.project = project
         self.target = target
-        self.deps = deps
-        self.mt = deps.mt
         self.diags = []
-        self.type_cache = {}
-        self.compat_cache = {}
-        self.fc_cache = {}
-        self.entities = {}
-        self.entity_list = []
         self.domains = {}
         self.templates = {}
-        self.source_list = []
-        self.source_keys = set()
-        self.builds = {}
-        self.entity_builds = []
+        self.nodes = {}
+        self.records = []
 
-    # -- diagnostics -------------------------------------------------------
-    def _err(self, code, message, doc, pointer, node=None):
+    # -- diagnostics --------------------------------------------------------
+    def err(self, code, message, doc, ptr, node=None):
         path = _get(_get(doc, "ref"), "rel_path")
-        line = self.deps.mfl.line_of(doc, pointer)
+        line = self.mfl.line_of(doc, ptr)
         self.diags.append(Diagnostic("error", code, message, path, line, node))
 
-    # -- cached dependency calls ------------------------------------------
-    def _folder(self, doc):
-        ref = _get(doc, "ref")
-        k = (_get(ref, "package"), _get(ref, "rel_dir"))
-        if k not in self.fc_cache:
-            self.fc_cache[k] = self.deps.pc.folder_config(self.project, k[0], k[1])
-        return self.fc_cache[k]
-
-    def _parse_type(self, text):
-        if text not in self.type_cache:
-            try:
-                lt = self.deps.ts.parse_type(text)
-                self.type_cache[text] = (lt, self.deps.ts.format_type(lt), None)
-            except self.deps.ts.TypeParseError as e:
-                self.type_cache[text] = (None, None, str(e))
-        return self.type_cache[text]
-
-    def _compat(self, child, parent):
-        k = (child, parent)
-        if k not in self.compat_cache:
-            self.compat_cache[k] = bool(self.deps.ts.fk_compatible(child, parent))
-        return self.compat_cache[k]
-
-    # -- phases ------------------------------------------------------------
-    def run(self):
-        good = []
-        for doc in self.docs:
-            issues = self.deps.ms.validate(_get(doc, "data"))
-            for iss in issues:
-                self._err("E102", _get(iss, "message"), doc, _get(iss, "pointer"))
-            if not issues:
-                good.append(doc)
-        self._register(good)
-        for entry in self.entity_list:
-            if entry["enabled"]:
-                self._build_entity(entry)
-        for entry in self.source_list:
-            self._build_source(entry)
-        for b in self.entity_builds:
-            self._resolve_fks(b)
-        self._check_relations()
-        self._check_constraint_names()
-        diags = sorted(
-            self.diags, key=lambda d: (d.path or "", d.line or 0, d.code)
-        )
-        result = CompileResult(None, diags)
-        if result.ok:
-            result.manifest = self._manifest()
-        return result
-
-    def _register(self, docs):
+    # -- pipeline -----------------------------------------------------------
+    def run(self, docs):
+        valid = []
         for doc in docs:
-            data = _get(doc, "data")
-            pkg = _get(_get(doc, "ref"), "package")
-            for i, ent in enumerate(data.get("entities") or []):
-                uid = f"entity.{pkg}.{ent['name']}"
-                ptr = f"/entities/{i}"
-                key = uid.lower()
-                if key in self.entities:
-                    self._err("E201", f"duplicate entity {uid}", doc, f"{ptr}/name", uid)
-                    continue
-                fc = self._folder(doc)
-                enabled = ent.get("enabled")
-                if enabled is None:
-                    enabled = _fcv(fc, "enabled")
-                entry = {"doc": doc, "ptr": ptr, "data": ent, "pkg": pkg,
-                         "uid": uid, "fc": fc, "enabled": enabled is not False}
-                self.entities[key] = entry
-                self.entity_list.append(entry)
-            for kind, registry in (("domains", self.domains), ("templates", self.templates)):
-                for i, item in enumerate(data.get(kind) or []):
-                    ptr = f"/{kind}/{i}"
-                    key = (pkg.lower(), item["name"].lower())
-                    if key in registry:
-                        self._err("E201", f"duplicate {kind[:-1]} {pkg}.{item['name']}",
-                                  doc, f"{ptr}/name")
-                        continue
-                    registry[key] = {"doc": doc, "ptr": ptr, "data": item, "pkg": pkg}
-            for si, src in enumerate(data.get("sources") or []):
-                for ti, tbl in enumerate(src.get("tables") or []):
-                    uid = f"source.{pkg}.{src['name']}.{tbl['name']}"
-                    ptr = f"/sources/{si}/tables/{ti}"
-                    if uid.lower() in self.source_keys:
-                        self._err("E201", f"duplicate source table {uid}", doc, f"{ptr}/name", uid)
-                        continue
-                    self.source_keys.add(uid.lower())
-                    self.source_list.append({"doc": doc, "ptr": ptr, "data": tbl,
-                                             "src": src, "pkg": pkg, "uid": uid})
+            issues = self.ms.validate(_get(doc, "data"))
+            for issue in issues:
+                self.err("E102", _get(issue, "message"), doc, _get(issue, "pointer"))
+            if not issues:
+                valid.append(doc)
 
-    # -- columns -----------------------------------------------------------
-    def _make_column(self, c, doc, ptr, pkg, table, uid, dom_checks):
-        spec = dict(c)
-        type_doc, type_ptr = doc, f"{ptr}/type"
-        dname = c.get("domain")
-        if dname is not None:
-            dom = _resolve_named(self.domains, dname, pkg)
-            if dom is None:
-                self._err("E203", f"unknown domain '{dname}'", doc, f"{ptr}/domain", uid)
+        self.collect(valid)
+
+        for r in self.records:
+            if r["kind"] == "entity":
+                self.build_entity(r)
             else:
-                d = dom["data"]
-                for k in ("type", "nullable", "description", "classification",
-                          "tags", "accepted_values"):
-                    if k not in c and k in d:
-                        spec[k] = d[k]
-                type_doc, type_ptr = dom["doc"], f"{dom['ptr']}/type"
-                for n, expr in enumerate(d.get("checks") or [], 1):
-                    cptr = f"{dom['ptr']}/checks/{n - 1}"
-                    dom_checks.append((
-                        {"name": f"ck_{table}_{c['name']}_{n}",
-                         "expression": expr.replace("{column}", c["name"])},
-                        dom["doc"], cptr, cptr,
-                    ))
-        lt, tstr = None, None
-        ttext = spec.get("type")
-        if ttext is not None:
-            lt, tstr, msg = self._parse_type(ttext)
-            if lt is None:
-                self._err("E205", msg, type_doc, type_ptr, uid)
-        dv = c.get("default")
-        if dv is not None and not _valid_default(dv):
-            self._err("E215", f"invalid default {dv!r} for column '{c['name']}'",
-                      doc, f"{ptr}/default", uid)
-        identity = c.get("identity", False)
-        if identity is True and lt is not None and _get(lt, "name") not in _IDENTITY_TYPES:
-            self._err("E213", f"identity column '{c['name']}' has type {tstr}, "
-                              "not smallint, integer or bigint",
-                      doc, f"{ptr}/identity", uid)
-        col = self.mt.Column(
-            name=c["name"],
-            type=tstr,
-            nullable=spec.get("nullable", True),
-            default=dv,
-            identity=identity,
-            description=spec.get("description", ""),
-            classification=spec.get("classification"),
-            tags=list(spec.get("tags") or []),
-            accepted_values=spec.get("accepted_values"),
-            meta=dict(c.get("meta") or {}),
-            renamed_from=c.get("renamed_from"),
+                self.build_source(r)
+
+        enabled = [r for r in self.records if r["kind"] == "entity" and r["enabled"]]
+        for r in enabled:
+            self.build_fks(r)
+
+        self.check_names(enabled)
+        self.check_relations(enabled)
+
+        diags = sorted(
+            self.diags,
+            key=lambda d: (d.path or "", d.line if d.line is not None else 0, d.code),
         )
-        return {"col": col, "lt": lt, "raw": c, "doc": doc, "ptr": ptr}
+        if any(d.severity == "error" for d in diags):
+            return CompileResult(None, diags)
 
-    def _build_columns(self, items, table, uid, dom_checks):
-        records, by_name = [], {}
-        for c, cdoc, cptr, cpkg, code, ddoc, dptr, dmsg in items:
-            key = c["name"].lower()
-            if key in by_name:
-                self._err(code, dmsg, ddoc, dptr, uid)
-                continue
-            rec = self._make_column(c, cdoc, cptr, cpkg, table, uid, dom_checks)
-            records.append(rec)
-            by_name[key] = rec
-        return records, by_name
-
-    # -- keys --------------------------------------------------------------
-    def _key_cols(self, cols, by_name, what, doc, ptrs, uid, check):
-        out = []
-        for c, p in zip(cols, ptrs):
-            r = by_name.get(c.lower())
-            if r is None:
-                if check:
-                    self._err("E211", f"column '{c}' in {what} does not exist on {uid}",
-                              doc, p, uid)
-                out.append(c)
-            else:
-                out.append(r["col"].name)
-        return out
-
-    def _build_keys(self, tdata, doc, ptr, table, uid, records, by_name, enf, check):
-        mt = self.mt
-        pk = None
-        locs, key_lists = [], []
-        decl = tdata.get("primary_key")
-        flagged = [r for r in records if r["raw"].get("primary_key") is True]
-        if decl and flagged:
-            self._err("E214", f"{uid} declares its primary key both with primary_key "
-                              "and with column-level primary_key flags",
-                      doc, f"{ptr}/primary_key", uid)
-        pk_spec = None
-        if decl:
-            is_long = isinstance(decl, dict)
-            body = decl if is_long else {"columns": decl}
-            cbase = f"{ptr}/primary_key" + ("/columns" if is_long else "")
-            name = body.get("name") or f"pk_{table}"
-            raw = list(body.get("columns") or [])
-            cols = self._key_cols(raw, by_name, f"primary key {name}", doc,
-                                  [f"{cbase}/{k}" for k in range(len(raw))], uid, check)
-            pk_spec = (name, cols, body.get("enforcement"), doc, f"{ptr}/primary_key")
-        elif flagged:
-            pk_spec = (f"pk_{table}", [r["col"].name for r in flagged], None,
-                       flagged[0]["doc"], f"{flagged[0]['ptr']}/primary_key")
-        if pk_spec is not None:
-            name, cols, e, ldoc, lptr = pk_spec
-            pk = mt.KeyConstraint(name=name, columns=cols, enforcement=_enf(e, enf))
-            for c in cols:
-                r = by_name.get(c.lower())
-                if r is not None:
-                    if r["raw"].get("nullable") is True:
-                        self._err("E212", f"primary key column '{r['col'].name}' of {uid} "
-                                          "is declared nullable: true",
-                                  r["doc"], f"{r['ptr']}/nullable", uid)
-                    r["col"].nullable = False
-            locs.append((name, ldoc, lptr))
-            key_lists.append([c.lower() for c in cols])
-        uks = []
-        for k, uk in enumerate(tdata.get("unique_keys") or []):
-            raw = list(uk.get("columns") or [])
-            name = uk.get("name") or f"uq_{table}_" + "_".join(raw)
-            base = f"{ptr}/unique_keys/{k}"
-            cols = self._key_cols(raw, by_name, f"unique key {name}", doc,
-                                  [f"{base}/columns/{j}" for j in range(len(raw))], uid, check)
-            uks.append(mt.KeyConstraint(name=name, columns=cols,
-                                        enforcement=_enf(uk.get("enforcement"), enf)))
-            locs.append((name, doc, base))
-        for r in records:
-            if r["raw"].get("unique") is True:
-                name = f"uq_{table}_{r['col'].name}"
-                uks.append(mt.KeyConstraint(name=name, columns=[r["col"].name], enforcement=enf))
-                locs.append((name, r["doc"], f"{r['ptr']}/unique"))
-        key_lists.extend([c.lower() for c in u.columns] for u in uks)
-        return pk, uks, locs, key_lists
-
-    # -- checks ------------------------------------------------------------
-    def _check_expr(self, expression, name, doc, ptr, by_name, uid):
-        try:
-            tree = sqlglot.parse_one(expression)
-        except sqlglot.errors.SqlglotError:
-            self._err("E216", f"check {name}: cannot parse expression '{expression}'",
-                      doc, ptr, uid)
-            return
-        for colnode in tree.find_all(exp.Column):
-            if colnode.name.lower() not in by_name:
-                self._err("E211", f"column '{colnode.name}' in check {name} "
-                                  f"does not exist on {uid}", doc, ptr, uid)
-
-    # -- entities ----------------------------------------------------------
-    def _build_entity(self, entry):
-        mt = self.mt
-        ent, doc, ptr, pkg, uid, fc = (entry["data"], entry["doc"], entry["ptr"],
-                                       entry["pkg"], entry["uid"], entry["fc"])
-        table = ent["name"]
-        enf = _fcv(fc, "enforcement") or "auto"
-
-        items = []
-        for j, c in enumerate(ent.get("columns") or []):
-            cptr = f"{ptr}/columns/{j}"
-            items.append((c, doc, cptr, pkg, "E202", doc, f"{cptr}/name",
-                          f"duplicate column '{c['name']}' in {uid}"))
-        for k, tname in enumerate(ent.get("templates") or []):
-            tptr = f"{ptr}/templates/{k}"
-            t = _resolve_named(self.templates, tname, pkg)
-            if t is None:
-                self._err("E204", f"unknown template '{tname}'", doc, tptr, uid)
-                continue
-            for j, c in enumerate(t["data"].get("columns") or []):
-                items.append((c, t["doc"], f"{t['ptr']}/columns/{j}", t["pkg"], "E218",
-                              doc, tptr,
-                              f"column '{c['name']}' of template '{tname}' duplicates "
-                              f"an existing column of {uid}"))
-        dom_checks = []
-        records, by_name = self._build_columns(items, table, uid, dom_checks)
-
-        pk, uks, key_locs, key_lists = self._build_keys(
-            ent, doc, ptr, table, uid, records, by_name, enf, True)
-
-        checks, check_locs = [], []
-        unnamed = 0
-        check_items = [(ck, doc, f"{ptr}/checks/{k}", f"{ptr}/checks/{k}/expression")
-                       for k, ck in enumerate(ent.get("checks") or [])] + dom_checks
-        for ck, cdoc, cptr, eptr in check_items:
-            name = ck.get("name")
-            if name is None:
-                unnamed += 1
-                name = f"ck_{table}_{unnamed}"
-            expression = ck["expression"]
-            self._check_expr(expression, name, cdoc, eptr, by_name, uid)
-            checks.append(mt.Check(name=name, expression=expression,
-                                   enforcement=_enf(ck.get("enforcement"), enf)))
-            check_locs.append((name, cdoc, cptr))
-
-        indexes, index_locs = [], []
-        for k, ix in enumerate(ent.get("indexes") or []):
-            raw = list(ix.get("columns") or [])
-            name = ix.get("name") or f"ix_{table}_" + "_".join(raw)
-            base = f"{ptr}/indexes/{k}"
-            cols = self._key_cols(raw, by_name, f"index {name}", doc,
-                                  [f"{base}/columns/{j}" for j in range(len(raw))], uid, True)
-            indexes.append(mt.Index(name=name, columns=cols, unique=ix.get("unique", False)))
-            index_locs.append((name, doc, base))
-
-        pending = []
-        for k, fk in enumerate(ent.get("foreign_keys") or []):
-            fptr = f"{ptr}/foreign_keys/{k}"
-            ncols = len(fk.get("columns") or [])
-            pending.append({"spec": fk, "doc": doc, "loc": fptr,
-                            "ref_ptr": f"{fptr}/references",
-                            "col_ptrs": [f"{fptr}/columns/{j}" for j in range(ncols)],
-                            "short": False})
-        for r in records:
-            ref = r["raw"].get("references")
-            if ref is not None:
-                rptr = f"{r['ptr']}/references"
-                pending.append({"spec": {"columns": [r["col"].name], "references": ref},
-                                "doc": r["doc"], "loc": rptr, "ref_ptr": rptr,
-                                "col_ptrs": [f"{r['ptr']}/name"], "short": True})
-
-        tags = []
-        for t in list(_fcv(fc, "tags") or []) + list(ent.get("tags") or []):
-            if t not in tags:
-                tags.append(t)
-        meta = dict(_fcv(fc, "meta") or {})
-        meta.update(ent.get("meta") or {})
-        defaults = _get(self.project, "defaults")
-        schema = (ent.get("schema") or _fcv(fc, "schema")
-                  or _get(defaults, "schema") or _get(self.target, "schema"))
-        subject_area = ent.get("subject_area")
-        if subject_area is None:
-            subject_area = _fcv(fc, "subject_area")
-        owner = ent.get("owner")
-        if owner is None:
-            owner = _fcv(fc, "owner")
-
-        node = mt.Node(
-            unique_id=uid,
-            resource_type="entity",
-            package=pkg,
-            name=table,
-            schema=schema,
-            description=ent.get("description", ""),
-            subject_area=subject_area,
-            tags=tags,
-            owner=owner,
-            meta=meta,
-            columns=[r["col"] for r in records],
-            primary_key=pk,
-            unique_keys=uks,
-            foreign_keys=[],
-            checks=checks,
-            indexes=indexes,
-            physical=dict(ent.get("physical") or {}),
-            grants=[mt.Grant(privilege=g.get("privilege"), to=list(g.get("to") or []))
-                    for g in ent.get("grants") or []],
-            renamed_from=ent.get("renamed_from"),
-            original_file_path=_get(_get(doc, "ref"), "rel_path"),
-        )
-        b = {"uid": uid, "pkg": pkg, "name": table, "node": node, "doc": doc, "ptr": ptr,
-             "is_source": False, "records": records, "by_name": by_name,
-             "pk_cols": list(pk.columns) if pk is not None else [],
-             "key_lists": key_lists, "key_sets": [set(k) for k in key_lists],
-             "enf": enf, "pending": pending, "key_locs": key_locs, "fk_locs": [],
-             "check_locs": check_locs, "index_locs": index_locs}
-        self.builds[uid.lower()] = b
-        self.entity_builds.append(b)
-
-    # -- sources -----------------------------------------------------------
-    def _build_source(self, entry):
-        tbl, src, doc, ptr, pkg, uid = (entry["data"], entry["src"], entry["doc"],
-                                        entry["ptr"], entry["pkg"], entry["uid"])
-        table = tbl["name"]
-        items = []
-        for j, c in enumerate(tbl.get("columns") or []):
-            cptr = f"{ptr}/columns/{j}"
-            items.append((c, doc, cptr, pkg, "E202", doc, f"{cptr}/name",
-                          f"duplicate column '{c['name']}' in {uid}"))
-        records, by_name = self._build_columns(items, table, uid, [])
-        pk, uks, _locs, key_lists = self._build_keys(
-            tbl, doc, ptr, table, uid, records, by_name, "auto", False)
-        node = self.mt.Node(
-            unique_id=uid,
-            resource_type="source",
-            package=pkg,
-            name=table,
-            database=src.get("database"),
-            schema=src.get("schema"),
-            source_name=src["name"],
-            description=tbl.get("description", ""),
-            columns=[r["col"] for r in records],
-            primary_key=pk,
-            unique_keys=uks,
-            original_file_path=_get(_get(doc, "ref"), "rel_path"),
-        )
-        self.builds[uid.lower()] = {
-            "uid": uid, "pkg": pkg, "name": table, "node": node, "is_source": True,
-            "records": records, "by_name": by_name,
-            "pk_cols": list(pk.columns) if pk is not None else [],
-            "key_lists": key_lists,
-        }
-
-    # -- foreign keys ------------------------------------------------------
-    def _resolve_ref(self, text, pkg, doc, ptr, uid):
-        parsed = _parse_ref(text)
-        if parsed is not None:
-            kind, p, n = parsed
-            if kind == "entity":
-                key = f"entity.{p or pkg}.{n}".lower()
-                entry = self.entities.get(key)
-                if entry is not None and not entry["enabled"]:
-                    self._err("E207", f"reference {text} names disabled entity {entry['uid']}",
-                              doc, ptr, uid)
-                    return None
-            else:
-                key = f"source.{pkg}.{p}.{n}".lower()
-            tgt = self.builds.get(key)
-            if tgt is not None:
-                return tgt
-        self._err("E206", f"unresolved reference {text}", doc, ptr, uid)
-        return None
-
-    def _resolve_fks(self, b):
-        mt = self.mt
-        node, uid, table = b["node"], b["uid"], b["name"]
-        by_name = b["by_name"]
-        counts = {}
-        for p in b["pending"]:
-            spec, doc, loc = p["spec"], p["doc"], p["loc"]
-            text = spec["references"]
-            tgt = self._resolve_ref(text, b["pkg"], doc, p["ref_ptr"], uid)
-            if tgt is not None:
-                tkey = tgt["uid"].lower()
-                n = counts.get(tkey, 0) + 1
-                counts[tkey] = n
-                name = spec.get("name") or (f"fk_{table}_{tgt['name']}"
-                                            + (f"_{n}" if n > 1 else ""))
-            else:
-                name = spec.get("name") or text
-            cols = list(spec.get("columns") or [])
-            child = self._key_cols(cols, by_name, f"foreign key {name}", doc,
-                                   p["col_ptrs"], uid, True)
-            if tgt is None:
-                continue
-            child_recs = [by_name.get(c.lower()) for c in cols]
-            no_cols = tgt["is_source"] and not tgt["records"]
-            if p["short"]:
-                if len(tgt["pk_cols"]) != 1:
-                    self._err("E219", f"column '{cols[0]}' references {tgt['uid']}, whose "
-                                      "primary key is not exactly one column", doc, loc, uid)
-                    continue
-                rc = list(tgt["pk_cols"])
-            else:
-                rc = spec.get("referenced_columns")
-                if rc is None:
-                    if no_cols:
-                        self._err("E208", f"foreign key {name}: referenced_columns must be "
-                                          f"given for {tgt['uid']}, which declares no columns",
-                                  doc, loc, uid)
-                        continue
-                    rc = list(tgt["pk_cols"])
-                rc = list(rc)
-            if not no_cols and [x.lower() for x in rc] not in tgt["key_lists"]:
-                self._err("E208", f"foreign key {name}: referenced columns "
-                                  f"({', '.join(rc)}) are not the primary key or a unique "
-                                  f"key of {tgt['uid']}", doc, loc, uid)
-            if len(cols) != len(rc):
-                self._err("E209", f"foreign key {name}: {len(cols)} columns but "
-                                  f"{len(rc)} referenced columns", doc, loc, uid)
-            if not no_cols:
-                for cr, pc in zip(child_recs, rc):
-                    pr = tgt["by_name"].get(pc.lower())
-                    if (cr is not None and pr is not None and cr["lt"] is not None
-                            and pr["lt"] is not None and not self._compat(cr["lt"], pr["lt"])):
-                        self._err("E210",
-                                  f"foreign key {name}: column {uid}.{cr['col'].name} "
-                                  f"({cr['col'].type}) is not compatible with "
-                                  f"{tgt['uid']}.{pr['col'].name} ({pr['col'].type})",
-                                  doc, loc, uid)
-            ref_cols = []
-            for x in rc:
-                pr = tgt["by_name"].get(x.lower())
-                ref_cols.append(pr["col"].name if pr is not None else x)
-            cardinality = spec.get("cardinality")
-            if cardinality is None:
-                cardinality = ("one_to_one" if {c.lower() for c in cols} in b["key_sets"]
-                               else "many_to_one")
-            optional = spec.get("optional")
-            if optional is None:
-                optional = any(r["col"].nullable for r in child_recs if r is not None)
-            node.foreign_keys.append(mt.ForeignKey(
-                name=name,
-                columns=child,
-                ref_unique_id=tgt["uid"],
-                referenced_columns=ref_cols,
-                on_delete=spec.get("on_delete", "no_action"),
-                on_update=spec.get("on_update", "no_action"),
-                cardinality=cardinality,
-                optional=optional,
-                enforcement=_enf(spec.get("enforcement"), b["enf"]),
-            ))
-            b["fk_locs"].append((name, doc, loc))
-
-    # -- cross-entity checks -----------------------------------------------
-    def _check_relations(self):
-        seen = set()
-        for b in self.entity_builds:
-            rk = self.mt.relation_key(b["node"])
-            if rk in seen:
-                self._err("E201", f"{b['uid']} has the same relation {rk} as another entity",
-                          b["doc"], f"{b['ptr']}/name", b["uid"])
-            seen.add(rk)
-
-    def _check_constraint_names(self):
-        seen = set()
-        for b in self.entity_builds:
-            schema = b["node"].schema
-            skey = str(schema).lower()
-            for name, doc, ptr in (b["key_locs"] + b["fk_locs"]
-                                   + b["check_locs"] + b["index_locs"]):
-                k = (skey, name.lower())
-                if k in seen:
-                    self._err("E217", f"constraint name '{name}' is already used in "
-                                      f"schema '{schema}'", doc, ptr, b["uid"])
-                seen.add(k)
-
-    # -- manifest ----------------------------------------------------------
-    def _manifest(self):
-        defaults = _get(self.project, "defaults")
-        nodes = {}
-        for b in sorted(self.builds.values(), key=lambda x: x["uid"]):
-            nodes[b["uid"]] = b["node"]
-        return self.mt.Manifest(
+        built = {r["uid"]: r["node"] for r in self.records if r["node"] is not None}
+        defaults = _get(self.project, "defaults") or {}
+        manifest = self.mt.Manifest(
             metadata=self.mt.new_metadata(),
             project_name=_get(self.project, "name"),
             target_name=_get(self.target, "target_name"),
             adapter_type=_get(self.target, "type"),
             defaults={
-                "enforcement": _get(defaults, "enforcement"),
-                "strict_constraints": _get(defaults, "strict_constraints"),
-                "constraint_validation": _get(defaults, "constraint_validation"),
+                "enforcement": defaults["enforcement"],
+                "strict_constraints": defaults["strict_constraints"],
+                "constraint_validation": defaults["constraint_validation"],
             },
-            nodes=nodes,
+            nodes={uid: built[uid] for uid in sorted(built)},
         )
+        return CompileResult(manifest, diags)
+
+    # -- collection ---------------------------------------------------------
+    def collect(self, docs):
+        for doc in docs:
+            pkg = _get(_get(doc, "ref"), "package")
+            data = _get(doc, "data")
+            for kind, table in (("domains", self.domains), ("templates", self.templates)):
+                for i, d in enumerate(data.get(kind) or []):
+                    ptr = f"/{kind}/{i}"
+                    key = (pkg.lower(), d["name"].lower())
+                    if key in table:
+                        self.err("E201", f"duplicate {kind[:-1]} {pkg}.{d['name']}", doc, ptr + "/name")
+                    else:
+                        table[key] = (doc, ptr, d, pkg)
+            for i, e in enumerate(data.get("entities") or []):
+                ptr = f"/entities/{i}"
+                uid = f"entity.{pkg}.{e['name']}"
+                if uid.lower() in self.nodes:
+                    self.err("E201", f"duplicate unique id {uid}", doc, ptr + "/name", uid)
+                    continue
+                r = {"kind": "entity", "doc": doc, "ptr": ptr, "data": e, "pkg": pkg,
+                     "uid": uid, "name": e["name"], "enabled": True, "node": None}
+                self.nodes[uid.lower()] = r
+                self.records.append(r)
+            for si, s in enumerate(data.get("sources") or []):
+                for ti, t in enumerate(s.get("tables") or []):
+                    ptr = f"/sources/{si}/tables/{ti}"
+                    uid = f"source.{pkg}.{s['name']}.{t['name']}"
+                    if uid.lower() in self.nodes:
+                        self.err("E201", f"duplicate unique id {uid}", doc, ptr + "/name", uid)
+                        continue
+                    r = {"kind": "source", "doc": doc, "ptr": ptr, "data": t, "src": s,
+                         "pkg": pkg, "uid": uid, "name": t["name"], "enabled": True,
+                         "node": None}
+                    self.nodes[uid.lower()] = r
+                    self.records.append(r)
+
+    @staticmethod
+    def resolve(table, name, pkg):
+        if "." in name:
+            p, n = name.split(".", 1)
+        else:
+            p, n = pkg, name
+        return table.get((p.lower(), n.lower()))
+
+    @staticmethod
+    def _enf(r, v):
+        if v not in (None, "auto"):
+            return v
+        return r.get("fenf") or "auto"
+
+    # -- columns ------------------------------------------------------------
+    def make_col(self, c, doc, ptr, pkg, owner, uid, dom_checks):
+        merged = dict(c)
+        type_doc, type_ptr = doc, ptr + "/type"
+        dname = c.get("domain")
+        if dname is not None:
+            d = self.resolve(self.domains, dname, pkg)
+            if d is None:
+                self.err("E203", f"unknown domain {dname}", doc, ptr + "/domain", uid)
+            else:
+                ddoc, dptr, dd, _ = d
+                for k in ("type", "nullable", "description", "classification", "tags",
+                          "accepted_values"):
+                    if k not in c:
+                        merged[k] = dd.get(k)
+                if "type" not in c:
+                    type_doc, type_ptr = ddoc, dptr + "/type"
+                for n, expr in enumerate(dd.get("checks") or [], 1):
+                    dom_checks.append((
+                        f"ck_{owner}_{c['name']}_{n}",
+                        expr.replace("{column}", c["name"]),
+                        ddoc, f"{dptr}/checks/{n - 1}",
+                    ))
+        lt = None
+        ctype = merged.get("type")
+        if ctype is not None:
+            try:
+                lt = self.ts.parse_type(ctype)
+                ctype = self.ts.format_type(lt)
+            except self.ts.TypeParseError as ex:
+                lt = None
+                self.err("E205", str(ex), type_doc, type_ptr, uid)
+        default = merged.get("default")
+        if default is not None and not _DEFAULT_RE.fullmatch(str(default)):
+            self.err("E215", f"column {c['name']}: invalid default {default!r}", doc,
+                     ptr + "/default", uid)
+        if merged.get("identity") and lt is not None and _get(lt, "name") not in _INT_TYPES:
+            self.err("E213", f"column {c['name']}: identity requires smallint, integer or "
+                             f"bigint, not {ctype}", doc, ptr + "/identity", uid)
+        nullable = merged.get("nullable")
+        nullable = True if nullable is None else bool(nullable)
+        accepted = merged.get("accepted_values")
+        col = self.mt.Column(
+            name=c["name"], type=ctype, nullable=nullable, default=default,
+            identity=bool(merged.get("identity")),
+            description=merged.get("description") or "",
+            classification=merged.get("classification"),
+            tags=list(merged.get("tags") or []),
+            accepted_values=list(accepted) if accepted is not None else None,
+            meta=dict(c.get("meta") or {}),
+            renamed_from=c.get("renamed_from"),
+        )
+        return {"col": col, "lt": lt, "raw": c, "doc": doc, "ptr": ptr, "pkg": pkg,
+                "name": c["name"], "type": ctype, "nullable": nullable}
+
+    def dup_columns(self, cols, uid):
+        seen = set()
+        for en in cols:
+            k = en["name"].lower()
+            if k in seen:
+                self.err("E202", f"duplicate column {en['name']}", en["doc"], en["ptr"] + "/name", uid)
+            seen.add(k)
+
+    @staticmethod
+    def column_map(cols):
+        cmap = {}
+        for en in cols:
+            cmap.setdefault(en["name"].lower(), en)
+        return cmap
+
+    @staticmethod
+    def _spell(names, cmap):
+        out = []
+        for n in names:
+            en = cmap.get(str(n).lower())
+            out.append(en["name"] if en is not None else n)
+        return out
+
+    def _missing(self, names, cmap, label, doc, ptr, uid, strict):
+        if not strict:
+            return
+        for i, n in enumerate(names):
+            if str(n).lower() not in cmap:
+                self.err("E211", f"column {n} in {label} does not exist", doc, f"{ptr}/{i}", uid)
+
+    # -- keys ---------------------------------------------------------------
+    def build_keys(self, r, cols, cmap, strict):
+        mt = self.mt
+        data, doc, ptr, uid, owner = r["data"], r["doc"], r["ptr"], r["uid"], r["name"]
+        cnames = []
+        pk = None
+        pk_cols = None
+        pk_raw = data.get("primary_key")
+        flags = [en for en in cols if en["raw"].get("primary_key") is True]
+        pk_ptr = ptr + "/primary_key"
+        if pk_raw:
+            if flags:
+                self.err("E214", f"{owner}: primary key declared both on the entity and on "
+                                 f"columns", doc, pk_ptr, uid)
+            if isinstance(pk_raw, dict):
+                names = pk_raw.get("columns") or []
+                cptr = pk_ptr + "/columns"
+                name = pk_raw.get("name") or f"pk_{owner}"
+                penf = pk_raw.get("enforcement")
+            else:
+                names, cptr, name, penf = pk_raw, pk_ptr, f"pk_{owner}", None
+            self._missing(names, cmap, name, doc, cptr, uid, strict)
+            pk_cols = self._spell(names, cmap)
+            pk = mt.KeyConstraint(name=name, columns=list(pk_cols), enforcement=self._enf(r, penf))
+            cnames.append((name, doc, pk_ptr))
+        elif flags:
+            name = f"pk_{owner}"
+            pk_cols = [en["name"] for en in flags]
+            pk = mt.KeyConstraint(name=name, columns=list(pk_cols), enforcement=self._enf(r, None))
+            cnames.append((name, flags[0]["doc"], flags[0]["ptr"] + "/primary_key"))
+        if pk_cols is not None:
+            for cn in pk_cols:
+                en = cmap.get(str(cn).lower())
+                if en is not None:
+                    en["nullable"] = False
+                    setattr(en["col"], "nullable", False)
+                    if en["raw"].get("nullable") is True:
+                        self.err("E212", f"primary key column {en['name']} is declared nullable",
+                                 en["doc"], en["ptr"] + "/nullable", uid)
+
+        uks = []
+        uk_cols = []
+        for i, u in enumerate(data.get("unique_keys") or []):
+            uptr = f"{ptr}/unique_keys/{i}"
+            names = u.get("columns") or []
+            spelled = self._spell(names, cmap)
+            name = u.get("name") or "uq_%s_%s" % (owner, "_".join(str(x) for x in spelled))
+            self._missing(names, cmap, name, doc, uptr + "/columns", uid, strict)
+            uks.append(mt.KeyConstraint(name=name, columns=list(spelled),
+                                        enforcement=self._enf(r, u.get("enforcement"))))
+            uk_cols.append(spelled)
+            cnames.append((name, doc, uptr))
+        for en in cols:
+            if en["raw"].get("unique") is True:
+                name = f"uq_{owner}_{en['name']}"
+                uks.append(mt.KeyConstraint(name=name, columns=[en["name"]],
+                                            enforcement=self._enf(r, None)))
+                uk_cols.append([en["name"]])
+                cnames.append((name, en["doc"], en["ptr"] + "/unique"))
+        r["pk_cols"] = pk_cols
+        r["uk_cols"] = uk_cols
+        return pk, uks, cnames
+
+    # -- entities -----------------------------------------------------------
+    def build_entity(self, r):
+        mt = self.mt
+        e, doc, ptr, pkg, uid, owner = r["data"], r["doc"], r["ptr"], r["pkg"], r["uid"], r["name"]
+        fc = self.pc.folder_config(self.project, pkg, _get(_get(doc, "ref"), "rel_dir"))
+
+        def fget(k):
+            v = _get(fc, k)
+            return _get(fc, "+" + k) if v is None else v
+
+        enabled = e.get("enabled")
+        if enabled is None:
+            fe = fget("enabled")
+            enabled = True if fe is None else bool(fe)
+        r["enabled"] = bool(enabled)
+        if not r["enabled"]:
+            return
+        r["fenf"] = fget("enforcement")
+
+        defaults = _get(self.project, "defaults") or {}
+        schema = (e.get("schema") or fget("schema") or defaults.get("schema")
+                  or _get(self.target, "schema"))
+        tags = []
+        for t in list(fget("tags") or []) + list(e.get("tags") or []):
+            if t not in tags:
+                tags.append(t)
+        subject_area = e.get("subject_area")
+        if subject_area is None:
+            subject_area = fget("subject_area")
+        owner_v = e.get("owner")
+        if owner_v is None:
+            owner_v = fget("owner")
+        meta = dict(fget("meta") or {})
+        meta.update(e.get("meta") or {})
+
+        dom_checks = []
+        cols = []
+        existing = set()
+        for i, c in enumerate(e.get("columns") or []):
+            cols.append(self.make_col(c, doc, f"{ptr}/columns/{i}", pkg, owner, uid, dom_checks))
+            existing.add(c["name"].lower())
+        for j, tname in enumerate(e.get("templates") or []):
+            tptr_ent = f"{ptr}/templates/{j}"
+            t = self.resolve(self.templates, tname, pkg)
+            if t is None:
+                self.err("E204", f"unknown template {tname}", doc, tptr_ent, uid)
+                continue
+            tdoc, tptr, tdata, tpkg = t
+            for k, tc in enumerate(tdata.get("columns") or []):
+                if tc["name"].lower() in existing:
+                    self.err("E218", f"template {tname} column {tc['name']} duplicates an "
+                                     f"existing column", doc, tptr_ent, uid)
+                    continue
+                cols.append(self.make_col(tc, tdoc, f"{tptr}/columns/{k}", tpkg, owner, uid,
+                                          dom_checks))
+                existing.add(tc["name"].lower())
+        self.dup_columns(cols, uid)
+        cmap = self.column_map(cols)
+
+        pk, uks, cnames = self.build_keys(r, cols, cmap, True)
+
+        indexes = []
+        for i, ix in enumerate(e.get("indexes") or []):
+            iptr = f"{ptr}/indexes/{i}"
+            names = ix.get("columns") or []
+            spelled = self._spell(names, cmap)
+            name = ix.get("name") or "ix_%s_%s" % (owner, "_".join(str(x) for x in spelled))
+            self._missing(names, cmap, name, doc, iptr + "/columns", uid, True)
+            indexes.append(mt.Index(name=name, columns=list(spelled), unique=bool(ix.get("unique"))))
+            cnames.append((name, doc, iptr))
+
+        specs = []
+        n = 0
+        for i, ck in enumerate(e.get("checks") or []):
+            cptr = f"{ptr}/checks/{i}"
+            name = ck.get("name")
+            if not name:
+                n += 1
+                name = f"ck_{owner}_{n}"
+            specs.append((name, ck["expression"], ck.get("enforcement"), doc,
+                          cptr + "/expression", cptr))
+        for name, expr, ddoc, dptr in dom_checks:
+            specs.append((name, expr, None, ddoc, dptr, dptr))
+        checks = []
+        for name, expr, cenf, cdoc, eptr, cptr in specs:
+            self.check_expr(expr, name, cmap, cdoc, eptr, uid)
+            checks.append(mt.Check(name=name, expression=expr, enforcement=self._enf(r, cenf)))
+            cnames.append((name, cdoc, cptr))
+
+        grants = [mt.Grant(privilege=g.get("privilege"), to=list(g.get("to") or []))
+                  for g in e.get("grants") or []]
+        fks = []
+        r["fks"] = fks
+        r["cols"] = cols
+        r["cmap"] = cmap
+        r["cnames"] = cnames
+        r["schema"] = schema
+        r["node"] = mt.Node(
+            unique_id=uid, resource_type="entity", package=pkg, name=owner,
+            database=None, schema=schema, source_name=None,
+            description=e.get("description") or "", subject_area=subject_area,
+            tags=tags, owner=owner_v, meta=meta,
+            columns=[en["col"] for en in cols], primary_key=pk, unique_keys=uks,
+            foreign_keys=fks, checks=checks, indexes=indexes,
+            physical=dict(e.get("physical") or {}), grants=grants,
+            renamed_from=e.get("renamed_from"),
+            original_file_path=_get(_get(doc, "ref"), "rel_path"),
+        )
+
+    def check_expr(self, expr, name, cmap, doc, ptr, uid):
+        try:
+            tree = sqlglot.parse_one(expr)
+        except Exception as ex:
+            self.err("E216", f"check {name}: cannot parse {expr!r}: {ex}", doc, ptr, uid)
+            return
+        for col in tree.find_all(exp.Column):
+            if col.name.lower() not in cmap:
+                self.err("E211", f"column {col.name} in check {name} does not exist", doc, ptr, uid)
+
+    # -- sources ------------------------------------------------------------
+    def build_source(self, r):
+        mt = self.mt
+        t, s, doc, ptr, pkg, uid = r["data"], r["src"], r["doc"], r["ptr"], r["pkg"], r["uid"]
+        cols = []
+        for i, c in enumerate(t.get("columns") or []):
+            cols.append(self.make_col(c, doc, f"{ptr}/columns/{i}", pkg, r["name"], uid, []))
+        self.dup_columns(cols, uid)
+        cmap = self.column_map(cols)
+        r["cols"] = cols
+        r["cmap"] = cmap
+        pk, uks, _ = self.build_keys(r, cols, cmap, bool(cols))
+        r["node"] = mt.Node(
+            unique_id=uid, resource_type="source", package=pkg, name=r["name"],
+            database=s.get("database"), schema=s.get("schema"), source_name=s["name"],
+            description=t.get("description") or "",
+            columns=[en["col"] for en in cols], primary_key=pk, unique_keys=uks,
+            original_file_path=_get(_get(doc, "ref"), "rel_path"),
+        )
+
+    # -- foreign keys -------------------------------------------------------
+    def resolve_ref(self, text, pkg, doc, ptr, uid):
+        s = str(text).strip()
+        key = None
+        m = _REF1.fullmatch(s)
+        if m:
+            key = f"entity.{pkg}.{m.group(2)}"
+        else:
+            m = _REF2.fullmatch(s)
+            if m:
+                key = f"entity.{m.group(2)}.{m.group(4)}"
+            else:
+                m = _SRC.fullmatch(s)
+                if m:
+                    key = f"source.{pkg}.{m.group(2)}.{m.group(4)}"
+        rec = self.nodes.get(key.lower()) if key is not None else None
+        if rec is None:
+            self.err("E206", f"unresolved reference {text}", doc, ptr, uid)
+            return None
+        if not rec["enabled"]:
+            self.err("E207", f"reference {text} names disabled entity {rec['uid']}", doc, ptr, uid)
+            return None
+        return rec
+
+    def build_fks(self, r):
+        mt = self.mt
+        e, doc, ptr, pkg, uid, owner = r["data"], r["doc"], r["ptr"], r["pkg"], r["uid"], r["name"]
+        cmap = r["cmap"]
+        specs = []
+        for i, fk in enumerate(e.get("foreign_keys") or []):
+            specs.append((fk, doc, f"{ptr}/foreign_keys/{i}", pkg, None))
+        for en in r["cols"]:
+            if en["raw"].get("references") is not None:
+                specs.append(({"columns": [en["name"]], "references": en["raw"]["references"]},
+                              en["doc"], en["ptr"], en["pkg"], en))
+        counts = {}
+        child_keys = []
+        if r["pk_cols"] is not None:
+            child_keys.append({str(x).lower() for x in r["pk_cols"]})
+        child_keys.extend({str(x).lower() for x in k} for k in r["uk_cols"])
+
+        for raw, fdoc, fptr, fpkg, en in specs:
+            ref_ptr = fptr + "/references"
+            text = raw["references"]
+            tgt = self.resolve_ref(text, fpkg, fdoc, ref_ptr, uid)
+            names = raw.get("columns") or []
+            child = self._spell(names, cmap)
+            if tgt is None:
+                self._missing(names, cmap, raw.get("name") or f"foreign key {text}", fdoc,
+                              fptr + "/columns", uid, en is None)
+                continue
+            tkey = tgt["uid"].lower()
+            counts[tkey] = counts.get(tkey, 0) + 1
+            name = raw.get("name")
+            if not name:
+                name = f"fk_{owner}_{tgt['name']}"
+                if counts[tkey] > 1:
+                    name += f"_{counts[tkey]}"
+            if en is None:
+                self._missing(names, cmap, name, fdoc, fptr + "/columns", uid, True)
+
+            tpk = tgt["pk_cols"]
+            no_cols = tgt["kind"] == "source" and not tgt["cols"]
+            if en is not None:
+                if tpk is None or len(tpk) != 1:
+                    self.err("E219", f"foreign key {name}: {tgt['uid']} has no single-column "
+                                     f"primary key", fdoc, ref_ptr, uid)
+                    continue
+                rc = list(tpk)
+            else:
+                given = raw.get("referenced_columns")
+                if no_cols:
+                    if given is None:
+                        self.err("E208", f"foreign key {name}: referenced_columns must be given "
+                                         f"for {tgt['uid']}", fdoc, ref_ptr, uid)
+                        rc = None
+                    else:
+                        rc = list(given)
+                else:
+                    rc_raw = list(given) if given is not None else list(tpk or [])
+                    keys = ([tpk] if tpk is not None else []) + list(tgt["uk_cols"])
+                    low = [str(x).lower() for x in rc_raw]
+                    match = None
+                    for k in keys:
+                        if [str(x).lower() for x in k] == low:
+                            match = k
+                            break
+                    if match is None:
+                        self.err("E208", f"foreign key {name}: referenced columns {rc_raw} are "
+                                         f"not a primary or unique key of {tgt['uid']}",
+                                 fdoc, ref_ptr, uid)
+                        rc = rc_raw
+                    else:
+                        rc = list(match)
+                if rc is not None and len(rc) != len(child):
+                    self.err("E209", f"foreign key {name}: {len(child)} columns but "
+                                     f"{len(rc)} referenced columns", fdoc, ref_ptr, uid)
+            if rc is None:
+                rc = []
+            if not no_cols and len(rc) == len(child):
+                for cn, pn in zip(child, rc):
+                    cen = cmap.get(str(cn).lower())
+                    pen = tgt["cmap"].get(str(pn).lower())
+                    if cen is None or pen is None or cen["lt"] is None or pen["lt"] is None:
+                        continue
+                    if not self.ts.fk_compatible(cen["lt"], pen["lt"]):
+                        self.err("E210", f"foreign key {name}: column {cen['name']} "
+                                         f"({cen['type']}) is not compatible with "
+                                         f"{tgt['uid']}.{pen['name']} ({pen['type']})",
+                                 fdoc, ref_ptr, uid)
+            cset = {str(x).lower() for x in child}
+            cardinality = raw.get("cardinality") or (
+                "one_to_one" if cset in child_keys else "many_to_one")
+            optional = raw.get("optional")
+            if optional is None:
+                optional = any(cmap[str(x).lower()]["nullable"] for x in child
+                               if str(x).lower() in cmap)
+            r["fks"].append(mt.ForeignKey(
+                name=name, columns=list(child), ref_unique_id=tgt["uid"],
+                referenced_columns=list(rc),
+                on_delete=raw.get("on_delete") or "no_action",
+                on_update=raw.get("on_update") or "no_action",
+                cardinality=cardinality, optional=bool(optional),
+                enforcement=self._enf(r, raw.get("enforcement")),
+            ))
+            r["cnames"].append((name, fdoc, fptr))
+
+    # -- cross-entity checks ------------------------------------------------
+    def check_names(self, enabled):
+        seen = set()
+        for r in enabled:
+            schema = str(r["schema"] or "").lower()
+            for name, cdoc, cptr in r["cnames"]:
+                k = (schema, str(name).lower())
+                if k in seen:
+                    self.err("E217", f"constraint name {name} is already used in schema "
+                                     f"{r['schema']}", cdoc, cptr, r["uid"])
+                else:
+                    seen.add(k)
+
+    def check_relations(self, enabled):
+        seen = {}
+        for r in enabled:
+            k = self.mt.relation_key(r["node"])
+            if k in seen:
+                self.err("E201", f"entity {r['uid']} has the same relation as {seen[k]}",
+                         r["doc"], r["ptr"] + "/name", r["uid"])
+            else:
+                seen[k] = r["uid"]
 
 
 # ---------------------------------------------------------------------------
-# Public API
+# public API
 # ---------------------------------------------------------------------------
 
 def compile_documents(docs, project, target, *, repo_root=None):
-    deps = _Deps(repo_root)
-    return _Compiler(docs, project, target, deps).run()
+    return _Compiler(project, target, repo_root).run(list(docs))
 
 
 def compile_project(project, target, *, repo_root=None):
-    deps = _Deps(repo_root)
+    mfl = _load_dep(repo_root, "model-file-loader", "model_file_loader")
     try:
-        docs = deps.mfl.load_all(project, target=target, repo_root=repo_root)
-    except deps.mfl.LoadError as e:
-        return CompileResult(None, [Diagnostic(
-            "error", "E101", _get(e, "message"), _get(e, "path"), _get(e, "line"), None)])
+        docs = mfl.load_all(project, target=target, repo_root=repo_root)
+    except mfl.LoadError as ex:
+        d = Diagnostic("error", "E101", str(_get(ex, "message")), _get(ex, "path"),
+                       _get(ex, "line"), None)
+        return CompileResult(None, [d])
     return compile_documents(docs, project, target, repo_root=repo_root)

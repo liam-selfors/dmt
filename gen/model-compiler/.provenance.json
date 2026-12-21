@@ -1,13 +1,13 @@
 {
-  "spec_bundle_hash": "sha256:e310f01030e53031447c7b19aedbb1dbd7aaf96ff4b8003c077e0ddf6900c5f1",
+  "spec_bundle_hash": "sha256:a06d15d0c20076f90779ab971aec58f035d1abcea76b4eacfbcd1648efddba0c",
   "spec_bundle_parts": {
-    "spec": "sha256:d6f26dda24b800137734774f656a5f02b2a00b67cc44a2d54f47cb92e5ead76e",
-    "dependency_code": "sha256:cc5db3c30a85d2692a97ecfdf179aad88f93cff6b290750176cedb454e5504db"
+    "spec": "sha256:1776830565f402f5ade6ec91481258347a1eaf4cc78abbb10226abf708e387a2",
+    "dependency_code": "sha256:430e168d1ddec895c73515471aefa935187293593dad0a12bc2ce8a06497a3cd"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": [
-    "R-COMP-012"
+    "R-COMP-003"
   ],
   "generation": {
     "mode": "single",
@@ -17,7 +17,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 3,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
@@ -25,7 +25,7 @@
       "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [
-        "R-COMP-012"
+        "R-COMP-003"
       ],
       "transcript_sha256": null
     },
@@ -33,22 +33,12 @@
       "number": 2,
       "outcome": "verification_failed",
       "retry_feedback": [
-        "R-COMP-012"
+        "R-COMP-003"
       ],
       "error_category": null,
       "failed_requirements": [
-        "R-COMP-012"
+        "R-COMP-003"
       ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 3,
-      "outcome": "passed",
-      "retry_feedback": [
-        "R-COMP-012"
-      ],
-      "error_category": null,
-      "failed_requirements": [],
       "transcript_sha256": null
     }
   ],
@@ -62,8 +52,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T17:12:08Z",
-  "verification_run_id": "model-compiler-attempt-3",
+  "generated_at": "2026-12-21T04:34:39Z",
+  "verification_run_id": "model-compiler-attempt-2",
   "verification_report": {
     "component_id": "comp-model-compiler",
     "criteria": [
@@ -83,7 +73,13 @@
         "id": "AC-COMP-003",
         "covers": "R-COMP-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-COMP-004",
@@ -137,13 +133,7 @@
         "id": "AC-COMP-012",
         "covers": "R-COMP-012",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-013",
@@ -186,6 +176,72 @@
         "covers": "R-COMP-019",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-COMP-020",
+        "covers": "R-COMP-018",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-COMP-021",
+        "covers": "R-COMP-020",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-022",
+        "covers": "R-COMP-003",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-COMP-023",
+        "covers": "R-COMP-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-COMP-024",
+        "covers": "R-COMP-008",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-COMP-025",
+        "covers": "R-COMP-005",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -207,32 +263,44 @@
       "R-COMP-016": "pass",
       "R-COMP-017": "pass",
       "R-COMP-018": "pass",
-      "R-COMP-019": "pass"
+      "R-COMP-019": "pass",
+      "R-COMP-020": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8827586206896552,
+    "mutation_score": 0.8362573099415205,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 145,
-    "mutation_killed": 128,
+    "mutation_mutants": 171,
+    "mutation_killed": 143,
     "mutation_survivors": [
-      "model_compiler.py:54: existing is not None -> existing is None",
-      "model_compiler.py:56: f and os.path.realpath(f) == path -> f or os.path.realpath(f) == path",
-      "model_compiler.py:80: True -> False",
-      "model_compiler.py:506: subject_area is None -> subject_area is not None",
-      "model_compiler.py:509: owner is None -> owner is not None",
-      "model_compiler.py:56: os.path.realpath(f) == path -> os.path.realpath(f) != path",
-      "model_compiler.py:453: True -> False",
-      "model_compiler.py:536: False -> True",
-      "model_compiler.py:572: True -> False",
-      "model_compiler.py:614: spec.get('name') or text -> spec.get('name') and text",
-      "model_compiler.py:617: True -> False",
-      "model_compiler.py:320: True -> False",
-      "model_compiler.py:233: d.path or '' -> d.path and ''",
-      "model_compiler.py:233: d.line or 0 -> d.line and 0",
-      "model_compiler.py:296: n - 1 -> n + 1",
-      "model_compiler.py:477: False -> True",
-      "model_compiler.py:530: g.get('to') or [] -> g.get('to') and []"
+      "model_compiler.py:43: False -> True",
+      "model_compiler.py:49: existing is not None -> existing is None",
+      "model_compiler.py:46: True -> False",
+      "model_compiler.py:51: f and os.path.realpath(f) == real -> f or os.path.realpath(f) == real",
+      "model_compiler.py:78: True -> False",
+      "model_compiler.py:391: _get(self.project, 'defaults') or {} -> _get(self.project, 'defaults') and {}",
+      "model_compiler.py:399: subject_area is None -> subject_area is not None",
+      "model_compiler.py:431: True -> False",
+      "model_compiler.py:239: 'type' not in c -> 'type' in c",
+      "model_compiler.py:269: merged.get('description') or '' -> merged.get('description') and ''",
+      "model_compiler.py:472: e.get('description') or '' -> e.get('description') and ''",
+      "model_compiler.py:506: t.get('description') or '' -> t.get('description') and ''",
+      "model_compiler.py:573: tgt['kind'] == 'source' -> tgt['kind'] != 'source'",
+      "model_compiler.py:194: True -> False",
+      "model_compiler.py:343: False -> True",
+      "model_compiler.py:559: raw.get('name') or f'foreign key {text}' -> raw.get('name') and f'foreign key {text}'",
+      "model_compiler.py:560: en is None -> en is not None",
+      "model_compiler.py:570: True -> False",
+      "model_compiler.py:614: cen is None or pen is None or cen['lt'] is None or (pen['lt'] is None) -> cen is None and pen is None and (cen['lt'] is None) and (pen['lt'] is None)",
+      "model_compiler.py:657: r['ptr'] + '/name' -> r['ptr'] - '/name'",
+      "model_compiler.py:153: d.path or '' -> d.path and ''",
+      "model_compiler.py:461: g.get('to') or [] -> g.get('to') and []",
+      "model_compiler.py:631: raw.get('on_delete') or 'no_action' -> raw.get('on_delete') and 'no_action'",
+      "model_compiler.py:632: raw.get('on_update') or 'no_action' -> raw.get('on_update') and 'no_action'",
+      "model_compiler.py:153: d.line is not None -> d.line is None",
+      "model_compiler.py:184: ptr + '/name' -> ptr - '/name'",
+      "model_compiler.py:202: ptr + '/name' -> ptr - '/name'",
+      "model_compiler.py:245: n - 1 -> n + 1"
     ],
     "assets": [
       {
@@ -276,7 +344,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -297,12 +365,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],
