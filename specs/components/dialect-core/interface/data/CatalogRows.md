@@ -23,8 +23,12 @@ in `ordinal_position` order with `type` = `logical_type(data_type)`
 `normalize_default(column_default)`, `identity`, `description` from
 `comment` (`""` when null); keys, foreign keys (`ref_unique_id`
 `table.<ref relation key>`, actions lower-cased with spaces as `_`,
-`no_action` for null), checks and indexes grouped by name and ordered
-by `ordinal_position`. A query name missing from `rows` contributes
+`no_action` for null) and indexes, their rows grouped by name and
+ordered by `ordinal_position`; and one check for each `checks` row,
+never merged. Rows of `key_constraints` and `foreign_keys` may also have
+`constraint_id`, any value that tells two constraints of one table apart
+when the platform gives both the same name: rows of one table with the
+same name and different `constraint_id`s are different constraints. A query name missing from `rows` contributes
 nothing. `is_validated` (bool, or `YES`/`NO`) is false for a constraint
 that exists but has not been checked against the table's existing rows;
 a missing or null value means validated. A table node with at least

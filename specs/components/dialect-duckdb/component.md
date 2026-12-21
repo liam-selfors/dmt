@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- `constraint_id` in the key and foreign key rows, so that constraints DuckDB gives one name stay apart (R-DUCK-006, AC-DUCK-011, liam-selfors/dmt#41).
