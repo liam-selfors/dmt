@@ -40,9 +40,11 @@ this file, the glossary and the interfaces of the realizing components:
   - `app_user`: `user_id` bigint primary key; `handle` string(40), not
     null, unique; `email` string(320), not null, `classification: pii`;
     `is_operator` boolean, not null.
+  - `category`: `code` string(20) primary key; `name` string(100), not
+    null.
   - `product`: `product_id` bigint primary key; `slug` string(80), not
-    null, unique; `name` string(200), not null; `kind` string(20), not
-    null, `accepted_values: [book, record]`; `stock` integer, not null.
+    null, unique; `name` string(200), not null; `category` string(20),
+    not null, `references: "ref('category')"`; `stock` integer, not null.
   - `price_reading`: `product_id` bigint, not null,
     `references: "ref('product')"`; `reading_date` date, not null;
     `price` decimal(10,0), not null; primary key both of
@@ -61,9 +63,13 @@ this file, the glossary and the interfaces of the realizing components:
       - entity: ref('product')
         path: /products
         key: slug
-        columns: [slug, name, kind]
+        columns: [slug, name, category]
         access: public
-        operations: {list: {filters: [kind], sort: [slug]}, get: {}}
+        operations: {list: {filters: [category], sort: [slug]}, get: {}}
+      - entity: ref('category')
+        path: /categories
+        access: public
+        operations: {list: {}}
       - entity: ref('price_reading')
         path: "/products/{product.slug}/prices"
         columns: [price, reading_date]
@@ -82,7 +88,26 @@ this file, the glossary and the interfaces of the realizing components:
         lock: ref('orders')
         response: Order
         status: 201
-        refusals: {sold_out: 409, already_ordered: 409}
+        refusals: {sold_out: 409, already_ordered: 409, too_many: 409}
+      - name: clear_out
+        method: post
+        path: "/products/{product.slug}/clear-out"
+        handler: "shop_rules:clear_out"
+        guard: "shop_rules:is_operator"
+        lock: ref('orders')
+        response: Stock
+      - name: move_product
+        method: post
+        path: "/products/{product.slug}/category"
+        handler: "shop_rules:move_product"
+        guard: "shop_rules:is_operator"
+        body: Move
+      - name: me
+        method: get
+        path: /me
+        handler: "shop_rules:me"
+        access: public
+        response: Me
       - name: restock
         method: post
         path: "/products/{product.slug}/stock"
@@ -94,16 +119,25 @@ this file, the glossary and the interfaces of the realizing components:
       Order: {user: string, product: string, ordered_on: date}
       Restock: {amount: {type: integer, min: 1, max: 100}}
       Stock: {product: string, stock: integer}
+      Move: {category: string(20)}
+      Me: {handle: {type: string, nullable: true}}
   ```
 
 - `shop_rules.py`, in a directory on `sys.path`: `is_operator(user)`
   returns `user["is_operator"]`. `order_product(ctx)` counts the
   product's rows in `orders`, raises `ctx.refuse("already_ordered")`
   when the user has one and an exception of its own class whose `code`
-  is `"sold_out"` when the count has reached the product's `stock`, and
-  otherwise inserts an order dated `ctx.today()` and returns the
-  `Order`. `restock(ctx)` adds the amount to `stock` and returns the
-  `Stock`.
+  is `"sold_out"` when the count has reached the product's `stock`,
+  raises `ctx.refuse("too_many")` when the user's orders of products in
+  this product's category, counted with one query that joins `orders` and
+  `product`, have reached the `orders` of that category's mapping in
+  `ctx.settings["limits"]`, and otherwise inserts an order dated
+  `ctx.today()` and returns the `Order`. `restock(ctx)` adds the amount to `stock` and returns the
+  `Stock`. `clear_out(ctx)` deletes the product's orders, sets its
+  `stock` to 0 and returns the `Stock`. `move_product(ctx)` sets the
+  product's `category` to the one in the body without looking it up and
+  returns `None`. `me(ctx)` returns the user's handle, or `None` as the
+  handle when `ctx.user` is `None`.
 - A command written `dmt <verb> <args>` is run by calling the `main` of
   the realizing component that owns the verb with
   `["<verb>", <args>..., "--project-dir", <dir>, "--profiles-dir", <dir>]`;
@@ -113,10 +147,13 @@ this file, the glossary and the interfaces of the realizing components:
   package that `dmt export fastapi --out <dir>/shop_api` wrote, after
   `dmt apply`, called with the target's database as a SQLAlchemy URL, a
   `current_user` dependency that returns the integer in the `X-User`
-  request header or `None`, and a fixed clock. Requests go through
+  request header or `None`, the settings `{"limits": [{"category":
+  "book", "orders": 1}, {"category": "record", "orders": 2}]}`, and a
+  fixed clock. Requests go through
   FastAPI's `TestClient`. The tables hold operator 1 `ada`, user 2 `bo`,
-  the products `atlas` (book, stock 1) and `blue` (record, stock 5), and
-  two price readings of `atlas`.
+  the categories `book` and `record`, the products `atlas` (book, stock
+  1), `blue` (record, stock 5) and `comet` (book, stock 5), and two
+  price readings of `atlas`.
 
 ## Capability scenarios
 
@@ -126,13 +163,14 @@ Kind: generated-test
 
 ```gherkin
 Given, for each of a duckdb target and a postgres target, the app
-When GET /products, /products?kind=record, /products?limit=1&offset=1,
-  /products/atlas, /products/atlas/prices, /products/none and
-  /products/none/prices are requested without a user
-Then the first lists atlas then blue with exactly the keys slug, name
-  and kind, the second and third list only blue, the fourth is atlas,
+When GET /products, /products?category=record, /products?limit=1&offset=1,
+  /products/atlas, /products/atlas/prices, /products/none,
+  /products/none/prices and /categories are requested without a user
+Then the first lists atlas, blue and comet with exactly the keys slug,
+  name and category, the second and third list only blue, the fourth is atlas,
   the fifth lists the two readings, newest first, with prices as JSON
-  numbers, and the last two are 404 {"error": "unknown_product"}
+  numbers, the next two are 404 {"error": "unknown_product"}, and the
+  last lists book and record
 ```
 
 ### CS-API-002
@@ -233,10 +271,61 @@ Kind: generated-test
 Given the duckdb project without shop_rules.py on sys.path
 When "dmt compile" runs, then the product resource's columns name
   "colour" and "dmt compile" runs again, then instead current_user is
-  removed from the api section and it runs again
-Then the first exits 0, and the other two exit 1 with an error at a line
-  of models/api.yml, the second naming "colour" and the third naming the
-  order_product route
+  removed from the api section and it runs again, then instead the
+  app_user resource's key becomes email and it runs again
+Then the first exits 0, and the other three exit 1 with an error at a
+  line of models/api.yml, the second naming "colour", the third naming
+  the order_product route and the fourth naming "email", which is
+  classified and not listed in that resource's columns
+```
+
+### CS-API-010
+Covers: P-API-FROM-MODEL
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, the app
+When user 2 sends POST /products/atlas/orders, then
+  /products/comet/orders, then /products/blue/orders
+Then the answers are 201, 409 too_many, because the settings allow one
+  order of a book, and 201
+```
+
+### CS-API-011
+Covers: P-API-FROM-MODEL
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, the app, and an
+  order of blue by user 2
+When POST /products/blue/clear-out is sent as user 1, with a clear_out
+  that raises ValueError after its two writes, and then with the usual one
+Then the first answer is 500 and blue still has its order and stock 5,
+  and the second is 200 with stock 0 and blue has no orders
+```
+
+### CS-API-012
+Covers: P-API-FROM-MODEL
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, the app
+When POST /products/blue/category is sent as user 1 with
+  {"category": "record"} and then with {"category": "none"}
+Then the answers are 204, and 422 with the error "unknown_category" on
+  postgres and "unknown_reference" on duckdb, and blue is still a record
+```
+
+### CS-API-013
+Covers: P-API-FROM-MODEL
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, the app
+When GET /me is requested without a user, as user 2 and as user 99, who
+  has no row, and user 99 sends POST /products/blue/orders
+Then the answers are 200 with handle null, 200 with handle "bo", 200 with
+  handle null and 401 not_signed_in
 ```
 
 ## Change log

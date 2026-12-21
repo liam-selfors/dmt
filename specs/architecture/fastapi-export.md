@@ -73,7 +73,7 @@ api:
 | --- | --- | --- |
 | `title` | the project name | Title of the app. |
 | `current_user` | none | The entity a signed-in user is a row of. Its primary key is one column, whose value the `current_user` dependency returns. Required when any route is not public. |
-| `not_found` | `{}` | Entity name to refusal code for a missing row. The default code is `unknown_<entity>`. |
+| `not_found` | `{}` | Entity name to refusal code for a missing row, whether a path names it (404) or a foreign key does (422). The default code is `unknown_<entity>`. |
 | `max_body_bytes` | `1048576` | A larger request body is refused. |
 | `resources`, `routes` | `[]` | Table routes and bound routes. |
 | `shapes` | `{}` | Named request and response objects. A shape name starts with an upper-case letter, which no logical type does. |
@@ -139,7 +139,11 @@ method and path shape; a parameter name used twice, or a filter named
 `limit` or `offset`; an import path that is not
 `<dotted module>:<identifier>`; a route that needs a user without
 `current_user`, and a guard on a public one; a filter or sort on a
-column that is not returned, which would reveal it; a writable identity
+column that is not returned, which would reveal it; a classified column
+(`pii`, `restricted` or `confidential`) as a resource `key` that the
+resource does not list in `columns`, or in a path when no resource of its
+entity lists it, because 200 against 404 reveals whether a value exists;
+a writable identity
 or owner column; and a `create` that can never succeed because a
 required column with no default is not writable. Handlers are not
 imported.
@@ -179,7 +183,9 @@ give that connection back before it returns.
 3. Invalid path, query or body values, and unknown body fields, are 422
    `invalid_field`.
 4. The transaction starts, and the route's `lock` is taken.
-5. The user's row is read. A user with no row is 401 `not_signed_in`.
+5. The user's row is read. A key with no row counts as no user: 401
+   `not_signed_in` on a route that needs one, and `ctx.user` is `None` on
+   a public one.
 6. The guard is called; a false answer is 403 `forbidden`.
 7. The rows the path names are read; a missing one is 404.
 8. The table statement or the handler runs.
@@ -194,7 +200,7 @@ list of `{loc, msg, type}` that never repeats the input.
 | Situation | Status | Code |
 | --- | --- | --- |
 | Unique or primary key violation | 409 | the operation's `conflict`, else `conflict` |
-| Foreign key violation, referenced row missing | 422 | `unknown_reference` |
+| Foreign key violation, referenced row missing | 422 | the referenced entity's `not_found` code, such as `unknown_category`; `unknown_reference` when the constraint can't be identified |
 | Foreign key violation, row still referenced | 409 | `in_use` |
 | Check or not-null violation | 422 | `check_failed` |
 | Value too long or out of range | 422 | `invalid_field` |
@@ -202,9 +208,12 @@ list of `{loc, msg, type}` that never repeats the input.
 | Lock timeout, no free connection, last attempt failed | 503 | `busy` |
 | Anything else | 500 | `internal_error`, logged with its route |
 
-PostgreSQL gives an SQLSTATE and a constraint name. DuckDB gives
-neither, so its cases are told apart by exception class and message, and
-an unrecognized constraint error is a 409 `conflict`.
+PostgreSQL gives an SQLSTATE and the constraint's schema and name, which
+name the foreign key in the model. DuckDB gives neither, so its cases are
+told apart by exception class and message, a missing referenced row is
+always `unknown_reference`, and an unrecognized constraint error is a 409
+`conflict`. The table applies to bound routes too, when a handler lets
+the error through.
 
 ### Transactions
 
@@ -217,6 +226,8 @@ an unrecognized constraint error is a 409 `conflict`.
 SQLSTATE 40001 and 40P01, and DuckDB's write conflict, are retried from
 step 4, three attempts in all. `READ COMMITTED` is what makes the lock
 work: statements after the wait see what the previous holder committed.
+Any number of routes may name the same `lock`, and a locked route may
+write any tables.
 
 ### The context
 
@@ -224,13 +235,13 @@ A handler is called with one argument, `ctx`:
 
 | Attribute | Value |
 | --- | --- |
-| `connection` | The SQLAlchemy `Connection` in the open transaction. The handler does not commit, roll back or close it. |
+| `connection` | The SQLAlchemy `Connection` in the open transaction. The handler runs any queries it needs on it, over any tables, and does not commit, roll back or close it. |
 | `tables` | The generated `Table`s, by entity name. |
 | `path` | The rows the path names, by entity name; each a read-only mapping of every column. |
 | `user` | The user's row, a read-only mapping, or `None` on a public route without a user. |
 | `body`, `query` | Validated plain dicts. |
 | `now()`, `today()` | The clock read at the call, in `time_zone`: an aware `datetime` and a `date`. |
-| `settings` | What the app factory was given. |
+| `settings` | The object the app factory was given, unchanged: any Python value, such as a mapping holding lists of mappings. |
 | `refuse(code)` | An exception to raise for a refusal the route lists. |
 
 It returns plain dicts and lists.
@@ -291,8 +302,9 @@ the `postgres` extra.
    accepts the whole format from the start, and `api-compiler` refuses
    by name what is not built yet.
 2. **Writes and ownership.** `create`, then `owner`, `update` (`PATCH`)
-   and `delete`, and the lint rules `api-owner-fk`, `api-public-write`
-   and `api-classified-column`.
+   and `delete`, the scenario that a `create` naming a missing
+   referenced row gets that entity's code, and the lint rules
+   `api-owner-fk`, `api-public-write` and `api-classified-column`.
 3. **Later, as needed.** Checks as Pydantic validators, range filters,
    client-chosen sorting, keyset paging.
 
