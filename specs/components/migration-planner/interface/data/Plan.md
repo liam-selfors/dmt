@@ -23,9 +23,25 @@ its `diff-engine` `Change` fields `kind`, `column`, `constraint`,
 `constraint_kind`, `detail` and `message` (in that order): the one change
 a step renders, or for a planner rebuild (R-PLAN-005) every change the
 rebuild replaced. Steps the planner adds on its own (`create_schema`,
-the catalog foreign key drops before a rebuild, R-PLAN-010's index drops
+the catalog foreign key drops before a drop or rebuild, the foreign keys
+R-PLAN-004 adds, R-PLAN-010's index drops
 and re-creations, R-PLAN-013's validations) have `[]`. `read_plan` gives `[]` to a step without
 `reasons` (a plan.json written by an older dmt).
+
+A step that renders one diff change has that change's `kind`,
+`classification`, `unique_id` and `relation_key`, and its `message` as
+`description`. The steps the planner adds (R-PLAN-017) have these, `<new>` being the
+relation key of the desired node and `<old>` that of the catalog node
+(the same unless the plan renames the table):
+
+| Step | `kind` | `classification` | `unique_id` | `relation_key` | `description` |
+| --- | --- | --- | --- | --- | --- |
+| schema of a created table | `create_schema` | additive | null | `<schema>`, or `<database>.<schema>` when the node has a database | `create schema <relation_key>` |
+| foreign key added after its table is created (R-PLAN-004) | `add_constraint` | additive | the entity's | `<new>` | `add foreign_key <name> on <new>` |
+| catalog foreign key dropped before a drop or rebuild | `drop_constraint` | safe | the change's | `<old>` | `drop foreign_key <name> on <old>` |
+| index dropped by R-PLAN-010 | `drop_index` | safe | the entity's | `<old>` | `drop index <name> on <old>` |
+| index re-created by R-PLAN-010 | `add_index` | safe | the entity's | `<new>` | `create index <name> on <new>` |
+| validation of R-PLAN-013 | `validate_constraint` | safe | the entity's | `<new>` | `validate <kind> <name> on <new>` |
 
 `summary` counts changes, not statements: the `group_steps` groups of
 `steps` per classification, every group counted, `create_schema` included.
