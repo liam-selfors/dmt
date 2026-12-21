@@ -211,7 +211,8 @@ run are very welcome as issues.
   (`models: {<package>: {+schema: ...}}`). A package's own
   `dmt_project.yml` defaults do not apply.
 - **DuckDB in-place changes** are limited. Dropping or changing a
-  constraint rebuilds the table, which counts as destructive.
+  constraint rebuilds the table, which counts as destructive, unless
+  the change only adds values to a list such as `accepted_values`.
 
 ## How this repository is built
 
