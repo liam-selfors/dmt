@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:db52dcb64b805635fbae5525d4d7230a0a2784bb4f4a9748e9d89aa07abeab11",
+  "spec_bundle_hash": "sha256:ca1858560ff32dbd0e32c75475249fb3c6b9e4076c76aaababed589b5e34ad02",
   "spec_bundle_parts": {
-    "spec": "sha256:ae38ae2d83310389d6e4fe5af2f72eb511273864274908643808e001cd2122b0",
+    "spec": "sha256:76642185cc5a75eab03dc1718f27aa176b92decf103b3a6e0cf9d32a9e7af941",
     "dependency_code": "sha256:1a126bf371fa797423f7c34d2ad3b2e58798f1a100e2ef7580469a41e02c51c0"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T04:24:41Z",
+  "generated_at": "2026-12-21T05:21:39Z",
   "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -69,7 +69,13 @@
         "id": "AC-DIFF-005",
         "covers": "R-DIFF-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-006",
@@ -159,19 +165,49 @@
         "id": "AC-DIFF-020",
         "covers": "R-DIFF-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-021",
-        "covers": "R-DIFF-001",
+        "covers": "R-DIFF-011",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-022",
+        "covers": "R-DIFF-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DIFF-023",
         "covers": "R-DIFF-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {

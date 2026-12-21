@@ -1,6 +1,9 @@
-# hotdocs-criterion: sha256:5fa42726968161275cb9b8b4da8e54f4b0cf228d47ec961af1c48502fdb2d671
-"""AC-BQ-007: BigQuery build_catalog unquotes option-string descriptions and
-parses data_type values such as NUMERIC(10, 2) and ARRAY<STRUCT<a INT64>>."""
+# hotdocs-criterion: sha256:a06d69cb65b53521c0b06ac1ebbb42e03766c22759254e943c27ed90de8622d1
+"""AC-BQ-007: build_catalog unquotes option-string descriptions and parses
+BigQuery data_type values such as NUMERIC(10, 2) and ARRAY<STRUCT<a INT64>>.
+
+Covers: R-BQ-006
+"""
 
 import dialect_bigquery
 
@@ -12,11 +15,7 @@ def field(value, name):
 def _rows():
     return {
         "tables": [
-            {
-                "table_schema": "core",
-                "table_name": "orders",
-                "comment": '"Orders"',
-            }
+            {"table_schema": "core", "table_name": "orders", "comment": '"Orders"'},
         ],
         "columns": [
             {
@@ -61,7 +60,7 @@ def _rows():
                 "constraint_type": "PRIMARY KEY",
                 "column_name": "id",
                 "ordinal_position": 1,
-            }
+            },
         ],
     }
 
@@ -74,12 +73,12 @@ def _orders_node():
     return nodes["table.core.orders"]
 
 
-def test_description_is_unquoted():
+def test_ac_bq_007_description_is_unquoted():
     node = _orders_node()
     assert field(node, "description") == "Orders"
 
 
-def test_column_types_are_parsed():
+def test_ac_bq_007_column_types_are_parsed():
     node = _orders_node()
     columns = field(node, "columns")
     assert [field(c, "name") for c in columns] == ["id", "amount", "tags"]
@@ -90,7 +89,7 @@ def test_column_types_are_parsed():
     ]
 
 
-def test_primary_key():
+def test_ac_bq_007_primary_key():
     node = _orders_node()
     pk = field(node, "primary_key")
     assert pk is not None

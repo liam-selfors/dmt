@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:3a638284f2cdb4363e169b6bbbfc17bce8e77811a202a65fde1df3137400feac",
+  "spec_bundle_hash": "sha256:1d2bf796c38c701457ed1128095d63e83904503d72a0a38b7e3275e39b433ef6",
   "spec_bundle_parts": {
-    "spec": "sha256:7f8e0be2af12a7fc06f8120513e5aae40dcc693cf8ceeef76ce360ce4e5a40e6",
-    "dependency_code": "sha256:6e8448e346408870af87869b21ccedab7d4df34134e0bf55275a6ee50907a50b"
+    "spec": "sha256:bf36d9b269b757a15d00d3725096cbc138b5c045d3c625a0ec03340f8260239d",
+    "dependency_code": "sha256:473ae4c227d8179d06241efbd45512ac03751d07b5f6d0a806d8ba3e1c6c2847"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T18:14:57Z",
+  "generated_at": "2026-12-21T05:21:54Z",
   "verification_run_id": "dialect-registry-attempt-7",
   "verification_report": {
     "component_id": "comp-dialect-registry",
@@ -45,37 +45,19 @@
         "id": "AC-REG-001",
         "covers": "R-REG-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-REG-002",
         "covers": "R-REG-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-REG-003",
         "covers": "R-REG-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -131,7 +113,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

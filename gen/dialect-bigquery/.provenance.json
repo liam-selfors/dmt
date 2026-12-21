@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:dad73f0fae5c6ead5f556d4ae4bd8174b1c3b910efd279f91d3cedc7411bcd96",
+  "spec_bundle_hash": "sha256:ca529c624b429895a87abe62eed2a0e3ca80756bcda8caf98803a3ad6a14fe1a",
   "spec_bundle_parts": {
-    "spec": "sha256:15f5fecd2a4edec798742cb3724293810f8bd592d133786c3df6ced294803476",
-    "dependency_code": "sha256:e9cf8d732f2bf946bd87e0052b34dc68ea11fb906073e847b938138abaeabc6e"
+    "spec": "sha256:9b98f4f47d7f719912cc5c17aa682744eb6f9b5a70882f061623a619f1ae0d72",
+    "dependency_code": "sha256:23f68222ffaf1e651ef30f43b0ca26f35754cb5114bff841accd27d6e8bf454a"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:15:37Z",
+  "generated_at": "2026-12-21T05:10:46Z",
   "verification_run_id": "dialect-bigquery-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-bigquery",
@@ -45,79 +45,157 @@
         "id": "AC-BQ-001",
         "covers": "R-BQ-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-002",
         "covers": "R-BQ-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-003",
         "covers": "R-BQ-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-004",
         "covers": "R-BQ-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-005",
         "covers": "R-BQ-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-006",
         "covers": "R-BQ-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-007",
         "covers": "R-BQ-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-008",
         "covers": "R-BQ-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-009",
         "covers": "R-BQ-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-010",
         "covers": "R-BQ-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-011",
         "covers": "R-BQ-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-012",
         "covers": "R-BQ-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-BQ-013",
         "covers": "R-BQ-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -130,12 +208,13 @@
       "R-BQ-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8785714285714286,
+    "mutation_score": 0.8714285714285714,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 140,
-    "mutation_killed": 123,
+    "mutation_killed": 122,
     "mutation_survivors": [
+      "dialect_bigquery.py:45: existing_file and os.path.realpath(existing_file) == real -> existing_file or os.path.realpath(existing_file) == real",
       "dialect_bigquery.py:149: not isinstance(v, dict) or not isinstance(v.get('field'), str) -> not isinstance(v, dict) and (not isinstance(v.get('field'), str))",
       "dialect_bigquery.py:164: isinstance(v, dict) and all((isinstance(k, str) and isinstance(x, str) for k, x in v.items())) -> isinstance(v, dict) or all((isinstance(k, str) and isinstance(x, str) for k, x in v.items()))",
       "dialect_bigquery.py:194: isinstance(value, str) and len(value) >= 2 and (value[0] == '\"') and (value[-1] == '\"') -> isinstance(value, str) or len(value) >= 2 or value[0] == '\"' or (value[-1] == '\"')",

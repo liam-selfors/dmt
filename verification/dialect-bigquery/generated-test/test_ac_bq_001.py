@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:c324ade9b2e6197f422612228485a8c4c7a62dbe9417600d29532cc51f7e8224
+# hotdocs-criterion: sha256:3cd58e41ed92ce629ac3e3c5522d8cfb7d685c537799806c7fd8f2d484cf57b1
 import importlib.util
 import os
 import sys
@@ -11,6 +11,21 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+def _gen_dir():
+    return next(
+        p for p in Path(dialect_bigquery.__file__).resolve().parents if p.name == "gen"
+    )
+
+
+def _dep_path(slug):
+    base = _gen_dir() / slug
+    module_name = slug.replace("-", "_")
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat, module_name
+    return base / module_name / "__init__.py", module_name
+
+
 def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
@@ -19,17 +34,8 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(dialect_bigquery.__file__).resolve().parents if p.name == "gen"
-    )
-
-
-def load_dependency(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
+def _load_dep(slug):
+    path, module_name = _dep_path(slug)
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
@@ -38,8 +44,8 @@ def load_dependency(slug):
     return load_module(str(path), module_name)
 
 
-def _node(unique_id, name, columns, primary_key=None, unique_keys=None,
-          foreign_keys=None, checks=None):
+def _node_dict(unique_id, name, columns, primary_key=None, unique_keys=None,
+               foreign_keys=None, checks=None):
     return {
         "unique_id": unique_id,
         "resource_type": "entity",
@@ -66,7 +72,7 @@ def _node(unique_id, name, columns, primary_key=None, unique_keys=None,
     }
 
 
-def _column(name, type_text, nullable=True):
+def _column(name, type_text, nullable=False):
     return {
         "name": name,
         "type": type_text,
@@ -82,14 +88,15 @@ def _column(name, type_text, nullable=True):
     }
 
 
-def _manifest_dict():
-    orders = _node(
+def _manifest():
+    manifest_types = _load_dep("manifest-types")
+    orders = _node_dict(
         "entity.shop.orders",
         "orders",
         [
-            _column("order_id", "bigint", False),
+            _column("order_id", "bigint"),
             _column("order_ref", "string"),
-            _column("customer_id", "bigint", False),
+            _column("customer_id", "bigint"),
             _column("amount", "decimal(10,2)"),
         ],
         primary_key={"name": "pk_orders", "columns": ["order_id"], "enforcement": "auto"},
@@ -107,19 +114,14 @@ def _manifest_dict():
         }],
         checks=[{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
     )
-    customer = _node(
+    customer = _node_dict(
         "entity.shop.customer",
         "customer",
-        [_column("customer_id", "bigint", False)],
+        [_column("customer_id", "bigint")],
         primary_key={"name": "pk_customer", "columns": ["customer_id"], "enforcement": "auto"},
     )
-    return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
-        },
+    d = {
+        "metadata": manifest_types.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "bigquery",
@@ -129,18 +131,18 @@ def _manifest_dict():
             "entity.shop.customer": customer,
         },
     }
+    return manifest_types.manifest_from_dict(d)
 
 
-def test_ac_bq_001_enforcement_modes_and_relation():
+def test_ac_bq_001_auto_modes_and_backtick_relation():
+    dialect_core = _load_dep("dialect-core")
+    manifest = _manifest()
+    nodes = field(manifest, "nodes")
+    orders = nodes["entity.shop.orders"]
+
     d = dialect_bigquery.dialect()
-    dialect_core = load_dependency("dialect-core")
-    manifest_types = load_dependency("manifest-types")
-
-    manifest = manifest_types.manifest_from_dict(_manifest_dict())
     bound = d.bind(manifest)
     assert bound is d
-
-    orders = field(manifest, "nodes")["entity.shop.orders"]
 
     resolved = dialect_core.resolve_enforcement(orders, field(d, "capabilities"))
     modes = field(resolved, "modes")

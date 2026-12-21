@@ -1,94 +1,118 @@
-# hotdocs-criterion: sha256:c4b1a614544c2092ff1bb9c0f71b691acf4f81f0ab371470c7dca9eef25c372b
-"""AC-RS-007: dialect() capabilities are exactly the Redshift capability matrix (R-RS-001)."""
+# hotdocs-criterion: sha256:32f69c3c5d12746dd9da61586bdf63e945a0a522c89c0bf9d2d97aede9bc7d1b
+"""AC-RS-007: dialect() capabilities are exactly the Redshift capability matrix."""
+
+import dataclasses
 
 import dialect_redshift
-
-
-KINDS = ("primary_key", "unique", "foreign_key", "check")
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def as_mapping(value):
-    """Read a per-kind mapping as a plain dict using dual access."""
+def as_plain(value):
     if isinstance(value, dict):
-        return dict(value)
-    return {k: getattr(value, k) for k in KINDS}
+        return {k: as_plain(v) for k, v in value.items()}
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {f.name: as_plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
+    if isinstance(value, (list, tuple)):
+        return [as_plain(v) for v in value]
+    return value
 
 
-def capabilities():
-    d = dialect_redshift.dialect()
-    return field(d, "capabilities")
+KINDS = ("primary_key", "unique", "foreign_key", "check")
 
-
-def test_modes_exact():
-    caps = capabilities()
-    modes = as_mapping(field(caps, "modes"))
-    assert set(modes.keys()) == set(KINDS)
-    assert list(modes["primary_key"]) == ["informational"]
-    assert list(modes["unique"]) == ["informational"]
-    assert list(modes["foreign_key"]) == ["informational"]
-    assert list(modes["check"]) == []
-
-
-def test_defaults_exact():
-    caps = capabilities()
-    defaults = as_mapping(field(caps, "defaults"))
-    assert set(defaults.keys()) == set(KINDS)
-    assert defaults == {
+EXPECTED = {
+    "dialect": "redshift",
+    "modes": {
+        "primary_key": ["informational"],
+        "unique": ["informational"],
+        "foreign_key": ["informational"],
+        "check": [],
+    },
+    "defaults": {
         "primary_key": "informational",
         "unique": "informational",
         "foreign_key": "informational",
         "check": "test",
-    }
+    },
+    "inline": {
+        "primary_key": True,
+        "unique": True,
+        "foreign_key": True,
+        "check": False,
+    },
+    "alter_add": {
+        "primary_key": True,
+        "unique": True,
+        "foreign_key": True,
+        "check": False,
+    },
+    "fk_actions": False,
+    "transactional_ddl": False,
+    "indexes": False,
+    "identity": True,
+    "comments": True,
+    "grants": True,
+    "rename_column": True,
+    "rename_table": True,
+    "alter_type": True,
+    "constraint_names": True,
+    "drop_constraint": True,
+    "index_blocks_alter": False,
+    "not_valid": False,
+    "max_identifier_length": 127,
+}
 
 
-def test_inline_exact():
-    caps = capabilities()
-    inline = as_mapping(field(caps, "inline"))
-    assert set(inline.keys()) == set(KINDS)
-    assert inline["primary_key"] is True
-    assert inline["unique"] is True
-    assert inline["foreign_key"] is True
-    assert inline["check"] is False
+def test_ac_rs_007_capabilities_exact():
+    d = dialect_redshift.dialect()
+    caps = field(d, "capabilities")
 
+    # Per-kind maps
+    for section in ("modes", "defaults", "inline", "alter_add"):
+        actual = as_plain(field(caps, section))
+        assert isinstance(actual, dict), section
+        assert set(actual.keys()) == set(KINDS), (section, actual)
+        for kind in KINDS:
+            got = actual[kind]
+            want = EXPECTED[section][kind]
+            if section == "modes":
+                assert list(got) == want, (section, kind, got)
+            else:
+                assert got == want, (section, kind, got)
+                assert type(got) is type(want), (section, kind, got)
 
-def test_alter_add_exact():
-    caps = capabilities()
-    alter_add = as_mapping(field(caps, "alter_add"))
-    assert set(alter_add.keys()) == set(KINDS)
-    assert alter_add["primary_key"] is True
-    assert alter_add["unique"] is True
-    assert alter_add["foreign_key"] is True
-    assert alter_add["check"] is False
+    # Scalar capabilities
+    for name in (
+        "fk_actions",
+        "transactional_ddl",
+        "indexes",
+        "identity",
+        "comments",
+        "grants",
+        "rename_column",
+        "rename_table",
+        "alter_type",
+        "constraint_names",
+        "drop_constraint",
+        "index_blocks_alter",
+        "not_valid",
+    ):
+        got = field(caps, name)
+        assert got is EXPECTED[name], (name, got)
 
+    assert field(caps, "max_identifier_length") == 127
 
-def test_scalar_capabilities_exact():
-    caps = capabilities()
-    expected = {
-        "fk_actions": False,
-        "transactional_ddl": False,
-        "indexes": False,
-        "identity": True,
-        "comments": True,
-        "grants": True,
-        "rename_column": True,
-        "rename_table": True,
-        "alter_type": True,
-        "constraint_names": True,
-        "drop_constraint": True,
-        "index_blocks_alter": False,
-    }
-    for name, value in expected.items():
-        actual = field(caps, name)
-        assert actual is value, name + ": expected " + repr(value) + ", got " + repr(actual)
-    max_len = field(caps, "max_identifier_length")
-    assert not isinstance(max_len, bool)
-    assert max_len == 127
-
-
-def test_dialect_name_in_capabilities():
-    caps = capabilities()
     assert field(caps, "dialect") == "redshift"
+
+
+def test_ac_rs_007_capabilities_have_no_other_fields():
+    caps = dialect_redshift.dialect().capabilities if not isinstance(
+        dialect_redshift.dialect(), dict
+    ) else dialect_redshift.dialect()["capabilities"]
+    plain = as_plain(caps)
+    assert isinstance(plain, dict)
+    normalized = dict(plain)
+    normalized["modes"] = {k: list(v) for k, v in plain["modes"].items()}
+    assert normalized == EXPECTED

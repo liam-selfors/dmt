@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:41cfda16f4e3b67370f4c365420372782d3021417f4aa2f438fd8bd3716c2dad
+# hotdocs-criterion: sha256:4e2092719061d0cb036cf54a1b094e29665623f05c5189bc745394f7216131d4
 import importlib.util
 import os
 import sys
@@ -13,10 +13,6 @@ def load_module(path, module_name):
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _manifest_types():
@@ -36,7 +32,7 @@ def _manifest_types():
 
 def _orders_node():
     mt = _manifest_types()
-    column = mt.Column(name="id", type="integer", nullable=False)
+    col = mt.Column(name="id", type="integer", nullable=False)
     pk = mt.KeyConstraint(name="pk_orders", columns=["id"])
     node = mt.Node(
         unique_id="entity.shop.orders",
@@ -45,7 +41,7 @@ def _orders_node():
         name="orders",
         database=None,
         schema="core",
-        columns=[column],
+        columns=[col],
         primary_key=pk,
         original_file_path="models/orders.yml",
     )
@@ -61,8 +57,6 @@ def test_ac_bq_012_create_schema_and_add_primary_key():
     ]
 
     o, pk = _orders_node()
-    assert field(o, "primary_key") is pk
-    result = d.add_constraint(o, "primary_key", pk, "informational")
-    assert list(result) == [
+    assert list(d.add_constraint(o, "primary_key", pk, "informational")) == [
         "ALTER TABLE core.orders ADD PRIMARY KEY (id) NOT ENFORCED"
     ]

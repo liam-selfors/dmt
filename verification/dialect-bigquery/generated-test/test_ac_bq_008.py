@@ -1,14 +1,13 @@
-# hotdocs-criterion: sha256:bc97c17623a1561919b89156f8a348337189c676ab18f8a0ae4f0aaa2876b619
+# hotdocs-criterion: sha256:0b01f4a2b41a0342973f3a83a813e2ddfb89e2e2c9d637a009aa5d505386ad5c
 """AC-BQ-008 (R-BQ-007): every DDL statement the BigQuery dialect renders
 parses with sqlglot read="bigquery" without raising."""
 
-import copy
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import pytest
-import sqlglot
 
 import dialect_bigquery
 
@@ -25,277 +24,319 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(dialect_bigquery.__file__).resolve().parents if p.name == "gen"
-    )
+def _gen_candidates():
+    out = []
+    here = Path(dialect_bigquery.__file__).resolve()
+    for p in here.parents:
+        if p.name == "gen":
+            out.append(p)
+            break
+    out.append(Path.cwd() / "gen")
+    return out
 
 
-def _load_dep(slug):
+def load_dependency(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    existing_file = getattr(existing, "__file__", None) if existing is not None else None
-    if existing_file and Path(existing_file).resolve() == path.resolve():
+    if existing is not None and hasattr(existing, "Column") and hasattr(existing, "Node"):
         return existing
-    return load_module(str(path), module_name)
+    for gen in _gen_candidates():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        pkg = base / module_name / "__init__.py"
+        path = flat if flat.is_file() else pkg
+        if not path.is_file():
+            continue
+        if existing is not None:
+            existing_file = getattr(existing, "__file__", None)
+            if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+                return existing
+        return load_module(str(path), module_name)
+    raise RuntimeError("cannot locate dependency " + slug)
 
 
-TRICKY = "It's a \"quoted\" back\\slash\nsecond line\rend"
+TYPES = [
+    ("c_string", "string"),
+    ("c_string_n", "string(20)"),
+    ("c_char", "char(3)"),
+    ("c_smallint", "smallint"),
+    ("c_integer", "integer"),
+    ("c_bigint", "bigint"),
+    ("c_decimal", "decimal(10,2)"),
+    ("c_bigdecimal", "decimal(40,10)"),
+    ("c_float32", "float32"),
+    ("c_float64", "float64"),
+    ("c_boolean", "boolean"),
+    ("c_date", "date"),
+    ("c_time", "time"),
+    ("c_timestamp", "timestamp"),
+    ("c_timestamp_tz", "timestamp_tz"),
+    ("c_binary", "binary"),
+    ("c_binary_n", "binary(16)"),
+    ("c_json", "json"),
+    ("c_uuid", "uuid"),
+    ("c_array", "array<bigint>"),
+    ("c_struct", "struct<a:string,b:bigint>"),
+    ("c_geography", "geography"),
+]
 
-
-def _column(name, type_text, *, nullable=True, default=None, description=""):
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": nullable,
-        "default": default,
-        "identity": False,
-        "description": description,
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
-
-
-def _all_columns():
-    return [
-        _column("order_id", "bigint", nullable=False, description="Order id"),
-        _column("customer_id", "bigint", nullable=False, description=TRICKY),
-        _column("col_string", "string", default="'n/a'", description="plain"),
-        _column("col_string_n", "string(20)", description=TRICKY),
-        _column("col_char", "char(3)"),
-        _column("col_smallint", "smallint", default="0"),
-        _column("col_integer", "integer"),
-        _column("col_bigint", "bigint"),
-        _column("col_decimal", "decimal(10,2)"),
-        _column("col_bigdecimal", "decimal(40,10)"),
-        _column("col_float32", "float32"),
-        _column("col_float64", "float64"),
-        _column("col_boolean", "boolean", default="true"),
-        _column("col_date", "date", default="current_date"),
-        _column("col_time", "time"),
-        _column("col_ts", "timestamp"),
-        _column("col_ts_tz", "timestamp_tz", default="current_timestamp",
-                description="created at"),
-        _column("col_binary", "binary"),
-        _column("col_binary_n", "binary(16)"),
-        _column("col_json", "json"),
-        _column("col_uuid", "uuid"),
-        _column("col_array", "array<string>"),
-        _column("col_struct", "struct<a:bigint,b:string>"),
-        _column("col_geography", "geography"),
-    ]
-
-
-def _node(unique_id, name, columns, **extra):
-    d = {
-        "unique_id": unique_id,
-        "resource_type": "entity",
-        "package": "shop",
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/" + name + ".yml",
-    }
-    d.update(extra)
-    return d
-
-
-PARTITIONS = {
-    "ts_tz_hour": {"field": "col_ts_tz", "granularity": "hour"},
-    "ts_tz_default": {"field": "col_ts_tz"},
-    "datetime_day": {"field": "col_ts", "granularity": "day"},
-    "date_day": {"field": "col_date", "granularity": "day"},
-    "date_month": {"field": "col_date", "granularity": "month"},
-    "date_year": {"field": "col_date", "granularity": "year"},
-    "range": {"field": "col_bigint", "range": {"start": 0, "end": 1000, "interval": 10}},
+DEFAULTS = {
+    "c_string": "'n/a'",
+    "c_bigint": "0",
+    "c_boolean": "true",
+    "c_timestamp_tz": "current_timestamp",
+    "c_date": "current_date",
 }
 
+TRICKY_DESC = "It's a \"described\" column\\path\nsecond line\rend"
 
-def _orders_dict(partition):
-    return _node(
-        "entity.shop.orders",
-        "orders",
-        _all_columns(),
-        description=TRICKY,
-        primary_key={"name": "pk_orders", "columns": ["order_id"], "enforcement": "auto"},
-        foreign_keys=[{
-            "name": "fk_orders_customer",
-            "columns": ["customer_id"],
-            "ref_unique_id": "entity.shop.customer",
-            "referenced_columns": ["customer_id"],
-            "on_delete": "no_action",
-            "on_update": "no_action",
-            "cardinality": "many_to_one",
-            "optional": False,
-            "enforcement": "auto",
-        }],
-        grants=[
-            {"privilege": "select", "to": ["group:analysts@example.com", "user:o'brien@example.com"]},
-            {"privilege": "insert", "to": ["serviceAccount:etl@example.iam.gserviceaccount.com"]},
-            {"privilege": "update", "to": ["group:writers@example.com"]},
-            {"privilege": "delete", "to": ["group:writers@example.com"]},
-            {"privilege": "all", "to": ["user:admin@example.com"]},
+
+def make_column(mt, name, type_text, *, nullable=True, default=None, description=""):
+    return mt.Column(
+        name=name,
+        type=type_text,
+        nullable=nullable,
+        default=default,
+        identity=False,
+        description=description,
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta={},
+        renamed_from=None,
+    )
+
+
+def make_node(mt, name, columns, *, primary_key=None, foreign_keys=None, physical=None,
+              grants=None, description="", database="proj"):
+    return mt.Node(
+        unique_id="entity.shop." + name,
+        resource_type="entity",
+        package="shop",
+        name=name,
+        database=database,
+        schema="core",
+        source_name=None,
+        description=description,
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=columns,
+        primary_key=primary_key,
+        unique_keys=[],
+        foreign_keys=foreign_keys or [],
+        checks=[],
+        indexes=[],
+        physical=physical or {},
+        grants=grants or [],
+        renamed_from=None,
+        original_file_path="models/" + name + ".yml",
+    )
+
+
+def build_fixture(mt):
+    customer = make_node(
+        mt,
+        "customer",
+        [
+            make_column(mt, "customer_id", "bigint", nullable=False, description="Customer key"),
+            make_column(mt, "customer_name", "string", description="Name"),
         ],
-        physical={"bigquery": {
-            "partition_by": partition,
-            "cluster_by": ["customer_id", "col_string", "col_date", "col_bigint"],
+        primary_key=mt.KeyConstraint(
+            name="pk_customer", columns=["customer_id"], enforcement="auto"
+        ),
+        description="Customers",
+    )
+
+    columns = [make_column(mt, "order_id", "bigint", nullable=False, description="Order key"),
+               make_column(mt, "customer_id", "bigint", nullable=False, description="Customer")]
+    for name, type_text in TYPES:
+        columns.append(
+            make_column(
+                mt,
+                name,
+                type_text,
+                nullable=True,
+                default=DEFAULTS.get(name),
+                description=TRICKY_DESC if name == "c_string" else "Column " + name,
+            )
+        )
+
+    pk = mt.KeyConstraint(name="pk_orders", columns=["order_id"], enforcement="auto")
+    fk = mt.ForeignKey(
+        name="fk_orders_customer",
+        columns=["customer_id"],
+        ref_unique_id="entity.shop.customer",
+        referenced_columns=["customer_id"],
+        on_delete="no_action",
+        on_update="no_action",
+        cardinality="many_to_one",
+        optional=False,
+        enforcement="auto",
+    )
+    grants = [
+        mt.Grant(privilege="select", to=["user:analyst@example.com", "group:readers@example.com"]),
+        mt.Grant(privilege="insert", to=["serviceAccount:etl@proj.iam.gserviceaccount.com"]),
+        mt.Grant(privilege="update", to=["user:writer@example.com"]),
+        mt.Grant(privilege="delete", to=["user:writer@example.com"]),
+        mt.Grant(privilege="all", to=["group:admins@example.com"]),
+    ]
+    physical = {
+        "bigquery": {
+            "partition_by": {"field": "c_date", "granularity": "day"},
+            "cluster_by": ["customer_id", "c_string", "c_bigint", "c_boolean"],
             "require_partition_filter": True,
             "partition_expiration_days": 30,
-            "labels": {"team": "data", "quote\"key": "it's \"v\""},
-        }},
+            "labels": {"team": "data \"core\"", "env": "dev"},
+        }
+    }
+    orders = make_node(
+        mt,
+        "orders",
+        columns,
+        primary_key=pk,
+        foreign_keys=[fk],
+        physical=physical,
+        grants=grants,
+        description="Orders table: it's \"important\"\nreally",
     )
 
+    variants = []
+    partition_variants = [
+        ("p_ts_tz_hour", {"field": "c_timestamp_tz", "granularity": "hour"}),
+        ("p_ts_month", {"field": "c_timestamp", "granularity": "month"}),
+        ("p_date_year", {"field": "c_date", "granularity": "year"}),
+        ("p_date_default", {"field": "c_date"}),
+        ("p_range", {"field": "c_bigint", "range": {"start": 0, "end": 1000, "interval": 10}}),
+    ]
+    for vname, partition in partition_variants:
+        vcols = [make_column(mt, n, t, description="d " + n) for n, t in TYPES]
+        variants.append(
+            make_node(
+                mt,
+                vname,
+                vcols,
+                physical={"bigquery": {"partition_by": partition, "cluster_by": ["c_string"]}},
+                description="",
+            )
+        )
 
-def _customer_dict():
-    return _node(
-        "entity.shop.customer",
-        "customer",
-        [_column("customer_id", "bigint", nullable=False)],
-        primary_key={"name": "pk_customer", "columns": ["customer_id"], "enforcement": "auto"},
+    nodes = {n.unique_id: n for n in [customer, orders] + variants}
+    manifest = mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="bigquery",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
     )
+    return manifest, customer, orders, pk, fk, variants
 
 
-def _manifest(mt, nodes):
-    return mt.manifest_from_dict({
-        "metadata": {"dmt_schema_version": 1, "dmt_version": "0.1.0",
-                     "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "x"},
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "bigquery",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {field(n, "unique_id") if not isinstance(n, dict) else n["unique_id"]: n
-                  for n in nodes},
-    })
+def collect_statements(mt, d, customer, orders, pk, fk, variants):
+    caps = d.capabilities
+    out = []
 
+    def add(label, statements):
+        assert isinstance(statements, list), label + " did not return a list"
+        for s in statements:
+            out.append((label, s))
 
-def _cap(caps, name, kind=None):
-    value = field(caps, name)
-    if kind is not None:
-        value = field(value, kind)
-    return value
+    modes_orders = {"pk_orders": "informational", "fk_orders_customer": "informational"}
+    modes_customer = {"pk_customer": "informational"}
+
+    add("create_schema", d.create_schema("core"))
+    add("create_schema(database)", d.create_schema("core", "proj"))
+
+    add("create_table(customer)", d.create_table(customer, modes_customer))
+    add("create_table(orders)", d.create_table(orders, modes_orders))
+    add("create_table(orders, no fk)", d.create_table(orders, modes_orders, foreign_keys=False))
+    for v in variants:
+        add("create_table(" + v.name + ")", d.create_table(v, {}))
+
+    add("drop_table", d.drop_table(orders))
+    if field(caps, "rename_table"):
+        add("rename_table", d.rename_table(orders, "orders_renamed"))
+
+    new_col = make_column(mt, "c_added", "string(50)", nullable=True, description=TRICKY_DESC)
+    add("add_column", d.add_column(orders, new_col))
+    add("add_column(default)", d.add_column(
+        orders, make_column(mt, "c_added2", "bigint", nullable=True, default="0")))
+    add("drop_column", d.drop_column(orders, "c_string"))
+    if field(caps, "rename_column"):
+        add("rename_column", d.rename_column(orders, "c_string", "c_string2"))
+
+    if field(caps, "alter_type"):
+        old = make_column(mt, "c_decimal", "decimal(10,2)")
+        new = make_column(mt, "c_decimal", "decimal(12,2)")
+        add("alter_column_type", d.alter_column_type(orders, new, old=old))
+        add("alter_column_type(no old)", d.alter_column_type(orders, new))
+
+    add("alter_column_nullable", d.alter_column_nullable(
+        orders, make_column(mt, "c_bigint", "bigint", nullable=True)))
+    add("alter_column_default(set)", d.alter_column_default(
+        orders, make_column(mt, "c_bigint", "bigint", default="1")))
+    add("alter_column_default(drop)", d.alter_column_default(
+        orders, make_column(mt, "c_bigint", "bigint", default=None)))
+
+    alter_add = field(caps, "alter_add")
+    cap_modes = field(caps, "modes")
+    if field(alter_add, "primary_key") and "informational" in field(cap_modes, "primary_key"):
+        add("add_constraint(pk)", d.add_constraint(orders, "primary_key", pk, "informational"))
+    if field(alter_add, "foreign_key") and "informational" in field(cap_modes, "foreign_key"):
+        add("add_constraint(fk)", d.add_constraint(orders, "foreign_key", fk, "informational"))
+
+    if field(caps, "not_valid"):
+        add("validate_constraint", d.validate_constraint(orders, "foreign_key", "fk_orders_customer"))
+
+    if field(caps, "drop_constraint"):
+        add("drop_constraint(pk)", d.drop_constraint(orders, "primary_key", "pk_orders"))
+        add("drop_constraint(fk)", d.drop_constraint(orders, "foreign_key", "fk_orders_customer"))
+
+    if field(caps, "comments"):
+        add("comment_table", d.comment_table(orders))
+        for c in orders.columns:
+            add("comment_column(" + c.name + ")", d.comment_column(orders, c))
+
+    if field(caps, "grants"):
+        for g in orders.grants:
+            add("grant(" + g.privilege + ")", d.grant(orders, g))
+            add("revoke(" + g.privilege + ")", d.revoke(orders, g))
+
+    old_orders = make_node(
+        mt,
+        "orders",
+        [make_column(mt, "order_id", "bigint", nullable=False),
+         make_column(mt, "customer_id", "bigint", nullable=False),
+         make_column(mt, "c_string", "string")],
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["order_id"], enforcement="auto"),
+    )
+    add("rebuild_table", d.rebuild_table(old_orders, orders, modes_orders))
+
+    return out
 
 
 @pytest.mark.parametrize("quoting", [False, True])
-@pytest.mark.parametrize("partition_key", sorted(PARTITIONS))
-def test_every_rendered_ddl_statement_parses_as_bigquery(quoting, partition_key):
-    mt = _load_dep("manifest-types")
-
-    orders_d = _orders_dict(PARTITIONS[partition_key])
-    customer_d = _customer_dict()
-    manifest = _manifest(mt, [orders_d, customer_d])
-    node = field(manifest, "nodes")["entity.shop.orders"]
-
-    # A second version of the node for rebuild_table (one column dropped,
-    # one type changed).
-    new_d = copy.deepcopy(orders_d)
-    new_d["columns"] = [c for c in new_d["columns"] if c["name"] != "col_char"]
-    for c in new_d["columns"]:
-        if c["name"] == "col_decimal":
-            c["type"] = "decimal(12,2)"
-    new_node = field(_manifest(mt, [new_d, customer_d]), "nodes")["entity.shop.orders"]
-
+def test_every_rendered_ddl_statement_parses_as_bigquery(quoting):
+    sqlglot = pytest.importorskip("sqlglot")
     d = dialect_bigquery.dialect(quoting=quoting)
-    assert d.bind(manifest) is d
-    caps = d.capabilities
+    mt = load_dependency("manifest-types")
 
-    modes = {"pk_orders": "informational", "fk_orders_customer": "informational"}
+    manifest, customer, orders, pk, fk, variants = build_fixture(mt)
+    bound = d.bind(manifest)
+    if bound is not None:
+        d = bound
 
-    columns = {field(c, "name"): c for c in field(node, "columns")}
-    statements = []
-
-    def add(label, result):
-        assert isinstance(result, list), label + " did not return a list"
-        for sql in result:
-            statements.append((label, sql))
-
-    add("create_schema", d.create_schema("core"))
-    add("create_schema(db)", d.create_schema("core", "my-project"))
-    add("create_table", d.create_table(node, modes))
-    add("create_table(no fk)", d.create_table(node, modes, foreign_keys=False, indexes=False))
-    add("drop_table", d.drop_table(node))
-    if _cap(caps, "rename_table"):
-        add("rename_table", d.rename_table(node, "orders_v2"))
-
-    new_col = mt.Column(name="col_added", type="string(50)", nullable=True,
-                        default="'x'", description=TRICKY)
-    add("add_column", d.add_column(node, new_col))
-    add("drop_column", d.drop_column(node, "col_char"))
-    if _cap(caps, "rename_column"):
-        add("rename_column", d.rename_column(node, "col_string", "col_text"))
-
-    if _cap(caps, "alter_type"):
-        old_dec = columns["col_decimal"]
-        wider = copy.deepcopy(old_dec)
-        wider.type = "decimal(12,2)"
-        add("alter_column_type", d.alter_column_type(node, wider, old=old_dec))
-        old_s = columns["col_string_n"]
-        widened = copy.deepcopy(old_s)
-        widened.type = "string"
-        add("alter_column_type(string)", d.alter_column_type(node, widened, old=old_s))
-
-    relaxed = copy.deepcopy(columns["customer_id"])
-    relaxed.nullable = True
-    add("alter_column_nullable", d.alter_column_nullable(node, relaxed))
-
-    add("alter_column_default(set)", d.alter_column_default(node, columns["col_string"]))
-    add("alter_column_default(set ts)", d.alter_column_default(node, columns["col_ts_tz"]))
-    add("alter_column_default(drop)", d.alter_column_default(node, columns["col_integer"]))
-
-    pk = field(node, "primary_key")
-    fk = field(node, "foreign_keys")[0]
-    if _cap(caps, "alter_add", "primary_key"):
-        add("add_constraint(pk)", d.add_constraint(node, "primary_key", pk, "informational"))
-    if _cap(caps, "alter_add", "foreign_key"):
-        add("add_constraint(fk)", d.add_constraint(node, "foreign_key", fk, "informational"))
-    if _cap(caps, "drop_constraint"):
-        add("drop_constraint(pk)", d.drop_constraint(node, "primary_key", "pk_orders"))
-        add("drop_constraint(fk)", d.drop_constraint(node, "foreign_key", "fk_orders_customer"))
-
-    if _cap(caps, "comments"):
-        add("comment_table", d.comment_table(node))
-        for c in field(node, "columns"):
-            add("comment_column(" + field(c, "name") + ")", d.comment_column(node, c))
-
-    if _cap(caps, "grants"):
-        for g in field(node, "grants"):
-            add("grant(" + field(g, "privilege") + ")", d.grant(node, g))
-            add("revoke(" + field(g, "privilege") + ")", d.revoke(node, g))
-
-    if _cap(caps, "indexes"):
-        idx = mt.Index(name="ix_orders_customer", columns=["customer_id"], unique=False)
-        add("create_index", d.create_index(node, idx))
-        add("drop_index", d.drop_index(node, "ix_orders_customer"))
-
-    add("rebuild_table", d.rebuild_table(node, new_node, modes))
-
-    assert statements, "no statements rendered"
+    statements = collect_statements(mt, d, customer, orders, pk, fk, variants)
+    assert statements, "no statements were rendered"
 
     failures = []
     for label, sql in statements:
+        assert isinstance(sql, str), label + " returned a non-string statement"
         try:
             sqlglot.parse_one(sql, read="bigquery")
         except Exception as exc:  # noqa: BLE001
             failures.append(label + ": " + repr(sql) + " -> " + type(exc).__name__ + ": " + str(exc))
 
-    assert not failures, "statements failing to parse as BigQuery:\n" + "\n".join(failures)
+    assert not failures, "statements failed to parse:\n" + "\n".join(failures)

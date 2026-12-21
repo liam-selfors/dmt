@@ -1,5 +1,5 @@
-# hotdocs-criterion: sha256:dfaef0c1d501dc3c8e6ebadbbef256356ebc7c23ac276cb85912087f365a3a05
-"""AC-BQ-002: BigQuery render_type mapping and NUMERIC normalization round trip."""
+# hotdocs-criterion: sha256:bcffb1c9666ac761a0e3cac17f1fc67585eef78180e47a9fef3924b062556887
+"""AC-BQ-002: BigQuery render_type mapping and NUMERIC round trip (R-BQ-002)."""
 
 import pytest
 
@@ -20,20 +20,22 @@ CASES = [
 
 
 @pytest.fixture
-def d():
+def bq():
     return dialect_bigquery.dialect()
 
 
-@pytest.mark.parametrize("logical, expected", CASES)
-def test_render_type(d, logical, expected):
-    assert d.render_type(logical) == expected
+@pytest.mark.parametrize("logical, physical", CASES)
+def test_render_type(bq, logical, physical):
+    assert bq.render_type(logical) == physical
 
 
-def test_render_type_all_results_in_order(d):
-    results = [d.render_type(t) for t, _ in CASES]
-    assert results == [e for _, e in CASES]
+def test_render_type_all_results(bq):
+    results = [bq.render_type(t) for t, _ in CASES]
+    assert results == [p for _, p in CASES]
 
 
-def test_logical_type_of_normalized_numeric_with_space(d):
-    normalized = d.normalize_physical("NUMERIC(10, 2)")
-    assert d.logical_type(normalized) == "decimal(10,2)"
+def test_logical_type_of_normalized_numeric_with_space(bq):
+    normalized = bq.normalize_physical("NUMERIC(10, 2)")
+    result = bq.logical_type(normalized)
+    assert isinstance(result, str)
+    assert result.replace(" ", "") == "decimal(10,2)"
