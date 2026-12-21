@@ -56,3 +56,4 @@ None.
 - What the committed code did and no criterion checked: no physical options and an empty mapping are equal, `rebuild_table` comes with no index or comment change (it creates them itself, so a second one would fail), and a constraint of mode `test` never takes the catalog constraint that an enforced one matches (R-DIFF-006, R-DIFF-011, AC-DIFF-019, AC-DIFF-020).
 - A renamed table that is also rebuilt still produces its `rename_table`, as the committed code did (R-DIFF-011, AC-DIFF-021).
 - What the committed code did and no criterion checked: a foreign key to a table that the catalog does not hold is compared by the name the catalog gives, so it is not dropped and added again on every plan, and the default of a column that is identity on either side is not compared (R-DIFF-005, R-DIFF-006, AC-DIFF-022, AC-DIFF-023).
+- AC-DIFF-001's fake dialect has its own capabilities, so running every component's tests in one process gives the same results.
