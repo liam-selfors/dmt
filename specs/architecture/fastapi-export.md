@@ -211,8 +211,10 @@ list of `{loc, msg, type}` that never repeats the input.
 PostgreSQL gives an SQLSTATE and the constraint's schema and name, which
 name the foreign key in the model. DuckDB gives neither, so its cases are
 told apart by exception class and message, a missing referenced row is
-always `unknown_reference`, and an unrecognized constraint error is a 409
-`conflict`. The table applies to bound routes too, when a handler lets
+`unknown_reference`, and an unrecognized constraint error is a 409
+`conflict`. dmt declares foreign keys on DuckDB only where the model says
+`enforcement: native`; without that a DuckDB app accepts a missing
+reference, and `dmt test` finds it. The table applies to bound routes too, when a handler lets
 the error through.
 
 ### Transactions

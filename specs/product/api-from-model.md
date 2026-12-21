@@ -309,11 +309,11 @@ Covers: P-API-FROM-MODEL
 Kind: generated-test
 
 ```gherkin
-Given, for each of a duckdb target and a postgres target, the app
+Given a postgres target and the app
 When POST /products/blue/category is sent as user 1 with
-  {"category": "record"} and then with {"category": "none"}
-Then the answers are 204, and 422 with the error "unknown_category" on
-  postgres and "unknown_reference" on duckdb, and blue is still a record
+  {"category": "book"} and then with {"category": "none"}
+Then the answers are 204, and 422 with the error "unknown_category", and
+  blue is a book
 ```
 
 ### CS-API-013

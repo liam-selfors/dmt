@@ -76,6 +76,13 @@ models/*.yml ──compile──▶ target/manifest.json
   committed files). `dmt dbt lineage` and
   `docs generate --dbt-manifest` overlay a dbt project's lineage on
   the ERD.
+- **HTTP API**: an `api` section in a model file names the tables and
+  routes to serve, and `dmt export fastapi --out DIR` writes a FastAPI
+  app for them, on PostgreSQL or DuckDB. It lists and reads rows, and
+  runs your own Python functions as routes inside one transaction, with
+  the signed-in user, the rows the path names, table locks, and declared
+  refusals. `--check` exits 1 when the committed app is stale. The app
+  runs without dmt.
 - **Adoption**: `dmt import warehouse` reverse-engineers YAML from a live
   schema and `dmt import ddl` from DDL files. `dmt lint` applies
   configurable governance rules.
@@ -88,6 +95,7 @@ pip install biform-dmt                  # from PyPI; installs the `dmt` command
 pip install 'biform-dmt[postgres]'      # plus the PostgreSQL driver
 pip install 'biform-dmt[snowflake]'     # plus a cloud driver: snowflake, bigquery,
                                         # redshift, databricks, sqlserver, oracle, all
+pip install 'biform-dmt[fastapi]'       # plus what an exported FastAPI app runs on
 ```
 
 From a checkout or git:
@@ -146,6 +154,7 @@ dimensions, is in [examples/jaffle_enterprise](examples/jaffle_enterprise).
 | `dmt unlock` | Release a stale deploy lock |
 | `dmt import warehouse` / `dmt import ddl` | Reverse-engineer models |
 | `dmt dbt export` / `dmt dbt lineage` | dbt interop |
+| `dmt export fastapi --out DIR [--overwrite] [--check]` | Write a FastAPI app that serves the model |
 | `dmt docs generate` / `dmt docs serve` / `dmt erd export` | Documentation and ERDs |
 | `dmt conformance` | Round-trip a reference model against a target (CI for a new platform) |
 | `dmt clean` | Remove `target/` and installed packages |
@@ -209,6 +218,11 @@ run are very welcome as issues.
 - **DuckDB foreign keys** resolve to `test`. DuckDB cannot add or drop a
   foreign key after a table exists, and it blocks `ALTER` on referenced
   tables, so dmt never declares them natively there.
+- **An exported app on DuckDB** therefore accepts a row whose referenced
+  row is missing, unless the foreign key says `enforcement: native`.
+- **Exported apps** read tables and run bound functions. Generated
+  create, update and delete routes, and rows owned by a user, are
+  refused by `dmt compile` as not supported yet.
 - **Package schemas** are set from the root project
   (`models: {<package>: {+schema: ...}}`). A package's own
   `dmt_project.yml` defaults do not apply.

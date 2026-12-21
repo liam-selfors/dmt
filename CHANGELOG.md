@@ -6,6 +6,16 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Added
+- An `api` section in a model file, and `dmt export fastapi`, which writes
+  a FastAPI app from it for PostgreSQL and DuckDB: list and get routes
+  for tables, and routes bound to your own Python functions with the
+  signed-in user, guards, path rows, table locks, retries and declared
+  refusals (#32).
+- A `fastapi` extra with the packages an exported app runs on.
+
 ## 0.1.0a3 (2026-12-21)
 
 ### Added
