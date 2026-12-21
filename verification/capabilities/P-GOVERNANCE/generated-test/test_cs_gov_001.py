@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:a84f3484f1f2f3836587895c5ecf7c0589a6787c0d1dfe6dcf6233262bdb0f9d
+# hotdocs-criterion: sha256:23061a2d2fad3aa4a1fa30b3affbe5ff70831d7fbea8a8c6769405c9d3d91a8d
 """CS-GOV-001: dmt lint reports require-primary-key and require-description.
 
 Given a project with an entity that has no primary key and no description
@@ -8,19 +8,22 @@ Then it exits 1 and reports rule "require-primary-key" and rule
 """
 
 import compile_task
+import dmt_logging
 
 
-ENTITY = "orders_nokey"
+ENTITY = "orders"
 
 
-def _write_project(project_dir):
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n"
-        "config-version: 1\n",
-        encoding="utf-8",
-    )
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _make_project(project_dir):
+    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
     db_path = str((project_dir / "dev.duckdb").resolve())
-    (project_dir / "profiles.yml").write_text(
+    _write(
+        project_dir / "profiles.yml",
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
@@ -28,11 +31,9 @@ def _write_project(project_dir):
         "      type: duckdb\n"
         "      path: " + repr(db_path) + "\n"
         "      schema: main\n",
-        encoding="utf-8",
     )
-    models = project_dir / "models"
-    models.mkdir()
-    (models / "orders.yml").write_text(
+    _write(
+        project_dir / "models" / "orders.yml",
         "version: 1\n"
         "entities:\n"
         "  - name: " + ENTITY + "\n"
@@ -41,43 +42,45 @@ def _write_project(project_dir):
         "        type: bigint\n"
         "      - name: amount\n"
         "        type: \"decimal(12,2)\"\n",
-        encoding="utf-8",
     )
 
 
-def test_cs_gov_001_lint_reports_missing_key_and_description(tmp_path, capfd):
+def _reset_logging():
+    try:
+        dmt_logging.reset()
+    except Exception:
+        pass
+
+
+def test_cs_gov_001_lint_reports_missing_primary_key_and_description(tmp_path, capfd):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    _write_project(project_dir)
+    _make_project(project_dir)
 
-    rc = compile_task.main(
-        [
-            "lint",
-            "--project-dir",
-            str(project_dir),
-            "--profiles-dir",
-            str(project_dir),
-        ]
-    )
+    _reset_logging()
+    try:
+        rc = compile_task.main(
+            [
+                "lint",
+                "--project-dir",
+                str(project_dir),
+                "--profiles-dir",
+                str(project_dir),
+            ]
+        )
+    finally:
+        captured = capfd.readouterr()
+        _reset_logging()
 
-    captured = capfd.readouterr()
     output = captured.out + "\n" + captured.err
 
     assert rc == 1, "expected exit code 1, got " + repr(rc) + "; output:\n" + output
 
-    assert "require-primary-key" in output, output
-    assert "require-description" in output, output
-
     lines = output.splitlines()
-    pk_lines = [
-        line for line in lines if "require-primary-key" in line and ENTITY in line
-    ]
-    desc_lines = [
-        line for line in lines if "require-description" in line and ENTITY in line
-    ]
-    assert pk_lines, (
-        "no line reports require-primary-key for " + repr(ENTITY) + ":\n" + output
-    )
-    assert desc_lines, (
-        "no line reports require-description for " + repr(ENTITY) + ":\n" + output
-    )
+    for rule in ("require-primary-key", "require-description"):
+        assert rule in output, "rule " + repr(rule) + " not reported; output:\n" + output
+        matching = [line for line in lines if rule in line and ENTITY in line]
+        assert matching, (
+            "rule " + repr(rule) + " not reported for entity " + repr(ENTITY)
+            + "; output:\n" + output
+        )

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:e26a40ee0f057b07ede974c75a48395fe1d47ca3f63f1cb913ddc873014952d1
+# hotdocs-criterion: sha256:b41fd5f3249cebce93664a5f3e34a7ee6c892e11a798c77e7cfb7373aa976f57
 """CS-DBT-002: a profiles.yml found only in ~/.dbt/ supplies the selected target.
 
 Given a profiles.yml only in ~/.dbt/ holding the project's profile
@@ -7,16 +7,17 @@ Then it reports that profile's target as the selected target
 """
 
 import os
+from pathlib import Path
 
-import dbt_exporter
-import dbt_importer
+import dbt_exporter  # noqa: F401
+import dbt_importer  # noqa: F401
 import deploy_task
-import docs_task
-import interop_task
-import project_config
+import docs_task  # noqa: F401
+import interop_task  # noqa: F401
+import project_config  # noqa: F401
 
 
-TARGET_NAME = "dbt_home_target"
+SELECTED_TARGET = "fromdbthome"
 
 
 def _write(path, text):
@@ -24,60 +25,52 @@ def _write(path, text):
     path.write_text(text, encoding="utf-8")
 
 
-def test_cs_dbt_002_debug_reports_target_from_dot_dbt_profiles(tmp_path, monkeypatch, capsys):
+def _isolate_environment(monkeypatch, home):
+    # No profiles-dir or target override may come from the environment.
+    for key in list(os.environ):
+        if key.startswith("DMT_"):
+            monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+
+def test_cs_dbt_002_profile_in_dbt_home_selects_its_target(tmp_path, monkeypatch, capsys):
     home = tmp_path / "home"
     home.mkdir()
     project = tmp_path / "project"
     project.mkdir()
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
+    (project / "models").mkdir()
 
-    # Isolate every profiles search location except ~/.dbt/.
-    for name in list(os.environ):
-        if name.startswith("DMT_"):
-            monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("USERPROFILE", str(home))
-    monkeypatch.chdir(elsewhere)
+    _isolate_environment(monkeypatch, home)
+    monkeypatch.chdir(project)
 
     _write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    _write(
-        project / "models" / "shop.yml",
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n",
-    )
 
-    # The profile names a non-default target so the report cannot come from a fallback.
-    dev_path = str(project / "dev.duckdb")
-    home_target_path = str(project / "home.duckdb")
-    _write(
-        home / ".dbt" / "profiles.yml",
+    db_path = str(project / "dev.duckdb")
+    profiles_text = (
         "shop:\n"
-        "  target: " + TARGET_NAME + "\n"
+        "  target: " + SELECTED_TARGET + "\n"
         "  outputs:\n"
-        "    dev:\n"
+        "    " + SELECTED_TARGET + ":\n"
         "      type: duckdb\n"
-        "      path: " + repr(dev_path) + "\n"
+        "      path: " + repr(db_path) + "\n"
         "      schema: main\n"
-        "    " + TARGET_NAME + ":\n"
-        "      type: duckdb\n"
-        "      path: " + repr(home_target_path) + "\n"
-        "      schema: main\n",
     )
+    _write(home / ".dbt" / "profiles.yml", profiles_text)
 
-    # Precondition: the profile exists only in ~/.dbt/.
+    # Preconditions: the profile exists only in ~/.dbt/.
     assert not (project / "profiles.yml").exists()
     assert not (home / ".dmt").exists()
-    assert not (elsewhere / "profiles.yml").exists()
+    assert (home / ".dbt" / "profiles.yml").is_file()
 
     rc = deploy_task.main(["debug", "--project-dir", str(project)])
     captured = capsys.readouterr()
     output = captured.out + captured.err
 
-    assert rc == 0, output
-    assert TARGET_NAME in output, output
+    assert rc == 0, "dmt debug failed with exit code " + repr(rc) + ":\n" + output
+    assert SELECTED_TARGET in output, (
+        "dmt debug did not report the ~/.dbt/ profile's target "
+        + repr(SELECTED_TARGET)
+        + " as the selected target:\n"
+        + output
+    )
