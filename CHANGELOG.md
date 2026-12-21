@@ -6,6 +6,15 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Fixed
+- On PostgreSQL, a check or index whose name is longer than 63
+  characters no longer comes back in every plan. Names are compared as
+  the platform stores them, so nothing deployed is renamed (#38).
+- `dmt compile` refuses two names that the platform would cut to the
+  same name (`E303`).
+
 ## 0.1.0a3 (2026-12-21)
 
 ### Added

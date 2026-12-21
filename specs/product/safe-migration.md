@@ -43,7 +43,8 @@ this file, the glossary and the interfaces of the realizing components:
 - `models/<name>.yml`: a mapping whose first key is `version: 1` and
   whose `entities` is a list. An entity has `name` and optionally
   `schema`, `description` (a string) and `checks` (a list of
-  `{expression: "<SQL>"}` mappings, entity-level only). Each of its
+  `{expression: "<SQL>"}` mappings, entity-level only, each with an
+  optional `name`). Each of its
   `columns` has `name` and `type` (a logical type such as `bigint`,
   `integer`, `string`, `string(320)`, `boolean`, `date`,
   `timestamp_tz` or `"decimal(12,2)"`, quoted in flow style because of
@@ -52,7 +53,7 @@ this file, the glossary and the interfaces of the realizing components:
   `references: "ref('<entity>')"`, which declares a single-column
   foreign key to that entity's primary key. An entity may also have
   `indexes` (a list of `{name: <index name>, columns: [<column>, ...]}`
-  mappings). No other keys are valid.
+  mappings, whose `name` is optional). No other keys are valid.
 - A command written `dmt <verb> <args>` is run by calling the `main` of
   the realizing component that owns the verb with
   `["<verb>", <args>..., "--project-dir", <dir>, "--profiles-dir", <dir>]`;
@@ -187,4 +188,20 @@ Then the first of these applies exits 0, its output contains
   "Converged", both rows are still there and the row (3, 'idea') can be
   inserted; the second exits 2, its output names the rebuild of ticket,
   and all three rows are still there
+```
+
+### CS-SAFE-009
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given a postgres target and a project with entity "stake" (columns id
+  bigint primary key, closed_by_side_of_the_user string(4) and
+  closed_popularity_of_the_subject bigint), an index without a name on
+  [closed_by_side_of_the_user, closed_popularity_of_the_subject], and a
+  check named "ck_stake_" followed by 60 letters x, "id > 0"
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and its output contains "Converged", and the plan
+  exits 0, though PostgreSQL keeps only the first 63 characters of both
+  names (issue #38)
 ```
