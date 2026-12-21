@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:ef955e787a291f8744ad0e217369639d974ad65ec6f4ac454e7659413dd026e3",
+  "spec_bundle_hash": "sha256:ab3febcd0d45a7966ec83473b4f274214d42cb2e5318b3a6a12734c0b6ea6f2f",
   "spec_bundle_parts": {
-    "spec": "sha256:c88d1c7ad6508a9d7ac9130672ecb325e37048ec6b236e9ea57fd6140281313f",
+    "spec": "sha256:a21c2998a6f4a888b1ec8c0829689cf4e1bd1c16128dce4f3c47afb6f55d3504",
     "dependency_code": "sha256:a0311f8d47cee29cc6d0b9eca4b04e3e22c6248c954813be3a169d22853ce2f6"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -60,7 +60,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T00:21:58Z",
+  "generated_at": "2026-12-21T02:36:38Z",
   "verification_run_id": "dmt-init-attempt-12",
   "verification_report": {
     "component_id": "comp-dmt-init",
@@ -69,73 +69,37 @@
         "id": "AC-INIT-001",
         "covers": "R-INIT-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-INIT-002",
         "covers": "R-INIT-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-INIT-003",
         "covers": "R-INIT-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-INIT-004",
         "covers": "R-INIT-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-INIT-005",
         "covers": "R-INIT-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-INIT-006",
         "covers": "R-INIT-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {

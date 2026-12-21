@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:ba8e43b14268d58af34cab1518f9bfb3f178ff2074053391e4ceaeecbf3aae86",
+  "spec_bundle_hash": "sha256:b07c43cc4dc0b82ad9afb117b78bab89766667ee2afcab6431ea2cd664e1ab51",
   "spec_bundle_parts": {
-    "spec": "sha256:ba8e43b14268d58af34cab1518f9bfb3f178ff2074053391e4ceaeecbf3aae86",
+    "spec": "sha256:b07c43cc4dc0b82ad9afb117b78bab89766667ee2afcab6431ea2cd664e1ab51",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T17:06:27Z",
+  "generated_at": "2026-12-21T02:03:59Z",
   "verification_run_id": "manifest-types-attempt-1",
   "verification_report": {
     "component_id": "comp-manifest-types",
@@ -94,12 +94,14 @@
       "R-MAN-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 1.0,
+    "mutation_score": 0.9714285714285714,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 24,
-    "mutation_killed": 24,
-    "mutation_survivors": [],
+    "mutation_mutants": 35,
+    "mutation_killed": 34,
+    "mutation_survivors": [
+      "manifest_types.py:248: '%s: %s' % (path, e) -> '%s: %s' // (path, e)"
+    ],
     "assets": [
       {
         "kind": "python",
@@ -163,12 +165,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],

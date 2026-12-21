@@ -1,111 +1,103 @@
-# hotdocs-criterion: sha256:56a6ffcf8a097628455b7155b3cf6a8cac6f9ddc4c6315ec352eb349e0efac6b
-"""CS-MAC-002: an unresolved ref('missing_entity') makes `dmt compile`
-exit 1, write no manifest, and report the model file, its line and the
-missing entity name."""
+# hotdocs-criterion: sha256:ad18b285a3f0a462b75ca6bcd2d4b2272e1a74acf414defb1a38a82763e51b1d
+"""CS-MAC-002: an unresolved ref('missing_entity') fails "dmt compile".
+
+Given a project in which an entity references ref('missing_entity')
+When "dmt compile" runs
+Then it exits 1, writes no manifest, and the error names the model file,
+  its line, and "missing_entity"
+"""
 
 import re
 
 import compile_task
 
 
-MODEL_LINES = [
-    "version: 1",
-    "entities:",
-    "  - name: customer",
-    "    columns:",
-    "      - name: customer_id",
-    "        type: bigint",
-    "        primary_key: true",
-    "  - name: orders",
-    "    columns:",
-    "      - name: id",
-    "        type: bigint",
-    "        primary_key: true",
-    "      - name: customer_id",
-    "        type: bigint",
-    "        references: \"ref('missing_entity')\"",
-]
+MODEL_TEXT = (
+    "version: 1\n"                                   # line 1
+    "entities:\n"                                    # line 2
+    "  - name: orders\n"                             # line 3
+    "    columns:\n"                                 # line 4
+    "      - name: id\n"                             # line 5
+    "        type: bigint\n"                         # line 6
+    "        primary_key: true\n"                    # line 7
+    "      - name: customer_id\n"                    # line 8
+    "        type: bigint\n"                         # line 9
+    "        references: \"ref('missing_entity')\"\n"  # line 10
+)
 
-PROFILES_LINES = [
-    "shop:",
-    "  target: dev",
-    "  outputs:",
-    "    dev:",
-    "      type: duckdb",
-    "      path: shop.duckdb",
-    "      schema: main",
-]
+# Lines that can reasonably be "the line" of the offending reference:
+# the references value itself, the column item holding it, or the entity.
+ACCEPTABLE_LINES = {3, 8, 10}
 
 
-def _line_number(lines, needle):
-    for index, text in enumerate(lines, start=1):
-        if needle in text:
-            return index
-    raise AssertionError("needle not found: " + repr(needle))
-
-
-def _build_project(root):
-    (root / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    (root / "profiles.yml").write_text("\n".join(PROFILES_LINES) + "\n")
-    models = root / "models"
-    models.mkdir()
-    (models / "orders.yml").write_text("\n".join(MODEL_LINES) + "\n")
-
-
-def test_compile_with_missing_ref_fails_and_names_file_line_and_entity(
-    tmp_path, monkeypatch, capfd
-):
-    project = tmp_path / "proj"
-    project.mkdir()
-    _build_project(project)
-
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(project)
-
-    code = compile_task.main(
-        [
-            "compile",
-            "--project-dir",
-            str(project),
-            "--profiles-dir",
-            str(project),
-        ]
+def _write_project(root):
+    project = root / "shop"
+    (project / "models").mkdir(parents=True)
+    (project / "dmt_project.yml").write_text(
+        "name: shop\n"
+        "config-version: 1\n"
     )
+    (project / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: shop.duckdb\n"
+        "      schema: main\n"
+    )
+    (project / "models" / "orders.yml").write_text(MODEL_TEXT)
+    return project
 
-    captured = capfd.readouterr()
+
+def _run(argv):
+    try:
+        return compile_task.main(argv)
+    except SystemExit as exc:  # tolerate a main() that exits instead of returning
+        code = exc.code
+        if code is None:
+            return 0
+        return code if isinstance(code, int) else 1
+
+
+def test_cs_mac_002_unresolved_ref_fails_compile(tmp_path, monkeypatch, capsys):
+    project = _write_project(tmp_path)
+    monkeypatch.chdir(project)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.setenv("DMT_PROFILES_DIR", str(project))
+
+    rc = _run([
+        "compile",
+        "--project-dir", str(project),
+        "--profiles-dir", str(project),
+    ])
+
+    captured = capsys.readouterr()
     output = captured.out + "\n" + captured.err
 
-    assert code == 1, "expected exit 1, got " + repr(code) + "\n" + output
+    # exits 1
+    assert rc == 1, "expected exit code 1, got %r; output:\n%s" % (rc, output)
 
+    # writes no manifest
     assert not (project / "target" / "manifest.json").exists(), (
-        "manifest.json must not be written on a compile error"
+        "a manifest was written despite the compile error"
     )
 
+    # the error names "missing_entity"
     assert "missing_entity" in output, output
-    assert "orders.yml" in output, output
 
-    references_line = _line_number(MODEL_LINES, "references:")
-    column_item_line = references_line - 2
-    accepted = {references_line, column_item_line}
+    # the error names the model file
+    assert "models/orders.yml" in output, output
 
-    found = [int(m) for m in re.findall(r"orders\.yml:(\d+)", output)]
-    assert found, "error does not name the model file with a line: " + output
-    assert any(n in accepted for n in found), (
-        "expected line in "
-        + repr(sorted(accepted))
-        + ", got "
-        + repr(found)
-        + "\n"
-        + output
-    )
-
-    matching = [
-        line
-        for line in output.splitlines()
-        if "missing_entity" in line and re.search(r"orders\.yml:\d+", line)
-    ]
-    assert matching, (
-        "no single error line names the file, its line and missing_entity:\n"
-        + output
+    # the error names the line: look on lines mentioning the reference first,
+    # then fall back to the whole output.
+    relevant = [ln for ln in output.splitlines() if "missing_entity" in ln]
+    candidates = relevant + [output]
+    found_lines = set()
+    for text in candidates:
+        for m in re.finditer(r"orders\.yml[^\n]*?\b(\d+)\b", text):
+            found_lines.add(int(m.group(1)))
+    assert found_lines & ACCEPTABLE_LINES, (
+        "error does not name the reference's line (one of %r); found %r in:\n%s"
+        % (sorted(ACCEPTABLE_LINES), sorted(found_lines), output)
     )

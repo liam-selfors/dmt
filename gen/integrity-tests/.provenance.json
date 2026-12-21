@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:99ff41ed1bc45edfedca45eb27e97adf9248fe27fcf0c9de739115716b5d60cf",
+  "spec_bundle_hash": "sha256:8cf66d7a1ce49f714f6243b0c40b85d856151f2da67a83d168ccece279385790",
   "spec_bundle_parts": {
-    "spec": "sha256:8916b8421745436a2fddc5b6507e5c70d47957723b0cf4941d359e9a989eef96",
-    "dependency_code": "sha256:6632c9012e04697d720bcfc6f138197e3ab799d4bdff3a3dcfe791c9f48c9078"
+    "spec": "sha256:0a62d5c07c52340e0eea3c8eadfcdefb81b58a85d205452e936873527308ede7",
+    "dependency_code": "sha256:e9cf8d732f2bf946bd87e0052b34dc68ea11fb906073e847b938138abaeabc6e"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T23:55:12Z",
+  "generated_at": "2026-12-21T02:25:15Z",
   "verification_run_id": "integrity-tests-attempt-1",
   "verification_report": {
     "component_id": "comp-integrity-tests",
@@ -133,7 +133,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

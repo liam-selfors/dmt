@@ -1,41 +1,20 @@
-"""Manifest types: in-memory model shapes, JSON round trip, metadata, checksums."""
+"""Manifest Types: in-memory shape of a compiled dmt model, its JSON form,
+artifact metadata and node checksums. Standard library only."""
 
-import dataclasses
 import hashlib
 import json
+import os
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-__all__ = [
-    "Check",
-    "Column",
-    "ForeignKey",
-    "Grant",
-    "Index",
-    "KeyConstraint",
-    "Node",
-    "Manifest",
-    "ManifestFormatError",
-    "manifest_to_dict",
-    "manifest_from_dict",
-    "write_manifest",
-    "read_manifest",
-    "node_checksum",
-    "relation_key",
-    "new_metadata",
-    "dmt_version",
-]
 
-_DMT_VERSION = "0.1.0a1"
-_SCHEMA_VERSION = 1
-_REQUIRED_NODE_KEYS = ("unique_id", "resource_type", "name", "columns")
+_DMT_VERSION = "0.1.0a2"
 
 
 class ManifestFormatError(ValueError):
-    """Raised when a manifest document or file cannot be read."""
+    """Raised when a manifest document or file is malformed."""
 
 
 @dataclass(eq=True)
@@ -54,8 +33,8 @@ class Column:
     identity: bool = False
     description: str = ""
     classification: Optional[str] = None
-    tags: List[Any] = field(default_factory=list)
-    accepted_values: Optional[List[Any]] = None
+    tags: List[str] = field(default_factory=list)
+    accepted_values: Optional[list] = None
     meta: Dict[str, Any] = field(default_factory=dict)
     renamed_from: Optional[str] = None
 
@@ -104,7 +83,7 @@ class Node:
     source_name: Optional[str] = None
     description: str = ""
     subject_area: Optional[str] = None
-    tags: List[Any] = field(default_factory=list)
+    tags: List[str] = field(default_factory=list)
     owner: Optional[str] = None
     meta: Dict[str, Any] = field(default_factory=dict)
     columns: List[Column] = field(default_factory=list)
@@ -129,109 +108,165 @@ class Manifest:
     nodes: Dict[str, Node] = field(default_factory=dict)
 
 
-_FIELD_NAMES: Dict[type, tuple] = {}
+def _names(cls):
+    return tuple(f.name for f in fields(cls))
 
 
-def _field_names(cls: type) -> tuple:
-    names = _FIELD_NAMES.get(cls)
-    if names is None:
-        names = tuple(f.name for f in dataclasses.fields(cls))
-        _FIELD_NAMES[cls] = names
-    return names
+_CHECK_FIELDS = _names(Check)
+_COLUMN_FIELDS = _names(Column)
+_FK_FIELDS = _names(ForeignKey)
+_GRANT_FIELDS = _names(Grant)
+_INDEX_FIELDS = _names(Index)
+_KEY_FIELDS = _names(KeyConstraint)
+_NODE_FIELDS = _names(Node)
+_MANIFEST_FIELDS = _names(Manifest)
+
+_NODE_REQUIRED = ("unique_id", "resource_type", "name", "columns")
 
 
-def _to_plain(value: Any) -> Any:
-    if dataclasses.is_dataclass(value):
-        return {name: _to_plain(getattr(value, name)) for name in _field_names(type(value))}
-    if isinstance(value, list):
-        return [_to_plain(v) for v in value]
-    if isinstance(value, dict):
-        return {k: _to_plain(v) for k, v in value.items()}
-    return value
+def _plain(v):
+    if isinstance(v, dict):
+        return {k: _plain(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_plain(x) for x in v]
+    return v
 
 
-def _known(cls: type, d: dict) -> dict:
-    return {name: d[name] for name in _field_names(cls) if name in d}
+def _simple_to_dict(obj, names):
+    return {k: _plain(getattr(obj, k)) for k in names}
 
 
-def _build(cls: type, d: dict) -> Any:
-    return cls(**_known(cls, d))
+def _simple_from_dict(cls, names, d):
+    return cls(**{k: _plain(d[k]) for k in names if k in d})
 
 
-def _node_from_dict(nd: dict) -> Node:
-    for key in _REQUIRED_NODE_KEYS:
-        if key not in nd:
+def _node_to_dict(n: Node) -> dict:
+    return {
+        "unique_id": n.unique_id,
+        "resource_type": n.resource_type,
+        "package": n.package,
+        "name": n.name,
+        "database": n.database,
+        "schema": n.schema,
+        "source_name": n.source_name,
+        "description": n.description,
+        "subject_area": n.subject_area,
+        "tags": list(n.tags),
+        "owner": n.owner,
+        "meta": _plain(n.meta),
+        "columns": [_simple_to_dict(c, _COLUMN_FIELDS) for c in n.columns],
+        "primary_key": (
+            None if n.primary_key is None
+            else _simple_to_dict(n.primary_key, _KEY_FIELDS)
+        ),
+        "unique_keys": [_simple_to_dict(k, _KEY_FIELDS) for k in n.unique_keys],
+        "foreign_keys": [_simple_to_dict(k, _FK_FIELDS) for k in n.foreign_keys],
+        "checks": [_simple_to_dict(c, _CHECK_FIELDS) for c in n.checks],
+        "indexes": [_simple_to_dict(i, _INDEX_FIELDS) for i in n.indexes],
+        "physical": _plain(n.physical),
+        "grants": [_simple_to_dict(g, _GRANT_FIELDS) for g in n.grants],
+        "renamed_from": n.renamed_from,
+        "original_file_path": n.original_file_path,
+    }
+
+
+_NODE_NESTED = {
+    "columns": lambda v: [_simple_from_dict(Column, _COLUMN_FIELDS, c) for c in v],
+    "primary_key": lambda v: (
+        None if v is None else _simple_from_dict(KeyConstraint, _KEY_FIELDS, v)
+    ),
+    "unique_keys": lambda v: [_simple_from_dict(KeyConstraint, _KEY_FIELDS, k) for k in v],
+    "foreign_keys": lambda v: [_simple_from_dict(ForeignKey, _FK_FIELDS, k) for k in v],
+    "checks": lambda v: [_simple_from_dict(Check, _CHECK_FIELDS, c) for c in v],
+    "indexes": lambda v: [_simple_from_dict(Index, _INDEX_FIELDS, i) for i in v],
+    "grants": lambda v: [_simple_from_dict(Grant, _GRANT_FIELDS, g) for g in v],
+}
+
+
+def _node_from_dict(d: dict) -> Node:
+    for key in _NODE_REQUIRED:
+        if key not in d:
             raise ManifestFormatError(
-                f"node {nd.get('unique_id')!r} lacks required key {key!r}"
+                "node %r lacks required key %r" % (d.get("unique_id"), key)
             )
-    kw = _known(Node, nd)
-    kw["columns"] = [_build(Column, c) for c in nd["columns"]]
-    pk = nd.get("primary_key")
-    kw["primary_key"] = None if pk is None else _build(KeyConstraint, pk)
-    kw["unique_keys"] = [_build(KeyConstraint, x) for x in nd.get("unique_keys", [])]
-    kw["foreign_keys"] = [_build(ForeignKey, x) for x in nd.get("foreign_keys", [])]
-    kw["checks"] = [_build(Check, x) for x in nd.get("checks", [])]
-    kw["indexes"] = [_build(Index, x) for x in nd.get("indexes", [])]
-    kw["grants"] = [_build(Grant, x) for x in nd.get("grants", [])]
+    kw = {}
+    for k in _NODE_FIELDS:
+        if k in d:
+            conv = _NODE_NESTED.get(k)
+            kw[k] = conv(d[k]) if conv is not None else _plain(d[k])
     return Node(**kw)
 
 
 def manifest_to_dict(m: Manifest) -> dict:
-    d = _to_plain(m)
-    d["nodes"] = {uid: d["nodes"][uid] for uid in sorted(d["nodes"])}
-    return d
+    return {
+        "metadata": _plain(m.metadata),
+        "project_name": m.project_name,
+        "target_name": m.target_name,
+        "adapter_type": m.adapter_type,
+        "defaults": _plain(m.defaults),
+        "nodes": {uid: _node_to_dict(m.nodes[uid]) for uid in sorted(m.nodes)},
+    }
 
 
 def manifest_from_dict(d: dict) -> Manifest:
-    version = d.get("metadata", {}).get("dmt_schema_version")
-    if version != _SCHEMA_VERSION:
+    metadata = d.get("metadata") or {}
+    version = metadata.get("dmt_schema_version")
+    if version != 1:
         raise ManifestFormatError(
-            f"unsupported dmt_schema_version {version!r} (expected {_SCHEMA_VERSION})"
+            "unsupported metadata.dmt_schema_version: %r (expected 1)" % (version,)
         )
-    kw = _known(Manifest, d)
-    kw["nodes"] = {uid: _node_from_dict(nd) for uid, nd in d.get("nodes", {}).items()}
+    kw = {}
+    for k in _MANIFEST_FIELDS:
+        if k in d:
+            if k == "nodes":
+                kw[k] = {uid: _node_from_dict(nd) for uid, nd in d[k].items()}
+            else:
+                kw[k] = _plain(d[k])
     return Manifest(**kw)
 
 
 def write_manifest(m: Manifest, path: str) -> None:
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     text = json.dumps(manifest_to_dict(m), indent=2, ensure_ascii=False) + "\n"
-    p.write_bytes(text.encode("utf-8"))
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
 
 
 def read_manifest(path: str) -> Manifest:
     try:
-        raw = Path(path).read_bytes()
-    except FileNotFoundError as exc:
-        raise ManifestFormatError(f"{path}: manifest file not found") from exc
-    try:
-        data = json.loads(raw)
-    except ValueError as exc:
-        raise ManifestFormatError(f"{path}: invalid JSON: {exc}") from exc
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except OSError as e:
+        raise ManifestFormatError("%s: cannot read manifest: %s" % (path, e))
+    except ValueError as e:
+        raise ManifestFormatError("%s: invalid JSON: %s" % (path, e))
     try:
         return manifest_from_dict(data)
-    except ManifestFormatError as exc:
-        raise ManifestFormatError(f"{path}: {exc}") from exc
+    except ManifestFormatError as e:
+        raise ManifestFormatError("%s: %s" % (path, e))
 
 
 def node_checksum(n: Node) -> str:
-    d = _to_plain(n)
-    d.pop("original_file_path")
-    canonical = json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    d = _node_to_dict(n)
+    del d["original_file_path"]
+    canonical = json.dumps(
+        d, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return "sha256:" + hashlib.sha256(canonical).hexdigest()
 
 
 def relation_key(n: Node) -> str:
-    key = f"{n.schema}.{n.name}"
+    key = "%s.%s" % (n.schema, n.name)
     if n.database:
-        key = f"{n.database}.{key}"
+        key = "%s.%s" % (n.database, key)
     return key.lower()
 
 
 def new_metadata() -> dict:
     return {
-        "dmt_schema_version": _SCHEMA_VERSION,
+        "dmt_schema_version": 1,
         "dmt_version": dmt_version(),
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "invocation_id": str(uuid.uuid4()),

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:ed0d896a95d3495a0e5ed10e462dcff2a7ffb20227c493ec6cc142ea15596363",
+  "spec_bundle_hash": "sha256:4ead0ef92ea96cf7f06ec55b5b9e726246a7707a2a9cfd0f7b14bd90277b6bf4",
   "spec_bundle_parts": {
-    "spec": "sha256:e34332ecef5ab777df42cd5d39fe979f0596e8118470861632427008b12ef796",
-    "dependency_code": "sha256:0230ae027e9d8e6185522edb8667257ff0c85bfe91276136b329285a90d8df1f"
+    "spec": "sha256:f5e0137d98e96e13b144587ec588e9141d48c9fe233d5871f1fc5c86846c3d73",
+    "dependency_code": "sha256:cababe7d6e913662439ee66741a0800e601c12d3e0daf70dfaa7a55979a21ef0"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T00:20:17Z",
+  "generated_at": "2026-12-21T02:29:41Z",
   "verification_run_id": "ddl-importer-attempt-4",
   "verification_report": {
     "component_id": "comp-ddl-importer",
@@ -45,61 +45,31 @@
         "id": "AC-DDL-001",
         "covers": "R-DDL-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DDL-002",
         "covers": "R-DDL-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DDL-003",
         "covers": "R-DDL-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DDL-004",
         "covers": "R-DDL-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DDL-005",
         "covers": "R-DDL-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
