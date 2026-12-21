@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- AC-ITEST-004 gives each summary and status case on its own, and AC-ITEST-005 checks that `select` limits the tests built (R-ITEST-001, R-ITEST-004); no behavior change.
