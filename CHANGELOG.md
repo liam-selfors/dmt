@@ -6,7 +6,7 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
-## Unreleased
+## 0.1.0a2 (2026-12-20)
 
 ### Added
 - Builds ship dmt's `specs/` next to `gen/`, and the package declares a
