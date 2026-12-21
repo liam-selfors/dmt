@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:83eb965918839b4d1458e9054c4ccffafea18c21975ef85b600167af581af9de
+# hotdocs-criterion: sha256:ca3ed735a7d4fd536edff17bad48ba997db32256a809ecbdac510636e7675bf1
+"""AC-CTASK-009: deps, clean and schema work without any profiles.yml."""
+
 import json
 import os
 
@@ -11,32 +13,43 @@ def _write(path, text):
         fh.write(text)
 
 
-def test_ac_ctask_009_deps_clean_schema_without_profiles(tmp_path, monkeypatch, capsys):
+def _minimal_project(directory, name):
+    _write(
+        os.path.join(directory, "dmt_project.yml"),
+        "name: " + name + "\n" + "config-version: 1\n",
+    )
+
+
+def test_deps_clean_schema_without_profiles(tmp_path, monkeypatch, capsys):
+    base = tmp_path / "work"
+    base.mkdir()
     home = tmp_path / "home"
     home.mkdir()
+
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(str(base))
 
-    work = tmp_path / "work"
-    work.mkdir()
-    shop = work / "shop"
-    dims = work / "dims"
+    shop = base / "shop"
+    dims = base / "dims"
+    shop.mkdir()
+    dims.mkdir()
+    _minimal_project(str(shop), "shop")
+    _minimal_project(str(dims), "dims")
+    _write(
+        os.path.join(str(shop), "packages.yml"),
+        "packages:\n" + "  - local: " + "../dims" + "\n",
+    )
 
-    _write(str(shop / "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
-    _write(str(dims / "dmt_project.yml"), "name: dims\nconfig-version: 1\n")
-    _write(str(shop / "packages.yml"), "packages:\n  - local: ../dims\n")
-    _write(str(shop / "target" / "manifest.json"), "{}\n")
+    target_dir = shop / "target"
+    target_dir.mkdir()
+    _write(os.path.join(str(target_dir), "manifest.json"), "{}\n")
 
     # No profiles.yml anywhere.
-    for p in [shop / "profiles.yml", dims / "profiles.yml",
-              home / ".dmt" / "profiles.yml", home / ".dbt" / "profiles.yml"]:
-        assert not p.exists()
-
-    empty_cwd = tmp_path / "cwd"
-    empty_cwd.mkdir()
-    monkeypatch.chdir(str(empty_cwd))
+    assert not (shop / "profiles.yml").exists()
+    assert not (home / ".dmt" / "profiles.yml").exists()
+    assert not (home / ".dbt" / "profiles.yml").exists()
 
     capsys.readouterr()
 
@@ -45,22 +58,23 @@ def test_ac_ctask_009_deps_clean_schema_without_profiles(tmp_path, monkeypatch, 
     out = capsys.readouterr().out
     assert rc == 0, out
     assert "Installed dims (local)" in out
-    assert (shop / "dmt_packages").is_dir()
+
+    packages_dir = shop / "dmt_packages"
+    assert packages_dir.is_dir()
+    assert target_dir.is_dir()
 
     # clean
-    assert (shop / "target").is_dir()
     rc = compile_task.main(["clean", "--project-dir", str(shop)])
     out = capsys.readouterr().out
     assert rc == 0, out
-    assert not (shop / "target").exists()
-    assert not (shop / "dmt_packages").exists()
+    assert not target_dir.exists()
+    assert not packages_dir.exists()
     assert "target" in out
     assert "dmt_packages" in out
 
     # schema
-    rc = compile_task.main(["schema"])
+    compile_task.main(["schema"])
     out = capsys.readouterr().out
-    assert rc in (0, None)
-    data = json.loads(out)
-    assert isinstance(data, dict)
-    assert data["$id"] == "https://dmt.dev/schemas/model-file/v1.json"
+    schema = json.loads(out)
+    assert isinstance(schema, dict)
+    assert schema["$id"] == "https://dmt.dev/schemas/model-file/v1.json"

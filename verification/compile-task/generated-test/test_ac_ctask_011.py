@@ -1,16 +1,17 @@
-# hotdocs-criterion: sha256:5f6b0b66301b3e41b328a69cc31fd937ab758ea4695fe6b30af0f8e6df6c4f0d
-import os
+# hotdocs-criterion: sha256:518942c16063fd68623b95bc7694888fc98e04b8be9491a935b59a913087e6b5
+"""AC-CTASK-011: dmt lint loads constraint fixtures for require-fixture,
+and a FixtureError returns 3 after printing its messages to stderr."""
 
 import compile_task
 
 
-PROJECT_YML = (
+DMT_PROJECT = (
     "name: shop\n"
     "config-version: 1\n"
     "lint: {rules: {require-fixture: warn}}\n"
 )
 
-PROFILES_YML = (
+PROFILES = (
     "shop:\n"
     "  target: dev\n"
     "  outputs:\n"
@@ -20,7 +21,7 @@ PROFILES_YML = (
     "      path: dev.duckdb\n"
 )
 
-MODELS_YML = (
+MODELS = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -40,7 +41,7 @@ MODELS_YML = (
     "        references: \"ref('customer')\"\n"
 )
 
-FIXTURES_YML = (
+FIXTURES = (
     "version: 1\n"
     "fixtures:\n"
     "  - name: orphan_order\n"
@@ -52,50 +53,39 @@ FIXTURES_YML = (
 )
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def _write_project(root):
+    (root / "dmt_project.yml").write_text(DMT_PROJECT)
+    (root / "profiles.yml").write_text(PROFILES)
+    (root / "models").mkdir()
+    (root / "models" / "shop.yml").write_text(MODELS)
+    (root / "fixtures").mkdir()
+    (root / "fixtures" / "orders.yml").write_text(FIXTURES)
 
 
 def _require_fixture_lines(text):
-    lines = []
-    for line in text.splitlines():
-        tokens = line.split()
-        if len(tokens) >= 2 and tokens[1] == "require-fixture":
-            lines.append(line)
-    return lines
+    return [line for line in text.splitlines() if " require-fixture " in (" " + line + " ")]
 
 
-def test_ac_ctask_011_lint_require_fixture_and_fixture_error(tmp_path, capsys, monkeypatch):
+def test_lint_require_fixture_uses_fixtures_and_fixture_error_returns_3(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-
+    monkeypatch.chdir(tmp_path)
+    _write_project(tmp_path)
     d = str(tmp_path)
-    _write(os.path.join(d, "dmt_project.yml"), PROJECT_YML)
-    _write(os.path.join(d, "profiles.yml"), PROFILES_YML)
-    _write(os.path.join(d, "models", "shop.yml"), MODELS_YML)
-    fixture_file = os.path.join(d, "fixtures", "orders.yml")
-    _write(fixture_file, FIXTURES_YML)
-
-    argv = ["lint", "--project-dir", d, "--profiles-dir", d]
 
     capsys.readouterr()
-    rc = compile_task.main(list(argv))
-    captured = capsys.readouterr()
-    combined = captured.out + "\n" + captured.err
+    rc = compile_task.main(["lint", "--project-dir", d, "--profiles-dir", d])
+    out, err = capsys.readouterr()
+    assert rc == 0, (out, err)
 
-    assert rc == 0, combined
+    lines = _require_fixture_lines(out)
+    assert any("pk_customer" in line for line in lines), out
+    assert any("pk_orders" in line for line in lines), out
+    assert not any("fk_orders_customer" in line for line in lines), out
 
-    rf_lines = _require_fixture_lines(combined)
-    assert any("pk_customer" in line for line in rf_lines), combined
-    assert any("pk_orders" in line for line in rf_lines), combined
-    assert not any("fk_orders_customer" in line for line in rf_lines), combined
+    (tmp_path / "fixtures" / "orders.yml").write_text("version: 2\nfixtures: []")
 
-    _write(fixture_file, "version: 2\nfixtures: []")
-
-    rc2 = compile_task.main(list(argv))
-    captured2 = capsys.readouterr()
-
-    assert rc2 == 3, captured2.out + "\n" + captured2.err
-    assert "fixtures/orders.yml: version must be 1" in captured2.err, captured2.err
+    rc2 = compile_task.main(["lint", "--project-dir", d, "--profiles-dir", d])
+    out2, err2 = capsys.readouterr()
+    assert rc2 == 3, (out2, err2)
+    assert "fixtures/orders.yml: version must be 1" in err2, err2

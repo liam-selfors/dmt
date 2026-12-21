@@ -1,17 +1,12 @@
-# hotdocs-criterion: sha256:6fc97ef5d754f157e86f3d46616c3aa97e6918cc2f779744a05727b27f52d7c5
+# hotdocs-criterion: sha256:ab40c0361c12297d5d2934ef11b5ffc9cc5bf9067a33a702f63ad5bd895b0428
 import json
-import os
 
 import pytest
 
 import compile_task
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-DMT_PROJECT_YML = "name: shop\nconfig-version: 1\n"
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
 
 PROFILES_YML = (
     "shop:\n"
@@ -23,72 +18,95 @@ PROFILES_YML = (
     "      path: dev.duckdb\n"
 )
 
-MODEL_YML = (
+CUSTOMER_YML = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
+    "    description: Customers\n"
     "    columns:\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
+    "      - name: label\n"
+    "        type: string\n"
+)
+
+ORDERS_YML = (
+    "version: 1\n"
+    "entities:\n"
     "  - name: orders\n"
+    "    description: Orders\n"
     "    columns:\n"
     "      - name: order_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
-    "        references: \"ref('customer')\"\n"
+    "        nullable: false\n"
+    "        references: ref('customer')\n"
 )
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 @pytest.fixture
-def project_dir(tmp_path, monkeypatch):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+def project(tmp_path, monkeypatch):
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    proj = tmp_path / "shop"
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    proj = tmp_path / "proj"
     (proj / "models").mkdir(parents=True)
-    (proj / "dmt_project.yml").write_text(DMT_PROJECT_YML)
+    (proj / "dmt_project.yml").write_text(PROJECT_YML)
     (proj / "profiles.yml").write_text(PROFILES_YML)
-    (proj / "models" / "shop.yml").write_text(MODEL_YML)
-    monkeypatch.chdir(tmp_path)
+    (proj / "models" / "customer.yml").write_text(CUSTOMER_YML)
+    (proj / "models" / "orders.yml").write_text(ORDERS_YML)
+    monkeypatch.chdir(proj)
     return str(proj)
 
 
-def test_ac_ctask_007_ls_outputs_and_selector_error(project_dir, capsys):
-    base = ["ls", "--project-dir", project_dir, "--profiles-dir", project_dir]
+def _common(dir_):
+    return ["--project-dir", dir_, "--profiles-dir", dir_]
 
-    # 1. Default (name) output: one line per selected node.
-    capsys.readouterr()
-    rc = compile_task.main(base + ["-s", "+orders"])
-    out = capsys.readouterr().out
-    assert rc == 0, out
-    lines = [line.strip() for line in out.splitlines() if line.strip()]
-    assert "customer" in lines
-    assert "orders" in lines
-    assert sorted(lines) == ["customer", "orders"]
 
-    # 2. JSON output: array of two objects with the documented keys.
-    rc = compile_task.main(base + ["-s", "+orders", "--output", "json"])
+def test_ls_default_name_output(project, capsys):
+    rc = compile_task.main(["ls"] + _common(project) + ["-s", "+orders"])
     out = capsys.readouterr().out
-    assert rc == 0, out
+    assert rc == 0
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    assert lines == ["customer", "orders"]
+
+
+def test_ls_json_output(project, capsys):
+    rc = compile_task.main(
+        ["ls"] + _common(project) + ["-s", "+orders", "--output", "json"]
+    )
+    out = capsys.readouterr().out
+    assert rc == 0
     data = json.loads(out)
     assert isinstance(data, list)
     assert len(data) == 2
+    expected_keys = {"unique_id", "name", "schema", "resource_type", "path"}
     for obj in data:
         assert isinstance(obj, dict)
-        for key in ("unique_id", "name", "schema", "resource_type", "path"):
-            assert key in obj, (key, obj)
-    by_name = {obj["name"]: obj for obj in data}
-    assert set(by_name) == {"customer", "orders"}
-    assert by_name["customer"]["unique_id"] == "entity.shop.customer"
-    assert by_name["orders"]["unique_id"] == "entity.shop.orders"
-    for obj in data:
-        assert obj["resource_type"] == "entity"
-        assert obj["path"] == "models/shop.yml"
-        assert obj["schema"] == "main"
+        assert set(obj.keys()) == expected_keys
+    by_id = {obj["unique_id"]: obj for obj in data}
+    assert set(by_id) == {"entity.shop.customer", "entity.shop.orders"}
+    cust = by_id["entity.shop.customer"]
+    orders = by_id["entity.shop.orders"]
+    assert cust["name"] == "customer"
+    assert orders["name"] == "orders"
+    assert cust["resource_type"] == "entity"
+    assert orders["resource_type"] == "entity"
+    assert cust["schema"] == "main"
+    assert orders["schema"] == "main"
+    assert cust["path"] == "models/customer.yml"
+    assert orders["path"] == "models/orders.yml"
 
-    # 3. An invalid selector method raises SelectorError -> exit code 3.
-    rc = compile_task.main(base + ["--select", "colour:red"])
+
+def test_ls_bad_selector_returns_3(project, capsys):
+    rc = compile_task.main(
+        ["ls"] + _common(project) + ["--select", "colour:red"]
+    )
     capsys.readouterr()
     assert rc == 3

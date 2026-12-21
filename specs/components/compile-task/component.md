@@ -53,3 +53,4 @@ None.
 
 - Initial draft.
 - `dmt lint` loads the project's constraint fixtures and passes them to `lint`, for the `require-fixture` rule; a fixture file error returns 3 (R-CTASK-008, AC-CTASK-011, liam-selfors/dmt#5).
+- `dmt ls` and `dmt lint` print the diagnostics of a project that does not compile to stderr, so their stdout holds only their result, and `dmt clean` reports only directories that existed: what the committed code did and no criterion checked (R-CTASK-002, R-CTASK-007, R-CTASK-008, R-CTASK-009, AC-CTASK-012).

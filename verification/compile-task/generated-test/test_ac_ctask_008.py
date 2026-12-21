@@ -1,11 +1,17 @@
-# hotdocs-criterion: sha256:3122e34f887c83261a264610a8f4b83fad2f897963aa0d71cdde2050e80c6b5b
-"""AC-CTASK-008: `dmt lint` prints findings and exits 1 on an error finding,
-and honours the project's lint config (exit 0 when no error remains)."""
-
+# hotdocs-criterion: sha256:389f749e16187ad064f3798894c44a3f74ccecabaa73777212651e549e7bdd02
 import os
 
 import compile_task
 
+
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
+
+LINT_YML = (
+    "lint:\n"
+    "  rules:\n"
+    "    require-primary-key: warn\n"
+    "    require-description: 'off'\n"
+)
 
 PROFILES_YML = (
     "shop:\n"
@@ -22,19 +28,8 @@ MODEL_YML = (
     "entities:\n"
     "  - name: orders\n"
     "    columns:\n"
-    "      - name: id\n"
-    "        type: integer\n"
     "      - name: amount\n"
     "        type: integer\n"
-)
-
-MINIMAL_PROJECT = "name: shop\nconfig-version: 1\n"
-
-LINT_CONFIG = (
-    "lint:\n"
-    "  rules:\n"
-    "    require-primary-key: warn\n"
-    "    require-description: \"off\"\n"
 )
 
 
@@ -44,50 +39,52 @@ def _write(path, text):
         fh.write(text)
 
 
-def _make_project(root, extra_project_text=""):
-    root = str(root)
-    _write(os.path.join(root, "dmt_project.yml"), MINIMAL_PROJECT + extra_project_text)
-    _write(os.path.join(root, "profiles.yml"), PROFILES_YML)
-    _write(os.path.join(root, "models", "orders.yml"), MODEL_YML)
-    os.makedirs(os.path.join(root, "fixtures"), exist_ok=True)
-    return root
+def _make_project(root):
+    project_dir = os.path.join(str(root), "shop")
+    os.makedirs(project_dir, exist_ok=True)
+    _write(os.path.join(project_dir, "dmt_project.yml"), PROJECT_YML)
+    _write(os.path.join(project_dir, "profiles.yml"), PROFILES_YML)
+    _write(os.path.join(project_dir, "models", "orders.yml"), MODEL_YML)
+    os.makedirs(os.path.join(project_dir, "fixtures"), exist_ok=True)
+    return project_dir
 
 
-def _clear_env(monkeypatch):
+def _run_lint(project_dir):
+    return compile_task.main(
+        ["lint", "--project-dir", project_dir, "--profiles-dir", project_dir]
+    )
+
+
+def test_ac_ctask_008_lint_exit_codes_follow_configured_severities(
+    tmp_path, monkeypatch, capsys
+):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(tmp_path)
 
+    project_dir = _make_project(tmp_path)
 
-def test_lint_reports_findings_and_returns_1_on_error(tmp_path, monkeypatch, capsys):
-    _clear_env(monkeypatch)
-    project_dir = _make_project(tmp_path / "shop")
-    monkeypatch.chdir(project_dir)
+    # First run: default lint configuration.
+    rc1 = _run_lint(project_dir)
+    out1 = capsys.readouterr().out
+    lines1 = out1.splitlines()
 
-    rc = compile_task.main(
-        ["lint", "--project-dir", project_dir, "--profiles-dir", project_dir]
+    assert rc1 == 1, out1
+    assert any(
+        line.startswith("error require-primary-key entity.shop.orders")
+        for line in lines1
+    ), out1
+    assert any(
+        line.startswith("warn require-description entity.shop.orders")
+        for line in lines1
+    ), out1
+
+    # Second run: lint config downgrades require-primary-key and disables
+    # require-description.
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"), PROJECT_YML + LINT_YML
     )
-    captured = capsys.readouterr()
-    output = captured.out + "\n" + captured.err
-    lines = output.splitlines()
+    rc2 = _run_lint(project_dir)
+    out2 = capsys.readouterr().out
 
-    assert rc == 1, output
-    pk_lines = [l for l in lines if "require-primary-key" in l]
-    desc_lines = [l for l in lines if "require-description" in l]
-    assert pk_lines, output
-    assert desc_lines, output
-    assert any("entity.shop.orders" in l and "error" in l for l in pk_lines), output
-    assert any("entity.shop.orders" in l and "warn" in l for l in desc_lines), output
-
-
-def test_lint_with_config_downgrades_and_returns_0(tmp_path, monkeypatch, capsys):
-    _clear_env(monkeypatch)
-    project_dir = _make_project(tmp_path / "shop", LINT_CONFIG)
-    monkeypatch.chdir(project_dir)
-
-    rc = compile_task.main(
-        ["lint", "--project-dir", project_dir, "--profiles-dir", project_dir]
-    )
-    captured = capsys.readouterr()
-    output = captured.out + "\n" + captured.err
-
-    assert rc == 0, output
+    assert rc2 == 0, out2

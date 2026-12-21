@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:7d90c19ecff6b5d3985603e8a86386153529de1e326c46a45f7a9a63fa3dee82",
+  "spec_bundle_hash": "sha256:a6070b73d4d2bbcc42f84e7fc0976f1f53fccf9d6dd278b6c30e69b29b5133dc",
   "spec_bundle_parts": {
-    "spec": "sha256:0d081c7b5ad36af7976179e5e6742d1701d9d53d3d94aeaa61ace1afacd3c5bc",
-    "dependency_code": "sha256:7d7935196697bc4dd1d7679342aa35dac6f9ff2900ba36d2de423c10b38305b8"
+    "spec": "sha256:253d7a186456ad425086b4ab913edae2687bb82725a7a85a107f53dcf90d3c61",
+    "dependency_code": "sha256:0636f1bbe6ea27c508c94d07a1df661694aadbe852ecca2cd92d8325b6c9c855"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T03:02:25Z",
+  "generated_at": "2026-12-21T03:31:20Z",
   "verification_run_id": "docs-task-attempt-22",
   "verification_report": {
     "component_id": "comp-docs-task",
@@ -173,7 +173,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

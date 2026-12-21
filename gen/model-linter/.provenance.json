@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:94187aa792febeb9eb164f7bf9da7b0b03f69d34e499008e1a1b90781594a036",
+  "spec_bundle_hash": "sha256:c781b0eb1b542e5461971658d363f285b18c2907747620471e18516a3a80fa2f",
   "spec_bundle_parts": {
-    "spec": "sha256:e0828b5c5c1b1fb04a37ecfaaa845326af99efa09edb356fd7883df016579237",
-    "dependency_code": "sha256:ff0c7dbef39417c0bebaa308025d918ea790bf81b9cfcbadffc1691b2389a022"
+    "spec": "sha256:672410632a8f13bebe66484cc56e5af5ce9ce57293271397e80a7dddf79b13dd",
+    "dependency_code": "sha256:f2997ea36daa71b8de5ade6fa0f7ee64c749af51dcf769cec6509fc09daf7241"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T16:42:24Z",
+  "generated_at": "2026-12-21T03:08:36Z",
   "verification_run_id": "model-linter-attempt-1",
   "verification_report": {
     "component_id": "comp-model-linter",
@@ -144,7 +144,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -165,12 +165,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],
