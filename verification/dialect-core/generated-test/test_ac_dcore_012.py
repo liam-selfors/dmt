@@ -1,5 +1,7 @@
-# hotdocs-criterion: sha256:69e841294aca639c65c3cbbf2499e05c7a85194bf5832e878fbfea00200a4a2f
-"""AC-DCORE-012: BaseDialect renderers for rebuild, create, constraints, indexes and grants."""
+# hotdocs-criterion: sha256:09010b1a2dab224b3436c23e54d8b2d37d90109c0ceeaae555c1a6fbd90ffdd6
+"""AC-DCORE-012: BaseDialect renderers (rebuild_table, create_table without
+indexes, add_constraint informational, create_index, drop_index, grant,
+revoke) return exactly the documented statement lists."""
 
 import dataclasses
 import importlib.util
@@ -7,6 +9,8 @@ import os
 import sys
 from pathlib import Path
 from typing import Any, Optional
+
+import pytest
 
 import dialect_core
 
@@ -19,21 +23,21 @@ def load_module(path, module_name):
     return module
 
 
-# Local stand-ins with the documented manifest-types field shapes, used only
-# when the real manifest-types module cannot be located.
+# Local stand-ins with the documented fields of manifest-types, used only
+# when the real module cannot be located.
 @dataclasses.dataclass
 class _Column:
     name: Optional[str] = None
     type: Optional[str] = None
     nullable: bool = True
-    default: Any = None
+    default: Optional[str] = None
     identity: bool = False
     description: str = ""
-    classification: Any = None
+    classification: Optional[str] = None
     tags: list = dataclasses.field(default_factory=list)
     accepted_values: Any = None
     meta: dict = dataclasses.field(default_factory=dict)
-    renamed_from: Any = None
+    renamed_from: Optional[str] = None
 
 
 @dataclasses.dataclass
@@ -56,13 +60,13 @@ class _Node:
     resource_type: Optional[str] = None
     package: Optional[str] = None
     name: Optional[str] = None
-    database: Any = None
+    database: Optional[str] = None
     schema: Optional[str] = None
-    source_name: Any = None
+    source_name: Optional[str] = None
     description: str = ""
-    subject_area: Any = None
+    subject_area: Optional[str] = None
     tags: list = dataclasses.field(default_factory=list)
-    owner: Any = None
+    owner: Optional[str] = None
     meta: dict = dataclasses.field(default_factory=dict)
     columns: list = dataclasses.field(default_factory=list)
     primary_key: Any = None
@@ -72,52 +76,47 @@ class _Node:
     indexes: list = dataclasses.field(default_factory=list)
     physical: dict = dataclasses.field(default_factory=dict)
     grants: list = dataclasses.field(default_factory=list)
-    renamed_from: Any = None
-    original_file_path: Any = None
+    renamed_from: Optional[str] = None
+    original_file_path: Optional[str] = None
 
 
 class _Fallback:
-    Node = _Node
     Column = _Column
     KeyConstraint = _KeyConstraint
     Index = _Index
+    Node = _Node
 
 
-_MT = []
+def _find_manifest_types_path():
+    here = Path(dialect_core.__file__).resolve()
+    for parent in here.parents:
+        candidates = []
+        if parent.name == "gen":
+            candidates.append(parent / "manifest-types")
+        candidates.append(parent / "gen" / "manifest-types")
+        for base in candidates:
+            flat = base / "manifest_types.py"
+            if flat.is_file():
+                return flat
+            pkg = base / "manifest_types" / "__init__.py"
+            if pkg.is_file():
+                return pkg
+    return None
 
 
 def _types():
-    if _MT:
-        return _MT[0]
-    found = None
     existing = sys.modules.get("manifest_types")
     if existing is not None and all(
         hasattr(existing, n) for n in ("Node", "Column", "KeyConstraint", "Index")
     ):
-        found = existing
-    if found is None:
-        try:
-            here = Path(dialect_core.__file__).resolve()
-            gens = [p for p in here.parents if p.name == "gen"]
-            roots = []
-            for g in gens:
-                roots.append(g.parent / "gen")
-                roots.append(g)
-            roots.append(Path.cwd() / "gen")
-            for root in roots:
-                base = root / "manifest-types"
-                for c in (base / "manifest_types.py", base / "manifest_types" / "__init__.py"):
-                    if c.is_file():
-                        found = load_module(str(c), "manifest_types")
-                        break
-                if found is not None:
-                    break
-        except Exception:
-            found = None
-    if found is None:
-        found = _Fallback
-    _MT.append(found)
-    return found
+        return existing
+    try:
+        path = _find_manifest_types_path()
+        if path is not None:
+            return load_module(str(path), "manifest_types")
+    except Exception:
+        pass
+    return _Fallback
 
 
 CREATE_NW = (
@@ -127,6 +126,7 @@ CREATE_NW = (
     "  CONSTRAINT pk_orders PRIMARY KEY (id)\n"
     ")"
 )
+
 REBUILD = [
     CREATE_NW,
     "INSERT INTO core.orders__dmt_new (id) SELECT id FROM core.orders",
@@ -134,9 +134,21 @@ REBUILD = [
     "ALTER TABLE core.orders__dmt_new RENAME TO orders",
 ]
 
+CREATE_NWI = (
+    "CREATE TABLE core.orders (\n"
+    "  id INTEGER NOT NULL,\n"
+    "  amount DECIMAL(10,2) DEFAULT 0 NOT NULL,\n"
+    "  CONSTRAINT pk_orders PRIMARY KEY (id)\n"
+    ")"
+)
 
-def _node(columns, primary_key=None, indexes=None):
-    mt = _types()
+
+@pytest.fixture
+def mt():
+    return _types()
+
+
+def _node(mt, columns, primary_key=None, indexes=None):
     return mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
@@ -144,93 +156,106 @@ def _node(columns, primary_key=None, indexes=None):
         name="orders",
         database=None,
         schema="core",
-        source_name=None,
-        description="",
         columns=columns,
         primary_key=primary_key,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
         indexes=list(indexes or []),
-        physical={},
-        grants=[],
-        original_file_path="models/orders.yml",
     )
 
 
-def _o():
-    mt = _types()
+@pytest.fixture
+def d():
+    return dialect_core.BaseDialect()
+
+
+@pytest.fixture
+def o(mt):
     return _node(
+        mt,
         [
             mt.Column(name="id", type="integer", nullable=False),
             mt.Column(name="legacy", type="string(10)"),
-        ]
-    )
-
-
-def _nw(with_index=False):
-    mt = _types()
-    indexes = []
-    if with_index:
-        indexes.append(mt.Index(name="ix_amount", columns=["amount"], unique=False))
-    return _node(
-        [
-            mt.Column(name="id", type="integer", nullable=False),
-            mt.Column(name="amount", type="decimal(10,2)", nullable=False, default="0"),
         ],
-        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"]),
-        indexes=indexes,
     )
 
 
-def test_rebuild_table():
-    d = dialect_core.BaseDialect()
-    assert list(d.rebuild_table(_o(), _nw(), {"pk_orders": "native"})) == REBUILD
+def _nw_columns(mt):
+    return [
+        mt.Column(name="id", type="integer", nullable=False),
+        mt.Column(name="amount", type="decimal(10,2)", nullable=False, default="0"),
+    ]
 
 
-def test_rebuild_table_with_index():
-    d = dialect_core.BaseDialect()
-    result = d.rebuild_table(_o(), _nw(True), {"pk_orders": "native"})
-    assert list(result) == REBUILD + ["CREATE INDEX ix_amount ON core.orders (amount)"]
+@pytest.fixture
+def nw(mt):
+    return _node(
+        mt,
+        _nw_columns(mt),
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"]),
+    )
 
 
-def test_create_table_without_indexes():
-    d = dialect_core.BaseDialect()
-    result = d.create_table(_nw(True), {"pk_orders": "native"}, indexes=False)
-    expected = CREATE_NW.replace("core.orders__dmt_new", "core.orders")
-    assert list(result) == [expected]
+@pytest.fixture
+def nwi(mt):
+    return _node(
+        mt,
+        _nw_columns(mt),
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"]),
+        indexes=[mt.Index(name="ix_amount", columns=["amount"])],
+    )
 
 
-def test_add_constraint_informational():
-    d = dialect_core.BaseDialect()
-    k = {"name": "uq_o", "columns": ["id"]}
-    assert list(d.add_constraint(_o(), "unique", k, "informational")) == [
+def test_rebuild_table(d, o, nw):
+    assert list(d.rebuild_table(o, nw, {"pk_orders": "native"})) == REBUILD
+
+
+def test_rebuild_table_with_index(d, o, nwi):
+    assert list(d.rebuild_table(o, nwi, {"pk_orders": "native"})) == REBUILD + [
+        "CREATE INDEX ix_amount ON core.orders (amount)"
+    ]
+
+
+def test_create_table_without_indexes(d, nwi):
+    assert list(d.create_table(nwi, {"pk_orders": "native"}, indexes=False)) == [
+        CREATE_NWI
+    ]
+
+
+def test_add_constraint_informational(d, o):
+    result = d.add_constraint(
+        o, "unique", {"name": "uq_o", "columns": ["id"]}, "informational"
+    )
+    assert list(result) == [
         "ALTER TABLE core.orders ADD CONSTRAINT uq_o UNIQUE (id) NOT ENFORCED"
     ]
 
 
-def test_create_index():
-    d = dialect_core.BaseDialect()
-    i = {"name": "ix_o", "columns": ["id", "legacy"], "unique": False}
-    assert list(d.create_index(_o(), i)) == ["CREATE INDEX ix_o ON core.orders (id, legacy)"]
-    u = {"name": "ix_o", "columns": ["id"], "unique": True}
-    assert list(d.create_index(_o(), u)) == ["CREATE UNIQUE INDEX ix_o ON core.orders (id)"]
+def test_create_index(d, o):
+    assert list(
+        d.create_index(o, {"name": "ix_o", "columns": ["id", "legacy"], "unique": False})
+    ) == ["CREATE INDEX ix_o ON core.orders (id, legacy)"]
+    assert list(
+        d.create_index(o, {"name": "ix_o", "columns": ["id"], "unique": True})
+    ) == ["CREATE UNIQUE INDEX ix_o ON core.orders (id)"]
 
 
-def test_drop_index():
-    d = dialect_core.BaseDialect()
-    assert list(d.drop_index(_o(), "ix_o")) == ["DROP INDEX core.ix_o"]
+def test_drop_index(d, o):
+    assert list(d.drop_index(o, "ix_o")) == ["DROP INDEX core.ix_o"]
 
 
-def test_grant_and_revoke():
-    d = dialect_core.BaseDialect()
-    assert list(d.grant(_o(), {"privilege": "select", "to": ["analyst", "bi"]})) == [
+def test_grant_select(d, o):
+    assert list(d.grant(o, {"privilege": "select", "to": ["analyst", "bi"]})) == [
         "GRANT SELECT ON TABLE core.orders TO analyst",
         "GRANT SELECT ON TABLE core.orders TO bi",
     ]
-    assert list(d.grant(_o(), {"privilege": "all", "to": ["admin"]})) == [
+
+
+def test_grant_all(d, o):
+    assert list(d.grant(o, {"privilege": "all", "to": ["admin"]})) == [
         "GRANT ALL PRIVILEGES ON TABLE core.orders TO admin"
     ]
-    assert list(d.revoke(_o(), {"privilege": "select", "to": ["bi"]})) == [
+
+
+def test_revoke(d, o):
+    assert list(d.revoke(o, {"privilege": "select", "to": ["bi"]})) == [
         "REVOKE SELECT ON TABLE core.orders FROM bi"
     ]

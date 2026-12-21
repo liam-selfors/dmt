@@ -1,12 +1,14 @@
 {
-  "spec_bundle_hash": "sha256:41ed3cea58060df430e90a392a549398362dcf5cfedca7926c6f27fb8c7a6310",
+  "spec_bundle_hash": "sha256:df2d8018b37e5b5569306a5d5af2b1fa9673c8dc67f953ec5549fd8e9fbdd4e3",
   "spec_bundle_parts": {
-    "spec": "sha256:01484330f5c293f553d72ec2371a7488e5845993183d2d26a8c2e0b2cb197e0d",
-    "dependency_code": "sha256:f1c5857411aab2947a1f86f2b1567b7da744fbe686738f06ab2608cce5415ce5"
+    "spec": "sha256:de154a9aaab3dde762e778b8baaf3e89e1c0865d85462c88ebc11ded2bc06bdf",
+    "dependency_code": "sha256:f18d33f5a3740943bd287110bd97b7ac283ac1e1af04b4550acd94963d5065d2"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-DIFF-007"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +17,24 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-DIFF-007"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-DIFF-007"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +50,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T17:14:53Z",
-  "verification_run_id": "diff-engine-attempt-1",
+  "generated_at": "2026-12-21T20:36:51Z",
+  "verification_run_id": "diff-engine-attempt-2",
   "verification_report": {
     "component_id": "comp-diff-engine",
     "criteria": [
@@ -190,6 +204,12 @@
         "covers": "R-DIFF-015",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-026",
+        "covers": "R-DIFF-016",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -207,33 +227,32 @@
       "R-DIFF-012": "pass",
       "R-DIFF-013": "pass",
       "R-DIFF-014": "pass",
-      "R-DIFF-015": "pass"
+      "R-DIFF-015": "pass",
+      "R-DIFF-016": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8512396694214877,
+    "mutation_score": 0.8940397350993378,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 121,
-    "mutation_killed": 103,
+    "mutation_mutants": 151,
+    "mutation_killed": 135,
     "mutation_survivors": [
-      "diff_engine.py:90: repo_root is None or not os.path.isdir(base) -> repo_root is None and (not os.path.isdir(base))",
-      "diff_engine.py:97: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == path -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == path",
-      "diff_engine.py:130: False -> True",
-      "diff_engine.py:138: norm.startswith('(') and norm.endswith(')') -> norm.startswith('(') or norm.endswith(')')",
-      "diff_engine.py:148: isinstance(inner, exp.Literal) and (not (negative and inner.is_string)) -> isinstance(inner, exp.Literal) or not (negative and inner.is_string)",
-      "diff_engine.py:90: repo_root is None -> repo_root is not None",
-      "diff_engine.py:97: existing is not None -> existing is None",
-      "diff_engine.py:97: os.path.realpath(getattr(existing, '__file__', None) or '') == path -> os.path.realpath(getattr(existing, '__file__', None) or '') != path",
-      "diff_engine.py:132: ch == \"'\" -> ch != \"'\"",
-      "diff_engine.py:169: ta is None or tb is None -> ta is None and tb is None",
-      "diff_engine.py:514: value is None -> value is not None",
-      "diff_engine.py:281: _get(node, 'description') or '' -> _get(node, 'description') and ''",
-      "diff_engine.py:282: _get(entity, 'description') or '' -> _get(entity, 'description') and ''",
-      "diff_engine.py:358: _get(cat, 'description') or '' -> _get(cat, 'description') and ''",
-      "diff_engine.py:373: False -> True",
-      "diff_engine.py:97: getattr(existing, '__file__', None) or '' -> getattr(existing, '__file__', None) and ''",
-      "diff_engine.py:122: False -> True",
-      "diff_engine.py:272: c.column or c.constraint or '' -> c.column and c.constraint and ''"
+      "diff_engine.py:168: False -> True",
+      "diff_engine.py:176: t.startswith('(') and t.endswith(')') -> t.startswith('(') or t.endswith(')')",
+      "diff_engine.py:112: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
+      "diff_engine.py:114: path == flat -> path != flat",
+      "diff_engine.py:137: value is None -> value is not None",
+      "diff_engine.py:170: ch == \"'\" -> ch != \"'\"",
+      "diff_engine.py:262: not isinstance(tree, exp.In) or not isinstance(tree.this, exp.Column) -> not isinstance(tree, exp.In) and (not isinstance(tree.this, exp.Column))",
+      "diff_engine.py:264: tree.args.get('query') or tree.args.get('unnest') or tree.args.get('field') -> tree.args.get('query') and tree.args.get('unnest') and tree.args.get('field')",
+      "diff_engine.py:261: False -> True",
+      "diff_engine.py:295: cnode is None and renamed_from -> cnode is None or renamed_from",
+      "diff_engine.py:342: _g(ent, 'description') or '' -> _g(ent, 'description') and ''",
+      "diff_engine.py:343: _g(cnode, 'description') or '' -> _g(cnode, 'description') and ''",
+      "diff_engine.py:457: False -> True",
+      "diff_engine.py:505: kind == 'check' and self.constraint_names -> kind == 'check' or self.constraint_names",
+      "diff_engine.py:154: False -> True",
+      "diff_engine.py:326: c.column or c.constraint or '' -> c.column and c.constraint and ''"
     ],
     "assets": [
       {
@@ -277,7 +296,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

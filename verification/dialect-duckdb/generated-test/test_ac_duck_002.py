@@ -1,11 +1,16 @@
-# hotdocs-criterion: sha256:860c88c08670c4384282f45be1dfd8a1ded6f626fe51cf27de38a06e42de0c69
+# hotdocs-criterion: sha256:feaa0e08cf5a0864beaa8c2966c73a3de5a972769cf1c36e77dc0a8a364bbf03
+"""AC-DUCK-002: DuckDB render_type overrides (covers R-DUCK-002)."""
+
 import pytest
 
 import dialect_duckdb
 
 
 def _is_unsupported_operation(exc):
-    return any(cls.__name__ == "UnsupportedOperation" for cls in type(exc).__mro__)
+    # UnsupportedOperation is dialect-core's class, loaded at run time by
+    # file path; identify it by name in the MRO rather than by import.
+    names = [cls.__name__ for cls in type(exc).__mro__]
+    return "UnsupportedOperation" in names and isinstance(exc, ValueError)
 
 
 @pytest.fixture
@@ -25,12 +30,12 @@ def d():
         ("struct<a:integer,Order:string>", 'STRUCT(a INTEGER, "Order" VARCHAR)'),
     ],
 )
-def test_render_type_duckdb_overrides(d, logical, expected):
+def test_render_type_overrides(d, logical, expected):
     assert d.render_type(logical) == expected
 
 
-def test_render_type_geography_raises_unsupported_operation(d):
-    with pytest.raises(ValueError) as excinfo:
+def test_geography_raises_unsupported_operation(d):
+    with pytest.raises(Exception) as excinfo:
         d.render_type("geography")
     assert _is_unsupported_operation(excinfo.value), (
         "expected UnsupportedOperation, got " + repr(type(excinfo.value))

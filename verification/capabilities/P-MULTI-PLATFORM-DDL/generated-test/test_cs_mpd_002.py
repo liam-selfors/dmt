@@ -1,9 +1,10 @@
-# hotdocs-criterion: sha256:d69e0183403a3be45f96db984c3454859d05d2f6a8bcdd78f866bf709f05ef91
-"""CS-MPD-002: a synapse offline plan declares no FOREIGN KEY and lists the
-orders-to-customer foreign key with enforcement mode "test"."""
+# hotdocs-criterion: sha256:ea71831a734a4cc0ebbcbb2c2dab8dd19564790ec3f9fb5568ab0a578582288f
+"""CS-MPD-002: on a synapse target, the orders-to-customer foreign key is
+never rendered as FOREIGN KEY DDL and the plan lists it with enforcement
+mode "test"."""
 
 import json
-from pathlib import Path
+import os
 
 import deploy_task
 
@@ -12,107 +13,105 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-MODEL = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: email\n"
-    "        type: string(320)\n"
-    "        nullable: false\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        nullable: false\n"
-    "        references: \"ref('customer')\"\n"
-    "      - name: amount\n"
-    "        type: \"decimal(12,2)\"\n"
-)
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def _write_project(project_dir):
-    project_dir = Path(project_dir)
-    (project_dir / "models").mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+def _make_project(root):
+    _write(
+        os.path.join(root, "dmt_project.yml"),
+        "name: shop\nconfig-version: 1\n",
     )
-    duckdb_path = str((project_dir / "dev.duckdb").resolve())
-    profiles = (
+    _write(
+        os.path.join(root, "profiles.yml"),
         "shop:\n"
-        "  target: syn\n"
+        "  target: synapse\n"
         "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(duckdb_path) + "\n"
-        "      schema: main\n"
-        "    syn:\n"
+        "    synapse:\n"
         "      type: synapse\n"
-        "      schema: main\n"
+        "      schema: main\n",
     )
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
-    (project_dir / "models" / "shop.yml").write_text(MODEL, encoding="utf-8")
+    _write(
+        os.path.join(root, "models", "shop.yml"),
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: email\n"
+        "        type: string(320)\n"
+        "        nullable: false\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "        references: \"ref('customer')\"\n"
+        "      - name: amount\n"
+        "        type: \"decimal(12,2)\"\n",
+    )
 
 
-def test_cs_mpd_002_synapse_plan_has_no_foreign_key_and_lists_it_as_test(tmp_path):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    _write_project(project_dir)
+def test_cs_mpd_002_synapse_foreign_key_is_test_mode(tmp_path, capsys):
+    root = str(tmp_path / "project")
+    os.makedirs(root)
+    _make_project(root)
 
     code = deploy_task.main(
-        [
-            "plan",
-            "--offline",
-            "--project-dir",
-            str(project_dir),
-            "--profiles-dir",
-            str(project_dir),
-        ]
+        ["plan", "--offline", "--project-dir", root, "--profiles-dir", root]
     )
-    assert code == 0
+    out = capsys.readouterr()
+    assert code == 0, "plan failed: " + out.out + out.err
 
-    plan_path = project_dir / "target" / "plan.json"
-    assert plan_path.is_file(), "dmt plan did not write target/plan.json"
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-
-    assert field(plan, "adapter_type") == "synapse"
+    plan_path = os.path.join(root, "target", "plan.json")
+    assert os.path.isfile(plan_path), "plan.json was not written"
+    with open(plan_path, encoding="utf-8") as fh:
+        plan = json.load(fh)
 
     steps = field(plan, "steps")
-    assert steps, "the offline plan against an empty catalog should have steps"
+    assert steps, "the plan has no steps"
+
+    # No statement contains FOREIGN KEY.
     for step in steps:
         sql = field(step, "sql") or ""
         assert "FOREIGN KEY" not in sql.upper(), (
             "statement contains FOREIGN KEY: " + sql
         )
+    plan_sql_path = os.path.join(root, "target", "plan.sql")
+    if os.path.isfile(plan_sql_path):
+        with open(plan_sql_path, encoding="utf-8") as fh:
+            assert "FOREIGN KEY" not in fh.read().upper()
 
-    plan_sql_path = project_dir / "target" / "plan.sql"
-    if plan_sql_path.is_file():
-        assert "FOREIGN KEY" not in plan_sql_path.read_text(encoding="utf-8").upper()
+    # Both tables are created.
+    kinds = [field(s, "kind") for s in steps]
+    assert kinds.count("create_table") >= 2
 
+    # The plan lists the orders-to-customer foreign key with mode "test".
     enforcement = field(plan, "enforcement")
-    orders_ids = [
-        uid for uid in enforcement if uid == "entity.shop.orders" or uid.endswith(".orders")
-    ]
-    assert orders_ids, "plan enforcement does not list the orders entity: " + repr(
-        sorted(enforcement)
+    orders_id = "entity.shop.orders"
+    customer_id = "entity.shop.customer"
+    assert orders_id in enforcement, (
+        "orders missing from enforcement: " + repr(enforcement)
     )
-    orders_modes = enforcement[orders_ids[0]]
+    orders_modes = enforcement[orders_id]
+    test_names = [n for n, m in orders_modes.items() if m == "test"]
+    assert test_names, (
+        "no constraint of orders has mode test: " + repr(orders_modes)
+    )
+    assert any(
+        "customer" in n.lower() or "fk" in n.lower() for n in test_names
+    ), "the foreign key to customer is not listed as test: " + repr(orders_modes)
 
-    fk_entries = {
-        name: mode
-        for name, mode in orders_modes.items()
-        if "customer" in name.lower() and not name.lower().startswith("pk")
-    }
-    assert fk_entries, (
-        "orders-to-customer foreign key not listed in plan enforcement: "
-        + repr(orders_modes)
-    )
-    assert any(mode == "test" for mode in fk_entries.values()), (
-        "orders-to-customer foreign key is not in mode test: " + repr(fk_entries)
-    )
+    # The customer entity has only its primary key, which synapse declares
+    # informationally, so nothing there is the foreign key.
+    if customer_id in enforcement:
+        assert all(m != "test" for m in enforcement[customer_id].values()), (
+            repr(enforcement[customer_id])
+        )

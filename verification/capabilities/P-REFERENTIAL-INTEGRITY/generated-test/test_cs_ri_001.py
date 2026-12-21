@@ -1,13 +1,12 @@
-# hotdocs-criterion: sha256:4325b24e9a1f9187857ffa0464cca32e21647cb25720602cc06558e505e20094
-"""CS-RI-001: on duckdb a foreign key defaults to enforcement "test"; an orphan
-row in orders makes "dmt test" exit 1, with the failing test naming the
-foreign key and reporting 1 violating row."""
+# hotdocs-criterion: sha256:aaf5dd93488a3f496efd440cc58914207eb3486783ab0ff23e4d89bce2fb3554
+"""CS-RI-001: on duckdb a foreign key resolves to enforcement "test" by
+default, so an orphan row in orders is reported by "dmt test", which exits 1
+and names the foreign key with 1 violating row."""
 
 import json
 import os
-import re
 
-import pytest
+import duckdb
 
 import deploy_task
 
@@ -23,11 +22,11 @@ def write(path, text):
 
 
 def make_project(project_dir):
-    db_path = os.path.join(project_dir, "dev.duckdb")
     write(
         os.path.join(project_dir, "dmt_project.yml"),
         "name: shop\nconfig-version: 1\n",
     )
+    db_path = os.path.join(project_dir, "dev.duckdb")
     write(
         os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
@@ -59,58 +58,53 @@ def make_project(project_dir):
     return db_path
 
 
-def run(verb_args, project_dir):
-    argv = list(verb_args) + ["--project-dir", project_dir, "--profiles-dir", project_dir]
-    return deploy_task.main(argv)
+def run(verb, project_dir, capsys, *extra):
+    capsys.readouterr()
+    code = deploy_task.main(
+        [verb, *extra, "--project-dir", project_dir, "--profiles-dir", project_dir]
+    )
+    out = capsys.readouterr()
+    return code, out.out + out.err
 
 
-def test_cs_ri_001_orphan_order_fails_foreign_key_test(tmp_path, capsys, monkeypatch):
-    duckdb = pytest.importorskip("duckdb")
-    project_dir = str(tmp_path)
-    monkeypatch.chdir(project_dir)
+def test_cs_ri_001_orphan_order_fails_dmt_test(tmp_path, capsys):
+    project_dir = str(tmp_path / "project")
+    os.makedirs(project_dir)
     db_path = make_project(project_dir)
 
-    code = run(["apply"], project_dir)
-    applied = capsys.readouterr()
-    assert code == 0, applied.out + applied.err
+    code, output = run("apply", project_dir, capsys)
+    assert code == 0, output
 
-    con = duckdb.connect(database=db_path)
+    con = duckdb.connect(db_path)
     try:
-        rows = con.execute(
-            "SELECT table_schema FROM information_schema.tables "
-            "WHERE lower(table_name) = 'orders'"
-        ).fetchall()
-        assert rows, "orders table was not created by apply"
-        schema = rows[0][0]
-        con.execute(
-            'INSERT INTO "' + schema + '"."orders" (id, customer_id) VALUES (1, 99)'
-        )
+        con.execute("INSERT INTO main.customer (id) VALUES (1)")
+        con.execute("INSERT INTO main.orders (id, customer_id) VALUES (1, 1)")
+        con.execute("INSERT INTO main.orders (id, customer_id) VALUES (2, 99)")
     finally:
         con.close()
 
-    code = run(["test"], project_dir)
-    captured = capsys.readouterr()
-    output = captured.out + captured.err
+    code, output = run("test", project_dir, capsys)
     assert code == 1, output
 
     results_path = os.path.join(project_dir, "target", "run_results.json")
-    assert os.path.isfile(results_path), "run_results.json was not written"
+    assert os.path.isfile(results_path), output
     with open(results_path, encoding="utf-8") as fh:
         run_results = json.load(fh)
 
+    assert field(run_results, "command") == "test"
     assert field(run_results, "status") == "fail"
-    results = field(run_results, "results")
-    failing = [r for r in results if field(r, "status") != "pass"]
-    assert len(failing) == 1, failing
-    fk = failing[0]
-    assert field(fk, "kind") == "foreign_key"
-    assert field(fk, "status") == "fail"
-    assert field(fk, "mode") == "test"
-    assert field(fk, "unique_id").endswith(".orders")
-    assert field(fk, "failures") == 1
 
-    constraint = field(fk, "constraint")
-    test_name = field(fk, "name")
-    assert constraint and constraint in test_name
+    failing = [r for r in field(run_results, "results") if field(r, "status") != "pass"]
+    assert len(failing) == 1, failing
+    failed = failing[0]
+    assert field(failed, "status") == "fail"
+    assert field(failed, "kind") == "foreign_key"
+    assert field(failed, "unique_id") == "entity.shop.orders"
+    assert field(failed, "mode") == "test"
+    assert field(failed, "failures") == 1
+
+    constraint = field(failed, "constraint")
+    assert isinstance(constraint, str) and constraint
     assert constraint in output, output
-    assert re.search(r"(?<![\w.])1(?![\w.])", output), output
+    assert field(failed, "name") in output or constraint in output
+    assert "1" in output

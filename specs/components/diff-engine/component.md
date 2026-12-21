@@ -58,3 +58,4 @@ None.
 - What the committed code did and no criterion checked: a foreign key to a table that the catalog does not hold is compared by the name the catalog gives, so it is not dropped and added again on every plan, and the default of a column that is identity on either side is not compared (R-DIFF-005, R-DIFF-006, AC-DIFF-022, AC-DIFF-023).
 - AC-DIFF-001's fake dialect has its own capabilities, so running every component's tests in one process gives the same results.
 - A check that only adds values to the list it replaces says which check it widens, in `detail.widens` (R-DIFF-015, AC-DIFF-024, AC-DIFF-025, liam-selfors/dmt#25).
+- Checks and indexes match by the name the platform stores, so a name longer than its limit converges (R-DIFF-016, AC-DIFF-026, liam-selfors/dmt#38).

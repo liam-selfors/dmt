@@ -6,6 +6,25 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## 0.1.0a4 (2026-12-21)
+
+### Fixed
+- On DuckDB, two checks on one column no longer leave every plan with a
+  destructive rebuild of the table. DuckDB gives both checks one name,
+  and 0.1.0a3 read back only the first. If 0.1.0a3 planned such a
+  rebuild, it is not needed; do not apply it (#41).
+- `dmt import warehouse` on DuckDB imports every check on a column again;
+  0.1.0a3 left out all but the first. Import again if you imported a
+  DuckDB schema with 0.1.0a3 (#41).
+- On DuckDB, unique keys or foreign keys that DuckDB gives one name, such
+  as unique keys on `(a_b, c)` and `(a, b_c)`, are read back separately
+  (#41).
+- On PostgreSQL, a check or index whose name is longer than 63
+  characters no longer comes back in every plan. Names are compared as
+  the platform stores them, so nothing deployed is renamed (#38).
+- `dmt compile` refuses two names that the platform would cut to the
+  same name (`E303`).
+
 ## 0.1.0a3 (2026-12-21)
 
 ### Added

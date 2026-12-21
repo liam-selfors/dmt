@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:15866941d12bcaa2409d8dcfae3fed7107944b32730db9934678f41f8508eaed",
+  "spec_bundle_hash": "sha256:ebe81bcc85a75267211e46ab4ade7a3e9d31ac0ae3e2090283bc8ee3cf7cb708",
   "spec_bundle_parts": {
     "spec": "sha256:7333411c23ed378c327bb5bc46fc54ab0d57a3a363fd04386e71508bf7dce3e3",
-    "dependency_code": "sha256:22b312a94f49f7ad92f40c2a62840feabb1aab4c725b3ff6f4b1af0427c76fd8"
+    "dependency_code": "sha256:9577bde585f259c99dcebb79713847fa3d8db12519e969be387b01952ce316fa"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T17:00:57Z",
+  "generated_at": "2026-12-21T20:24:08Z",
   "verification_run_id": "reverse-engineer-attempt-3",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
@@ -153,7 +153,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
