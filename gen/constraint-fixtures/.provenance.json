@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:8cdda45e12d10bdf5fa504e723913674788e1db0d11978652e974173b9ec38ef",
+  "spec_bundle_hash": "sha256:e08dd19b0d95c48556afb57b5734f1d0e1ea7c00f1698c13e3ca85be8d6b15a0",
   "spec_bundle_parts": {
     "spec": "sha256:8f7018c863b919f38854a833a0606ed415dff28e32d5d2ae969b7d47f7e39d5f",
-    "dependency_code": "sha256:91defc2dfba230d584ffa3abfc2dfb43174110610675c0554eb76aac72cc7d41"
+    "dependency_code": "sha256:f6302934f73dbfcdf1dc809fe3b3f82fe134630f891aa53d1528a41139c7506e"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T12:22:29Z",
+  "generated_at": "2026-12-21T17:20:39Z",
   "verification_run_id": "constraint-fixtures-attempt-1",
   "verification_report": {
     "component_id": "comp-constraint-fixtures",
@@ -172,7 +172,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -181,31 +181,31 @@
     "matches": [],
     "allowed": [
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 61,
-        "rule_id": "Basic Auth Credentials"
+        "line": 61
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 49,
-        "rule_id": "Basic Auth Credentials"
+        "line": 49
       }
     ],
     "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "assets": [
     {

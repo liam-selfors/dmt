@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:d66192bbec650dce5c323b9569fa921da1f2be5410cd203f5c87bfd265ce6429",
+  "spec_bundle_hash": "sha256:8a56991ac1b08919a7fa8b99f771d7a95896e41b3f7fdebc710282c55a6c837a",
   "spec_bundle_parts": {
     "spec": "sha256:1835e5d258a2b2f90c8f4c1ffdab38e6faf1a08828bbbe6c858443d92569e9ba",
-    "dependency_code": "sha256:23f68222ffaf1e651ef30f43b0ca26f35754cb5114bff841accd27d6e8bf454a"
+    "dependency_code": "sha256:2728193a1f3725953eaf1f777e12aa122f596228a1ef2e089fa42431a6628b08"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -19,7 +19,7 @@
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T08:38:30Z",
+  "generated_at": "2026-12-21T17:10:09Z",
   "verification_run_id": "dialect-postgres-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-postgres",
@@ -111,13 +111,7 @@
         "id": "AC-PG-012",
         "covers": "R-PG-007",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-PG-013",
@@ -152,16 +146,19 @@
       "R-PG-011": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9230769230769231,
+    "mutation_score": 0.8478260869565217,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 52,
-    "mutation_killed": 48,
+    "mutation_mutants": 46,
+    "mutation_killed": 39,
     "mutation_survivors": [
-      "dialect_postgres.py:42: existing is not None -> existing is None",
-      "dialect_postgres.py:43: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
-      "dialect_postgres.py:144: False -> True",
-      "dialect_postgres.py:322: False -> True"
+      "dialect_postgres.py:31: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == real -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == real",
+      "dialect_postgres.py:126: False -> True",
+      "dialect_postgres.py:362: name == 'PostgresDialect' -> name != 'PostgresDialect'",
+      "dialect_postgres.py:31: existing is not None -> existing is None",
+      "dialect_postgres.py:31: os.path.realpath(getattr(existing, '__file__', None) or '') == real -> os.path.realpath(getattr(existing, '__file__', None) or '') != real",
+      "dialect_postgres.py:148: False -> True",
+      "dialect_postgres.py:31: getattr(existing, '__file__', None) or '' -> getattr(existing, '__file__', None) and ''"
     ],
     "assets": [
       {
