@@ -6,6 +6,29 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Added
+- `defaults: {constraint_validation: deferred}` in `dmt_project.yml`. On
+  PostgreSQL, foreign keys and checks added to existing tables are added
+  `NOT VALID` and validated after the apply commits, so writes are not
+  blocked while the existing rows are scanned (#7).
+- `dmt apply` ends as `partial` (exit 1) when only such a validation
+  fails. The constraint stays in place for new rows, and the next
+  `dmt plan` shows the validation still to do.
+- A `require-fixture` lint rule for constraints no fixture names (#5).
+
+### Changed
+- `plan.json` can hold a new last phase, `validate`, and `create_schema`
+  steps now have a `relation_key`.
+
+### Fixed
+- A new table with a foreign key in a cycle gets all of its foreign keys.
+  The ones outside the cycle used to be left out.
+- A table that is renamed and rebuilt in one plan is copied from its new
+  name. The copy used to read the old name, which no longer existed.
+- Plan errors for tables that cannot be created name each table.
+
 ## 0.1.0a2 (2026-12-20)
 
 ### Added
