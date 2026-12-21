@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:7008e90159e322da50413479a807c62e6cbf19b94883fce275dc7231d8a845e4",
+  "spec_bundle_hash": "sha256:df2d8018b37e5b5569306a5d5af2b1fa9673c8dc67f953ec5549fd8e9fbdd4e3",
   "spec_bundle_parts": {
-    "spec": "sha256:fefbbd60910d414058bdd2e2e8f06ac501c8a419da31ea196c7803497ec83bd2",
-    "dependency_code": "sha256:f1c5857411aab2947a1f86f2b1567b7da744fbe686738f06ab2608cce5415ce5"
+    "spec": "sha256:de154a9aaab3dde762e778b8baaf3e89e1c0865d85462c88ebc11ded2bc06bdf",
+    "dependency_code": "sha256:f18d33f5a3740943bd287110bd97b7ac283ac1e1af04b4550acd94963d5065d2"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -50,7 +50,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T19:08:26Z",
+  "generated_at": "2026-12-21T20:36:51Z",
   "verification_run_id": "diff-engine-attempt-2",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -231,11 +231,11 @@
       "R-DIFF-016": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8874172185430463,
+    "mutation_score": 0.8940397350993378,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 151,
-    "mutation_killed": 134,
+    "mutation_killed": 135,
     "mutation_survivors": [
       "diff_engine.py:168: False -> True",
       "diff_engine.py:176: t.startswith('(') and t.endswith(')') -> t.startswith('(') or t.endswith(')')",
@@ -249,7 +249,6 @@
       "diff_engine.py:295: cnode is None and renamed_from -> cnode is None or renamed_from",
       "diff_engine.py:342: _g(ent, 'description') or '' -> _g(ent, 'description') and ''",
       "diff_engine.py:343: _g(cnode, 'description') or '' -> _g(cnode, 'description') and ''",
-      "diff_engine.py:434: _g(cc, 'description') or '' -> _g(cc, 'description') and ''",
       "diff_engine.py:457: False -> True",
       "diff_engine.py:505: kind == 'check' and self.constraint_names -> kind == 'check' or self.constraint_names",
       "diff_engine.py:154: False -> True",
@@ -297,7 +296,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
