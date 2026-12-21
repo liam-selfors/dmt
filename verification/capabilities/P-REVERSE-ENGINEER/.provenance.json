@@ -17,9 +17,9 @@
       ]
     }
   },
-  "content_hash": "sha256:334d409e3e752c1a6db4661e4844e533da9c78e77e2d6706d0e3108ac66d4a6b",
+  "content_hash": "sha256:9c397c55db9901e04b412d8b0d77d09c86a4d53ca82515db402f16dffd831932",
   "gate_version": "capability_scenario_verifier@4.0.0",
-  "model": "claude-cli:claude-opus-5-5",
+  "model": "claude-opus-5-5",
   "realizing_components": [
     "comp-catalog-introspector",
     "comp-connectors",
