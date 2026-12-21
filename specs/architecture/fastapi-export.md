@@ -286,7 +286,7 @@ Changed:
 `project-config`, `compile-task`, `state-compare`, the dialects and the
 planner do not change, though most are rechecked because an interface
 they read does. `requirements-dev.txt` and CI gain `fastapi`,
-`sqlalchemy`, `duckdb-engine` and `httpx`. The `fastapi` extra is
+`sqlalchemy`, `duckdb-engine` and `httpx2`. The `fastapi` extra is
 `fastapi`, `sqlalchemy` and `duckdb-engine`; an app on PostgreSQL adds
 the `postgres` extra.
 
