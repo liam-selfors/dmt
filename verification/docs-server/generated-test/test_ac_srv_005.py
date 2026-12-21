@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:8993d942c3256e2eeecb22db90fcc83330e3604c93835ccfa09565a0b18ba239
+# hotdocs-criterion: sha256:39277fbd096f6e21a711d6ab24f7cb04b45065237c251b2a1daa91c15a879679
+"""AC-SRV-005: every response carries Cache-Control: no-store and Content-Length;
+HEAD sends no body; 404/405 have empty bodies; 405 has Allow, 404 does not."""
+
 import http.client
 import socket
 import threading
@@ -9,26 +12,26 @@ import pytest
 import docs_server
 
 
-BODY = b"hello world"  # 11 bytes
+INDEX_BYTES = b"hello world"  # 11 bytes
 
 
 @pytest.fixture
 def served(tmp_path):
-    (tmp_path / "index.html").write_bytes(BODY)
-    assert len(BODY) == 11
+    assert len(INDEX_BYTES) == 11
+    (tmp_path / "index.html").write_bytes(INDEX_BYTES)
     server = docs_server.make_server(str(tmp_path), port=0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        address = server.server_address
-        yield address[0], address[1]
+        host, port = server.server_address[0], server.server_address[1]
+        yield host, port
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
 
 
-def request(host, port, method, path):
+def _request(host, port, method, path):
     conn = http.client.HTTPConnection(host, port, timeout=5)
     try:
         conn.request(method, path)
@@ -40,7 +43,7 @@ def request(host, port, method, path):
         conn.close()
 
 
-def raw_head(host, port):
+def _raw_head(host, port):
     sock = socket.create_connection((host, port), timeout=5)
     data = b""
     try:
@@ -67,49 +70,49 @@ def raw_head(host, port):
     return data
 
 
-def parse_raw(data):
-    assert b"\r\n\r\n" in data, data
-    head, _, rest = data.partition(b"\r\n\r\n")
+def _parse_raw(data):
+    assert b"\r\n\r\n" in data, "no complete header block in raw HEAD reply: " + repr(data)
+    head, after = data.split(b"\r\n\r\n", 1)
     lines = head.decode("iso-8859-1").split("\r\n")
     status_line = lines[0]
     headers = {}
     for line in lines[1:]:
-        name, _, value = line.partition(":")
-        headers[name.strip().lower()] = value.strip()
-    return status_line, headers, rest
+        if ":" in line:
+            name, value = line.split(":", 1)
+            headers[name.strip().lower()] = value.strip()
+    return status_line, headers, after
 
 
 def test_ac_srv_005_headers_and_bodies(served):
     host, port = served
 
-    get_status, get_headers, get_body = request(host, port, "GET", "/")
-    nf_status, nf_headers, nf_body = request(host, port, "GET", "/missing")
-    na_status, na_headers, na_body = request(host, port, "DELETE", "/")
-    raw = raw_head(host, port)
-    head_status_line, head_headers, head_rest = parse_raw(raw)
-
     # GET /
-    assert get_status == 200
-    assert get_headers.get("content-length") == "11"
-    assert get_body == BODY
-    assert get_headers.get("cache-control") == "no-store"
+    status, headers, body = _request(host, port, "GET", "/")
+    assert status == 200
+    assert headers.get("content-length") == "11"
+    assert body == INDEX_BYTES
+    assert headers.get("cache-control") == "no-store"
 
-    # raw HEAD /
-    assert " 200" in head_status_line
-    assert head_headers.get("content-length") == "11"
-    assert head_rest == b""
-    assert head_headers.get("cache-control") == "no-store"
+    # GET /missing -> 404
+    status, headers, body = _request(host, port, "GET", "/missing")
+    assert status == 404
+    assert headers.get("content-length") == "0"
+    assert body == b""
+    assert headers.get("cache-control") == "no-store"
+    assert "allow" not in headers
 
-    # 404
-    assert nf_status == 404
-    assert nf_headers.get("content-length") == "0"
-    assert nf_body == b""
-    assert nf_headers.get("cache-control") == "no-store"
-    assert "allow" not in nf_headers
+    # DELETE / -> 405
+    status, headers, body = _request(host, port, "DELETE", "/")
+    assert status == 405
+    assert headers.get("content-length") == "0"
+    assert body == b""
+    assert headers.get("cache-control") == "no-store"
+    assert headers.get("allow") == "GET, HEAD"
 
-    # 405
-    assert na_status == 405
-    assert na_headers.get("content-length") == "0"
-    assert na_body == b""
-    assert na_headers.get("cache-control") == "no-store"
-    assert na_headers.get("allow") == "GET, HEAD"
+    # Raw HEAD /
+    raw = _raw_head(host, port)
+    status_line, headers, after = _parse_raw(raw)
+    assert status_line.split(" ")[1] == "200", status_line
+    assert headers.get("content-length") == "11"
+    assert headers.get("cache-control") == "no-store"
+    assert after == b"", "bytes after HEAD header block: " + repr(after)

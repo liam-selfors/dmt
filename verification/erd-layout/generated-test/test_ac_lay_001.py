@@ -1,8 +1,10 @@
-# hotdocs-criterion: sha256:0403e3cdc6ff0c4e944d0abc407e112afa51e3aec17bedf8ac2c1cd9ddf68edb
+# hotdocs-criterion: sha256:555b11d018b44d3b0c0ad31e4bdb7fed90587555c6e6c38cdd531a51348f7b20
+"""AC-LAY-001: node_size returns (240, 36 + 18 * k) for each column_mode."""
+
 import erd_layout
 
 
-def _column(name, pk=False, fk=False, unique=False):
+def _column(name, *, pk=False, fk=False, unique=False):
     return {
         "name": name,
         "type": "bigint",
@@ -39,13 +41,20 @@ def _node():
     }
 
 
-def test_ac_lay_001_node_size_by_column_mode():
+def _as_pair(result):
+    return tuple(int(v) for v in result)
+
+
+def test_ac_lay_001_node_size_per_column_mode():
     node = _node()
 
-    size_all = erd_layout.node_size(node, "all")
-    size_keys = erd_layout.node_size(node, "keys")
-    size_none = erd_layout.node_size(node, "none")
+    all_size = erd_layout.node_size(node, "all")
+    keys_size = erd_layout.node_size(node, "keys")
+    none_size = erd_layout.node_size(node, "none")
 
-    assert tuple(size_all) == (240, 108)
-    assert tuple(size_keys) == (240, 90)
-    assert tuple(size_none) == (240, 36)
+    assert _as_pair(all_size) == (240, 108)
+    assert _as_pair(keys_size) == (240, 90)
+    assert _as_pair(none_size) == (240, 36)
+    assert len(tuple(all_size)) == 2
+    assert len(tuple(keys_size)) == 2
+    assert len(tuple(none_size)) == 2

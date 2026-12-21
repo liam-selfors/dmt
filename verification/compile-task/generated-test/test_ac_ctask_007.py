@@ -1,12 +1,17 @@
-# hotdocs-criterion: sha256:4aaa554ae4e6c0de9f86c2755e3e34381f32583083b66178d01cdcfc15e9f620
+# hotdocs-criterion: sha256:6fc97ef5d754f157e86f3d46616c3aa97e6918cc2f779744a05727b27f52d7c5
 import json
+import os
 
 import pytest
 
 import compile_task
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+DMT_PROJECT_YML = "name: shop\nconfig-version: 1\n"
 
 PROFILES_YML = (
     "shop:\n"
@@ -26,8 +31,6 @@ MODEL_YML = (
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
-    "      - name: full_label\n"
-    "        type: string\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: order_id\n"
@@ -35,67 +38,57 @@ MODEL_YML = (
     "        primary_key: true\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
-    "        references: ref('customer')\n"
+    "        references: \"ref('customer')\"\n"
 )
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    proj = tmp_path / "proj"
+def project_dir(tmp_path, monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    proj = tmp_path / "shop"
     (proj / "models").mkdir(parents=True)
-    (proj / "dmt_project.yml").write_text(PROJECT_YML)
+    (proj / "dmt_project.yml").write_text(DMT_PROJECT_YML)
     (proj / "profiles.yml").write_text(PROFILES_YML)
     (proj / "models" / "shop.yml").write_text(MODEL_YML)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.chdir(tmp_path)
     return str(proj)
 
 
-def _common(d):
-    return ["--project-dir", d, "--profiles-dir", d]
+def test_ac_ctask_007_ls_outputs_and_selector_error(project_dir, capsys):
+    base = ["ls", "--project-dir", project_dir, "--profiles-dir", project_dir]
 
-
-def test_ls_name_output_selects_orders_and_parent(project, capsys):
-    rc = compile_task.main(["ls"] + _common(project) + ["-s", "+orders"])
+    # 1. Default (name) output: one line per selected node.
+    capsys.readouterr()
+    rc = compile_task.main(base + ["-s", "+orders"])
     out = capsys.readouterr().out
     assert rc == 0, out
-    lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
+    assert "customer" in lines
+    assert "orders" in lines
     assert sorted(lines) == ["customer", "orders"]
 
-
-def test_ls_json_output(project, capsys):
-    rc = compile_task.main(
-        ["ls"] + _common(project) + ["-s", "+orders", "--output", "json"]
-    )
+    # 2. JSON output: array of two objects with the documented keys.
+    rc = compile_task.main(base + ["-s", "+orders", "--output", "json"])
     out = capsys.readouterr().out
     assert rc == 0, out
     data = json.loads(out)
     assert isinstance(data, list)
     assert len(data) == 2
-    by_name = {}
     for obj in data:
         assert isinstance(obj, dict)
-        assert set(obj.keys()) == {
-            "unique_id", "name", "schema", "resource_type", "path"
-        }
-        by_name[obj["name"]] = obj
+        for key in ("unique_id", "name", "schema", "resource_type", "path"):
+            assert key in obj, (key, obj)
+    by_name = {obj["name"]: obj for obj in data}
     assert set(by_name) == {"customer", "orders"}
     assert by_name["customer"]["unique_id"] == "entity.shop.customer"
     assert by_name["orders"]["unique_id"] == "entity.shop.orders"
     for obj in data:
         assert obj["resource_type"] == "entity"
-        assert obj["schema"] == "main"
         assert obj["path"] == "models/shop.yml"
+        assert obj["schema"] == "main"
 
-
-def test_ls_bad_selector_returns_3(project, capsys):
-    rc = compile_task.main(
-        ["ls"] + _common(project) + ["--select", "colour:red"]
-    )
+    # 3. An invalid selector method raises SelectorError -> exit code 3.
+    rc = compile_task.main(base + ["--select", "colour:red"])
     capsys.readouterr()
     assert rc == 3

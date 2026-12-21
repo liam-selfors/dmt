@@ -1,6 +1,8 @@
-# hotdocs-criterion: sha256:eeee7d3bdf877cf52534b8dbcf123411738e21d36139ff5fae5f622f8e5a8b69
+# hotdocs-criterion: sha256:aa54b6d73548bcb452afa32573bd9d940ef8c464034280379b6c7fae466078d5
+"""AC-LINT-001: lint applies default rules to an entity with no key,
+no description, no owner and an unclassified PII column."""
+
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -20,20 +22,20 @@ def field(value, name):
 
 
 def _manifest_types():
-    gen = next(p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
-    path = base / "manifest_types.py"
-    if not path.is_file():
-        path = base / "manifest_types" / "__init__.py"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_, description):
+def _column(name, type_, description=""):
     return {
         "name": name,
         "type": type_,
@@ -49,7 +51,8 @@ def _column(name, type_, description):
     }
 
 
-def _manifest_dict():
+def _build_manifest():
+    mt = _manifest_types()
     node = {
         "unique_id": "entity.shop.orders",
         "resource_type": "entity",
@@ -64,7 +67,7 @@ def _manifest_dict():
         "owner": None,
         "meta": {},
         "columns": [
-            _column("id", "bigint", ""),
+            _column("id", "bigint"),
             _column("email", "string", ""),
         ],
         "primary_key": None,
@@ -77,24 +80,19 @@ def _manifest_dict():
         "renamed_from": None,
         "original_file_path": "models/orders.yml",
     }
-    return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
-        },
+    d = {
+        "metadata": mt.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {"entity.shop.orders": node},
     }
+    return mt.manifest_from_dict(d)
 
 
 def test_ac_lint_001_default_rules_findings():
-    mt = _manifest_types()
-    manifest = mt.manifest_from_dict(_manifest_dict())
+    manifest = _build_manifest()
 
     findings = model_linter.lint(manifest, None)
     findings = list(findings)
@@ -104,26 +102,25 @@ def test_ac_lint_001_default_rules_findings():
             field(f, "rule"),
             field(f, "severity"),
             field(f, "node"),
-            field(f, "column") if field(f, "column") is not None else "",
+            "" if field(f, "column") is None else field(f, "column"),
+            field(f, "column") is None,
         )
         for f in findings
     )
     expected = sorted(
         [
-            ("require-primary-key", "error", "entity.shop.orders", ""),
-            ("require-description", "warn", "entity.shop.orders", ""),
-            ("pii-classification", "warn", "entity.shop.orders", "email"),
+            ("require-primary-key", "error", "entity.shop.orders", "", True),
+            ("require-description", "warn", "entity.shop.orders", "", True),
+            ("pii-classification", "warn", "entity.shop.orders", "email", False),
         ]
     )
-    assert got == expected
+    assert got == expected, findings
 
-    by_rule = {field(f, "rule"): f for f in findings}
-    assert field(by_rule["require-primary-key"], "column") is None
-    assert field(by_rule["require-description"], "column") is None
-    assert field(by_rule["pii-classification"], "column") == "email"
-
-    assert "require-owner" not in [field(f, "rule") for f in findings]
+    assert not any(field(f, "rule") == "require-owner" for f in findings)
 
     for f in findings:
-        assert "orders" in field(f, "message")
-    assert "email" in field(by_rule["pii-classification"], "message")
+        message = field(f, "message")
+        assert isinstance(message, str)
+        assert "orders" in message
+        if field(f, "rule") == "pii-classification":
+            assert "email" in message

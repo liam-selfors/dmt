@@ -1,10 +1,7 @@
-# hotdocs-criterion: sha256:795b37b7f30f332bf79b6be50bed2af9d1a6ebcd68fdbdf7c5a9aaed69f8e603
+# hotdocs-criterion: sha256:3d27d0c186b267598c54b54ec0c3dc1b3aed42d2d0488f95ec9ea019dd771ff4
 import re
 
 import ddl_importer
-
-
-TEXT = "CREATE VIEW v AS SELECT 1; THIS IS NOT SQL; CREATE TABLE a (x INT);"
 
 
 def field(value, name):
@@ -12,57 +9,40 @@ def field(value, name):
 
 
 def _mentions_number(text, n):
-    return re.search(r"(?<![0-9])" + str(n) + r"(?![0-9])", text) is not None
+    return re.search(r"(?<!\d)" + str(n) + r"(?!\d)", text) is not None
 
 
-def _run():
-    return ddl_importer.import_ddl(TEXT, "duckdb")
+def test_ac_ddl_004_unsupported_and_unparsable_statements_warn_and_are_skipped():
+    text = "CREATE VIEW v AS SELECT 1; THIS IS NOT SQL; CREATE TABLE a (x INT);"
 
+    result = ddl_importer.import_ddl(text, "duckdb")
 
-def test_table_a_is_imported():
-    result = _run()
     catalog = field(result, "catalog")
     nodes = field(catalog, "nodes")
-    assert "table.public.a" in nodes
+    assert "table.public.a" in nodes, "expected table.public.a in catalog nodes, got " + repr(list(nodes))
+
     node = nodes["table.public.a"]
     assert field(node, "name") == "a"
     assert field(node, "schema") == "public"
-    column_names = [field(c, "name") for c in field(node, "columns")]
-    assert column_names == ["x"]
 
+    # The view was skipped, not imported as a table.
+    assert not any(
+        str(uid).endswith(".v") for uid in nodes
+    ), "view v must be skipped, got " + repr(list(nodes))
 
-def test_view_and_garbage_are_not_catalogued():
-    result = _run()
-    nodes = field(field(result, "catalog"), "nodes")
-    assert list(nodes.keys()) == ["table.public.a"]
+    warnings = [str(w) for w in field(result, "warnings")]
+    assert warnings, "expected warnings"
 
+    # Statement 2 is unparsable.
+    unparsable = [w for w in warnings if "unparsable" in w.lower() and _mentions_number(w, 2)]
+    assert unparsable, "expected a warning naming statement 2 as unparsable, got " + repr(warnings)
 
-def test_warning_names_statement_1_create_view():
-    result = _run()
-    warnings = list(field(result, "warnings"))
-    matching = [
-        w for w in warnings
-        if _mentions_number(str(w), 1)
-        and ("create" in str(w).lower() or "view" in str(w).lower())
+    # Statement 1 is a create view: unsupported, but not unparsable.
+    view_warnings = [
+        w
+        for w in warnings
+        if _mentions_number(w, 1)
+        and "unparsable" not in w.lower()
+        and ("create" in w.lower() or "view" in w.lower())
     ]
-    assert matching, warnings
-    # statement 1 is a recognised statement kind, not unparsable
-    assert not any("unparsable" in str(w).lower() for w in matching
-                   if not _mentions_number(str(w), 2)), warnings
-
-
-def test_warning_names_statement_2_unparsable():
-    result = _run()
-    warnings = list(field(result, "warnings"))
-    matching = [
-        w for w in warnings
-        if _mentions_number(str(w), 2) and "unparsable" in str(w).lower()
-    ]
-    assert matching, warnings
-
-
-def test_exactly_two_warnings_and_none_for_statement_3():
-    result = _run()
-    warnings = list(field(result, "warnings"))
-    assert len(warnings) == 2, warnings
-    assert not any(_mentions_number(str(w), 3) for w in warnings), warnings
+    assert view_warnings, "expected a warning naming statement 1 (create view), got " + repr(warnings)

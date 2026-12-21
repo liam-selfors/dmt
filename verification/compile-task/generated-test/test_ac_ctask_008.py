@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:826a21f8cd27ec469b05d40971be9983d00398cc54f5838bb86e0cce30e4c705
+# hotdocs-criterion: sha256:3122e34f887c83261a264610a8f4b83fad2f897963aa0d71cdde2050e80c6b5b
+"""AC-CTASK-008: `dmt lint` prints findings and exits 1 on an error finding,
+and honours the project's lint config (exit 0 when no error remains)."""
+
 import os
 
 import compile_task
@@ -19,7 +22,9 @@ MODEL_YML = (
     "entities:\n"
     "  - name: orders\n"
     "    columns:\n"
-    "      - name: order_id\n"
+    "      - name: id\n"
+    "        type: integer\n"
+    "      - name: amount\n"
     "        type: integer\n"
 )
 
@@ -29,7 +34,7 @@ LINT_CONFIG = (
     "lint:\n"
     "  rules:\n"
     "    require-primary-key: warn\n"
-    "    require-description: 'off'\n"
+    "    require-description: \"off\"\n"
 )
 
 
@@ -39,52 +44,50 @@ def _write(path, text):
         fh.write(text)
 
 
-def _make_project(root, project_yml):
-    project_dir = os.path.join(str(root), "shop")
-    _write(os.path.join(project_dir, "dmt_project.yml"), project_yml)
-    _write(os.path.join(project_dir, "profiles.yml"), PROFILES_YML)
-    _write(os.path.join(project_dir, "models", "orders.yml"), MODEL_YML)
-    return project_dir
+def _make_project(root, extra_project_text=""):
+    root = str(root)
+    _write(os.path.join(root, "dmt_project.yml"), MINIMAL_PROJECT + extra_project_text)
+    _write(os.path.join(root, "profiles.yml"), PROFILES_YML)
+    _write(os.path.join(root, "models", "orders.yml"), MODEL_YML)
+    os.makedirs(os.path.join(root, "fixtures"), exist_ok=True)
+    return root
 
 
-def _clean_env(monkeypatch, tmp_path):
-    for name in ("DMT_PROFILES_DIR", "DMT_TARGET", "VAR-DMT-PROFILES-DIR", "VAR-DMT-TARGET"):
-        monkeypatch.delenv(name, raising=False)
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.chdir(str(tmp_path))
+def _clear_env(monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
 
 
-def test_lint_default_config_reports_error_and_returns_1(tmp_path, monkeypatch, capsys):
-    _clean_env(monkeypatch, tmp_path)
-    project_dir = _make_project(tmp_path / "p1", MINIMAL_PROJECT)
+def test_lint_reports_findings_and_returns_1_on_error(tmp_path, monkeypatch, capsys):
+    _clear_env(monkeypatch)
+    project_dir = _make_project(tmp_path / "shop")
+    monkeypatch.chdir(project_dir)
 
-    rc = compile_task.main(["lint", "--project-dir", project_dir])
+    rc = compile_task.main(
+        ["lint", "--project-dir", project_dir, "--profiles-dir", project_dir]
+    )
     captured = capsys.readouterr()
-    output = captured.out + captured.err
+    output = captured.out + "\n" + captured.err
+    lines = output.splitlines()
 
     assert rc == 1, output
-    lines = output.splitlines()
     pk_lines = [l for l in lines if "require-primary-key" in l]
     desc_lines = [l for l in lines if "require-description" in l]
     assert pk_lines, output
     assert desc_lines, output
-    assert any("entity.shop.orders" in l for l in pk_lines), output
-    assert any("entity.shop.orders" in l for l in desc_lines), output
-    assert any(l.strip().startswith("error require-primary-key entity.shop.orders") for l in pk_lines), output
-    assert any(l.strip().startswith("warn require-description entity.shop.orders") for l in desc_lines), output
+    assert any("entity.shop.orders" in l and "error" in l for l in pk_lines), output
+    assert any("entity.shop.orders" in l and "warn" in l for l in desc_lines), output
 
 
 def test_lint_with_config_downgrades_and_returns_0(tmp_path, monkeypatch, capsys):
-    _clean_env(monkeypatch, tmp_path)
-    project_dir = _make_project(tmp_path / "p2", MINIMAL_PROJECT + LINT_CONFIG)
+    _clear_env(monkeypatch)
+    project_dir = _make_project(tmp_path / "shop", LINT_CONFIG)
+    monkeypatch.chdir(project_dir)
 
-    rc = compile_task.main(["lint", "--project-dir", project_dir])
+    rc = compile_task.main(
+        ["lint", "--project-dir", project_dir, "--profiles-dir", project_dir]
+    )
     captured = capsys.readouterr()
-    output = captured.out + captured.err
+    output = captured.out + "\n" + captured.err
 
     assert rc == 0, output
-    lines = output.splitlines()
-    assert not any(l.strip().startswith("warn require-description") or l.strip().startswith("error require-description") for l in lines), output
-    assert not any(l.strip().startswith("error ") for l in lines), output

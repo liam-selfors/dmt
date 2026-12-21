@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:7bd9e5cd21174c80d4870f34c0ea5b8006605dfaf56fb4efc70e053caf5cdbf0
+# hotdocs-criterion: sha256:959376054a6f88e2fb9c42de1d1168fae5daaa80a929ceb176022266bbb785a6
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -21,23 +20,21 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
+def _load_dialect_core():
+    gen = next(
         p for p in Path(integrity_tests.__file__).resolve().parents if p.name == "gen"
     )
-
-
-def _load_dependency(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), module_name)
+    base = gen / "dialect-core"
+    flat = base / "dialect_core.py"
+    path = flat if flat.is_file() else base / "dialect_core" / "__init__.py"
+    existing = sys.modules.get("dialect_core")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(path, "dialect_core")
 
 
 class DuckConnection:
@@ -48,27 +45,27 @@ class DuckConnection:
 
     def query(self, sql):
         cur = self._con.execute(sql)
-        names = [d[0].lower() for d in cur.description]
-        return [dict(zip(names, row)) for row in cur.fetchall()]
+        description = cur.description or []
+        cols = [d[0].lower() for d in description]
+        rows = cur.fetchall()
+        return [dict(zip(cols, row)) for row in rows]
 
 
 def _make_test(name, unique_id, kind, constraint, mode, sql):
-    cls = getattr(integrity_tests, "IntegrityTest", None)
-    kwargs = {
-        "name": name,
-        "unique_id": unique_id,
-        "kind": kind,
-        "constraint": constraint,
-        "mode": mode,
-        "sql": sql,
-    }
-    if cls is None:
-        return kwargs
-    return cls(**kwargs)
+    return integrity_tests.IntegrityTest(
+        name=name,
+        unique_id=unique_id,
+        kind=kind,
+        constraint=constraint,
+        mode=mode,
+        sql=sql,
+    )
 
 
 def test_ac_itest_003_run_tests_pass_fail_error():
     duckdb = pytest.importorskip("duckdb")
+    dialect_core = _load_dialect_core()
+    dialect = dialect_core.BaseDialect()
 
     con = duckdb.connect(":memory:")
     con.execute("CREATE SCHEMA core")
@@ -78,15 +75,12 @@ def test_ac_itest_003_run_tests_pass_fail_error():
     con.execute("INSERT INTO core.orders VALUES (1, 1), (2, 9), (3, 8)")
     connection = DuckConnection(con)
 
-    dialect_core = _load_dependency("dialect-core")
-    dialect = dialect_core.BaseDialect()
-
     fk_sql = (
         "SELECT customer_id FROM core.orders c WHERE customer_id IS NOT NULL "
         "AND NOT EXISTS (SELECT 1 FROM core.customer p WHERE p.id = c.customer_id)"
     )
     check_sql = "SELECT * FROM core.orders WHERE NOT (id > 0)"
-    broken_sql = "SELECT * FROM core.no_such_table_dmt"
+    broken_sql = "SELECT * FROM core.no_such_table_xyz"
 
     fk_test = _make_test(
         "foreign_key__orders__fk_orders_customer",
@@ -97,10 +91,10 @@ def test_ac_itest_003_run_tests_pass_fail_error():
         fk_sql,
     )
     check_test = _make_test(
-        "check__orders__ck_orders_1",
+        "check__orders__ck_orders_id",
         "entity.shop.orders",
         "check",
-        "ck_orders_1",
+        "ck_orders_id",
         "test",
         check_sql,
     )
@@ -125,13 +119,14 @@ def test_ac_itest_003_run_tests_pass_fail_error():
     assert field(fk, "status") == "fail"
     assert field(fk, "failures") == 2
     sample = field(fk, "sample")
+    assert isinstance(sample, list)
     assert len(sample) == 1
     row = sample[0]
-    row_value = row["customer_id"] if isinstance(row, dict) else getattr(row, "customer_id")
-    assert row_value in (8, 9)
+    assert isinstance(row, dict)
+    assert row.get("customer_id") in (8, 9)
     assert field(fk, "message") == "2 violating rows"
 
-    ck = by_name["check__orders__ck_orders_1"]
+    ck = by_name["check__orders__ck_orders_id"]
     assert field(ck, "status") == "pass"
     assert field(ck, "failures") == 0
     assert field(ck, "message") == ""
@@ -142,6 +137,5 @@ def test_ac_itest_003_run_tests_pass_fail_error():
     assert isinstance(field(broken, "message"), str)
     assert field(broken, "message") != ""
 
-    summary = field(run, "summary")
-    assert summary == {"pass": 1, "fail": 1, "error": 1}
+    assert field(run, "summary") == {"pass": 1, "fail": 1, "error": 1}
     assert field(run, "status") == "fail"

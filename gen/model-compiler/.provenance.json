@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:0ed5865264dae0b6062436396bd7d5a1d27cf6019da835a373804c6f0290c0a2",
+  "spec_bundle_hash": "sha256:719e9d2ad3921dc92b78029b555b83240ba53635278d98dfdd2c4126e30569a7",
   "spec_bundle_parts": {
-    "spec": "sha256:0d09b31860e9dcb930de74262becb158297e6384be1ed1efb50394a920aa8147",
-    "dependency_code": "sha256:0f67c033aca75bdc97aea97d65e6b58865c6b79c641a4305d6ed430ae72b9355"
+    "spec": "sha256:a42fa297270d73b9d233ebe71542b181df10618c811ac73a63856d3e3792b47b",
+    "dependency_code": "sha256:5701766e27351953f5b9b76750964a2aa275cfafb17ac0a7b461ee8b29216d13"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -111,13 +111,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@4.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-01T21:42:30Z",
+  "generated_at": "2026-12-21T02:08:36Z",
   "verification_run_id": "model-compiler-attempt-4",
   "verification_report": {
     "component_id": "comp-model-compiler",
@@ -126,13 +126,7 @@
         "id": "AC-COMP-001",
         "covers": "R-COMP-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-002",
@@ -150,73 +144,37 @@
         "id": "AC-COMP-004",
         "covers": "R-COMP-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-005",
         "covers": "R-COMP-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-006",
         "covers": "R-COMP-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-007",
         "covers": "R-COMP-007",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-008",
         "covers": "R-COMP-008",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-009",
         "covers": "R-COMP-009",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-010",
@@ -228,13 +186,7 @@
         "id": "AC-COMP-011",
         "covers": "R-COMP-011",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-012",
@@ -246,49 +198,25 @@
         "id": "AC-COMP-013",
         "covers": "R-COMP-013",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-014",
         "covers": "R-COMP-014",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-015",
         "covers": "R-COMP-015",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-016",
         "covers": "R-COMP-016",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-cli:claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v1",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-COMP-017",
@@ -333,15 +261,56 @@
     "interface_drift": false,
     "mutation_score": 0.8820224719101124,
     "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 178,
+    "mutation_killed": 157,
+    "mutation_survivors": [
+      "model_compiler.py:70: v == 'auto' and folder -> v == 'auto' or folder",
+      "model_compiler.py:134: False -> True",
+      "model_compiler.py:23: True -> False",
+      "model_compiler.py:137: True -> False",
+      "model_compiler.py:140: existing is not None -> existing is None",
+      "model_compiler.py:141: os.path.realpath(existing_file) == path -> os.path.realpath(existing_file) != path",
+      "model_compiler.py:336: 'type' not in raw -> 'type' in raw",
+      "model_compiler.py:644: rc_given is not None -> rc_given is None",
+      "model_compiler.py:369: True -> False",
+      "model_compiler.py:373: raw.get('meta') or {} -> raw.get('meta') and {}",
+      "model_compiler.py:383: c.ptr + '/name' -> c.ptr - '/name'",
+      "model_compiler.py:512: base + _ptr('templates', j) -> base - _ptr('templates', j)",
+      "model_compiler.py:576: data.get('physical') or {} -> data.get('physical') and {}",
+      "model_compiler.py:651: False -> True",
+      "model_compiler.py:709: rec.base + '/name' -> rec.base - '/name'",
+      "model_compiler.py:233: d.path or '' -> d.path and ''",
+      "model_compiler.py:289: base + '/name' -> base - '/name'",
+      "model_compiler.py:292: True -> False",
+      "model_compiler.py:233: d.line is not None -> d.line is None",
+      "model_compiler.py:555: False -> True",
+      "model_compiler.py:577: g.get('to') or [] -> g.get('to') and []"
+    ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": {
+            "attrs": "26.1.0",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0"
+          }
         },
         "lockfile_sha256": null
       }
@@ -360,11 +329,11 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
-    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "flagged": false,
     "matches": [],
     "allowed": [
@@ -381,14 +350,15 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
+    "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -399,10 +369,25 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": {
+          "attrs": "26.1.0",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0"
+        }
       },
       "lockfile_sha256": null
     }

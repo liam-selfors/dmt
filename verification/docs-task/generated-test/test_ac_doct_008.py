@@ -1,15 +1,21 @@
-# hotdocs-criterion: sha256:57f53b8ac1fe30e52065e8d23ea98c6bf4990a2c7d122d0f5125ac488f23eb59
+# hotdocs-criterion: sha256:c4cd99ed76f2528b14b2d8bad18e68836847bf60caeced55c12a1da8e6093df9
 import json
-import os
+from pathlib import Path
 
 import docs_task
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 PROJECT_YML = "name: shop\nconfig-version: 1\n"
+
+PROFILES_YML = (
+    "shop:\n"
+    "  target: dev\n"
+    "  outputs:\n"
+    "    dev:\n"
+    "      type: duckdb\n"
+    "      path: dev.duckdb\n"
+    "      schema: main\n"
+)
 
 MODEL_YML = (
     "version: 1\n"
@@ -38,25 +44,13 @@ MODEL_YML = (
 )
 
 
-def _profiles_yml(db_path):
-    return (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n"
-        "      threads: 1\n"
-    )
-
-
 def _dbt_manifest():
     source_id = "source.jaffle.raw.customer"
     model_id = "model.jaffle.stg_customer"
     return {
         "metadata": {
             "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
+            "dbt_version": "1.8.0",
             "project_name": "jaffle",
         },
         "nodes": {
@@ -84,31 +78,33 @@ def _dbt_manifest():
                 "source_name": "raw",
             }
         },
+        "exposures": {},
+        "metrics": {},
+        "macros": {},
+        "parent_map": {model_id: [source_id], source_id: []},
+        "child_map": {source_id: [model_id], model_id: []},
     }
 
 
-def test_ac_doct_008_dbt_links_in_graph(tmp_path, monkeypatch):
+def test_docs_generate_links_dbt_sources_and_models(tmp_path, monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+
     project = tmp_path / "shop"
     project.mkdir()
     (project / "dmt_project.yml").write_text(PROJECT_YML)
-    (project / "profiles.yml").write_text(_profiles_yml(str(project / "dev.duckdb")))
-    models = project / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(MODEL_YML)
+    (project / "profiles.yml").write_text(PROFILES_YML)
+    (project / "models").mkdir()
+    (project / "models" / "shop.yml").write_text(MODEL_YML)
 
-    manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(json.dumps(_dbt_manifest()))
+    dbt_path = tmp_path / "manifest.json"
+    dbt_path.write_text(json.dumps(_dbt_manifest(), indent=2))
 
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.chdir(project)
 
-    rc = docs_task.main([
-        "docs", "generate",
-        "--project-dir", str(project),
-        "--profiles-dir", str(project),
-        "--dbt-manifest", str(manifest_path),
-    ])
+    rc = docs_task.main(
+        ["docs", "generate", "--project-dir", str(project), "--dbt-manifest", str(dbt_path)]
+    )
     assert rc == 0
 
     graph_path = project / "target" / "docs" / "graph.json"

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:1c1f3286445d3d0d62ee0dca9c77ac96ad917dd1e178d2dd3be0f430804d8ea0",
+  "spec_bundle_hash": "sha256:082825d8ae19aa479f3c74534ea6d93174ffa80d3aefa2e8eefb41c35dda2f35",
   "spec_bundle_parts": {
-    "spec": "sha256:d4e9d6a252beb49131d327c019e28de5ce29b85dbe42ce444fc73648bdfba40e",
-    "dependency_code": "sha256:d34acf38211cd80454398e35959285043074e3151351613dc97e4a88ec9c4d0a"
+    "spec": "sha256:7333411c23ed378c327bb5bc46fc54ab0d57a3a363fd04386e71508bf7dce3e3",
+    "dependency_code": "sha256:53d63e3b2c89f7a8e0401f9109bbfe8c49e33ae4fa12534de116afcf22350b1a"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -30,13 +30,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@4.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T19:14:33Z",
+  "generated_at": "2026-12-21T03:03:05Z",
   "verification_run_id": "reverse-engineer-attempt-3",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
@@ -82,6 +82,12 @@
         "covers": "R-REV-007",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-REV-008",
+        "covers": "R-REV-001",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -94,17 +100,41 @@
       "R-REV-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8108108108108109,
+    "mutation_score": 0.8918918918918919,
     "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 37,
+    "mutation_killed": 33,
+    "mutation_survivors": [
+      "reverse_engineer.py:34: False -> True",
+      "reverse_engineer.py:110: False -> True",
+      "reverse_engineer.py:30: True -> False",
+      "reverse_engineer.py:147: True -> False"
+    ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": {
+            "attrs": "26.1.0",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0"
+          }
         },
         "lockfile_sha256": null
       }
@@ -123,11 +153,11 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
-    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "flagged": false,
     "matches": [],
     "allowed": [
@@ -144,14 +174,15 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
+    "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -162,10 +193,25 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": {
+          "attrs": "26.1.0",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0"
+        }
       },
       "lockfile_sha256": null
     }

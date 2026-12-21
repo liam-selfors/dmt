@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:29ad74f0a020598db1abd2ff89944d5effd29210ffa79ff0f47235f96a2f41a0
+# hotdocs-criterion: sha256:44829c71de0a90954958f213efaf59d2af6d2396bf88ec178f8957b99ac182d6
 import os
+import re
 
 import pytest
 
@@ -14,27 +15,27 @@ HELP_TEXTS = [
 
 
 def _normalize(text):
-    return " ".join(text.split())
+    return re.sub(r"\s+", " ", text)
 
 
-def _all_files(root):
+def _snapshot(root):
     found = []
     for dirpath, dirnames, filenames in os.walk(root):
-        for name in dirnames:
-            found.append(os.path.join(dirpath, name))
-        for name in filenames:
-            found.append(os.path.join(dirpath, name))
+        for d in dirnames:
+            found.append(os.path.relpath(os.path.join(dirpath, d), root))
+        for f in filenames:
+            found.append(os.path.relpath(os.path.join(dirpath, f), root))
     return sorted(found)
 
 
 @pytest.mark.parametrize("flag", ["--help", "-h"])
-def test_ac_init_006_help_prints_help_text_and_returns_zero(flag, tmp_path, monkeypatch, capsys):
+def test_init_help_prints_help_text_and_returns_zero(flag, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("COLUMNS", "200")
-    workdir = tmp_path / "work"
-    workdir.mkdir()
-    monkeypatch.chdir(workdir)
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
 
-    before = _all_files(str(workdir))
+    before = _snapshot(str(tmp_path))
     capsys.readouterr()
 
     try:
@@ -44,14 +45,12 @@ def test_ac_init_006_help_prints_help_text_and_returns_zero(flag, tmp_path, monk
 
     captured = capsys.readouterr()
 
-    assert rc == 0, "expected 0 for " + repr(flag) + ", got " + repr(rc)
+    assert rc == 0
     assert rc != 3
 
-    after = _all_files(str(workdir))
-    assert after == before, "files were written: " + repr(after)
+    after = _snapshot(str(tmp_path))
+    assert after == before, "files were written: " + repr(sorted(set(after) - set(before)))
 
     out = _normalize(captured.out)
     for text in HELP_TEXTS:
-        assert _normalize(text) in out, (
-            "help text " + repr(text) + " missing from stdout for " + repr(flag) + ": " + repr(out)
-        )
+        assert text in out, repr(text) + " not found in stdout: " + repr(out)

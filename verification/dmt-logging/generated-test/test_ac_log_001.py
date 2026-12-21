@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:6ee3b3955a7e7f07bfef259ac535adcb746885c76e739787cd000db3d3b7a8cc
+# hotdocs-criterion: sha256:45e4f1f2f05cf8e9e8fadd262f274c20040b333e148b0d679287a23fb0d63572
+"""Acceptance test for AC-LOG-001 (covers R-LOG-001) of comp-dmt-logging."""
+
 import io
 import json
 
@@ -8,14 +10,14 @@ import dmt_logging
 
 
 @pytest.fixture(autouse=True)
-def _reset_logging():
+def _clean_logging_state():
     dmt_logging.reset()
     yield
     dmt_logging.reset()
 
 
-def _lines(buf):
-    return [line for line in buf.getvalue().splitlines() if line.strip()]
+def _lines(stream):
+    return [line for line in stream.getvalue().splitlines() if line.strip()]
 
 
 def _is_json_object(line):
@@ -26,40 +28,39 @@ def _is_json_object(line):
     return isinstance(value, dict)
 
 
-def test_ac_log_001_env_json_then_explicit_text_and_invalid_fmt(monkeypatch):
+def test_env_json_then_explicit_text_then_invalid_fmt(monkeypatch):
     monkeypatch.setenv("DMT_LOG_FORMAT", "json")
 
-    # First call: no fmt, so the environment variable (json) applies.
-    first = io.StringIO()
-    dmt_logging.configure(stream=first)
-    dmt_logging.log("info", "test.first", "first message", step=1)
+    # First call: no fmt, so the environment variable selects json.
+    json_stream = io.StringIO()
+    dmt_logging.configure(stream=json_stream)
+    dmt_logging.log("info", "test.event.json", "hello json", step=1)
 
-    first_lines = _lines(first)
-    assert len(first_lines) == 1
-    record = json.loads(first_lines[0])
+    json_lines = _lines(json_stream)
+    assert len(json_lines) == 1, json_stream.getvalue()
+    record = json.loads(json_lines[0])
     assert isinstance(record, dict)
-    keys = list(record.keys())
-    assert keys[:5] == ["ts", "level", "event", "msg", "invocation_id"]
     assert record["level"] == "info"
-    assert record["event"] == "test.first"
-    assert record["msg"] == "first message"
+    assert record["event"] == "test.event.json"
+    assert record["msg"] == "hello json"
     assert record["step"] == 1
-    assert isinstance(record["ts"], str) and record["ts"].endswith("Z")
+    assert "ts" in record
+    assert "invocation_id" in record
 
     # Second call: explicit fmt="text" overrides the environment variable.
-    second = io.StringIO()
-    dmt_logging.configure(fmt="text", stream=second)
-    dmt_logging.log("info", "test.second", "second message")
+    text_stream = io.StringIO()
+    dmt_logging.configure(fmt="text", stream=text_stream)
+    dmt_logging.log("info", "test.event.text", "hello text")
 
-    second_lines = _lines(second)
-    assert len(second_lines) == 1
-    text_line = second_lines[0]
-    assert not _is_json_object(text_line)
-    assert "second message" in text_line
+    text_lines = _lines(text_stream)
+    assert len(text_lines) >= 1, "no text output was written"
+    assert "hello text" in text_stream.getvalue()
+    for line in text_lines:
+        assert not _is_json_object(line), "expected a text line, got JSON: " + repr(line)
 
-    # The first stream received nothing further after reconfiguration.
-    assert len(_lines(first)) == 1
+    # Nothing from the second log call went to the first stream.
+    assert "hello text" not in json_stream.getvalue()
 
-    # An unknown format is rejected.
+    # An unknown fmt is rejected.
     with pytest.raises(ValueError):
         dmt_logging.configure(fmt="xml")

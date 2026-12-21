@@ -1,91 +1,103 @@
-# hotdocs-criterion: sha256:3ea525c5ee5f7dc6092199f8359132108901ee00810de139756ef198b5f7933d
-import logging
+# hotdocs-criterion: sha256:ad18b285a3f0a462b75ca6bcd2d4b2272e1a74acf414defb1a38a82763e51b1d
+"""CS-MAC-002: an unresolved ref('missing_entity') fails "dmt compile".
+
+Given a project in which an entity references ref('missing_entity')
+When "dmt compile" runs
+Then it exits 1, writes no manifest, and the error names the model file,
+  its line, and "missing_entity"
+"""
+
 import re
-from pathlib import Path
 
 import compile_task
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
-
-PROFILES_YML = (
-    "shop:\n"
-    "  target: dev\n"
-    "  outputs:\n"
-    "    dev:\n"
-    "      type: duckdb\n"
-    "      path: shop.duckdb\n"
-    "      schema: main\n"
+MODEL_TEXT = (
+    "version: 1\n"                                   # line 1
+    "entities:\n"                                    # line 2
+    "  - name: orders\n"                             # line 3
+    "    columns:\n"                                 # line 4
+    "      - name: id\n"                             # line 5
+    "        type: bigint\n"                         # line 6
+    "        primary_key: true\n"                    # line 7
+    "      - name: customer_id\n"                    # line 8
+    "        type: bigint\n"                         # line 9
+    "        references: \"ref('missing_entity')\"\n"  # line 10
 )
 
-MODEL_YML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        references: \"ref('missing_entity')\"\n"
-)
+# Lines that can reasonably be "the line" of the offending reference:
+# the references value itself, the column item holding it, or the entity.
+ACCEPTABLE_LINES = {3, 8, 10}
 
 
-def _run_main(argv):
+def _write_project(root):
+    project = root / "shop"
+    (project / "models").mkdir(parents=True)
+    (project / "dmt_project.yml").write_text(
+        "name: shop\n"
+        "config-version: 1\n"
+    )
+    (project / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: shop.duckdb\n"
+        "      schema: main\n"
+    )
+    (project / "models" / "orders.yml").write_text(MODEL_TEXT)
+    return project
+
+
+def _run(argv):
     try:
         return compile_task.main(argv)
-    except SystemExit as exc:
+    except SystemExit as exc:  # tolerate a main() that exits instead of returning
         code = exc.code
         if code is None:
             return 0
-        if isinstance(code, int):
-            return code
-        return 1
+        return code if isinstance(code, int) else 1
 
 
-def test_cs_mac_002_unresolved_ref_fails_compile(tmp_path, monkeypatch, capsys, caplog):
-    project = tmp_path / "proj"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(PROJECT_YML)
-    (project / "profiles.yml").write_text(PROFILES_YML)
-    model_file = project / "models" / "orders.yml"
-    model_file.write_text(MODEL_YML)
-
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+def test_cs_mac_002_unresolved_ref_fails_compile(tmp_path, monkeypatch, capsys):
+    project = _write_project(tmp_path)
     monkeypatch.chdir(project)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.setenv("DMT_PROFILES_DIR", str(project))
 
-    caplog.set_level(logging.DEBUG)
-
-    code = _run_main(
-        ["compile", "--project-dir", str(project), "--profiles-dir", str(project)]
-    )
+    rc = _run([
+        "compile",
+        "--project-dir", str(project),
+        "--profiles-dir", str(project),
+    ])
 
     captured = capsys.readouterr()
-    output = captured.out + "\n" + captured.err + "\n" + caplog.text
+    output = captured.out + "\n" + captured.err
 
-    assert code == 1, "expected exit code 1, got " + repr(code) + "; output: " + output
+    # exits 1
+    assert rc == 1, "expected exit code 1, got %r; output:\n%s" % (rc, output)
 
-    assert not (project / "target" / "manifest.json").exists()
-    assert not list(project.rglob("manifest.json")), "a manifest was written"
-
-    assert "missing_entity" in output, output
-    assert "orders.yml" in output, output
-
-    n_lines = len(MODEL_YML.splitlines())
-    lines_found = [int(m) for m in re.findall(r"orders\.yml:(\d+)", output)]
-    assert lines_found, "error does not name the model file with its line: " + output
-    assert any(1 <= n <= n_lines for n in lines_found), (
-        "line number not within the model file: " + repr(lines_found)
+    # writes no manifest
+    assert not (project / "target" / "manifest.json").exists(), (
+        "a manifest was written despite the compile error"
     )
 
-    # The error line naming the file and line also names missing_entity.
-    matching = [
-        ln for ln in output.splitlines()
-        if re.search(r"orders\.yml:\d+", ln) and "missing_entity" in ln
-    ]
-    assert matching, "no single error line names file, line and missing_entity: " + output
+    # the error names "missing_entity"
+    assert "missing_entity" in output, output
+
+    # the error names the model file
+    assert "models/orders.yml" in output, output
+
+    # the error names the line: look on lines mentioning the reference first,
+    # then fall back to the whole output.
+    relevant = [ln for ln in output.splitlines() if "missing_entity" in ln]
+    candidates = relevant + [output]
+    found_lines = set()
+    for text in candidates:
+        for m in re.finditer(r"orders\.yml[^\n]*?\b(\d+)\b", text):
+            found_lines.add(int(m.group(1)))
+    assert found_lines & ACCEPTABLE_LINES, (
+        "error does not name the reference's line (one of %r); found %r in:\n%s"
+        % (sorted(ACCEPTABLE_LINES), sorted(found_lines), output)
+    )

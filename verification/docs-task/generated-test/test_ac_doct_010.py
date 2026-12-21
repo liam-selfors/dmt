@@ -1,5 +1,8 @@
-# hotdocs-criterion: sha256:74fc8ca22d7a9fbf08738c9eca2a96aedce4247ada350d1f0e78c3e12ddd8ef4
-"""AC-DOCT-010: every docs/erd option carries its Help-table text, and -h/--help prints it and returns 0."""
+# hotdocs-criterion: sha256:c2ebec73aaed463dcdcf1f26997d8fb44c5f3b5b20f7f01a6022255a687b66a9
+"""AC-DOCT-010: every docs/erd subcommand prints its argparse help to stdout,
+returns 0, and carries exactly the Help-table text for each argument."""
+
+import re
 
 import pytest
 
@@ -31,27 +34,27 @@ ERD_EXPORT_HELP = [
 ]
 
 
-def _norm(text):
-    return " ".join(text.split())
+def normalize(text):
+    return re.sub(r"\s+", " ", text)
 
 
-def _run(argv, capsys):
+def run_help(argv, capsys):
     capsys.readouterr()
     try:
         rc = docs_task.main(list(argv))
     except SystemExit as exc:  # pragma: no cover - failure path
-        pytest.fail("main(" + repr(argv) + ") raised SystemExit(" + repr(exc.code) + ")")
-    out = capsys.readouterr().out
-    return rc, out
+        pytest.fail("main raised SystemExit(" + repr(exc.code) + ") for " + repr(argv))
+    captured = capsys.readouterr()
+    return rc, captured.out
 
 
 @pytest.fixture(autouse=True)
-def _wide_columns(monkeypatch):
+def wide_columns(monkeypatch):
     monkeypatch.setenv("COLUMNS", "200")
 
 
 def test_docs_verb_help_returns_zero(capsys):
-    rc, out = _run(["docs", "--help"], capsys)
+    rc, out = run_help(["docs", "--help"], capsys)
     assert rc == 0
     assert out.strip() != ""
 
@@ -65,11 +68,14 @@ def test_docs_verb_help_returns_zero(capsys):
         (["erd", "export", "-h"], ERD_EXPORT_HELP),
     ],
 )
-def test_subcommand_help_contains_help_texts(argv, expected, capsys):
-    rc, out = _run(argv, capsys)
+def test_subcommand_help_texts(argv, expected, capsys):
+    rc, out = run_help(argv, capsys)
     assert rc == 0
-    normalized = _norm(out)
-    for text in [PROJECT_DIR_HELP] + expected:
-        assert _norm(text) in normalized, (
-            "help of " + repr(argv) + " lacks " + repr(text) + "\n---\n" + out
+    flat = normalize(out)
+    assert normalize(PROJECT_DIR_HELP) in flat, (
+        "missing --project-dir help in output of " + repr(argv) + ": " + repr(flat)
+    )
+    for text in expected:
+        assert normalize(text) in flat, (
+            "missing help " + repr(text) + " in output of " + repr(argv) + ": " + repr(flat)
         )

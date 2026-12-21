@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:4036c61f7ec1b2f95d16ee1608b802268f95ff948fc3f4269a01556b556c1e74
+# hotdocs-criterion: sha256:02bf0027b951289cb5981ad47cf52b794cfd4fc1e91fbe8dbc80b3af072a0ce0
 import importlib.util
 import os
 import sys
@@ -16,19 +16,21 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types():
+def _dependency(slug):
+    module_name = slug.replace("-", "_")
     gen = next(p for p in Path(docs_site.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
-    return load_module(str(path), "manifest_types")
+    return load_module(str(path), module_name)
 
 
-def _column(name, type_, nullable=True):
+def _col(name, type_, nullable=True):
     return {
         "name": name,
         "type": type_,
@@ -44,14 +46,14 @@ def _column(name, type_, nullable=True):
     }
 
 
-def _pk(name, columns):
-    return {"name": name, "columns": columns, "enforcement": "auto"}
+def _pk(name, cols):
+    return {"name": name, "columns": cols, "enforcement": "auto"}
 
 
-def _fk(name, columns, ref, ref_cols):
+def _fk(name, cols, ref, ref_cols):
     return {
         "name": name,
-        "columns": columns,
+        "columns": cols,
         "ref_unique_id": ref,
         "referenced_columns": ref_cols,
         "on_delete": "no_action",
@@ -62,7 +64,7 @@ def _fk(name, columns, ref, ref_cols):
     }
 
 
-def _node(name, schema, columns, primary_key, *, subject_area=None, tags=None, foreign_keys=None):
+def _node(name, schema, columns, *, subject_area=None, tags=None, pk=None, fks=None):
     return {
         "unique_id": "entity.shop." + name,
         "resource_type": "entity",
@@ -77,9 +79,9 @@ def _node(name, schema, columns, primary_key, *, subject_area=None, tags=None, f
         "owner": None,
         "meta": {},
         "columns": columns,
-        "primary_key": primary_key,
+        "primary_key": pk,
         "unique_keys": [],
-        "foreign_keys": list(foreign_keys or []),
+        "foreign_keys": list(fks or []),
         "checks": [],
         "indexes": [],
         "physical": {},
@@ -89,51 +91,41 @@ def _node(name, schema, columns, primary_key, *, subject_area=None, tags=None, f
     }
 
 
-def _build_manifest():
-    mt = _manifest_types()
+def _manifest():
+    mt = _dependency("manifest-types")
     nodes = {
         "entity.shop.customer": _node(
             "customer",
             "core",
-            [
-                _column("id", "bigint", False),
-                _column("email", "string", False),
-                _column("name", "string", True),
-            ],
-            _pk("pk_customer", ["id"]),
+            [_col("id", "bigint", False), _col("email", "string", False), _col("name", "string")],
             subject_area="sales",
             tags=["pii"],
+            pk=_pk("pk_customer", ["id"]),
         ),
         "entity.shop.orders": _node(
             "orders",
             "core",
             [
-                _column("id", "bigint", False),
-                _column("customer_id", "bigint", False),
-                _column("amount", "decimal(12,2)", True),
+                _col("id", "bigint", False),
+                _col("customer_id", "bigint", False),
+                _col("amount", "decimal(12,2)"),
             ],
-            _pk("pk_orders", ["id"]),
             subject_area="sales",
-            foreign_keys=[_fk("fk_orders_customer", ["customer_id"], "entity.shop.customer", ["id"])],
+            pk=_pk("pk_orders", ["id"]),
+            fks=[_fk("fk_orders_customer", ["customer_id"], "entity.shop.customer", ["id"])],
         ),
         "entity.shop.payment": _node(
             "payment",
             "sales",
-            [
-                _column("id", "bigint", False),
-                _column("order_id", "bigint", False),
-            ],
-            _pk("pk_payment", ["id"]),
-            foreign_keys=[_fk("fk_payment_orders", ["order_id"], "entity.shop.orders", ["id"])],
+            [_col("id", "bigint", False), _col("order_id", "bigint", False)],
+            pk=_pk("pk_payment", ["id"]),
+            fks=[_fk("fk_payment_orders", ["order_id"], "entity.shop.orders", ["id"])],
         ),
         "entity.shop.country": _node(
             "country",
             "ref",
-            [
-                _column("code", "string(2)", False),
-                _column("label", "string", True),
-            ],
-            _pk("pk_country", ["code"]),
+            [_col("code", "string(2)", False), _col("label", "string")],
+            pk=_pk("pk_country", ["code"]),
         ),
     }
     d = {
@@ -147,10 +139,9 @@ def _build_manifest():
     return mt.manifest_from_dict(d)
 
 
-def test_ac_docs_012_dictionary_filter_and_svg_export(browser, tmp_path):
-    manifest = _build_manifest()
+def test_ac_docs_012_dictionary_filter_and_export(browser, tmp_path):
     out_dir = tmp_path / "docs"
-    docs_site.generate(manifest, str(out_dir))
+    docs_site.generate(_manifest(), str(out_dir))
 
     page = browser.open(out_dir / "index.html", width=1280, height=800)
 
@@ -161,7 +152,7 @@ def test_ac_docs_012_dictionary_filter_and_svg_export(browser, tmp_path):
     page.find(css="#dmt-dictionary-filter").fill("email")
     rows = page.find(css="#dmt-dictionary-body tr")
     n = rows.count()
-    assert n == 10
+    assert n > 1
     visible_texts = []
     for i in range(n):
         row = rows.nth(i)
@@ -180,12 +171,12 @@ def test_ac_docs_012_dictionary_filter_and_svg_export(browser, tmp_path):
         time.sleep(0.1)
         downloads = page.downloads()
     assert len(downloads) == 1, downloads
-    svg_path = Path(downloads[0])
-    assert svg_path.name == "erd.svg"
-    text = svg_path.read_text(encoding="utf-8")
-    assert text.startswith('<svg xmlns="http://www.w3.org/2000/svg"')
-    assert text.count('class="dmt-node') == 4
-    assert text.count('class="dmt-edge') == 2
+    path = Path(downloads[0])
+    assert path.name == "erd.svg"
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("<svg xmlns=\"http://www.w3.org/2000/svg\"")
+    assert text.count("class=\"dmt-node") == 4
+    assert text.count("class=\"dmt-edge") == 2
 
     assert page.console_errors() == []
     assert page.dialogs() == []

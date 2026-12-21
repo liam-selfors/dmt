@@ -1,4 +1,11 @@
-# hotdocs-criterion: sha256:ab1a7f62d371379ad1050e40202561264694adb9b8cc229ef449fd2ae753b4fe
+# hotdocs-criterion: sha256:010b2b4c62edd2d6f89f4842bba72911636f198e990549a797b284c85a7557cb
+"""AC-CFG-005: load_target selects the profile and target, and reports what is missing.
+
+Covers: R-CFG-005
+"""
+
+import os
+
 import pytest
 
 import project_config
@@ -8,7 +15,9 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-PROFILES = (
+PROJECT_YML = "name: shop\n" + "config-version: 1\n"
+
+PROFILES_YML = (
     "shop:\n"
     "  target: dev\n"
     "  outputs:\n"
@@ -24,28 +33,30 @@ PROFILES = (
     "      password: pw\n"
 )
 
-MYSQL_PROFILES = (
+MYSQL_PROFILES_YML = (
     "shop:\n"
     "  target: dev\n"
     "  outputs:\n"
     "    dev:\n"
     "      type: mysql\n"
     "      schema: main\n"
-    "      host: h\n"
 )
 
 
-def make_project(tmp_path, profiles_text):
-    project_dir = tmp_path / "shop"
+def _write(path, text):
+    with open(str(path), "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def _make_project(base, profiles_text):
+    project_dir = base / "shop"
     project_dir.mkdir()
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" "config-version: 1\n", encoding="utf-8"
-    )
-    (project_dir / "profiles.yml").write_text(profiles_text, encoding="utf-8")
-    return project_dir
+    _write(project_dir / "dmt_project.yml", PROJECT_YML)
+    _write(project_dir / "profiles.yml", profiles_text)
+    return str(project_dir)
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def clean_env(monkeypatch, tmp_path):
     monkeypatch.delenv("DMT_TARGET", raising=False)
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
@@ -53,46 +64,47 @@ def clean_env(monkeypatch, tmp_path):
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    return monkeypatch
 
 
-def test_ac_cfg_005_target_selection(tmp_path, clean_env):
-    monkeypatch = clean_env
-    project_dir = make_project(tmp_path, PROFILES)
-    project = project_config.load_project(str(project_dir))
+@pytest.fixture
+def project(tmp_path):
+    project_dir = _make_project(tmp_path, PROFILES_YML)
+    return project_config.load_project(project_dir)
 
-    # No target: profile default "dev"
-    dev = project_config.load_target(project)
-    assert field(dev, "target_name") == "dev"
-    assert field(dev, "profile_name") == "shop"
-    assert field(dev, "type") == "duckdb"
-    assert field(dev, "schema") == "main"
-    assert field(dev, "credentials") == {"path": "dev.duckdb"}
-    assert field(dev, "threads") == 4
 
-    # Explicit target="prod"
-    prod = project_config.load_target(project, target="prod")
-    assert field(prod, "target_name") == "prod"
-    assert field(prod, "type") == "postgres"
-    assert field(prod, "schema") == "core"
-    assert field(prod, "database") == "dw"
+def test_no_target_uses_profile_default(project):
+    result = project_config.load_target(project)
+    assert field(result, "target_name") == "dev"
+    assert field(result, "profile_name") == "shop"
+    assert field(result, "type") == "duckdb"
+    assert field(result, "schema") == "main"
+    assert dict(field(result, "credentials")) == {"path": "dev.duckdb"}
+    assert field(result, "threads") == 4
 
-    # DMT_TARGET=prod with no target argument
+
+def test_target_argument_selects_prod(project):
+    result = project_config.load_target(project, target="prod")
+    assert field(result, "target_name") == "prod"
+    assert field(result, "type") == "postgres"
+    assert field(result, "schema") == "core"
+    assert field(result, "database") == "dw"
+
+
+def test_env_var_selects_prod_when_no_target_argument(project, monkeypatch):
     monkeypatch.setenv("DMT_TARGET", "prod")
-    via_env = project_config.load_target(project)
-    assert field(via_env, "target_name") == "prod"
-    monkeypatch.delenv("DMT_TARGET", raising=False)
+    result = project_config.load_target(project)
+    assert field(result, "target_name") == "prod"
 
-    # Unknown target "qa"
+
+def test_unknown_target_raises_config_error_mentioning_it(project):
     with pytest.raises(project_config.ConfigError) as excinfo:
         project_config.load_target(project, target="qa")
     assert "qa" in str(excinfo.value)
 
 
-def test_ac_cfg_005_invalid_adapter_type(tmp_path, clean_env):
-    project_dir = make_project(tmp_path, MYSQL_PROFILES)
-    project = project_config.load_project(str(project_dir))
-
+def test_unknown_adapter_type_raises_config_error_listing_valid_types(tmp_path):
+    project_dir = _make_project(tmp_path, MYSQL_PROFILES_YML)
+    mysql_project = project_config.load_project(project_dir)
     with pytest.raises(project_config.ConfigError) as excinfo:
-        project_config.load_target(project)
+        project_config.load_target(mysql_project)
     assert "duckdb" in str(excinfo.value)

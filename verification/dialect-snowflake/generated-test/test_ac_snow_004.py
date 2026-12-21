@@ -1,7 +1,6 @@
-# hotdocs-criterion: sha256:fb4d7f34d0196ea5101f7486e2c03ef4debffdcdc3cd40bf968623588692ad4e
-import copy
-import dataclasses
+# hotdocs-criterion: sha256:8fbcc41de47966a9422ad69e66943ec465ba3229f623e96c11a55bb711b4a1ce
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -34,104 +33,65 @@ def _load_dependency(slug):
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
     return load_module(str(path), module_name)
-
-
-def _build_node():
-    manifest_types = _load_dependency("manifest-types")
-    manifest_dict = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
-        },
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "snowflake",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "entity.shop.orders": {
-                "unique_id": "entity.shop.orders",
-                "resource_type": "entity",
-                "package": "shop",
-                "name": "orders",
-                "database": None,
-                "schema": "core",
-                "source_name": None,
-                "description": "",
-                "subject_area": None,
-                "tags": [],
-                "owner": None,
-                "meta": {},
-                "columns": [
-                    {
-                        "name": "status",
-                        "type": "string(10)",
-                        "nullable": True,
-                        "default": None,
-                        "identity": False,
-                        "description": "",
-                        "classification": None,
-                        "tags": [],
-                        "accepted_values": None,
-                        "meta": {},
-                        "renamed_from": None,
-                    }
-                ],
-                "primary_key": None,
-                "unique_keys": [],
-                "foreign_keys": [],
-                "checks": [],
-                "indexes": [],
-                "physical": {},
-                "grants": [{"privilege": "select", "to": ["analyst"]}],
-                "renamed_from": None,
-                "original_file_path": "models/orders.yml",
-            }
-        },
-    }
-    manifest = manifest_types.manifest_from_dict(manifest_dict)
-    nodes = field(manifest, "nodes")
-    return nodes["entity.shop.orders"]
-
-
-def _with_default(column, default):
-    if dataclasses.is_dataclass(column):
-        return dataclasses.replace(column, default=default)
-    new = copy.deepcopy(column)
-    new["default"] = default
-    return new
 
 
 def _is_unsupported_operation(exc):
     return any(cls.__name__ == "UnsupportedOperation" for cls in type(exc).__mro__)
 
 
-def test_ac_snow_004_grant_revoke_and_alter_column_default():
+@pytest.fixture
+def setup():
     d = dialect_snowflake.dialect()
-    node = _build_node()
-    grant = field(node, "grants")[0]
-    status = field(node, "columns")[0]
-    assert field(status, "default") is None
+    mt = _load_dependency("manifest-types")
+    col_removed = mt.Column(name="status", type="string(10)", default=None)
+    col_set = mt.Column(name="status", type="string(10)", default="'x'")
+    grant = mt.Grant(privilege="select", to=["analyst"])
+    node = mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database=None,
+        schema="core",
+        columns=[col_removed],
+        grants=[grant],
+        physical={},
+        original_file_path="models/orders.yml",
+    )
+    return d, node, col_removed, col_set, grant
 
+
+def test_ac_snow_004_grant(setup):
+    d, node, _, _, grant = setup
     assert list(d.grant(node, grant)) == [
         "GRANT SELECT ON TABLE core.orders TO ROLE analyst"
     ]
+
+
+def test_ac_snow_004_revoke(setup):
+    d, node, _, _, grant = setup
     assert list(d.revoke(node, grant)) == [
         "REVOKE SELECT ON TABLE core.orders FROM ROLE analyst"
     ]
-    assert list(d.alter_column_default(node, status)) == [
+
+
+def test_ac_snow_004_drop_default(setup):
+    d, node, col_removed, _, _ = setup
+    assert list(d.alter_column_default(node, col_removed)) == [
         "ALTER TABLE core.orders ALTER COLUMN status DROP DEFAULT"
     ]
 
-    status_with_default = _with_default(status, "'x'")
-    with pytest.raises(ValueError) as excinfo:
-        d.alter_column_default(node, status_with_default)
-    assert _is_unsupported_operation(excinfo.value), type(excinfo.value)
+
+def test_ac_snow_004_set_default_unsupported(setup):
+    d, node, _, col_set, _ = setup
+    node_set = node
+    node_set.columns = [col_set]
+    with pytest.raises(Exception) as excinfo:
+        d.alter_column_default(node_set, col_set)
+    assert _is_unsupported_operation(excinfo.value), repr(excinfo.value)
+    assert isinstance(excinfo.value, ValueError)

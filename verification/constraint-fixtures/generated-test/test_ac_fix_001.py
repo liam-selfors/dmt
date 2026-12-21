@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:721b684883114c90492cc84baad560d4012caba91d04803463d6ea754c41566a
+# hotdocs-criterion: sha256:f8ce94894315a7448b161adb48b8f18383cb4ffc58eb16f6afd628c3b758f66e
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -19,11 +20,13 @@ def field(value, name):
 
 
 def _manifest_types():
-    existing = sys.modules.get("manifest_types")
-    gen = next(p for p in Path(constraint_fixtures.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(constraint_fixtures.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
     if existing is not None and getattr(existing, "__file__", None):
         try:
             if Path(existing.__file__).resolve() == path.resolve():
@@ -35,19 +38,43 @@ def _manifest_types():
 
 def _column(name, type_text):
     return {
-        "name": name, "type": type_text, "nullable": True, "default": None,
-        "identity": False, "description": "", "classification": None, "tags": [],
-        "accepted_values": None, "meta": {}, "renamed_from": None,
+        "name": name,
+        "type": type_text,
+        "nullable": True,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
     }
 
 
 def _node(name, columns):
     return {
-        "unique_id": "entity.shop." + name, "resource_type": "entity", "package": "shop",
-        "name": name, "database": None, "schema": "core", "source_name": None,
-        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
-        "columns": columns, "primary_key": None, "unique_keys": [], "foreign_keys": [],
-        "checks": [], "indexes": [], "physical": {}, "grants": [], "renamed_from": None,
+        "unique_id": "entity.shop." + name,
+        "resource_type": "entity",
+        "package": "shop",
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
         "original_file_path": "models/" + name + ".yml",
     }
 
@@ -61,15 +88,17 @@ def _manifest():
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
-            "entity.shop.customer": _node("customer", [
-                _column("id", "integer"),
-                _column("email", "string"),
-            ]),
-            "entity.shop.orders": _node("orders", [
-                _column("id", "integer"),
-                _column("customer_id", "integer"),
-                _column("amount", "decimal(12,2)"),
-            ]),
+            "entity.shop.customer": _node(
+                "customer", [_column("id", "integer"), _column("email", "string")]
+            ),
+            "entity.shop.orders": _node(
+                "orders",
+                [
+                    _column("id", "integer"),
+                    _column("customer_id", "integer"),
+                    _column("amount", "decimal(12,2)"),
+                ],
+            ),
         },
     }
     return mt.manifest_from_dict(d)
@@ -100,37 +129,37 @@ A_YAML = (
 )
 
 
-def test_load_fixtures_order_and_shape(tmp_path):
+def test_ac_fix_001_loads_fixtures_in_path_order(tmp_path):
+    project = tmp_path / "project"
+    (project / "fixtures" / "sub").mkdir(parents=True)
+    (project / "fixtures" / "z.yml").write_text(Z_YML, encoding="utf-8")
+    (project / "fixtures" / "sub" / "a.yaml").write_text(A_YAML, encoding="utf-8")
+    (project / "fixtures" / "notes.txt").write_text("not yaml: [", encoding="utf-8")
+
     manifest = _manifest()
-    fx = tmp_path / "fixtures"
-    (fx / "sub").mkdir(parents=True)
-    (fx / "z.yml").write_text(Z_YML)
-    (fx / "sub" / "a.yaml").write_text(A_YAML)
-    (fx / "notes.txt").write_text("not yaml: [")
+    fixtures = constraint_fixtures.load_fixtures(
+        str(project), ["fixtures", "missing"], manifest
+    )
 
-    result = constraint_fixtures.load_fixtures(str(tmp_path), ["fixtures", "missing"], manifest)
-    result = list(result)
-
-    assert len(result) == 2
-    a1, z1 = result
+    assert len(fixtures) == 2
+    a1, z1 = fixtures
     assert field(a1, "name") == "a1"
     assert field(z1, "name") == "z1"
 
     assert field(a1, "path") == "fixtures/sub/a.yaml"
     assert field(a1, "description") == "Orphan"
     assert list(field(a1, "setup")) == ["z1"]
-    inserts = list(field(a1, "inserts"))
+    inserts = field(a1, "inserts")
     assert len(inserts) == 1
     assert field(inserts[0], "unique_id") == "entity.shop.orders"
-    rows = [dict(r) for r in field(inserts[0], "rows")]
-    assert rows == [
+    rows = field(inserts[0], "rows")
+    expected_rows = [
         {"id": 1, "customer_id": 99, "amount": 5},
         {"id": 2, "customer_id": None, "amount": 1.5},
     ]
-    assert [list(r.keys()) for r in rows] == [
-        ["id", "customer_id", "amount"],
-        ["id", "customer_id", "amount"],
-    ]
+    assert [dict(r) for r in rows] == expected_rows
+    assert list(rows[0].keys()) == ["id", "customer_id", "amount"]
+    assert list(rows[1].keys()) == ["id", "customer_id", "amount"]
     assert field(a1, "expect") == "caught"
     assert field(a1, "constraint") == "fk_orders_customer"
 
@@ -139,13 +168,18 @@ def test_load_fixtures_order_and_shape(tmp_path):
     assert list(field(z1, "setup")) == []
     assert field(z1, "constraint") is None
     assert field(z1, "expect") == "accepted"
-    z_inserts = list(field(z1, "inserts"))
+    z_inserts = field(z1, "inserts")
     assert len(z_inserts) == 1
     assert field(z_inserts[0], "unique_id") == "entity.shop.customer"
-    assert [dict(r) for r in field(z_inserts[0], "rows")] == [{"id": 1, "email": "a@b.c"}]
+    assert [dict(r) for r in field(z_inserts[0], "rows")] == [
+        {"id": 1, "email": "a@b.c"}
+    ]
 
 
-def test_load_fixtures_empty_project(tmp_path):
+def test_ac_fix_001_empty_project_returns_empty_list(tmp_path):
+    project = tmp_path / "empty"
+    project.mkdir()
     manifest = _manifest()
-    result = constraint_fixtures.load_fixtures(str(tmp_path), ["fixtures"], manifest)
-    assert list(result) == []
+    result = constraint_fixtures.load_fixtures(str(project), ["fixtures"], manifest)
+    assert result == []
+    assert os.listdir(str(project)) == []

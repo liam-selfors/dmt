@@ -17,9 +17,9 @@
       ]
     }
   },
-  "content_hash": "sha256:8f912ad8515cc3c725fe9bc935fe9239407007f00348cfd07c7993358f6e44f4",
+  "content_hash": "sha256:96adda53026849f8812dd7ea28e5218abe79e57a3b607d1456d88fc7871cb115",
   "gate_version": "capability_scenario_verifier@4.0.0",
-  "model": "claude-cli:claude-opus-5-5",
+  "model": "claude-opus-5-5",
   "realizing_components": [
     "comp-compile-task",
     "comp-dependency-graph",

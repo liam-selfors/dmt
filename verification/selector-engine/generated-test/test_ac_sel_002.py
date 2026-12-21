@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:70dc0f6cd55b373103ef18804e577a666e0ff0c7555dfa2cec8c752e37e102d6
+# hotdocs-criterion: sha256:63c69e4f6324eee9e83fc8d1e6f44d6a37f8bc575eca601c061fd12f4e38b61e
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -18,16 +17,18 @@ def load_module(path, module_name):
 
 
 def _load_manifest_types():
-    gen = next(p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(selector_engine.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None and getattr(existing, "__file__", None):
         try:
-            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+            if Path(existing.__file__).resolve() == path.resolve():
                 return existing
-        except Exception:
+        except OSError:
             pass
     return load_module(str(path), "manifest_types")
 
@@ -70,7 +71,7 @@ def _manifest():
     d = {
         "metadata": {
             "dmt_schema_version": 1,
-            "dmt_version": "0.1.0",
+            "dmt_version": "0.1.0a1",
             "generated_at": "2026-11-16T10:00:00Z",
             "invocation_id": "test-invocation",
         },
@@ -79,12 +80,18 @@ def _manifest():
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
-            CUSTOMER: _node(CUSTOMER, "entity", "shop", "customer", "core", None,
-                            "sales", ["Finance"], "models/sales/customer.yml"),
-            DIM_DATE: _node(DIM_DATE, "entity", "dims", "dim_date", "marts", None,
-                            None, [], "models/date.yml"),
-            REGIONS: _node(REGIONS, "source", "shop", "regions", "raw", "erp",
-                           None, [], "models/sources.yml"),
+            CUSTOMER: _node(
+                CUSTOMER, "entity", "shop", "customer", "core", None,
+                "sales", ["Finance"], "models/sales/customer.yml",
+            ),
+            DIM_DATE: _node(
+                DIM_DATE, "entity", "dims", "dim_date", "marts", None,
+                None, [], "models/date.yml",
+            ),
+            REGIONS: _node(
+                REGIONS, "source", "shop", "regions", "raw", "erp",
+                None, [], "models/sources.yml",
+            ),
         },
     }
     return mt.manifest_from_dict(d)
@@ -106,7 +113,7 @@ CASES = [
 
 
 @pytest.mark.parametrize("selection,expected", CASES, ids=[c[0][0] for c in CASES])
-def test_ac_sel_002_methods(selection, expected):
+def test_ac_sel_002_selector_methods(selection, expected):
     manifest = _manifest()
     result = selector_engine.select(manifest, selection)
     assert list(result) == expected

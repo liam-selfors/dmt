@@ -1,15 +1,17 @@
-# hotdocs-criterion: sha256:6cc7e18481f14be2f490722c56cebecffb7ee7cc2b647427df30db65a69565ef
-import erd_viewer_interact
+# hotdocs-criterion: sha256:72173ed48bcd96961d77666e809b3c8dec40a50900d88d9f29a45f32983e6c10
+"""AC-VINT-001: search() of static/explorer.js scores, ranks, limits and trims."""
+
+import erd_viewer_interact  # noqa: F401
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def column(name):
+def _column(name, type_="varchar"):
     return {
         "name": name,
-        "type": "bigint",
+        "type": type_,
         "nullable": True,
         "pk": False,
         "fk": False,
@@ -19,7 +21,7 @@ def column(name):
     }
 
 
-def node(name, columns=(), description=""):
+def _node(name, columns=(), description=""):
     return {
         "id": name,
         "name": name,
@@ -32,20 +34,22 @@ def node(name, columns=(), description=""):
         "tags": [],
         "owner": None,
         "description": description,
-        "columns": [column(c) for c in columns],
+        "columns": [_column(c) for c in columns],
         "change": None,
         "dbt": {"sources": [], "models": []},
     }
 
 
-def make_graph():
+def _graph():
+    nodes = [
+        _node("customer", ["id", "email"], "people"),
+        _node("customer_profile"),
+        _node("orders", ["customer_id"]),
+        _node("region"),
+    ]
+    nodes.sort(key=lambda n: n["id"])
     return {
-        "nodes": [
-            node("customer", ["id", "email"], "people"),
-            node("customer_profile"),
-            node("orders", ["customer_id"]),
-            node("region"),
-        ],
+        "nodes": nodes,
         "edges": [],
         "subject_areas": [],
         "schemas": ["core"],
@@ -53,21 +57,21 @@ def make_graph():
     }
 
 
-def normalize(results):
+def _norm(hits):
     return [
         {
-            "id": field(r, "id"),
-            "score": field(r, "score"),
-            "match": field(r, "match"),
-            "column": field(r, "column"),
+            "id": field(h, "id"),
+            "score": field(h, "score"),
+            "match": field(h, "match"),
+            "column": field(h, "column"),
         }
-        for r in results
+        for h in hits
     ]
 
 
 def test_ac_vint_001_search(asset_runner):
     run = asset_runner("static/explorer.js")
-    graph = make_graph()
+    graph = _graph()
 
     first = run("search", [graph, "customer"])
     second = run("search", [graph, "customer", 2])
@@ -82,20 +86,20 @@ def test_ac_vint_001_search(asset_runner):
     ]
 
     assert isinstance(first, list)
-    assert normalize(first) == expected_first
     assert len(first) == 3
+    assert _norm(first) == expected_first
 
     assert isinstance(second, list)
-    assert normalize(second) == expected_first[:2]
     assert len(second) == 2
+    assert _norm(second) == expected_first[:2]
 
     assert isinstance(third, list)
-    assert normalize(third) == [
+    assert _norm(third) == [
         {"id": "customer", "score": 40, "match": "column", "column": "email"},
     ]
 
     assert isinstance(fourth, list)
-    assert normalize(fourth) == [
+    assert _norm(fourth) == [
         {"id": "customer", "score": 20, "match": "description", "column": None},
     ]
 

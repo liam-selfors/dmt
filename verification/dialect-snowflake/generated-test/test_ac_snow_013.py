@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:211f0a2f6a22a800e2b8bb48780e5ee9d8d0a4bc7a73450d955d43732971df22
+# hotdocs-criterion: sha256:52d4aa59727eb65ec334e08ce30578a1a6382552dcae807f56cda2a1d4948a5c
 import importlib.util
 import os
 import sys
@@ -21,135 +21,87 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
+def _manifest_types():
+    gen = next(
         p for p in Path(dialect_snowflake.__file__).resolve().parents if p.name == "gen"
     )
-
-
-def _load_dependency(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
-    return load_module(str(path), module_name)
+    return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_text):
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": True,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
+MESSAGE_PART_1 = "core.t is loaded by a Snowpipe pipe (physical.snowflake.pipe_loaded)"
+MESSAGE_PART_2 = "enforcement: test"
 
 
-def _node_dict(unique_id, physical):
-    return {
-        "unique_id": unique_id,
-        "resource_type": "entity",
-        "package": "shop",
-        "name": "t",
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": [_column("amount", "bigint")],
-        "primary_key": None,
-        "unique_keys": [
-            {"name": "uq_t", "columns": ["amount"], "enforcement": "auto"}
-        ],
-        "foreign_keys": [],
-        "checks": [
-            {"name": "ck_t_amount", "expression": "amount >= 0", "enforcement": "auto"}
-        ],
-        "indexes": [],
-        "physical": physical,
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/t.yml",
-    }
-
-
-def _nodes():
-    manifest_types = _load_dependency("manifest-types")
-    manifest = manifest_types.manifest_from_dict(
-        {
-            "metadata": {
-                "dmt_schema_version": 1,
-                "dmt_version": "0.1.0",
-                "generated_at": "2026-11-16T10:00:00Z",
-                "invocation_id": "test-invocation",
-            },
-            "project_name": "shop",
-            "target_name": "dev",
-            "adapter_type": "snowflake",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {
-                "entity.shop.t": _node_dict(
-                    "entity.shop.t", {"snowflake": {"pipe_loaded": True}}
-                ),
-                "entity.shop.t_plain": _node_dict("entity.shop.t_plain", {}),
-            },
-        }
+def _make_node(mt, physical):
+    check = mt.Check(name="ck_t_amount", expression="amount >= 0")
+    unique = mt.KeyConstraint(name="uq_t", columns=["amount"])
+    column = mt.Column(name="amount", type="bigint")
+    node = mt.Node(
+        unique_id="entity.shop.t",
+        resource_type="entity",
+        package="shop",
+        name="t",
+        database=None,
+        schema="core",
+        columns=[column],
+        unique_keys=[unique],
+        checks=[check],
+        physical=physical,
+        original_file_path="models/t.yml",
     )
-    nodes = field(manifest, "nodes")
-    return nodes["entity.shop.t"], nodes["entity.shop.t_plain"]
+    return node, check, unique
 
 
-def _is_unsupported(exc):
-    names = [cls.__name__ for cls in type(exc).__mro__]
-    return "UnsupportedOperation" in names and isinstance(exc, ValueError)
-
-
-def _assert_pipe_error(call):
-    with pytest.raises(Exception) as info:
-        call()
-    exc = info.value
-    assert _is_unsupported(exc), "expected UnsupportedOperation, got " + repr(exc)
+def _assert_unsupported(callable_):
+    with pytest.raises(Exception) as excinfo:
+        callable_()
+    exc = excinfo.value
+    assert type(exc).__name__ == "UnsupportedOperation" or any(
+        cls.__name__ == "UnsupportedOperation" for cls in type(exc).__mro__
+    ), "expected UnsupportedOperation, got " + repr(exc)
+    assert isinstance(exc, ValueError)
     message = str(exc)
-    assert (
-        "core.t is loaded by a Snowpipe pipe (physical.snowflake.pipe_loaded)" in message
-    ), message
-    assert "enforcement: test" in message, message
+    assert MESSAGE_PART_1 in message, message
+    assert MESSAGE_PART_2 in message, message
 
 
 def test_ac_snow_013_pipe_loaded_blocks_check_changes_and_rebuild():
+    mt = _manifest_types()
     d = dialect_snowflake.dialect()
-    p, q = _nodes()
-    check = field(p, "checks")[0]
-    unique = field(p, "unique_keys")[0]
 
-    _assert_pipe_error(lambda: d.add_constraint(p, "check", check, "native"))
-    _assert_pipe_error(lambda: d.drop_constraint(p, "check", "ck_t_amount"))
-    _assert_pipe_error(lambda: d.rebuild_table(q, p, {"ck_t_amount": "native"}))
+    p, ck_p, uq_p = _make_node(mt, {"snowflake": {"pipe_loaded": True}})
+    q, ck_q, uq_q = _make_node(mt, {})
 
-    assert d.add_constraint(p, "unique", unique, "informational") == [
+    # The first three raise UnsupportedOperation with the documented message.
+    _assert_unsupported(lambda: d.add_constraint(p, "check", ck_p, "native"))
+    _assert_unsupported(lambda: d.drop_constraint(p, "check", "ck_t_amount"))
+    _assert_unsupported(lambda: d.rebuild_table(q, p, {"ck_t_amount": "native"}))
+
+    # Other kinds on a pipe_loaded node are unaffected.
+    assert list(d.add_constraint(p, "unique", uq_p, "informational")) == [
         "ALTER TABLE core.t ADD CONSTRAINT uq_t UNIQUE (amount) NOT ENFORCED"
     ]
-    assert d.drop_constraint(q, "check", "ck_t_amount") == [
+
+    # A node without pipe_loaded is unaffected.
+    assert list(d.drop_constraint(q, "check", "ck_t_amount")) == [
         "ALTER TABLE core.t DROP CONSTRAINT ck_t_amount"
     ]
 
-    assert d.validate_physical({"pipe_loaded": True}) == []
-    messages = d.validate_physical({"pipe_loaded": "yes"})
+    # validate_physical accepts a boolean pipe_loaded and rejects a non-boolean.
+    assert list(d.validate_physical({"pipe_loaded": True})) == []
+    messages = list(d.validate_physical({"pipe_loaded": "yes"}))
     assert len(messages) == 1, messages
     assert "pipe_loaded" in messages[0]
 
-    statements = d.create_table(p, {"ck_t_amount": "native"})
+    # pipe_loaded renders nothing in CREATE TABLE.
+    statements = list(d.create_table(p, {"ck_t_amount": "native"}))
+    assert statements, statements
     assert statements[0].endswith(")"), statements[0]

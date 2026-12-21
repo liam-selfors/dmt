@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:2e5a96d3411670a776cd2432c2e878cd0cfdc418e86b11ea78b3d7236e924108",
+  "spec_bundle_hash": "sha256:4ead0ef92ea96cf7f06ec55b5b9e726246a7707a2a9cfd0f7b14bd90277b6bf4",
   "spec_bundle_parts": {
-    "spec": "sha256:1f55d26343747c1355486329482ea661c83aa1b8400a40feed079606bc393a35",
-    "dependency_code": "sha256:dc3d0d3ae3b189da8a0693d09157dbabdf679ea72bc224829d997a67c7adef87"
+    "spec": "sha256:f5e0137d98e96e13b144587ec588e9141d48c9fe233d5871f1fc5c86846c3d73",
+    "dependency_code": "sha256:cababe7d6e913662439ee66741a0800e601c12d3e0daf70dfaa7a55979a21ef0"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -30,13 +30,13 @@
   "gate_versions": {
     "compiler": "criterion-compiler@1.0.0",
     "generated_test": "generated_test@3.0.0",
-    "verifier": "verifier-orchestrator@4.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
     "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
-    "secret_scanner": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-11-29T18:59:24Z",
+  "generated_at": "2026-12-21T02:29:41Z",
   "verification_run_id": "ddl-importer-attempt-4",
   "verification_report": {
     "component_id": "comp-ddl-importer",
@@ -81,15 +81,44 @@
     "interface_drift": false,
     "mutation_score": 0.8392857142857143,
     "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 56,
+    "mutation_killed": 47,
+    "mutation_survivors": [
+      "ddl_importer.py:59: os.path.realpath(existing_file) == path -> os.path.realpath(existing_file) != path",
+      "ddl_importer.py:183: fk_expr is not None -> fk_expr is None",
+      "ddl_importer.py:212: False -> True",
+      "ddl_importer.py:181: len(parts) == 3 and parts[0].upper() == 'ON' -> len(parts) == 3 or parts[0].upper() == 'ON'",
+      "ddl_importer.py:226: cc.name or None -> cc.name and None",
+      "ddl_importer.py:256: target.catalog or None -> target.catalog and None",
+      "ddl_importer.py:324: isinstance(expr, exp.Comment) and (expr.args.get('kind') or '').upper() in ('TABLE', 'COLUMN') -> isinstance(expr, exp.Comment) or (expr.args.get('kind') or '').upper() in ('TABLE', 'COLUMN')",
+      "ddl_importer.py:110: end + 1 -> end - 1",
+      "ddl_importer.py:241: True -> False"
+    ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
         "versions": {
           "python": "3.14.10",
-          "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+          "packages": {
+            "attrs": "26.1.0",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0"
+          }
         },
         "lockfile_sha256": null
       }
@@ -108,11 +137,11 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
-    "gate_version": "secret_scanner@3.1.0+detect-secrets.1.5.0",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
     "flagged": false,
     "matches": [],
     "allowed": [
@@ -129,14 +158,15 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
+    "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
@@ -147,10 +177,25 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:8362b78ab748ac18bc698e12021205d61ddea2a28505ad934a6ba26d8c3a3b73",
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
       "versions": {
         "python": "3.14.10",
-        "packages": "sha256:d7b9e0b630f703f691a70190a2ba3b08c24e4e2ae85c315f94b4bba4a2b2322f"
+        "packages": {
+          "attrs": "26.1.0",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0"
+        }
       },
       "lockfile_sha256": null
     }

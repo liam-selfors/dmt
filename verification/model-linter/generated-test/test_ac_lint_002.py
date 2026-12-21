@@ -1,9 +1,14 @@
-# hotdocs-criterion: sha256:d3dfd41696128ab6a1fd061a5d0bbcd9160ca9c7b1959b0b23005770668de5e2
+# hotdocs-criterion: sha256:a9e659da9d559a4d9881d181028e4dd1840a032ee3e95c6313bdb3bce35e4b1c
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import model_linter
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,25 +19,28 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _load_manifest_types():
+def _dependency_path(slug):
+    module_name = slug.replace("-", "_")
     gen = next(
         p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen"
     )
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(str(path), "manifest_types")
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat, module_name
+    return base / module_name / "__init__.py", module_name
+
+
+def _manifest_types():
+    path, module_name = _dependency_path("manifest-types")
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
+            str(path)
+        ):
+            return existing
+    return load_module(str(path), module_name)
 
 
 def _node(name):
@@ -44,7 +52,7 @@ def _node(name):
         "database": None,
         "schema": "core",
         "source_name": None,
-        "description": "entity " + name + " described",
+        "description": "Entity " + name + " description",
         "subject_area": None,
         "tags": [],
         "owner": None,
@@ -56,7 +64,7 @@ def _node(name):
                 "nullable": True,
                 "default": None,
                 "identity": False,
-                "description": "a column",
+                "description": "",
                 "classification": None,
                 "tags": [],
                 "accepted_values": None,
@@ -76,10 +84,15 @@ def _node(name):
     }
 
 
-def test_findings_sorted_by_node_then_column_then_rule():
-    mt = _load_manifest_types()
+def test_ac_lint_002_findings_sorted_by_node_column_rule():
+    mt = _manifest_types()
     manifest_dict = {
-        "metadata": mt.new_metadata(),
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.1.0a1",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "00000000-0000-0000-0000-000000000000",
+        },
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
@@ -91,23 +104,9 @@ def test_findings_sorted_by_node_then_column_then_rule():
     }
     manifest = mt.manifest_from_dict(manifest_dict)
 
-    config = {
-        "rules": {
-            "require-primary-key": "error",
-            "naming-convention": "warn",
-            "require-description": "off",
-            "no-reserved-words": "off",
-            "pii-classification": "off",
-            "fk-type-match": "off",
-            "fk-index": "off",
-            "max-columns": "off",
-            "require-owner": "off",
-        }
-    }
+    findings = model_linter.lint(manifest)
 
-    findings = model_linter.lint(manifest, config)
-
-    actual = [
+    got = [
         (field(f, "node"), field(f, "column"), field(f, "rule")) for f in findings
     ]
     expected = [
@@ -116,4 +115,4 @@ def test_findings_sorted_by_node_then_column_then_rule():
         ("entity.shop.b", None, "require-primary-key"),
         ("entity.shop.b", "BadCol", "naming-convention"),
     ]
-    assert actual == expected
+    assert got == expected

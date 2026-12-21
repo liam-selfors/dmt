@@ -1,74 +1,71 @@
-# hotdocs-criterion: sha256:2e885139f7a24f9dc2f81dc72d44271f277099cb472e5c3ba6537105d1a5c545
-import os
-
-import pytest
+# hotdocs-criterion: sha256:6931feb3c075d8e45ee57e488c78ea38044b00e2fad0fe13eb9e4bbec7014f7b
+"""AC-CTASK-001: argv parsing of compile_task.main (R-CTASK-001)."""
 
 import compile_task
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
-
-PROFILES_YML = (
-    "shop:\n"
-    "  target: dev\n"
-    "  outputs:\n"
-    "    dev:\n"
-    "      type: duckdb\n"
-    "      schema: main\n"
-    "      path: dev.duckdb\n"
-)
-
-MODEL_YML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    description: Customers of the shop\n"
-    "    columns:\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: customer_name\n"
-    "        type: string\n"
-)
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
 def _make_project(root):
-    project = root / "shop"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(PROJECT_YML)
-    (project / "profiles.yml").write_text(PROFILES_YML)
-    (project / "models" / "customer.yml").write_text(MODEL_YML)
-    return str(project)
+    proj = root / "shop"
+    proj.mkdir()
+    _write(proj / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
+    _write(
+        proj / "profiles.yml",
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      schema: main\n"
+        "      path: dev.duckdb\n",
+    )
+    _write(
+        proj / "models" / "orders.yml",
+        "version: 1\n"
+        "entities:\n"
+        "  - name: orders\n"
+        "    description: Customer orders\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "      - name: amount\n"
+        "        type: decimal(10,2)\n"
+        "    primary_key: [id]\n",
+    )
+    return str(proj)
 
 
-@pytest.fixture
-def project_dir(tmp_path, monkeypatch):
-    for name in ("DMT_PROFILES_DIR", "DMT_TARGET"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    (tmp_path / "home").mkdir()
-    d = _make_project(tmp_path)
-    work = tmp_path / "work"
-    work.mkdir()
-    monkeypatch.chdir(work)
-    return d
-
-
-def _run(argv, capsys):
+def _run(capsys, argv):
     capsys.readouterr()
     rc = compile_task.main(list(argv))
-    out, err = capsys.readouterr()
-    return rc, out, err
+    captured = capsys.readouterr()
+    return rc, captured.out, captured.err
 
 
-def test_compile_argument_parsing(project_dir, capsys):
-    d = project_dir
+def _isolate(monkeypatch, tmp_path):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
 
-    rc, out, err = _run(["compile", "--project-dir", d], capsys)
-    assert rc == 0, err
 
-    rc, out, err = _run(["compile", "--project-dir=" + d], capsys)
-    assert rc == 0, err
+def test_compile_flag_forms_errors_and_help(tmp_path, monkeypatch, capsys):
+    _isolate(monkeypatch, tmp_path)
+    d = _make_project(tmp_path)
+
+    rc, out, err = _run(capsys, ["compile", "--project-dir", d])
+    assert rc == 0, (out, err)
+
+    rc, out, err = _run(capsys, ["compile", "--project-dir=" + d])
+    assert rc == 0, (out, err)
 
     usage_errors = [
         ["compile", "--project-dir"],
@@ -78,25 +75,26 @@ def test_compile_argument_parsing(project_dir, capsys):
         ["compile", "--vars", "[1"],
     ]
     for argv in usage_errors:
-        rc, out, err = _run(argv, capsys)
-        assert rc == 3, (argv, rc)
+        rc, out, err = _run(capsys, argv)
+        assert rc == 3, (argv, rc, out, err)
         assert err.strip() != "", argv
 
-    rc, out, err = _run(["compile", "-h"], capsys)
-    assert rc == 0
+    rc, out, err = _run(capsys, ["compile", "-h"])
+    assert rc == 0, (out, err)
     assert "usage" in out.lower()
 
 
-def test_prefixes_and_foreign_flags_are_rejected(project_dir, capsys):
-    d = project_dir
+def test_abbreviations_and_foreign_flags_are_usage_errors(tmp_path, monkeypatch, capsys):
+    _isolate(monkeypatch, tmp_path)
+    d = _make_project(tmp_path)
 
     cases = [["--he"]]
-    for verb in ("parse", "compile", "ls", "lint", "deps", "clean", "schema"):
+    for verb in ["parse", "compile", "ls", "lint", "deps", "clean", "schema"]:
         cases.append([verb, "--he"])
     cases.append(["ls", "--project-dir", d, "--outp", "id"])
     cases.append(["lint", "--project-dir", d, "--state", d])
 
     for argv in cases:
-        rc, out, err = _run(argv, capsys)
-        assert rc == 3, (argv, rc)
+        rc, out, err = _run(capsys, argv)
+        assert rc == 3, (argv, rc, out, err)
         assert err.strip() != "", argv

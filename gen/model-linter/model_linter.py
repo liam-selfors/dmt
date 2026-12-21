@@ -28,68 +28,66 @@ _RULES = [
     ("fk-index", "warn"),
     ("max-columns", "warn"),
     ("require-owner", "off"),
+    ("require-fixture", "off"),
 ]
 
-_RULE_DEFAULTS = dict(_RULES)
+_DEFAULTS = dict(_RULES)
 
 _SEVERITIES = ("off", "warn", "error")
 
-_CASE_PATTERNS = {
-    "snake": r"^[a-z][a-z0-9_]*$",
-    "upper_snake": r"^[A-Z][A-Z0-9_]*$",
-    "camel": r"^[a-z][a-zA-Z0-9]*$",
-    "pascal": r"^[A-Z][a-zA-Z0-9]*$",
+_CASES = {
+    "snake": re.compile(r"^[a-z][a-z0-9_]*$"),
+    "upper_snake": re.compile(r"^[A-Z][A-Z0-9_]*$"),
+    "camel": re.compile(r"^[a-z][a-zA-Z0-9]*$"),
+    "pascal": re.compile(r"^[A-Z][a-zA-Z0-9]*$"),
     "any": None,
 }
 
-DEFAULT_PII_PATTERNS = [
+_DEFAULT_PII = [
     "email", "phone", "ssn", "social_security", "birth", "dob", "address",
     "first_name", "last_name", "full_name", "passport", "tax_id",
     "national_id", "ip_address",
 ]
 
-RESERVED_WORDS = frozenset([
-    "all", "alter", "and", "as", "asc", "between", "by", "case", "check",
-    "column", "comment", "connect", "constraint", "create", "current_date",
-    "current_timestamp", "current_user", "default", "delete", "desc",
-    "distinct", "drop", "else", "end", "false", "foreign", "from", "grant",
-    "group", "having", "in", "index", "insert", "into", "is", "join", "key",
-    "level", "like", "limit", "not", "null", "offset", "on", "or", "order",
-    "partition", "primary", "range", "references", "rownum", "rows",
-    "select", "session_user", "start", "sysdate", "table", "then", "to",
-    "true", "union", "unique", "update", "user", "values", "when", "where",
-    "window", "with",
-])
+_RESERVED = frozenset("""
+all alter and as asc between by case check column comment connect constraint
+create current_date current_timestamp current_user default delete desc
+distinct drop else end false foreign from grant group having in index insert
+into is join key level like limit not null offset on or order partition
+primary range references rownum rows select session_user start sysdate table
+then to true union unique update user values when where window with
+""".split())
 
-_PROTECTED_CLASSIFICATIONS = ("pii", "restricted", "confidential")
+_PII_OK = ("pii", "restricted", "confidential")
 
 
-def _option_columns(value):
+def _g(obj, key, default=None):
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+def _check_columns(value):
     return isinstance(value, bool)
 
 
-def _option_case(value):
-    return isinstance(value, str) and value in _CASE_PATTERNS
+def _check_case(value):
+    return isinstance(value, str) and value in _CASES
 
 
-def _option_patterns(value):
+def _check_patterns(value):
     return isinstance(value, list) and all(isinstance(p, str) for p in value)
 
 
-def _option_max(value):
+def _check_max(value):
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
-_RULE_OPTIONS = {
-    "require-primary-key": {},
-    "require-description": {"columns": (_option_columns, False)},
-    "naming-convention": {"case": (_option_case, "snake")},
-    "no-reserved-words": {},
-    "pii-classification": {"patterns": (_option_patterns, DEFAULT_PII_PATTERNS)},
-    "fk-type-match": {},
-    "fk-index": {},
-    "max-columns": {"max": (_option_max, 200)},
-    "require-owner": {},
+_OPTIONS = {
+    "require-description": {"columns": (_check_columns, False)},
+    "naming-convention": {"case": (_check_case, "snake")},
+    "pii-classification": {"patterns": (_check_patterns, _DEFAULT_PII)},
+    "max-columns": {"max": (_check_max, 200)},
 }
 
 
@@ -97,168 +95,174 @@ def rules():
     return list(_RULES)
 
 
-def _get(obj, name, default=None):
-    if isinstance(obj, dict):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
-
-
-def _check_severity(rule_id, severity):
-    if severity not in _SEVERITIES:
-        raise LintConfigError(
-            "invalid severity %r for rule %s (expected off, warn or error)"
-            % (severity, rule_id))
-    return severity
-
-
 def _resolve_config(config):
     config = config or {}
     for key in config:
         if key != "rules":
-            raise LintConfigError("unknown lint config key %r" % (key,))
-    user_rules = config.get("rules") or {}
+            raise LintConfigError("unknown lint config key: %r" % (key,))
+    raw = config.get("rules") or {}
     resolved = {}
-    for rule_id, default_sev in _RULES:
-        opts = {name: spec[1] for name, spec in _RULE_OPTIONS[rule_id].items()}
-        resolved[rule_id] = [default_sev, opts]
-    for rule_id, value in user_rules.items():
-        if rule_id not in _RULE_DEFAULTS:
-            raise LintConfigError("unknown lint rule %r" % (rule_id,))
-        entry = resolved[rule_id]
+    for rule_id, default in _RULES:
+        opts = {name: spec[1] for name, spec in _OPTIONS.get(rule_id, {}).items()}
+        resolved[rule_id] = (default, opts)
+    for rule_id, value in raw.items():
+        if rule_id not in _DEFAULTS:
+            raise LintConfigError("unknown lint rule: %r" % (rule_id,))
+        severity, opts = resolved[rule_id]
         if isinstance(value, dict):
-            for opt, opt_value in value.items():
-                if opt == "severity":
-                    entry[0] = _check_severity(rule_id, opt_value)
+            allowed = _OPTIONS.get(rule_id, {})
+            for name, opt_value in value.items():
+                if name == "severity":
+                    severity = opt_value
                     continue
-                spec = _RULE_OPTIONS[rule_id].get(opt)
-                if spec is None:
+                if name not in allowed:
                     raise LintConfigError(
-                        "unknown option %r for rule %s" % (opt, rule_id))
-                if not spec[0](opt_value):
+                        "unknown option %r for lint rule %r" % (name, rule_id))
+                if not allowed[name][0](opt_value):
                     raise LintConfigError(
-                        "invalid value %r for option %s of rule %s"
-                        % (opt_value, opt, rule_id))
-                entry[1][opt] = opt_value
+                        "invalid value %r for option %r of lint rule %r"
+                        % (opt_value, name, rule_id))
+                opts[name] = opt_value
         else:
-            entry[0] = _check_severity(rule_id, value)
+            severity = value
+        if severity not in _SEVERITIES:
+            raise LintConfigError(
+                "invalid severity %r for lint rule %r" % (severity, rule_id))
+        resolved[rule_id] = (severity, opts)
     return resolved
 
 
-def lint(manifest, config=None):
-    resolved = _resolve_config(config)
-    active = {rid: v for rid, v in resolved.items() if v[0] != "off"}
-    nodes = _get(manifest, "nodes") or {}
+def lint(manifest, config=None, fixtures=None):
+    cfg = _resolve_config(config)
+    covered = set()
+    for fx in fixtures or []:
+        name = _g(fx, "constraint")
+        if name is not None:
+            covered.add(name.lower())
+
+    nodes = _g(manifest, "nodes") or {}
     findings = []
 
-    def emit(rule, uid, column, message):
-        findings.append(LintFinding(rule, active[rule][0], uid, column, message))
+    def active(rule_id):
+        return cfg[rule_id][0] != "off"
 
-    naming_regex = None
-    if "naming-convention" in active:
-        pattern = _CASE_PATTERNS[active["naming-convention"][1]["case"]]
-        if pattern is not None:
-            naming_regex = re.compile(pattern)
-    pii_patterns = None
-    if "pii-classification" in active:
-        pii_patterns = [p.lower() for p in active["pii-classification"][1]["patterns"]]
+    def add(rule_id, uid, column, message):
+        findings.append(LintFinding(rule_id, cfg[rule_id][0], uid, column, message))
 
-    for key, node in nodes.items():
-        if _get(node, "resource_type") != "entity":
+    for uid, node in nodes.items():
+        if _g(node, "resource_type") != "entity":
             continue
-        uid = _get(node, "unique_id") or key
-        ename = _get(node, "name") or ""
-        columns = _get(node, "columns") or []
-        foreign_keys = _get(node, "foreign_keys") or []
+        ename = _g(node, "name")
+        columns = _g(node, "columns") or []
+        pk = _g(node, "primary_key")
+        uks = _g(node, "unique_keys") or []
+        fks = _g(node, "foreign_keys") or []
+        checks = _g(node, "checks") or []
+        indexes = _g(node, "indexes") or []
 
-        if "require-primary-key" in active and not _get(node, "primary_key"):
-            emit("require-primary-key", uid, None,
-                 "entity %s has no primary key" % ename)
+        if active("require-primary-key") and pk is None:
+            add("require-primary-key", uid, None,
+                "entity %s has no primary key" % ename)
 
-        if "require-description" in active:
-            if not (_get(node, "description") or "").strip():
-                emit("require-description", uid, None,
-                     "entity %s has no description" % ename)
-            if active["require-description"][1]["columns"]:
+        if active("require-description"):
+            if not (_g(node, "description") or "").strip():
+                add("require-description", uid, None,
+                    "entity %s has no description" % ename)
+            if cfg["require-description"][1]["columns"]:
                 for col in columns:
-                    if not (_get(col, "description") or "").strip():
-                        cname = _get(col, "name") or ""
-                        emit("require-description", uid, cname,
-                             "column %s of entity %s has no description"
-                             % (cname, ename))
+                    if not (_g(col, "description") or "").strip():
+                        cname = _g(col, "name")
+                        add("require-description", uid, cname,
+                            "column %s of entity %s has no description"
+                            % (cname, ename))
 
-        if naming_regex is not None:
-            if not naming_regex.match(ename):
-                emit("naming-convention", uid, None,
-                     "entity name %s does not match the %s naming convention"
-                     % (ename, active["naming-convention"][1]["case"]))
+        if active("naming-convention"):
+            case = cfg["naming-convention"][1]["case"]
+            pattern = _CASES[case]
+            if pattern is not None:
+                if not pattern.match(ename or ""):
+                    add("naming-convention", uid, None,
+                        "entity %s does not match %s case" % (ename, case))
+                for col in columns:
+                    cname = _g(col, "name")
+                    if not pattern.match(cname or ""):
+                        add("naming-convention", uid, cname,
+                            "column %s of entity %s does not match %s case"
+                            % (cname, ename, case))
+
+        if active("no-reserved-words"):
+            if (ename or "").lower() in _RESERVED:
+                add("no-reserved-words", uid, None,
+                    "entity %s is named with a reserved word" % ename)
             for col in columns:
-                cname = _get(col, "name") or ""
-                if not naming_regex.match(cname):
-                    emit("naming-convention", uid, cname,
-                         "column %s of entity %s does not match the %s naming convention"
-                         % (cname, ename, active["naming-convention"][1]["case"]))
+                cname = _g(col, "name")
+                if (cname or "").lower() in _RESERVED:
+                    add("no-reserved-words", uid, cname,
+                        "column %s of entity %s is named with a reserved word"
+                        % (cname, ename))
 
-        if "no-reserved-words" in active:
-            if ename.lower() in RESERVED_WORDS:
-                emit("no-reserved-words", uid, None,
-                     "entity name %s is a reserved word" % ename)
+        if active("pii-classification"):
+            patterns = [p.lower() for p in cfg["pii-classification"][1]["patterns"]]
             for col in columns:
-                cname = _get(col, "name") or ""
-                if cname.lower() in RESERVED_WORDS:
-                    emit("no-reserved-words", uid, cname,
-                         "column %s of entity %s is a reserved word"
-                         % (cname, ename))
+                cname = _g(col, "name")
+                lowered = (cname or "").lower()
+                if (any(p in lowered for p in patterns)
+                        and _g(col, "classification") not in _PII_OK):
+                    add("pii-classification", uid, cname,
+                        "column %s of entity %s looks like personal data but "
+                        "is not classified" % (cname, ename))
 
-        if pii_patterns is not None:
-            for col in columns:
-                cname = _get(col, "name") or ""
-                lowered = cname.lower()
-                if (any(p in lowered for p in pii_patterns)
-                        and _get(col, "classification") not in _PROTECTED_CLASSIFICATIONS):
-                    emit("pii-classification", uid, cname,
-                         "column %s of entity %s looks like personal data but is not classified"
-                         % (cname, ename))
-
-        if "fk-type-match" in active:
-            local_types = {_get(c, "name"): _get(c, "type") for c in columns}
-            for fk in foreign_keys:
-                ref = nodes.get(_get(fk, "ref_unique_id"))
+        if active("fk-type-match"):
+            col_types = {_g(c, "name"): _g(c, "type") for c in columns}
+            for fk in fks:
+                ref_id = _g(fk, "ref_unique_id")
+                ref = nodes.get(ref_id)
                 if ref is None:
                     continue
-                ref_types = {_get(c, "name"): _get(c, "type")
-                             for c in (_get(ref, "columns") or [])}
-                for local, remote in zip(_get(fk, "columns") or [],
-                                         _get(fk, "referenced_columns") or []):
-                    if remote in ref_types and local_types.get(local) != ref_types[remote]:
-                        emit("fk-type-match", uid, local,
-                             "column %s of entity %s has type %s but references %s of type %s"
-                             % (local, ename, local_types.get(local), remote,
-                                ref_types[remote]))
+                ref_types = {_g(c, "name"): _g(c, "type")
+                             for c in (_g(ref, "columns") or [])}
+                for cname, rname in zip(_g(fk, "columns") or [],
+                                        _g(fk, "referenced_columns") or []):
+                    if rname in ref_types and col_types.get(cname) != ref_types[rname]:
+                        add("fk-type-match", uid, cname,
+                            "column %s of entity %s has type %s but referenced "
+                            "column %s of %s has type %s"
+                            % (cname, ename, col_types.get(cname), rname,
+                               ref_id, ref_types[rname]))
 
-        if "fk-index" in active:
+        if active("fk-index"):
             candidates = []
-            pk = _get(node, "primary_key")
-            if pk:
-                candidates.append(list(_get(pk, "columns") or []))
-            for uk in _get(node, "unique_keys") or []:
-                candidates.append(list(_get(uk, "columns") or []))
-            for ix in _get(node, "indexes") or []:
-                candidates.append(list(_get(ix, "columns") or []))
-            for fk in foreign_keys:
-                fk_cols = list(_get(fk, "columns") or [])
-                if not any(c[:len(fk_cols)] == fk_cols for c in candidates):
-                    emit("fk-index", uid, None,
-                         "foreign key %s of entity %s is not covered by a key or index"
-                         % (_get(fk, "name"), ename))
+            if pk is not None:
+                candidates.append(list(_g(pk, "columns") or []))
+            candidates.extend(list(_g(k, "columns") or []) for k in uks)
+            candidates.extend(list(_g(i, "columns") or []) for i in indexes)
+            for fk in fks:
+                fcols = list(_g(fk, "columns") or [])
+                if not any(c[:len(fcols)] == fcols for c in candidates):
+                    add("fk-index", uid, None,
+                        "foreign key %s of entity %s has no supporting index"
+                        % (_g(fk, "name"), ename))
 
-        if "max-columns" in active:
-            limit = active["max-columns"][1]["max"]
+        if active("max-columns"):
+            limit = cfg["max-columns"][1]["max"]
             if len(columns) > limit:
-                emit("max-columns", uid, None,
-                     "entity %s has %d columns (max %d)" % (ename, len(columns), limit))
+                add("max-columns", uid, None,
+                    "entity %s has %d columns, more than %d"
+                    % (ename, len(columns), limit))
 
-        if "require-owner" in active and not _get(node, "owner"):
-            emit("require-owner", uid, None, "entity %s has no owner" % ename)
+        if active("require-owner") and not _g(node, "owner"):
+            add("require-owner", uid, None, "entity %s has no owner" % ename)
 
-    findings.sort(key=lambda f: (f.node, f.column is not None, f.column or "", f.rule))
+        if active("require-fixture"):
+            constraints = ([pk] if pk is not None else []) + list(uks) \
+                + list(fks) + list(checks)
+            for con in constraints:
+                cname = _g(con, "name")
+                if (cname or "").lower() not in covered:
+                    add("require-fixture", uid, None,
+                        "constraint %s of entity %s has no fixture"
+                        % (cname, ename))
+
+    findings.sort(key=lambda f: (f.node, f.column is not None,
+                                 f.column or "", f.rule))
     return findings

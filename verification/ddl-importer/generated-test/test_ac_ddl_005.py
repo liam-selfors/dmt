@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:ab607c95ced6f690e488fab76d4273994259576e481556a01e2cbc85ad137d3d
+# hotdocs-criterion: sha256:acfc889a565631fd0871a155273f018950f197a87065059fa9d3351fb2f7bd89
+"""AC-DDL-005: unnamed constraints get dmt's default names on postgres import."""
+
 import ddl_importer
 
 
@@ -14,11 +16,14 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _columns_by_name(node):
-    return {field(c, "name"): c for c in field(node, "columns")}
+def _column(node, name):
+    for col in field(node, "columns"):
+        if field(col, "name") == name:
+            return col
+    raise AssertionError("column " + repr(name) + " not found")
 
 
-def test_ac_ddl_005_unnamed_constraints_get_default_names():
+def test_ac_ddl_005_default_constraint_names():
     result = ddl_importer.import_ddl(DDL, "postgres")
 
     warnings = field(result, "warnings")
@@ -26,39 +31,36 @@ def test_ac_ddl_005_unnamed_constraints_get_default_names():
 
     catalog = field(result, "catalog")
     nodes = field(catalog, "nodes")
-    assert "table.s.t" in nodes, sorted(nodes)
+    assert "table.s.t" in nodes, "nodes present: " + repr(list(nodes))
     node = nodes["table.s.t"]
 
-    # Primary key
+    # Primary key pk_t [id]
     pk = field(node, "primary_key")
     assert pk is not None
     assert field(pk, "name") == "pk_t"
     assert list(field(pk, "columns")) == ["id"]
 
-    cols = _columns_by_name(node)
-    assert set(["id", "a", "b"]).issubset(set(cols))
-    assert field(cols["id"], "nullable") is False
+    # id is not nullable
+    assert field(_column(node, "id"), "nullable") is False
 
-    # Unique key
-    uks = field(node, "unique_keys")
-    uk_by_name = {field(u, "name"): u for u in uks}
-    assert "uq_t_a_b" in uk_by_name, sorted(uk_by_name)
-    assert list(field(uk_by_name["uq_t_a_b"], "columns")) == ["a", "b"]
+    # Unique key uq_t_a_b [a, b]
+    uks = list(field(node, "unique_keys"))
+    assert [field(u, "name") for u in uks] == ["uq_t_a_b"]
+    assert list(field(uks[0], "columns")) == ["a", "b"]
 
-    # Checks, in order
-    checks = field(node, "checks")
-    check_names = [field(c, "name") for c in checks]
-    assert check_names == ["ck_t_1", "ck_t_2"]
+    # Checks ck_t_1 and ck_t_2 in that order
+    checks = list(field(node, "checks"))
+    assert [field(c, "name") for c in checks] == ["ck_t_1", "ck_t_2"]
 
-    # Unique index
-    indexes = field(node, "indexes")
-    ix_by_name = {field(i, "name"): i for i in indexes}
-    assert "ix_t_b" in ix_by_name, sorted(ix_by_name)
-    ix = ix_by_name["ix_t_b"]
+    # Unique index ix_t_b [b]
+    indexes = list(field(node, "indexes"))
+    matching = [ix for ix in indexes if field(ix, "name") == "ix_t_b"]
+    assert len(matching) == 1, "indexes: " + repr(indexes)
+    ix = matching[0]
     assert list(field(ix, "columns")) == ["b"]
     assert field(ix, "unique") is True
 
-    # Descriptions
-    assert field(cols["a"], "description") == "First"
-    assert field(cols["id"], "description") == ""
-    assert field(cols["b"], "description") == ""
+    # Column descriptions
+    assert field(_column(node, "a"), "description") == "First"
+    assert field(_column(node, "id"), "description") == ""
+    assert field(_column(node, "b"), "description") == ""

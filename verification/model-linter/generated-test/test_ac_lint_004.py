@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:184ee04a182e16a2d1e7d77b6e04594fef086f5e19e1ec18d920e1330ca0e5d6
+# hotdocs-criterion: sha256:3c394bc9d45b21550f4a29de8f3938c6bd7972a0da1013be10b3442e9661b5df
+"""AC-LINT-004: rule finding conditions, reserved words and default PII patterns."""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,7 +21,9 @@ def field(value, name):
 
 
 def _manifest_types():
-    gen = next(p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
@@ -47,16 +51,15 @@ def _column(name, type_text, classification=None):
     }
 
 
-def _node(unique_id, resource_type, name, columns, source_name=None,
-          description="", primary_key=None, foreign_keys=None):
+def _node(name, description, columns, primary_key, foreign_keys):
     return {
-        "unique_id": unique_id,
-        "resource_type": resource_type,
+        "unique_id": "entity.shop." + name,
+        "resource_type": "entity",
         "package": "shop",
         "name": name,
         "database": None,
         "schema": "core",
-        "source_name": source_name,
+        "source_name": None,
         "description": description,
         "subject_area": None,
         "tags": [],
@@ -65,26 +68,31 @@ def _node(unique_id, resource_type, name, columns, source_name=None,
         "columns": columns,
         "primary_key": primary_key,
         "unique_keys": [],
-        "foreign_keys": foreign_keys or [],
+        "foreign_keys": foreign_keys,
         "checks": [],
         "indexes": [],
         "physical": {},
         "grants": [],
         "renamed_from": None,
-        "original_file_path": "models/order.yml",
+        "original_file_path": "models/" + name + ".yml",
     }
 
 
 ORDER_ID = "entity.shop.Order"
-CUSTOMER_ID = "source.shop.raw.customer"
 
 
 def _build_manifest():
     mt = _manifest_types()
+    customer = _node(
+        "customer",
+        "Customers",
+        [_column("id", "bigint")],
+        {"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
+        [],
+    )
     order = _node(
-        ORDER_ID,
-        "entity",
         "Order",
+        "Orders placed by customers",
         [
             _column("id", "bigint"),
             _column("select", "bigint"),
@@ -92,13 +100,12 @@ def _build_manifest():
             _column("phone_number", "string", "pii"),
             _column("home_address", "string"),
         ],
-        description="Customer orders",
-        primary_key={"name": "pk_order", "columns": ["id"], "enforcement": "auto"},
-        foreign_keys=[
+        {"name": "pk_order", "columns": ["id"], "enforcement": "auto"},
+        [
             {
                 "name": "fk_order_customer",
                 "columns": ["customer_id"],
-                "ref_unique_id": CUSTOMER_ID,
+                "ref_unique_id": "entity.shop.customer",
                 "referenced_columns": ["id"],
                 "on_delete": "no_action",
                 "on_update": "no_action",
@@ -108,22 +115,16 @@ def _build_manifest():
             }
         ],
     )
-    customer = _node(
-        CUSTOMER_ID,
-        "source",
-        "customer",
-        [_column("id", "bigint")],
-        source_name="raw",
-        description="Customers",
-        primary_key={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
-    )
     d = {
         "metadata": mt.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {ORDER_ID: order, CUSTOMER_ID: customer},
+        "nodes": {
+            "entity.shop.customer": customer,
+            ORDER_ID: order,
+        },
     }
     return mt.manifest_from_dict(d)
 
@@ -133,7 +134,9 @@ def _order_findings(findings):
 
 
 def _has(findings, rule, column):
-    return any(field(f, "rule") == rule and field(f, "column") == column for f in findings)
+    return any(
+        field(f, "rule") == rule and field(f, "column") == column for f in findings
+    )
 
 
 def test_ac_lint_004_rule_conditions():
@@ -141,17 +144,17 @@ def test_ac_lint_004_rule_conditions():
     config = {"rules": {"require-owner": "error", "naming-convention": {"case": "snake"}}}
     findings = _order_findings(list(model_linter.lint(manifest, config)))
 
-    # naming-convention for the entity name "Order"
+    # naming-convention for entity Order
     assert _has(findings, "naming-convention", None), findings
 
-    # no-reserved-words for entity Order and for column select
+    # no-reserved-words for entity Order and column select
     assert _has(findings, "no-reserved-words", None), findings
     assert _has(findings, "no-reserved-words", "select"), findings
 
-    # fk-type-match for customer_id (integer vs bigint)
+    # fk-type-match for customer_id
     assert _has(findings, "fk-type-match", "customer_id"), findings
 
-    # entity-level fk-index finding naming the foreign key
+    # entity-level fk-index naming fk_order_customer
     fk_index = [f for f in findings if field(f, "rule") == "fk-index"]
     assert fk_index, findings
     assert any(
@@ -163,14 +166,14 @@ def test_ac_lint_004_rule_conditions():
     assert _has(findings, "pii-classification", "home_address"), findings
     assert not _has(findings, "pii-classification", "phone_number"), findings
 
-    # require-owner at error severity
+    # require-owner at error
     owner = [f for f in findings if field(f, "rule") == "require-owner"]
     assert owner, findings
     assert all(field(f, "severity") == "error" for f in owner), owner
     assert all(field(f, "column") is None for f in owner), owner
 
 
-def test_ac_lint_004_overridden_options():
+def test_ac_lint_004_fk_index_off_and_custom_pii_patterns():
     manifest = _build_manifest()
     config = {"rules": {"fk-index": "off", "pii-classification": {"patterns": ["select"]}}}
     findings = _order_findings(list(model_linter.lint(manifest, config)))

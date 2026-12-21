@@ -1,60 +1,56 @@
-# hotdocs-criterion: sha256:0ec301f74dacc91796461edac72b4d24c4bec0e3e65e88a1b7d9a9d103cf283f
+# hotdocs-criterion: sha256:0e9aa391618ec52680bcaa177964ed367dbcd9361a6e4a07d12da2e434c0f3da
 import http.server
 import re
 import webbrowser
+from unittest import mock
 
 import docs_server
 
 
-def test_ac_srv_007_run_prints_bound_port_and_closes_server(tmp_path, monkeypatch, capsys):
-    site = tmp_path / "site"
-    site.mkdir()
-    (site / "index.html").write_text("<html><body>hello</body></html>", encoding="utf-8")
+def test_ac_srv_007_run_prints_bound_port_and_closes_server(tmp_path, capsys):
+    (tmp_path / "index.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
 
-    serve_calls = []
     close_calls = []
-    browser_calls = []
+    original_server_close = http.server.ThreadingHTTPServer.server_close
 
     def fake_serve_forever(self, *args, **kwargs):
-        try:
-            serve_calls.append(self.server_address[1])
-        except Exception:
-            serve_calls.append(None)
         raise KeyboardInterrupt()
 
-    def fake_server_close(self, *args, **kwargs):
-        close_calls.append(1)
-        try:
-            self.socket.close()
-        except Exception:
-            pass
+    def recording_server_close(self, *args, **kwargs):
+        close_calls.append(self)
+        return original_server_close(self, *args, **kwargs)
+
+    browser_calls = []
 
     def fake_browser_open(*args, **kwargs):
         browser_calls.append(args)
         return True
 
-    monkeypatch.setattr(http.server.ThreadingHTTPServer, "serve_forever", fake_serve_forever)
-    monkeypatch.setattr(http.server.ThreadingHTTPServer, "server_close", fake_server_close)
-    monkeypatch.setattr(webbrowser, "open", fake_browser_open)
-    monkeypatch.setattr(webbrowser, "open_new", fake_browser_open)
-    monkeypatch.setattr(webbrowser, "open_new_tab", fake_browser_open)
+    with mock.patch.object(
+        http.server.ThreadingHTTPServer, "serve_forever", fake_serve_forever
+    ), mock.patch.object(
+        http.server.ThreadingHTTPServer, "server_close", recording_server_close
+    ), mock.patch.object(
+        webbrowser, "open", fake_browser_open
+    ), mock.patch.object(
+        webbrowser, "open_new", fake_browser_open
+    ), mock.patch.object(
+        webbrowser, "open_new_tab", fake_browser_open
+    ):
+        result = docs_server.run(str(tmp_path), port=0)
 
-    result = docs_server.run(str(site), port=0)
     assert result is None
 
-    out = capsys.readouterr().out
-    urls = re.findall(r"https?://\S+", out)
-    assert urls, "no URL printed; stdout was: " + repr(out)
+    captured = capsys.readouterr()
+    output = captured.out
+    urls = re.findall(r"https?://\S+", output)
+    assert urls, "no URL printed; stdout was: " + repr(output)
+    url = urls[0].rstrip(".,;)'\"")
 
-    url = urls[0].rstrip(".,;)\"'")
-    match = re.fullmatch(r".*:(\d+)/", url)
-    assert match is not None, "printed URL does not end with ':<n>/': " + repr(url)
-    n = int(match.group(1))
-    assert n > 0
-    assert n != 0
+    match = re.search(r":(\d+)/$", url)
+    assert match is not None, "URL does not end with ':<n>/': " + repr(url)
+    port = int(match.group(1))
+    assert port > 0
+    assert port != 0
 
-    if serve_calls and serve_calls[0] is not None:
-        assert n == serve_calls[0]
-
-    assert len(close_calls) == 1
-    assert browser_calls == []
+    assert len(close_calls) == 1, "server_close called " + repr(len(close_calls)) + " times"

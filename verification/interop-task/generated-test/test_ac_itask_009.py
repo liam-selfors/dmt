@@ -1,65 +1,84 @@
-# hotdocs-criterion: sha256:055350af19138ced629a35d46e97f45b6e9e6596a32d86720419039b20a7fa91
+# hotdocs-criterion: sha256:2a311d7af48fb8d13c4dba08620b899b26b621a6a3dac365b12b7349497ae6a1
+"""AC-ITASK-009: `dmt dbt export` returns 1 on a compile failure, reports the
+unresolved reference on stderr and writes no dbt directory."""
+
 import os
 
 import interop_task
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
-
-PROFILES_YML = (
-    "shop:\n"
-    "  target: dev\n"
-    "  outputs:\n"
-    "    dev:\n"
-    "      type: duckdb\n"
-    "      path: dev.duckdb\n"
-    "      schema: main\n"
-)
-
-ORDERS_YML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: order_id\n"
-    "        type: integer\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: integer\n"
-    "    foreign_keys:\n"
-    "      - columns: [customer_id]\n"
-    "        references: ref('missing_entity')\n"
-)
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
 
 
 def _make_project(root):
-    project = root / "shop"
-    project.mkdir()
-    (project / "dmt_project.yml").write_text(PROJECT_YML)
-    (project / "profiles.yml").write_text(PROFILES_YML)
-    models = project / "models"
-    models.mkdir()
-    (models / "orders.yml").write_text(ORDERS_YML)
-    return project
+    project_dir = os.path.join(root, "shop")
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n",
+    )
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
+        "shop:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: "
+        + repr(os.path.join(root, "dev.duckdb"))
+        + "\n"
+        + "      schema: main\n",
+    )
+    _write(
+        os.path.join(project_dir, "models", "orders.yml"),
+        "version: 1\n"
+        + "entities:\n"
+        + "  - name: orders\n"
+        + "    columns:\n"
+        + "      - name: order_id\n"
+        + "        type: integer\n"
+        + "        primary_key: true\n"
+        + "      - name: customer_id\n"
+        + "        type: integer\n"
+        + "    foreign_keys:\n"
+        + "      - columns: [customer_id]\n"
+        + "        references: \"ref('missing_entity')\"\n",
+    )
+    return project_dir
 
 
-def test_dbt_export_fails_on_unresolved_ref_and_writes_nothing(tmp_path, monkeypatch, capsys):
+def test_dbt_export_compile_failure_returns_1_and_writes_nothing(
+    tmp_path, monkeypatch, capfd
+):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    work = tmp_path / "work"
-    work.mkdir()
-    monkeypatch.chdir(work)
 
-    project = _make_project(tmp_path)
+    root = str(tmp_path)
+    project_dir = _make_project(root)
+
+    cwd = os.path.join(root, "cwd")
+    os.makedirs(cwd)
+    monkeypatch.chdir(cwd)
 
     rc = interop_task.main(
-        ["dbt", "export", "--project-dir", str(project), "--out", "dbt"]
+        [
+            "dbt",
+            "export",
+            "--project-dir",
+            project_dir,
+            "--profiles-dir",
+            project_dir,
+            "--out",
+            "dbt",
+        ]
     )
-    captured = capsys.readouterr()
+
+    captured = capfd.readouterr()
 
     assert rc == 1
     assert "missing_entity" in captured.err
-    # No dbt directory anywhere "--out dbt" could resolve to.
-    assert not os.path.exists(os.path.join(str(work), "dbt"))
-    assert not os.path.exists(os.path.join(str(project), "dbt"))
-    assert not os.path.exists(os.path.join(str(tmp_path), "dbt"))
+    assert not os.path.exists(os.path.join(project_dir, "dbt"))
+    assert not os.path.exists(os.path.join(cwd, "dbt"))
+    assert not os.path.exists(os.path.join(root, "dbt"))

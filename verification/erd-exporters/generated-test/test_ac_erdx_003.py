@@ -1,19 +1,24 @@
-# hotdocs-criterion: sha256:0f7f1a6cd0335b6b0dc874035379c58ebe5ef7f021aebbfec64a7d785722cd38
+# hotdocs-criterion: sha256:73c24b6067f17d31bb6c57eb672fe80aed7ebe144ef53e83df5d049feb9ac2b1
 import xml.etree.ElementTree as ET
 
 import erd_exporters
 
 NS = "{http://www.w3.org/2000/svg}"
 
+STYLE_LINE = (
+    "<style>rect{fill:#fff;stroke:#333}text{font:12px sans-serif}"
+    ".edge,.crowsfoot,.bar{fill:none;stroke:#555}</style>"
+)
 
-def _col(name, typ, pk=False, fk=False, nullable=False):
+
+def _column(name, type_, *, nullable=True, pk=False, fk=False, unique=False):
     return {
         "name": name,
-        "type": typ,
+        "type": type_,
         "nullable": nullable,
         "pk": pk,
         "fk": fk,
-        "unique": False,
+        "unique": unique,
         "description": "",
         "classification": None,
     }
@@ -38,17 +43,20 @@ def _node(name, columns):
     }
 
 
-def make_graph():
+def _graph():
     customer = _node(
         "customer",
-        [_col("id", "bigint", pk=True), _col("email", "string(320)")],
+        [
+            _column("id", "bigint", nullable=False, pk=True),
+            _column("email", "string(320)", nullable=False, unique=True),
+        ],
     )
     orders = _node(
         "orders",
         [
-            _col("id", "bigint", pk=True),
-            _col("customer_id", "bigint", fk=True),
-            _col("amount", "decimal(10,2)"),
+            _column("id", "bigint", nullable=False, pk=True),
+            _column("customer_id", "bigint", nullable=False, fk=True),
+            _column("amount", "decimal(10,2)"),
         ],
     )
     edge = {
@@ -92,34 +100,34 @@ def _node_group(root, node_id):
     raise AssertionError("no node group for " + node_id)
 
 
-def _path(root, cls):
+def _path_with_class(root, cls):
     found = [p for p in root.iter(NS + "path") if p.get("class") == cls]
     assert len(found) == 1, (cls, len(found))
     return found[0]
 
 
-def test_ac_erdx_003_svg_layout():
-    out = erd_exporters.export(make_graph(), "svg", layout=LAYOUT)
+def test_svg_export_lays_out_nodes_and_edges_with_margin():
+    out = erd_exporters.export(_graph(), "svg", layout=LAYOUT)
+
     assert isinstance(out, str)
     assert out.endswith("</svg>\n")
     root = ET.fromstring(out)
-    lines = out.split("\n")
-    assert lines[1] == (
-        "<style>rect{fill:#fff;stroke:#333}text{font:12px sans-serif}"
-        ".edge,.crowsfoot,.bar{fill:none;stroke:#555}</style>"
-    )
+    assert out.split("\n")[1] == STYLE_LINE
 
+    assert root.tag == NS + "svg"
     assert root.get("width") == "640"
     assert root.get("height") == "140"
     assert root.get("viewBox") == "0 0 640 140"
 
-    cust = _node_group(root, "entity.shop.customer")
-    rect = cust.find(NS + "rect")
-    assert rect is not None
-    assert (rect.get("x"), rect.get("y"), rect.get("width"), rect.get("height")) == (
-        "20", "20", "240", "72",
-    )
-    texts = [(t.text, t.get("x"), t.get("y")) for t in cust.findall(NS + "text")]
+    customer = _node_group(root, "entity.shop.customer")
+    rects = customer.findall(NS + "rect")
+    assert len(rects) == 1
+    rect = rects[0]
+    assert rect.get("x") == "20"
+    assert rect.get("y") == "20"
+    assert rect.get("width") == "240"
+    assert rect.get("height") == "72"
+    texts = [(t.text, t.get("x"), t.get("y")) for t in customer.findall(NS + "text")]
     assert texts == [
         ("customer", "28", "40"),
         ("id bigint", "28", "62"),
@@ -127,18 +135,26 @@ def test_ac_erdx_003_svg_layout():
     ]
 
     orders = _node_group(root, "entity.shop.orders")
-    rect = orders.find(NS + "rect")
-    assert rect is not None
-    assert (rect.get("x"), rect.get("y"), rect.get("width"), rect.get("height")) == (
-        "380", "30", "240", "90",
-    )
+    rects = orders.findall(NS + "rect")
+    assert len(rects) == 1
+    rect = rects[0]
+    assert rect.get("x") == "380"
+    assert rect.get("y") == "30"
+    assert rect.get("width") == "240"
+    assert rect.get("height") == "90"
     otexts = orders.findall(NS + "text")
     assert otexts
     last = otexts[-1]
-    assert (last.text, last.get("x"), last.get("y")) == ("amount decimal(10,2)", "388", "108")
+    assert last.text == "amount decimal(10,2)"
+    assert last.get("x") == "388"
+    assert last.get("y") == "108"
 
-    assert _path(root, "edge").get("d") == "M 380 75 L 320 75 L 320 56 L 260 56"
-    assert _path(root, "crowsfoot").get("d") == (
-        "M 368 75 L 380 81 M 368 75 L 380 75 M 368 75 L 380 69"
-    )
-    assert _path(root, "bar").get("d") == "M 268 50 L 268 62"
+    edge = _path_with_class(root, "edge")
+    assert edge.get("data-id") == "entity.shop.orders|fk_orders_customer"
+    assert edge.get("d") == "M 380 75 L 320 75 L 320 56 L 260 56"
+
+    crowsfoot = _path_with_class(root, "crowsfoot")
+    assert crowsfoot.get("d") == "M 368 75 L 380 81 M 368 75 L 380 75 M 368 75 L 380 69"
+
+    bar = _path_with_class(root, "bar")
+    assert bar.get("d") == "M 268 50 L 268 62"

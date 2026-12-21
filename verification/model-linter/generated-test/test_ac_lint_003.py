@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:c264e32c5c237125a06fc79b627663b45daafca0379be026ccceb396b0eac9ff
+# hotdocs-criterion: sha256:4001d5de25e552cd2a50d206c3b4eb600698b4a678b251b30a094be8d974f681
 import importlib.util
 import os
 import sys
@@ -17,11 +17,25 @@ def load_module(path, module_name):
     return module
 
 
+def _find_manifest_types_path():
+    candidates = []
+    for parent in Path(model_linter.__file__).resolve().parents:
+        if parent.name == "gen":
+            candidates.append(parent)
+    candidates.append(Path.cwd() / "gen")
+    for gen in candidates:
+        base = gen / "manifest-types"
+        flat = base / "manifest_types.py"
+        if flat.is_file():
+            return flat
+        pkg = base / "manifest_types" / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    raise RuntimeError("manifest-types not found")
+
+
 def _manifest_types():
-    gen = next(p for p in Path(model_linter.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    path = _find_manifest_types_path()
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
@@ -30,55 +44,29 @@ def _manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _manifest():
+def _build_manifest():
     mt = _manifest_types()
-    node = {
-        "unique_id": "entity.shop.orders",
-        "resource_type": "entity",
-        "package": "shop",
-        "name": "orders",
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "Orders placed by customers",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": [
-            {
-                "name": "order_id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
-        ],
-        "primary_key": {"name": "pk_orders", "columns": ["order_id"], "enforcement": "auto"},
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/orders.yml",
-    }
-    d = {
-        "metadata": mt.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.orders": node},
-    }
-    return mt.manifest_from_dict(d)
+    column = mt.Column(name="order_id", type="bigint", nullable=False)
+    pk = mt.KeyConstraint(name="pk_orders", columns=["order_id"])
+    node = mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        schema="core",
+        description="Orders placed by customers",
+        columns=[column],
+        primary_key=pk,
+        original_file_path="models/orders.yml",
+    )
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={"entity.shop.orders": node},
+    )
 
 
 BAD_CONFIGS = [
@@ -91,20 +79,23 @@ BAD_CONFIGS = [
 ]
 
 
-def test_lint_config_error_is_value_error():
-    assert issubclass(model_linter.LintConfigError, ValueError)
-
-
-@pytest.mark.parametrize("config", BAD_CONFIGS, ids=[
-    "unknown-rule",
-    "bad-severity",
-    "unknown-option",
-    "bad-case-value",
-    "non-positive-max",
-    "unknown-top-level-key",
-])
-def test_invalid_config_raises_lint_config_error(config):
-    manifest = _manifest()
-    with pytest.raises(model_linter.LintConfigError) as excinfo:
+@pytest.mark.parametrize(
+    "config",
+    BAD_CONFIGS,
+    ids=[
+        "unknown-rule",
+        "bad-severity",
+        "unknown-option",
+        "bad-case-value",
+        "max-not-positive",
+        "unknown-top-level-key",
+    ],
+)
+def test_ac_lint_003_invalid_config_raises(config):
+    manifest = _build_manifest()
+    with pytest.raises(model_linter.LintConfigError):
         model_linter.lint(manifest, config)
-    assert str(excinfo.value).strip() != ""
+
+
+def test_ac_lint_003_error_is_value_error():
+    assert issubclass(model_linter.LintConfigError, ValueError)
