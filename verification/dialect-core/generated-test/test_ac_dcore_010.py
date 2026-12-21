@@ -1,9 +1,9 @@
-# hotdocs-criterion: sha256:347551e951916253f611e28e065fd48f1cdb682957c5b8c575a62a38825fb0e3
+# hotdocs-criterion: sha256:95faa9fa032ff7982a64cc22297bf56f3518f65574033d3197a2790416f4f734
+"""AC-DCORE-010: BaseDialect renderers return exactly the documented ANSI SQL."""
+
 import importlib.util
-import os
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -18,148 +18,232 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+class AttrDict(dict):
+    """A value readable both as a dict and through attributes."""
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name)
+
+
+def _module_path(base, module_name):
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat
+    pkg = base / module_name / "__init__.py"
+    if pkg.is_file():
+        return pkg
+    return None
+
+
+_MT_CACHE = {}
 
 
 def _manifest_types():
-    gen = None
-    for p in Path(dialect_core.__file__).resolve().parents:
-        if p.name == "gen":
-            gen = p
-            break
-    if gen is None:
-        return None
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    pkg = base / "manifest_types" / "__init__.py"
-    if flat.is_file():
-        path = flat
-    elif pkg.is_file():
-        path = pkg
-    else:
-        return None
+    if "mt" in _MT_CACHE:
+        return _MT_CACHE["mt"]
+    mt = None
     existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and os.path.realpath(f) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), "manifest_types")
+    if existing is not None and hasattr(existing, "Node") and hasattr(existing, "Column"):
+        mt = existing
+    else:
+        try:
+            here = Path(dialect_core.__file__).resolve()
+            bases = [p / "manifest-types" for p in here.parents if p.name == "gen"]
+            bases.append(Path.cwd() / "gen" / "manifest-types")
+            for base in bases:
+                path = _module_path(base, "manifest_types")
+                if path is not None:
+                    mt = load_module(str(path), "manifest_types")
+                    break
+        except Exception:
+            mt = None
+    _MT_CACHE["mt"] = mt
+    return mt
 
 
-_NODE_FIELDS = dict(
-    resource_type="entity", package="shop", name="orders", database=None,
-    schema="core", source_name=None, description="", subject_area=None,
-    tags=[], owner=None, meta={}, columns=[], primary_key=None,
-    unique_keys=[], foreign_keys=[], checks=[], indexes=[], physical={},
-    grants=[], renamed_from=None, original_file_path="models/orders.yml",
+NODE_FIELDS = dict(
+    unique_id="entity.shop.orders",
+    resource_type="entity",
+    package="shop",
+    name="orders",
+    database=None,
+    schema="core",
+    source_name=None,
+    description="",
+    subject_area=None,
+    tags=[],
+    owner=None,
+    meta={},
+    columns=[],
+    primary_key=None,
+    unique_keys=[],
+    foreign_keys=[],
+    checks=[],
+    indexes=[],
+    physical={},
+    grants=[],
+    renamed_from=None,
+    original_file_path="models/orders.yml",
 )
 
 
-def make_node(database=None):
+def make_node(database):
+    fields = dict(NODE_FIELDS)
+    fields["database"] = database
+    for key in ("tags", "columns", "unique_keys", "foreign_keys", "checks", "indexes", "grants"):
+        fields[key] = []
+    fields["meta"] = {}
+    fields["physical"] = {}
     mt = _manifest_types()
-    kwargs = dict(_NODE_FIELDS)
-    kwargs["database"] = database
-    kwargs["unique_id"] = "entity.shop.orders"
-    for k in ("tags", "columns", "unique_keys", "foreign_keys", "checks",
-              "indexes", "grants"):
-        kwargs[k] = []
-    kwargs["meta"] = {}
-    kwargs["physical"] = {}
-    if mt is not None and hasattr(mt, "Node"):
-        return mt.Node(**kwargs)
-    return SimpleNamespace(**kwargs)
+    if mt is not None:
+        try:
+            return mt.Node(**fields)
+        except Exception:
+            pass
+    return AttrDict(fields)
 
 
 def make_column(nullable, default):
-    mt = _manifest_types()
-    kwargs = dict(
-        name="amount", type="decimal(10,2)", nullable=nullable,
-        default=default, identity=False, description="",
-        classification=None, tags=[], accepted_values=None, meta={},
+    fields = dict(
+        name="amount",
+        type="decimal(10,2)",
+        nullable=nullable,
+        default=default,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta={},
         renamed_from=None,
     )
-    if mt is not None and hasattr(mt, "Column"):
-        return mt.Column(**kwargs)
-    return SimpleNamespace(**kwargs)
+    mt = _manifest_types()
+    if mt is not None:
+        try:
+            return mt.Column(**fields)
+        except Exception:
+            pass
+    return AttrDict(fields)
 
 
 @pytest.fixture
-def setup():
-    d = dialect_core.BaseDialect()
-    o = make_node(None)
-    od = make_node("wh")
-    amt = make_column(False, "0")
-    amt2 = make_column(True, None)
-    return d, o, od, amt, amt2
+def d():
+    return dialect_core.BaseDialect()
 
 
-def test_ac_dcore_010_create_schema_and_relation(setup):
-    d, o, od, amt, amt2 = setup
+@pytest.fixture
+def o():
+    return make_node(None)
+
+
+@pytest.fixture
+def od():
+    return make_node("wh")
+
+
+@pytest.fixture
+def amt():
+    return make_column(False, "0")
+
+
+@pytest.fixture
+def amt2():
+    return make_column(True, None)
+
+
+def test_create_schema(d):
     assert d.create_schema("core") == ["CREATE SCHEMA IF NOT EXISTS core"]
     assert d.create_schema("core", "wh") == ["CREATE SCHEMA IF NOT EXISTS wh.core"]
+
+
+def test_relation_and_drop_table(d, o, od):
     assert d.relation(od) == "wh.core.orders"
-
-
-def test_ac_dcore_010_table_renderers(setup):
-    d, o, od, amt, amt2 = setup
     assert d.drop_table(o) == ["DROP TABLE core.orders"]
-    assert d.rename_table(o, "orders_v2") == [
-        "ALTER TABLE core.orders RENAME TO orders_v2"]
 
 
-def test_ac_dcore_010_column_renderers(setup):
-    d, o, od, amt, amt2 = setup
+def test_rename_table(d, o):
+    assert d.rename_table(o, "orders_v2") == ["ALTER TABLE core.orders RENAME TO orders_v2"]
+
+
+def test_add_column(d, o, amt):
     assert d.add_column(o, amt) == [
-        "ALTER TABLE core.orders ADD COLUMN amount DECIMAL(10,2) DEFAULT 0 NOT NULL"]
-    assert d.drop_column(o, "amount") == [
-        "ALTER TABLE core.orders DROP COLUMN amount"]
+        "ALTER TABLE core.orders ADD COLUMN amount DECIMAL(10,2) DEFAULT 0 NOT NULL"
+    ]
+
+
+def test_drop_column(d, o):
+    assert d.drop_column(o, "amount") == ["ALTER TABLE core.orders DROP COLUMN amount"]
+
+
+def test_rename_column(d, o):
     assert d.rename_column(o, "amount", "total") == [
-        "ALTER TABLE core.orders RENAME COLUMN amount TO total"]
+        "ALTER TABLE core.orders RENAME COLUMN amount TO total"
+    ]
+
+
+def test_alter_column_type(d, o, amt):
     assert d.alter_column_type(o, amt) == [
-        "ALTER TABLE core.orders ALTER COLUMN amount SET DATA TYPE DECIMAL(10,2)"]
+        "ALTER TABLE core.orders ALTER COLUMN amount SET DATA TYPE DECIMAL(10,2)"
+    ]
+
+
+def test_alter_column_nullable(d, o, amt, amt2):
     assert d.alter_column_nullable(o, amt) == [
-        "ALTER TABLE core.orders ALTER COLUMN amount SET NOT NULL"]
+        "ALTER TABLE core.orders ALTER COLUMN amount SET NOT NULL"
+    ]
     assert d.alter_column_nullable(o, amt2) == [
-        "ALTER TABLE core.orders ALTER COLUMN amount DROP NOT NULL"]
+        "ALTER TABLE core.orders ALTER COLUMN amount DROP NOT NULL"
+    ]
+
+
+def test_alter_column_default(d, o, amt, amt2):
     assert d.alter_column_default(o, amt) == [
-        "ALTER TABLE core.orders ALTER COLUMN amount SET DEFAULT 0"]
+        "ALTER TABLE core.orders ALTER COLUMN amount SET DEFAULT 0"
+    ]
     assert d.alter_column_default(o, amt2) == [
-        "ALTER TABLE core.orders ALTER COLUMN amount DROP DEFAULT"]
+        "ALTER TABLE core.orders ALTER COLUMN amount DROP DEFAULT"
+    ]
 
 
-def test_ac_dcore_010_constraints(setup):
-    d, o, od, amt, amt2 = setup
+def test_constraint_body_unique(d):
     assert d.constraint_body("unique", {"name": "uq", "columns": ["a", "b"]}) == "UNIQUE (a, b)"
+
+
+def test_drop_constraint(d, o):
     assert d.drop_constraint(o, "unique", "uq") == [
-        "ALTER TABLE core.orders DROP CONSTRAINT uq"]
+        "ALTER TABLE core.orders DROP CONSTRAINT uq"
+    ]
 
 
-def test_ac_dcore_010_queries(setup):
-    d, o, od, amt, amt2 = setup
+def test_count_and_limit_query(d):
     assert d.count_query("SELECT 1") == "SELECT COUNT(*) AS dmt_count FROM (SELECT 1) dmt_c"
     assert d.limit_query("SELECT 1", 5) == "SELECT * FROM (SELECT 1) dmt_s LIMIT 5"
 
 
-def test_ac_dcore_010_validate_physical(setup):
-    d, o, od, amt, amt2 = setup
+def test_validate_physical(d):
     assert d.validate_physical({}) == []
     assert d.validate_physical({"cluster_by": ["a"], "sort": 1}) == [
-        "unknown physical option cluster_by", "unknown physical option sort"]
+        "unknown physical option cluster_by",
+        "unknown physical option sort",
+    ]
 
 
-def test_ac_dcore_010_defaults(setup):
-    d, o, od, amt, amt2 = setup
+def test_render_default(d):
     assert d.render_default("current_timestamp") == "CURRENT_TIMESTAMP"
     assert d.render_default("false") == "FALSE"
     assert d.render_default("42") == "42"
+
+
+def test_normalize_default(d):
     assert d.normalize_default("('x'::varchar)") == "'x'"
     assert d.normalize_default("(0)") == "0"
     assert d.normalize_default("CURRENT_DATE") == "current_date"
     assert d.normalize_default(None) is None
 
 
-def test_ac_dcore_010_mode_suffix(setup):
-    d, o, od, amt, amt2 = setup
+def test_mode_suffix(d):
     assert d.mode_suffix("unique", "native") == ""
     assert d.mode_suffix("unique", "informational") == " NOT ENFORCED"
