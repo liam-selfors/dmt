@@ -7,7 +7,7 @@ Kind: generated-test
 
 ```gherkin
 Given Dx and BaseDialect
-When plan is called with each and allow_destructive true
-Then with Dx the orders steps are, in order: drop_index ix_note and drop_index ix_old (drop_constraint phase), rename_column note to memo, create_index ix_note on [memo] and create_index ix_new (index phase), drop column legacy; there is no other orders index step, and items has only its add_column step
-And with BaseDialect the index steps for orders come from the diff: drop_index ix_note in the drop_constraint phase (it is replaced, R-PLAN-003), create_index ix_note on [memo] and create_index ix_new in the index phase, then drop_index ix_old in the drop phase; no drop_index of ix_old happens before the rename
+When plan is called with each
+Then with Dx the orders steps are, in order: drop_index ix_note and drop_index ix_old (drop_constraint phase), rename_column note to memo, add_index ix_note on [memo] and add_index ix_new (index phase), drop column legacy; there is no other orders index step, and items has only its add_column step
+And with BaseDialect the index steps for orders come from the diff: drop_index ix_note in the drop_constraint phase (it is replaced, R-PLAN-003), add_index ix_note on [memo] and add_index ix_new in the index phase, then drop_index ix_old in the drop phase; no drop_index of ix_old happens before the rename
 ```

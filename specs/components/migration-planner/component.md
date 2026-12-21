@@ -57,3 +57,4 @@ None.
 - `constraint_validation: deferred`: checks and foreign keys added to existing tables are rendered `NOT VALID` and validated in a new last phase, `validate`; `validate_constraint` changes render there too (R-PLAN-003, R-PLAN-013, AC-PLAN-018, AC-PLAN-019, liam-selfors/dmt#7).
 - A table that is renamed and rebuilt in one plan is copied from its new name; the rebuild used to read the old name, which the rename had already removed (R-PLAN-014, AC-PLAN-020).
 - A created table with a foreign key in a cycle gets all of its foreign keys; the ones outside the cycle used to be lost. Errors for tables that cannot be created name each table, as the committed code did (R-PLAN-004, R-PLAN-015, AC-PLAN-021, AC-PLAN-022).
+- The index criteria name the step kind `add_index`, as the plan does, and no longer an argument `plan` does not take (AC-PLAN-011, AC-PLAN-017).
