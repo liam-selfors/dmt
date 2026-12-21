@@ -30,7 +30,8 @@ and re-creations, R-PLAN-013's validations) have `[]`. `read_plan` gives `[]` to
 `summary` counts changes, not statements: the `group_steps` groups of
 `steps` per classification, every group counted, `create_schema` included.
 `enforcement` is every planned entity's resolved modes, whether or not it
-has steps.
+has steps: every entity of the manifest, or with `select` only the
+selected ones.
 
 Phases, in execution order: `create_schema`, `drop_constraint`,
 `rename`, `create_table`, `alter_column`, `rebuild`, `add_constraint`,

@@ -1,9 +1,7 @@
-# hotdocs-criterion: sha256:427c894715ea05a8a9b9565325479926ac020c79d46ba7d356473869296763f5
+# hotdocs-criterion: sha256:82355ce149852cebeb1415a56e984eb55caceb09ebb41cfaec13ef697ad0442c
 import importlib.util
 import sys
 from pathlib import Path
-
-import pytest
 
 import diff_engine
 
@@ -20,57 +18,62 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_candidates():
-    seen = []
-    starts = []
+def _gen_dirs():
+    dirs = []
     try:
-        starts.append(Path(diff_engine.__file__).resolve())
+        here = Path(diff_engine.__file__).resolve()
+        for p in here.parents:
+            if p.name == "gen" and p not in dirs:
+                dirs.append(p)
     except Exception:
         pass
-    starts.append(Path(__file__).resolve())
-    starts.append(Path.cwd().resolve() / "x")
-    for start in starts:
-        for p in start.parents:
-            if p.name == "gen" and p not in seen:
-                seen.append(p)
-            cand = p / "gen"
-            if cand.is_dir() and cand not in seen:
-                seen.append(cand)
-    return seen
+    cwd_gen = Path.cwd() / "gen"
+    if cwd_gen.is_dir() and cwd_gen.resolve() not in dirs:
+        dirs.append(cwd_gen.resolve())
+    return dirs
 
 
-def _dep_path(slug):
+def _candidate_paths(slug):
     module_name = slug.replace("-", "_")
-    for gen in _gen_candidates():
-        base = gen / slug
-        flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
-        pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            return pkg
-    return None
+    paths = []
+    for gen in _gen_dirs():
+        for s in (slug, "comp-" + slug):
+            base = gen / s
+            flat = base / (module_name + ".py")
+            pkg = base / module_name / "__init__.py"
+            if flat.is_file():
+                paths.append(flat.resolve())
+            if pkg.is_file():
+                paths.append(pkg.resolve())
+    return paths, module_name
 
 
-def _load_dep(slug):
+def _dep(slug, required_attr):
     module_name = slug.replace("-", "_")
     existing = sys.modules.get(module_name)
-    if existing is not None:
+    if existing is not None and hasattr(existing, required_attr):
         return existing
-    path = _dep_path(slug)
-    if path is None:
-        pytest.skip("dependency " + slug + " not found")
-    return load_module(str(path), module_name)
+    paths, module_name = _candidate_paths(slug)
+    assert paths, "could not locate dependency " + slug
+    return load_module(str(paths[0]), module_name)
 
 
-def _column(name, type_text, nullable=True, physical=None):
+def _manifest_types():
+    return _dep("manifest-types", "manifest_from_dict")
+
+
+def _dialect_core():
+    return _dep("dialect-core", "BaseDialect")
+
+
+def _column(name, type_text, physical=None):
     meta = {}
     if physical is not None:
-        meta["physical_type"] = physical
+        meta = {"physical_type": physical}
     return {
         "name": name,
         "type": type_text,
-        "nullable": nullable,
+        "nullable": True,
         "default": None,
         "identity": False,
         "description": "",
@@ -82,12 +85,12 @@ def _column(name, type_text, nullable=True, physical=None):
     }
 
 
-def _fk(columns, ref_unique_id, referenced_columns):
+def _fk(name, columns, ref_unique_id, referenced_columns):
     return {
-        "name": "fk_orders_r",
-        "columns": columns,
+        "name": name,
+        "columns": list(columns),
         "ref_unique_id": ref_unique_id,
-        "referenced_columns": referenced_columns,
+        "referenced_columns": list(referenced_columns),
         "on_delete": "no_action",
         "on_update": "no_action",
         "cardinality": "many_to_one",
@@ -96,8 +99,8 @@ def _fk(columns, ref_unique_id, referenced_columns):
     }
 
 
-def _node(unique_id, resource_type, package, name, schema, columns,
-          foreign_keys=None, source_name=None, original_file_path=None):
+def _node(unique_id, resource_type, package, name, schema, source_name,
+          columns, foreign_keys, original_file_path):
     return {
         "unique_id": unique_id,
         "resource_type": resource_type,
@@ -114,7 +117,7 @@ def _node(unique_id, resource_type, package, name, schema, columns,
         "columns": columns,
         "primary_key": None,
         "unique_keys": [],
-        "foreign_keys": foreign_keys or [],
+        "foreign_keys": foreign_keys,
         "checks": [],
         "indexes": [],
         "physical": {},
@@ -124,67 +127,95 @@ def _node(unique_id, resource_type, package, name, schema, columns,
     }
 
 
-def _manifest(mt, nodes, project_name):
-    return mt.manifest_from_dict({
-        "metadata": mt.new_metadata(),
-        "project_name": project_name,
+def _metadata():
+    return {
+        "dmt_schema_version": 1,
+        "dmt_version": "0.0.0",
+        "generated_at": "2026-11-16T10:00:00Z",
+        "invocation_id": "test",
+    }
+
+
+def _desired_manifest():
+    mt = _manifest_types()
+    orders = _node(
+        "entity.shop.orders", "entity", "shop", "orders", "core", None,
+        [_column("customer_id", "bigint")],
+        [_fk("fk_orders_r", ["customer_id"], "source.shop.raw.customer", ["id"])],
+        "models/orders.yml",
+    )
+    customer = _node(
+        "source.shop.raw.customer", "source", "shop", "customer", "raw", "raw",
+        [_column("id", "bigint")],
+        [],
+        "models/sources.yml",
+    )
+    d = {
+        "metadata": _metadata(),
+        "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in nodes},
-    })
+        "nodes": {
+            "entity.shop.orders": orders,
+            "source.shop.raw.customer": customer,
+        },
+    }
+    return mt.manifest_from_dict(d)
 
 
-def _desired(mt):
+def _catalog(ref_unique_id):
+    mt = _manifest_types()
     orders = _node(
-        "entity.shop.orders", "entity", "shop", "orders", "core",
-        [_column("customer_id", "bigint")],
-        foreign_keys=[_fk(["customer_id"], "source.shop.raw.customer", ["id"])],
-        original_file_path="models/orders.yml",
+        "table.core.orders", "table", None, "orders", "core", None,
+        [_column("customer_id", "bigint", "BIGINT")],
+        [_fk("fk_orders_r", ["CUSTOMER_ID"], ref_unique_id, ["ID"])],
+        None,
     )
-    customer = _node(
-        "source.shop.raw.customer", "source", "shop", "customer", "raw",
-        [_column("id", "bigint")],
-        source_name="raw",
-        original_file_path="models/sources.yml",
+    d = {
+        "metadata": _metadata(),
+        "project_name": None,
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {"table.core.orders": orders},
+    }
+    return mt.manifest_from_dict(d)
+
+
+def _modes():
+    return {"entity.shop.orders": {"fk_orders_r": "native"}}
+
+
+def test_fk_to_source_matches_catalog_ref_without_table_prefix():
+    result = diff_engine.diff(
+        _desired_manifest(),
+        _catalog("table.raw.customer"),
+        _dialect_core().BaseDialect(),
+        _modes(),
     )
-    return _manifest(mt, [orders, customer], "shop")
-
-
-def _catalog(mt, ref_unique_id):
-    orders = _node(
-        "table.core.orders", "table", None, "orders", "core",
-        [_column("customer_id", "bigint", physical="BIGINT")],
-        foreign_keys=[_fk(["CUSTOMER_ID"], ref_unique_id, ["ID"])],
-    )
-    return _manifest(mt, [orders], None)
-
-
-MODES = {"entity.shop.orders": {"fk_orders_r": "native"}}
-
-
-def _run(ref_unique_id):
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
-    return diff_engine.diff(
-        _desired(mt), _catalog(mt, ref_unique_id), dc.BaseDialect(), MODES
-    )
-
-
-def test_ac_diff_022_matching_fk_yields_no_change():
-    result = _run("table.raw.customer")
     changes = list(field(result, "changes"))
-    assert changes == []
+    assert changes == [], [
+        (field(c, "kind"), field(c, "constraint"), field(c, "message")) for c in changes
+    ]
 
 
-def test_ac_diff_022_different_referenced_relation_drops_and_adds():
-    result = _run("table.raw.client")
+def test_fk_with_different_catalog_ref_is_dropped_and_readded():
+    result = diff_engine.diff(
+        _desired_manifest(),
+        _catalog("table.raw.client"),
+        _dialect_core().BaseDialect(),
+        _modes(),
+    )
     changes = list(field(result, "changes"))
+    described = [(field(c, "kind"), field(c, "constraint")) for c in changes]
+    assert len(changes) == 2, described
     kinds = sorted(field(c, "kind") for c in changes)
-    assert kinds == ["add_constraint", "drop_constraint"]
+    assert kinds == ["add_constraint", "drop_constraint"], described
     for c in changes:
-        assert str(field(c, "constraint")).lower() == "fk_orders_r"
-    drop = next(c for c in changes if field(c, "kind") == "drop_constraint")
-    add = next(c for c in changes if field(c, "kind") == "add_constraint")
-    assert str(field(drop, "detail")["name"]).lower() == "fk_orders_r"
-    assert field(add, "detail")["mode"] == "native"
+        assert str(field(c, "constraint")).lower() == "fk_orders_r", described
+        detail = field(c, "detail")
+        if field(c, "kind") == "drop_constraint":
+            assert str(field(detail, "name")).lower() == "fk_orders_r"
+        else:
+            assert field(detail, "mode") == "native"

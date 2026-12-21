@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:ca1858560ff32dbd0e32c75475249fb3c6b9e4076c76aaababed589b5e34ad02",
+  "spec_bundle_hash": "sha256:53f2d49194282445310612d6a0d8225ad1616e696f899afc34726efb15706d9e",
   "spec_bundle_parts": {
-    "spec": "sha256:76642185cc5a75eab03dc1718f27aa176b92decf103b3a6e0cf9d32a9e7af941",
+    "spec": "sha256:01484330f5c293f553d72ec2371a7488e5845993183d2d26a8c2e0b2cb197e0d",
     "dependency_code": "sha256:1a126bf371fa797423f7c34d2ad3b2e58798f1a100e2ef7580469a41e02c51c0"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T05:21:39Z",
+  "generated_at": "2026-12-21T09:24:10Z",
   "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -69,13 +69,7 @@
         "id": "AC-DIFF-005",
         "covers": "R-DIFF-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DIFF-006",
@@ -147,7 +141,13 @@
         "id": "AC-DIFF-017",
         "covers": "R-DIFF-013",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-018",
@@ -165,49 +165,37 @@
         "id": "AC-DIFF-020",
         "covers": "R-DIFF-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DIFF-021",
         "covers": "R-DIFF-011",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DIFF-022",
         "covers": "R-DIFF-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DIFF-023",
         "covers": "R-DIFF-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-024",
+        "covers": "R-DIFF-015",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-025",
+        "covers": "R-DIFF-015",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -224,34 +212,34 @@
       "R-DIFF-011": "pass",
       "R-DIFF-012": "pass",
       "R-DIFF-013": "pass",
-      "R-DIFF-014": "pass"
+      "R-DIFF-014": "pass",
+      "R-DIFF-015": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8698630136986302,
+    "mutation_score": 0.8512396694214877,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 146,
-    "mutation_killed": 127,
+    "mutation_mutants": 121,
+    "mutation_killed": 103,
     "mutation_survivors": [
-      "diff_engine.py:104: existing is not None -> existing is None",
-      "diff_engine.py:137: False -> True",
-      "diff_engine.py:145: t.startswith('(') and t.endswith(')') -> t.startswith('(') or t.endswith(')')",
-      "diff_engine.py:106: ef and os.path.realpath(ef) == path -> ef or os.path.realpath(ef) == path",
-      "diff_engine.py:139: ch == \"'\" -> ch != \"'\"",
-      "diff_engine.py:151: v is None -> v is not None",
-      "diff_engine.py:106: os.path.realpath(ef) == path -> os.path.realpath(ef) != path",
-      "diff_engine.py:228: cat is None and renamed_from -> cat is None or renamed_from",
-      "diff_engine.py:371: _g(c, 'description') or '' -> _g(c, 'description') and ''",
-      "diff_engine.py:389: False -> True",
-      "diff_engine.py:402: j in taken or ck != kind -> j in taken and ck != kind",
-      "diff_engine.py:444: kind == 'check' and _g(self.caps, 'constraint_names') -> kind == 'check' or _g(self.caps, 'constraint_names')",
-      "diff_engine.py:256: _g(e, 'description') or '' -> _g(e, 'description') and ''",
-      "diff_engine.py:257: _g(cat, 'description') or '' -> _g(cat, 'description') and ''",
-      "diff_engine.py:364: 'change default of %s.%s from %s to %s' % (rk, name, cd, dd) -> 'change default of %s.%s from %s to %s' // (rk, name, cd, dd)",
-      "diff_engine.py:129: False -> True",
-      "diff_engine.py:281: c.column or c.constraint or '' -> c.column and c.constraint and ''",
-      "diff_engine.py:246: _g(e, 'physical') or {} -> _g(e, 'physical') and {}",
-      "diff_engine.py:247: _g(prev, 'physical') or {} -> _g(prev, 'physical') and {}"
+      "diff_engine.py:90: repo_root is None or not os.path.isdir(base) -> repo_root is None and (not os.path.isdir(base))",
+      "diff_engine.py:97: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == path -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == path",
+      "diff_engine.py:130: False -> True",
+      "diff_engine.py:138: norm.startswith('(') and norm.endswith(')') -> norm.startswith('(') or norm.endswith(')')",
+      "diff_engine.py:148: isinstance(inner, exp.Literal) and (not (negative and inner.is_string)) -> isinstance(inner, exp.Literal) or not (negative and inner.is_string)",
+      "diff_engine.py:90: repo_root is None -> repo_root is not None",
+      "diff_engine.py:97: existing is not None -> existing is None",
+      "diff_engine.py:97: os.path.realpath(getattr(existing, '__file__', None) or '') == path -> os.path.realpath(getattr(existing, '__file__', None) or '') != path",
+      "diff_engine.py:132: ch == \"'\" -> ch != \"'\"",
+      "diff_engine.py:169: ta is None or tb is None -> ta is None and tb is None",
+      "diff_engine.py:514: value is None -> value is not None",
+      "diff_engine.py:281: _get(node, 'description') or '' -> _get(node, 'description') and ''",
+      "diff_engine.py:282: _get(entity, 'description') or '' -> _get(entity, 'description') and ''",
+      "diff_engine.py:358: _get(cat, 'description') or '' -> _get(cat, 'description') and ''",
+      "diff_engine.py:373: False -> True",
+      "diff_engine.py:97: getattr(existing, '__file__', None) or '' -> getattr(existing, '__file__', None) and ''",
+      "diff_engine.py:122: False -> True",
+      "diff_engine.py:272: c.column or c.constraint or '' -> c.column and c.constraint and ''"
     ],
     "assets": [
       {

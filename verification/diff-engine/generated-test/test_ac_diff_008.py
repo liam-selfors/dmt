@@ -1,14 +1,13 @@
-# hotdocs-criterion: sha256:0bd978599bdd69a5453e38365c994ffc71213551bfb4235aedc3f3048a15a63b
+# hotdocs-criterion: sha256:6df58f15c9e95c0dfabee869655ed84209aa4f0b93b19bdc938e421c9c391ab9
+"""AC-DIFF-008: a matched test-mode foreign key and an undeclared catalog
+unique key are both dropped, and nothing is added."""
+
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
 import diff_engine
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,11 +18,17 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _gen_dir():
-    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def _dep(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -36,43 +41,31 @@ def _dep(slug):
     return load_module(str(path), module_name)
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.1.0a1",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test",
-    }
+def _metadata(mt):
+    return mt.new_metadata()
 
 
-def test_ac_diff_008_test_mode_fk_and_stray_unique_dropped():
-    mt = _dep("manifest-types")
-    dc = _dep("dialect-core")
+def test_ac_diff_008_test_mode_fk_and_stray_unique_are_dropped():
+    mt = _dependency("manifest-types")
+    dc = _dependency("dialect-core")
 
-    def cols(mt_):
+    def orders_columns():
         return [
-            mt_.Column(name="id", type="bigint", nullable=False),
-            mt_.Column(name="customer_id", type="bigint", nullable=True),
-            mt_.Column(name="code", type="string", nullable=True),
+            mt.Column(name="id", type="bigint", nullable=False),
+            mt.Column(name="customer_id", type="bigint", nullable=True),
+            mt.Column(name="code", type="string", nullable=True),
         ]
 
-    # Desired manifest
-    d_customers = mt.Node(
-        unique_id="entity.shop.customers",
-        resource_type="entity",
-        package="shop",
-        name="customers",
-        schema="core",
-        columns=[mt.Column(name="id", type="bigint", nullable=False)],
-        original_file_path="models/customers.yml",
-    )
-    d_orders = mt.Node(
+    def customers_columns():
+        return [mt.Column(name="id", type="bigint", nullable=False)]
+
+    desired_orders = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
         schema="core",
-        columns=cols(mt),
+        columns=orders_columns(),
         foreign_keys=[
             mt.ForeignKey(
                 name="fk_o_c",
@@ -84,33 +77,37 @@ def test_ac_diff_008_test_mode_fk_and_stray_unique_dropped():
         ],
         original_file_path="models/orders.yml",
     )
-    manifest = mt.Manifest(
-        metadata=_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={d_customers.unique_id: d_customers, d_orders.unique_id: d_orders},
-    )
-
-    # Catalog
-    c_customers = mt.Node(
-        unique_id="table.core.customers",
-        resource_type="table",
-        package=None,
+    desired_customers = mt.Node(
+        unique_id="entity.shop.customers",
+        resource_type="entity",
+        package="shop",
         name="customers",
         schema="core",
-        columns=[mt.Column(name="id", type="bigint", nullable=False)],
-        original_file_path=None,
+        columns=customers_columns(),
+        original_file_path="models/customers.yml",
     )
-    c_orders = mt.Node(
+    manifest = mt.Manifest(
+        metadata=_metadata(mt),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={
+            "entity.shop.orders": desired_orders,
+            "entity.shop.customers": desired_customers,
+        },
+    )
+
+    catalog_orders = mt.Node(
         unique_id="table.core.orders",
         resource_type="table",
         package=None,
         name="orders",
         schema="core",
-        columns=cols(mt),
-        unique_keys=[mt.KeyConstraint(name="stray", columns=["code"])],
+        columns=orders_columns(),
+        unique_keys=[
+            mt.KeyConstraint(name="stray", columns=["code"], enforcement="auto")
+        ],
         foreign_keys=[
             mt.ForeignKey(
                 name="o_c_fkey",
@@ -121,34 +118,45 @@ def test_ac_diff_008_test_mode_fk_and_stray_unique_dropped():
         ],
         original_file_path=None,
     )
+    catalog_customers = mt.Node(
+        unique_id="table.core.customers",
+        resource_type="table",
+        package=None,
+        name="customers",
+        schema="core",
+        columns=customers_columns(),
+        original_file_path=None,
+    )
     catalog = mt.Manifest(
-        metadata=_metadata(),
+        metadata=_metadata(mt),
         project_name=None,
         target_name="dev",
-        adapter_type="postgres",
+        adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={c_customers.unique_id: c_customers, c_orders.unique_id: c_orders},
+        nodes={
+            "table.core.orders": catalog_orders,
+            "table.core.customers": catalog_customers,
+        },
     )
 
     dialect = dc.BaseDialect()
-    assert field(dialect.capabilities, "drop_constraint") is True
+    assert dialect.capabilities.drop_constraint is True
 
     modes = {
-        "entity.shop.customers": {},
         "entity.shop.orders": {"fk_o_c": "test"},
+        "entity.shop.customers": {},
     }
 
     result = diff_engine.diff(manifest, catalog, dialect, modes)
-    changes = field(result, "changes")
+    changes = list(field(result, "changes"))
 
-    drop_names = set()
-    for ch in changes:
-        if field(ch, "kind") == "drop_constraint":
-            detail = field(ch, "detail")
-            drop_names.add(field(detail, "name"))
+    dropped = [
+        field(field(c, "detail"), "name")
+        for c in changes
+        if field(c, "kind") == "drop_constraint"
+    ]
+    assert "o_c_fkey" in dropped, changes
+    assert "stray" in dropped, changes
 
-    assert "o_c_fkey" in drop_names, [field(c, "kind") for c in changes]
-    assert "stray" in drop_names, [field(c, "kind") for c in changes]
-
-    adds = [ch for ch in changes if field(ch, "kind") == "add_constraint"]
-    assert adds == [], adds
+    added = [c for c in changes if field(c, "kind") == "add_constraint"]
+    assert added == [], added

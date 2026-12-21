@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:6ebaf566430b7d3c921f4075369d5cebc22d4d85becdd3bd1b81a86a5a15f1a6
+# hotdocs-criterion: sha256:661f8619ec8797144f02be9a9a14071f6b2b93a8beedab2cfefb77251d6cf8e4
 import importlib.util
 import sys
 from pathlib import Path
@@ -22,7 +22,7 @@ def _gen_dir():
     return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -37,7 +37,10 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _column(name, type_text, meta=None):
+def _column(name, type_text, physical=None):
+    meta = {}
+    if physical is not None:
+        meta["physical_type"] = physical
     return {
         "name": name,
         "type": type_text,
@@ -48,7 +51,7 @@ def _column(name, type_text, meta=None):
         "classification": None,
         "tags": [],
         "accepted_values": None,
-        "meta": dict(meta or {}),
+        "meta": meta,
         "renamed_from": None,
     }
 
@@ -58,7 +61,7 @@ def _node(unique_id, resource_type, package, columns, original_file_path):
         "unique_id": unique_id,
         "resource_type": resource_type,
         "package": package,
-        "name": "orders",
+        "name": "t",
         "database": None,
         "schema": "core",
         "source_name": None,
@@ -84,92 +87,102 @@ def _manifest(project_name, nodes):
     return {
         "metadata": {
             "dmt_schema_version": 1,
-            "dmt_version": "0.1.0a1",
+            "dmt_version": "0.0.0",
             "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
+            "invocation_id": "test",
         },
         "project_name": project_name,
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in nodes},
+        "nodes": nodes,
     }
 
 
-def test_ac_diff_004_type_change_classification():
-    manifest_types = _load_dep("manifest-types")
-    dialect_core = _load_dep("dialect-core")
+def _make_dialect():
+    dialect_core = _load_dependency("dialect-core")
 
     class UpperDialect(dialect_core.BaseDialect):
         def render_type(self, type_text):
             return type_text.upper()
 
-        def normalize_physical(self, text):
-            out = " ".join(str(text).upper().split())
-            for ch in ("(", ")", ","):
-                out = out.replace(" " + ch, ch).replace(ch + " ", ch)
-            return out
+    return UpperDialect()
 
-    dialect = UpperDialect()
 
-    catalog_node = _node(
-        "table.core.orders",
-        "table",
-        None,
-        [
-            _column("a", "string(20)", {"physical_type": "VARCHAR(20)"}),
-            _column("b", "decimal(10,2)"),
-            _column("c", "integer"),
-            _column("d", "weird", {"physical_type": "WEIRD"}),
-        ],
-        None,
-    )
-    desired_node = _node(
-        "entity.shop.orders",
-        "entity",
+def test_ac_diff_004_type_changes_classified_by_type_system():
+    manifest_types = _load_dependency("manifest-types")
+    dialect = _make_dialect()
+
+    desired = _manifest(
         "shop",
-        [
-            _column("a", "string(40)"),
-            _column("b", "decimal(8,2)"),
-            _column("c", "integer"),
-            _column("d", "integer"),
-        ],
-        "models/orders.yml",
+        {
+            "entity.shop.t": _node(
+                "entity.shop.t",
+                "entity",
+                "shop",
+                [
+                    _column("a", "string(40)"),
+                    _column("b", "decimal(8,2)"),
+                    _column("c", "integer"),
+                    _column("d", "integer"),
+                ],
+                "models/t.yml",
+            )
+        },
+    )
+    catalog = _manifest(
+        None,
+        {
+            "table.core.t": _node(
+                "table.core.t",
+                "table",
+                None,
+                [
+                    _column("a", "string(20)", "VARCHAR(20)"),
+                    _column("b", "decimal(10,2)", "DECIMAL(10,2)"),
+                    _column("c", "integer", "INTEGER"),
+                    _column("d", "weird", "WEIRD"),
+                ],
+                None,
+            )
+        },
     )
 
-    manifest = manifest_types.manifest_from_dict(_manifest("shop", [desired_node]))
-    catalog = manifest_types.manifest_from_dict(_manifest(None, [catalog_node]))
+    manifest = manifest_types.manifest_from_dict(desired)
+    catalog_manifest = manifest_types.manifest_from_dict(catalog)
 
-    result = diff_engine.diff(
-        manifest, catalog, dialect, {"entity.shop.orders": {}}
-    )
+    result = diff_engine.diff(manifest, catalog_manifest, dialect, {"entity.shop.t": {}})
     changes = list(field(result, "changes"))
 
     def column_changes(col):
         return [ch for ch in changes if field(ch, "column") == col]
 
-    def type_change(col):
-        found = [
-            ch for ch in column_changes(col)
-            if field(ch, "kind") == "alter_column_type"
-        ]
-        assert len(found) == 1, (col, changes)
-        return found[0]
+    # a: widening -> safe alter_column_type
+    a = [ch for ch in column_changes("a") if field(ch, "kind") == "alter_column_type"]
+    assert len(a) == 1, changes
+    assert field(a[0], "classification") == "safe"
+    a_detail = field(a[0], "detail")
+    assert field(a_detail, "change") == "widening"
+    assert field(a_detail, "from_type") == "VARCHAR(20)"
+    assert field(a_detail, "to_type") == "STRING(40)"
 
-    a = type_change("a")
-    assert field(a, "classification") == "safe"
-    a_detail = field(a, "detail")
-    assert a_detail["change"] == "widening"
-    assert a_detail["from_type"] == "VARCHAR(20)"
-    assert a_detail["to_type"] == "STRING(40)"
-    assert field(a, "unique_id") == "entity.shop.orders"
+    # b: narrowing -> destructive
+    b = [ch for ch in column_changes("b") if field(ch, "kind") == "alter_column_type"]
+    assert len(b) == 1, changes
+    assert field(b[0], "classification") == "destructive"
+    b_detail = field(b[0], "detail")
+    assert field(b_detail, "change") == "narrowing"
+    assert field(b_detail, "from_type") == "DECIMAL(10,2)"
+    assert field(b_detail, "to_type") == "DECIMAL(8,2)"
 
-    b = type_change("b")
-    assert field(b, "classification") == "destructive"
-    assert field(b, "detail")["change"] == "narrowing"
-
+    # c: identical physical text -> nothing
     assert column_changes("c") == [], changes
 
-    d = type_change("d")
-    assert field(d, "classification") == "destructive"
-    assert field(d, "detail")["change"] == "incompatible"
+    # d: unparsable catalog type -> destructive incompatible
+    d = [ch for ch in column_changes("d") if field(ch, "kind") == "alter_column_type"]
+    assert len(d) == 1, changes
+    assert field(d[0], "classification") == "destructive"
+    d_detail = field(d[0], "detail")
+    assert field(d_detail, "change") == "incompatible"
+    assert field(d_detail, "from_type") == "WEIRD"
+    assert field(d_detail, "to_type") == "INTEGER"

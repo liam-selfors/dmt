@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:586cbdd5f0b19d1b652af8ca6129ac2b9570a720fc97121b7b3b370d634b7adc
+# hotdocs-criterion: sha256:b695bb82ddc29e4a475e9ccd709fb305651cf139fea8b1e24fd3282c519ec8c6
+"""AC-DIFF-005: matched-column nullability, default, comment and identity diffs."""
+
+import copy
+import dataclasses
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,9 +23,7 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(
-        p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
 
 
 def _load_dependency(slug):
@@ -30,14 +32,13 @@ def _load_dependency(slug):
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _column(name, type_text, nullable, default, identity, description, meta=None):
+def _column(name, type_text, nullable, default, identity, description, physical=None):
     return {
         "name": name,
         "type": type_text,
@@ -48,7 +49,7 @@ def _column(name, type_text, nullable, default, identity, description, meta=None
         "classification": None,
         "tags": [],
         "accepted_values": None,
-        "meta": meta if meta is not None else {},
+        "meta": {"physical_type": physical} if physical else {},
         "renamed_from": None,
     }
 
@@ -80,23 +81,35 @@ def _node(unique_id, resource_type, package, description, columns, original_file
     }
 
 
-def _manifest_dict(manifest_types, project_name, nodes):
+def _metadata():
     return {
-        "metadata": manifest_types.new_metadata(),
-        "project_name": project_name,
-        "target_name": "dev",
-        "adapter_type": "postgres",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": nodes,
+        "dmt_schema_version": 1,
+        "dmt_version": "0.0.0",
+        "generated_at": "2026-11-16T10:00:00Z",
+        "invocation_id": "ac-diff-005",
     }
 
 
-def test_ac_diff_005_column_and_table_alterations_and_identity_warning():
+def _manifest(project_name, node):
+    return {
+        "metadata": _metadata(),
+        "project_name": project_name,
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {field(node, "unique_id") if not isinstance(node, dict) else node["unique_id"]: node},
+    }
+
+
+def test_ac_diff_005_matched_column_differences():
     manifest_types = _load_dependency("manifest-types")
     dialect_core = _load_dependency("dialect-core")
 
     dialect = dialect_core.BaseDialect()
-    assert field(dialect.capabilities, "comments") is True
+    # Use a private copy of the capabilities so shared state is never mutated.
+    caps = copy.deepcopy(dialect.capabilities)
+    caps = dataclasses.replace(caps, comments=True)
+    dialect.capabilities = caps
 
     desired_node = _node(
         "entity.shop.t",
@@ -105,7 +118,7 @@ def test_ac_diff_005_column_and_table_alterations_and_identity_warning():
         "T2",
         [
             _column("x", "string", False, "'A'", False, "X col"),
-            _column("y", "integer", True, None, False, ""),
+            _column("y", "bigint", False, None, True, ""),
         ],
         "models/t.yml",
     )
@@ -115,49 +128,41 @@ def test_ac_diff_005_column_and_table_alterations_and_identity_warning():
         None,
         "T",
         [
-            _column("x", "string", True, "'a'", False, "",
-                    meta={"physical_type": "VARCHAR"}),
-            _column("y", "integer", True, None, True, "",
-                    meta={"physical_type": "INTEGER"}),
+            _column("x", "string", True, "'a'", False, "", physical="VARCHAR"),
+            _column("y", "bigint", False, None, False, "", physical="BIGINT"),
         ],
         None,
     )
 
-    manifest = manifest_types.manifest_from_dict(
-        _manifest_dict(manifest_types, "shop", {"entity.shop.t": desired_node})
-    )
-    catalog = manifest_types.manifest_from_dict(
-        _manifest_dict(manifest_types, None, {"table.core.t": catalog_node})
-    )
+    manifest = manifest_types.manifest_from_dict(_manifest("shop", desired_node))
+    catalog = manifest_types.manifest_from_dict(_manifest(None, catalog_node))
 
-    result = diff_engine.diff(
-        manifest, catalog, dialect, {"entity.shop.t": {}}, previous=None
-    )
+    result = diff_engine.diff(manifest, catalog, dialect, {"entity.shop.t": {}})
 
     changes = list(field(result, "changes"))
     warnings = list(field(result, "warnings"))
-    kinds = [field(c, "kind") for c in changes]
+
+    def kinds_for(kind):
+        return [c for c in changes if field(c, "kind") == kind]
 
     nullable_changes = [
-        c for c in changes
-        if field(c, "kind") == "alter_column_nullable" and field(c, "column") == "x"
+        c for c in kinds_for("alter_column_nullable") if field(c, "column") == "x"
     ]
-    assert len(nullable_changes) == 1, kinds
-    assert field(field(nullable_changes[0], "detail"), "nullable") is False
+    assert len(nullable_changes) == 1, changes
+    assert field(nullable_changes[0], "detail")["nullable"] is False
+    assert field(nullable_changes[0], "classification") == "safe"
 
-    column_comment_changes = [
-        c for c in changes
-        if field(c, "kind") == "alter_column_comment" and field(c, "column") == "x"
+    column_comment = [
+        c for c in kinds_for("alter_column_comment") if field(c, "column") == "x"
     ]
-    assert len(column_comment_changes) == 1, kinds
+    assert len(column_comment) == 1, changes
 
-    assert "alter_table_comment" in kinds, kinds
+    table_comment = kinds_for("alter_table_comment")
+    assert len(table_comment) == 1, changes
 
-    assert "alter_column_default" not in kinds, kinds
+    assert kinds_for("alter_column_default") == [], changes
 
-    y_changes = [c for c in changes if field(c, "column") == "y"]
-    assert y_changes == [], [field(c, "kind") for c in y_changes]
+    # Identity mismatch on y produces no change for y at all.
+    assert [c for c in changes if field(c, "column") == "y"] == [], changes
 
-    assert any(
-        "cannot change identity of core.t.y" in str(w) for w in warnings
-    ), warnings
+    assert any("cannot change identity of core.t.y" in w for w in warnings), warnings
