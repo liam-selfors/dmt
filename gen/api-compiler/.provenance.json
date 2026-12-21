@@ -1,0 +1,345 @@
+{
+  "spec_bundle_hash": "sha256:508fe06e7ee8ad4a16654d55e4f127a545d5b9032a4469f53a36cd24173886d9",
+  "spec_bundle_parts": {
+    "spec": "sha256:5d80161369bb82dbfac57dda7a16f368a002136d81758074227f1153fe241cff",
+    "dependency_code": "sha256:aacada90b60877b813aadef32e215f2c1e34b52097ace79f94aea8b29cee074f"
+  },
+  "model_pin": "claude-opus-5-5",
+  "prompt_version": "v12",
+  "retry_feedback": null,
+  "generation": {
+    "mode": "single",
+    "generator_version": "generator@3.2.0+v12",
+    "transcript_sha256": null,
+    "turns": 1,
+    "tool_calls": 0,
+    "isolation": null
+  },
+  "attempts": 1,
+  "attempt_history": [
+    {
+      "number": 1,
+      "outcome": "passed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    }
+  ],
+  "pipeline_version": "v1",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@3.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "generator": "generator@3.2.0+v12"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-12-21T21:43:12Z",
+  "verification_run_id": "api-compiler-attempt-1",
+  "verification_report": {
+    "component_id": "comp-api-compiler",
+    "criteria": [
+      {
+        "id": "AC-APIC-001",
+        "covers": "R-APIC-001",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-002",
+        "covers": "R-APIC-002",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-003",
+        "covers": "R-APIC-003",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-004",
+        "covers": "R-APIC-004",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-005",
+        "covers": "R-APIC-005",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-006",
+        "covers": "R-APIC-006",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-007",
+        "covers": "R-APIC-007",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-008",
+        "covers": "R-APIC-008",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-009",
+        "covers": "R-APIC-009",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-010",
+        "covers": "R-APIC-010",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-011",
+        "covers": "R-APIC-011",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-APIC-012",
+        "covers": "R-APIC-012",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      }
+    ],
+    "requirement_results": {
+      "R-APIC-001": "pass",
+      "R-APIC-002": "pass",
+      "R-APIC-003": "pass",
+      "R-APIC-004": "pass",
+      "R-APIC-005": "pass",
+      "R-APIC-006": "pass",
+      "R-APIC-007": "pass",
+      "R-APIC-008": "pass",
+      "R-APIC-009": "pass",
+      "R-APIC-010": "pass",
+      "R-APIC-011": "pass",
+      "R-APIC-012": "pass"
+    },
+    "interface_drift": false,
+    "mutation_score": 0.8728323699421965,
+    "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 173,
+    "mutation_killed": 151,
+    "mutation_survivors": [
+      "api_compiler.py:100: mod is not None and os.path.realpath(getattr(mod, '__file__', None) or '') == real -> mod is not None or os.path.realpath(getattr(mod, '__file__', None) or '') == real",
+      "api_compiler.py:18: True -> False",
+      "api_compiler.py:100: mod is not None -> mod is None",
+      "api_compiler.py:100: os.path.realpath(getattr(mod, '__file__', None) or '') == real -> os.path.realpath(getattr(mod, '__file__', None) or '') != real",
+      "api_compiler.py:154: pk is not None -> pk is None",
+      "api_compiler.py:272: True -> False",
+      "api_compiler.py:100: getattr(mod, '__file__', None) or '' -> getattr(mod, '__file__', None) and ''",
+      "api_compiler.py:167: False -> True",
+      "api_compiler.py:172: False -> True",
+      "api_compiler.py:250: False -> True",
+      "api_compiler.py:275: True -> False",
+      "api_compiler.py:371: False -> True",
+      "api_compiler.py:375: False -> True",
+      "api_compiler.py:381: False -> True",
+      "api_compiler.py:490: 'guard' in ospec -> 'guard' not in ospec",
+      "api_compiler.py:490: optr + '/guard' -> optr - '/guard'",
+      "api_compiler.py:255: False -> True",
+      "api_compiler.py:308: tname == 'decimal' and _g(lt, 'scale') == 0 -> tname == 'decimal' or _g(lt, 'scale') == 0",
+      "api_compiler.py:426: optr + '/access' -> optr - '/access'",
+      "api_compiler.py:568: rp + '/lock' -> rp - '/lock'",
+      "api_compiler.py:583: rp + '/response' -> rp - '/response'",
+      "api_compiler.py:316: f['type'] or f['shape'] -> f['type'] and f['shape']"
+    ],
+    "assets": [
+      {
+        "kind": "python",
+        "path": ".",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "versions": {
+          "python": "3.14.10",
+          "packages": {
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "idna": "3.22",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlglot": "30.32.0",
+            "typing-extensions": "4.16.0"
+          }
+        },
+        "lockfile_sha256": null
+      }
+    ],
+    "drivers": [],
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-api-compiler",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "flagged": false,
+    "matches": [],
+    "allowed": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
+        "line": 61
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 49
+      }
+    ],
+    "digests": [],
+    "unused_allowlist_entries": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "assets": [
+    {
+      "kind": "python",
+      "path": ".",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "versions": {
+        "python": "3.14.10",
+        "packages": {
+          "anyio": "4.16.0",
+          "attrs": "26.1.0",
+          "idna": "3.22",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlglot": "30.32.0",
+          "typing-extensions": "4.16.0"
+        }
+      },
+      "lockfile_sha256": null
+    }
+  ],
+  "drivers": []
+}
