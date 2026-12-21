@@ -1,10 +1,11 @@
-"""dmt CLI: routes ``dmt <verb>`` to the task component implementing that verb."""
+"""dmt CLI: routes `dmt <verb>` to the task component implementing that verb."""
 
 import importlib.util
 import os
 import sys
 
-VERSION = "0.1.0a3"
+VERSION = "0.1.0a4"
+
 USAGE = "usage: dmt <verb> [args]"
 
 _VERBS = [
@@ -29,50 +30,49 @@ _VERBS = [
 ]
 
 
+class _LoadError(Exception):
+    pass
+
+
 def verbs():
     """Return (verb, component slug, description) tuples in table order."""
     return list(_VERBS)
 
 
 def _default_tool_root():
-    here = os.path.dirname(os.path.abspath(__file__))
-    current = here
-    while True:
-        if os.path.basename(current) == "gen":
-            return os.path.dirname(current)
-        parent = os.path.dirname(current)
-        if parent == current:
-            return os.path.dirname(here)
-        current = parent
+    path = os.path.dirname(os.path.abspath(__file__))
+    while os.path.basename(path) != "gen":
+        parent = os.path.dirname(path)
+        if parent == path:
+            break
+        path = parent
+    return os.path.dirname(path)
 
 
-def _load(tool_root, slug):
+def _load_component(tool_root, slug):
     module_name = slug.replace("-", "_")
     base = os.path.join(tool_root, "gen", slug)
     flat = os.path.join(base, module_name + ".py")
-    package = os.path.join(base, module_name, "__init__.py")
+    pkg_dir = os.path.join(base, module_name)
+    pkg_init = os.path.join(pkg_dir, "__init__.py")
     if os.path.isfile(flat):
-        path, search = flat, None
-    elif os.path.isfile(package):
-        path, search = package, [os.path.dirname(package)]
+        path = flat
+        spec_kwargs = {}
+    elif os.path.isfile(pkg_init):
+        path = pkg_init
+        spec_kwargs = {"submodule_search_locations": [pkg_dir]}
     else:
-        raise ImportError("no module %s in %s" % (module_name, base))
+        raise _LoadError("no module %s in %s" % (module_name, base))
 
     existing = sys.modules.get(module_name)
-    existing_file = getattr(existing, "__file__", None)
-    if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
+    existing_file = getattr(existing, "__file__", None) or ""
+    if existing is not None and os.path.realpath(existing_file) == os.path.realpath(path):
         return existing
 
-    spec = importlib.util.spec_from_file_location(
-        module_name, path, submodule_search_locations=search
-    )
+    spec = importlib.util.spec_from_file_location(module_name, path, **spec_kwargs)
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        sys.modules.pop(module_name, None)
-        raise
+    spec.loader.exec_module(module)
     return module
 
 
@@ -89,21 +89,21 @@ def main(argv, *, tool_root=None):
     if not argv or argv[0] in ("help", "--help", "-h"):
         _print_help()
         return 0
-    if argv[0] in ("--version", "-V"):
+
+    first = argv[0]
+    if first in ("--version", "-V"):
         print("dmt %s" % VERSION)
         return 0
 
-    table = {verb: slug for verb, slug, _description in _VERBS}
-    slug = table.get(argv[0])
-    if slug is None:
-        print("dmt: unknown verb %s" % argv[0], file=sys.stderr)
-        print(USAGE, file=sys.stderr)
-        return 3
+    for verb, slug, _description in _VERBS:
+        if verb == first:
+            try:
+                module = _load_component(tool_root, slug)
+            except Exception as exc:
+                print("dmt: cannot load %s: %s" % (slug, exc), file=sys.stderr)
+                return 3
+            return int(module.main(argv, repo_root=tool_root) or 0)
 
-    try:
-        module = _load(tool_root, slug)
-    except Exception as exc:
-        print("dmt: cannot load %s: %s" % (slug, exc), file=sys.stderr)
-        return 3
-
-    return int(module.main(argv, repo_root=tool_root) or 0)
+    print("dmt: unknown verb %s" % first, file=sys.stderr)
+    print(USAGE, file=sys.stderr)
+    return 3
