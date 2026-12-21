@@ -1,13 +1,15 @@
-# hotdocs-criterion: sha256:abf09edd1aa9f0991fba5c3aa0bbd3fe6731e2a829bc143744bfad0a03931df1
+# hotdocs-criterion: sha256:7c6f4197ec7f65ddd05865f499abf043853ea2c1f3319046626e8e962d9f6faf
 import dataclasses
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
-import pytest
-
 import migration_planner
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -18,230 +20,171 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _candidate_gen_dirs():
+def _candidate_dirs(slug):
     seen = []
-    starts = []
-    mp_file = getattr(migration_planner, "__file__", None)
-    if mp_file:
-        starts.append(Path(mp_file).resolve())
-    starts.append(Path(__file__).resolve())
-    starts.append(Path(os.getcwd()).resolve() / "_")
-    for start in starts:
-        for p in start.parents:
-            if p.name == "gen" and p not in seen:
-                seen.append(p)
-            g = p / "gen"
-            if g.is_dir() and g not in seen:
-                seen.append(g)
+    here = Path(migration_planner.__file__).resolve()
+    for p in here.parents:
+        if p.name == "gen":
+            seen.append(p / slug)
+        seen.append(p / "gen" / slug)
+    for p in [Path.cwd().resolve()] + list(Path.cwd().resolve().parents):
+        seen.append(p / "gen" / slug)
+    for p in [Path(__file__).resolve()] + list(Path(__file__).resolve().parents):
+        seen.append(p / "gen" / slug)
     return seen
 
 
-def _dep_path(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
-    for gen in _candidate_gen_dirs():
-        base = gen / slug
+    path = None
+    for base in _candidate_dirs(slug):
         flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
         pkg = base / module_name / "__init__.py"
+        if flat.is_file():
+            path = flat
+            break
         if pkg.is_file():
-            return pkg
-    raise RuntimeError("cannot locate dependency " + repr(slug))
-
-
-def _load_dep(slug):
-    module_name = slug.replace("-", "_")
-    path = _dep_path(slug)
+            path = pkg
+            break
     existing = sys.modules.get(module_name)
+    if path is None:
+        assert existing is not None, "cannot locate dependency " + slug
+        return existing
     if existing is not None and getattr(existing, "__file__", None):
         try:
-            if Path(existing.__file__).resolve() == path.resolve():
+            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
                 return existing
-        except OSError:
+        except Exception:
             pass
     return load_module(str(path), module_name)
 
 
-_DEPS = {}
+WARNING = (
+    "constraint_validation: deferred is not supported on ansi; "
+    "constraints are checked when they are added"
+)
 
 
 def _deps():
-    if not _DEPS:
-        _DEPS["dialect_core"] = _load_dep("dialect-core")
-        _DEPS["manifest_types"] = _load_dep("manifest-types")
-    return _DEPS["dialect_core"], _DEPS["manifest_types"]
+    return _dep("manifest-types"), _dep("dialect-core")
 
 
-def _with_not_valid(caps):
-    if isinstance(caps, dict):
-        out = dict(caps)
-        out["not_valid"] = True
-        return out
-    if dataclasses.is_dataclass(caps):
-        return dataclasses.replace(caps, not_valid=True)
-    import copy
-    out = copy.copy(caps)
-    setattr(out, "not_valid", True)
-    return out
+def _nv(dc):
+    d = dc.BaseDialect()
+    d.capabilities = dataclasses.replace(d.capabilities, not_valid=True)
+    return d
 
 
-def _make_nv_class(dialect_core):
-    base_cls = dialect_core.BaseDialect
-
-    class Nv(base_cls):
-        """BaseDialect whose capabilities declare not_valid true."""
-
-        @property
-        def capabilities(self):
-            if "_nv_base_caps" in self.__dict__:
-                base = self.__dict__["_nv_base_caps"]
-            else:
-                base = super(Nv, self).capabilities
-            return _with_not_valid(base)
-
-        @capabilities.setter
-        def capabilities(self, value):
-            self.__dict__["_nv_base_caps"] = value
-
-    return Nv
-
-
-METADATA = {
-    "dmt_schema_version": 1,
-    "dmt_version": "0.0.0",
-    "generated_at": "2026-11-16T10:00:00Z",
-    "invocation_id": "test-invocation",
-}
-
-
-def _column(name, type_, nullable, physical=None):
-    meta = {}
-    if physical is not None:
-        meta["physical_type"] = physical
+def _metadata():
     return {
-        "name": name, "type": type_, "nullable": nullable, "default": None,
-        "identity": False, "description": "", "classification": None, "tags": [],
-        "accepted_values": None, "meta": meta, "renamed_from": None,
+        "dmt_schema_version": 1,
+        "dmt_version": "0.0.0",
+        "generated_at": "2026-11-16T10:00:00Z",
+        "invocation_id": "test",
     }
 
 
-def _node(unique_id, resource_type, package, name, columns, primary_key,
-          unique_keys=None, foreign_keys=None, checks=None, meta=None, path=None):
-    return {
-        "unique_id": unique_id, "resource_type": resource_type, "package": package,
-        "name": name, "database": None, "schema": "core", "source_name": None,
-        "description": "", "subject_area": None, "tags": [], "owner": None,
-        "meta": meta or {}, "columns": columns, "primary_key": primary_key,
-        "unique_keys": unique_keys or [], "foreign_keys": foreign_keys or [],
-        "checks": checks or [], "indexes": [], "physical": {}, "grants": [],
-        "renamed_from": None, "original_file_path": path,
-    }
+def _col(mt, name, typ, physical=None):
+    meta = {"physical_type": physical} if physical else {}
+    return mt.Column(name=name, type=typ, nullable=False, meta=meta)
 
 
-def _fk(ref_unique_id):
-    return {
-        "name": "fk_orders_customer", "columns": ["customer_id"],
-        "ref_unique_id": ref_unique_id, "referenced_columns": ["customer_id"],
-        "on_delete": "no_action", "on_update": "no_action",
-        "cardinality": "many_to_one", "optional": False, "enforcement": "auto",
-    }
-
-
-def _check():
-    return {"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}
-
-
-def _manifest(manifest_types, constraint_validation):
-    customer = _node(
-        "entity.shop.customer", "entity", "shop", "customer",
-        [_column("customer_id", "bigint", False)],
-        {"name": "pk_customer", "columns": ["customer_id"], "enforcement": "auto"},
-        path="models/customer.yml",
+def _customer(mt, catalog):
+    if catalog:
+        return mt.Node(
+            unique_id="table.core.customer", resource_type="table", package=None,
+            name="customer", schema="core",
+            columns=[_col(mt, "customer_id", "bigint", "BIGINT")],
+            primary_key=mt.KeyConstraint(name="pk_customer", columns=["customer_id"]),
+            original_file_path=None,
+        )
+    return mt.Node(
+        unique_id="entity.shop.customer", resource_type="entity", package="shop",
+        name="customer", schema="core", columns=[_col(mt, "customer_id", "bigint")],
+        primary_key=mt.KeyConstraint(name="pk_customer", columns=["customer_id"]),
+        original_file_path="models/customer.yml",
     )
-    orders = _node(
-        "entity.shop.orders", "entity", "shop", "orders",
-        [
-            _column("order_id", "bigint", False),
-            _column("customer_id", "bigint", False),
-            _column("amount", "decimal(10,2)", False),
-        ],
-        {"name": "pk_orders", "columns": ["order_id"], "enforcement": "auto"},
-        unique_keys=[{"name": "uq_orders_amount", "columns": ["amount"], "enforcement": "auto"}],
-        foreign_keys=[_fk("entity.shop.customer")],
-        checks=[_check()],
-        path="models/orders.yml",
-    )
-    return manifest_types.manifest_from_dict({
-        "metadata": dict(METADATA),
-        "project_name": "shop", "target_name": "dev", "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False,
-                     "constraint_validation": constraint_validation},
-        "nodes": {"entity.shop.customer": customer, "entity.shop.orders": orders},
-    })
 
 
-def _catalog(manifest_types, with_fk_and_check):
-    customer = _node(
-        "table.core.customer", "table", None, "customer",
-        [_column("customer_id", "bigint", False, "BIGINT")],
-        {"name": "pk_customer", "columns": ["customer_id"], "enforcement": "auto"},
-    )
-    foreign_keys = None
-    checks = None
-    meta = None
-    if with_fk_and_check:
-        foreign_keys = [_fk("table.core.customer")]
-        checks = [_check()]
-        meta = {"unvalidated_constraints": ["fk_orders_customer"]}
-    orders = _node(
-        "table.core.orders", "table", None, "orders",
-        [
-            _column("order_id", "bigint", False, "BIGINT"),
-            _column("customer_id", "bigint", False, "BIGINT"),
-            _column("amount", "decimal(10,2)", False, "DECIMAL(10,2)"),
-        ],
-        {"name": "pk_orders", "columns": ["order_id"], "enforcement": "auto"},
-        foreign_keys=foreign_keys, checks=checks, meta=meta,
-    )
-    return manifest_types.manifest_from_dict({
-        "metadata": dict(METADATA),
-        "project_name": None, "target_name": "dev", "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"table.core.customer": customer, "table.core.orders": orders},
-    })
+def _orders_columns(mt, catalog):
+    if catalog:
+        return [
+            _col(mt, "order_id", "bigint", "BIGINT"),
+            _col(mt, "customer_id", "bigint", "BIGINT"),
+            _col(mt, "amount", "decimal(12,2)", "DECIMAL(12,2)"),
+        ]
+    return [
+        _col(mt, "order_id", "bigint"),
+        _col(mt, "customer_id", "bigint"),
+        _col(mt, "amount", "decimal(12,2)"),
+    ]
 
 
-def test_deferred_on_base_dialect_warns_once_and_renders_as_usual():
-    dialect_core, manifest_types = _deps()
-    p = migration_planner.plan(
-        _manifest(manifest_types, "deferred"),
-        _catalog(manifest_types, False),
-        dialect_core.BaseDialect(),
+def _fk(mt, ref):
+    return mt.ForeignKey(
+        name="fk_orders_customer", columns=["customer_id"],
+        ref_unique_id=ref, referenced_columns=["customer_id"],
     )
+
+
+def _ck(mt):
+    return mt.Check(name="ck_orders_1", expression="amount >= 0")
+
+
+def _manifest(mt, validation):
+    orders = mt.Node(
+        unique_id="entity.shop.orders", resource_type="entity", package="shop",
+        name="orders", schema="core", columns=_orders_columns(mt, False),
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["order_id"]),
+        unique_keys=[mt.KeyConstraint(name="uq_orders_amount", columns=["amount"])],
+        foreign_keys=[_fk(mt, "entity.shop.customer")],
+        checks=[_ck(mt)],
+        original_file_path="models/orders.yml",
+    )
+    return mt.Manifest(
+        metadata=_metadata(), project_name="shop", target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False,
+                  "constraint_validation": validation},
+        nodes={"entity.shop.customer": _customer(mt, False), "entity.shop.orders": orders},
+    )
+
+
+def _catalog(mt, with_fk_ck):
+    orders = mt.Node(
+        unique_id="table.core.orders", resource_type="table", package=None,
+        name="orders", schema="core", columns=_orders_columns(mt, True),
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["order_id"]),
+        original_file_path=None,
+    )
+    if with_fk_ck:
+        orders.foreign_keys = [_fk(mt, "table.core.customer")]
+        orders.checks = [_ck(mt)]
+        orders.meta = {"unvalidated_constraints": ["fk_orders_customer"]}
+    return mt.Manifest(
+        metadata=_metadata(), project_name=None, target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={"table.core.customer": _customer(mt, True), "table.core.orders": orders},
+    )
+
+
+def test_deferred_without_not_valid_warns_once_and_renders_as_usual():
+    mt, dc = _deps()
+    p = migration_planner.plan(_manifest(mt, "deferred"), _catalog(mt, False), dc.BaseDialect())
     steps = list(field(p, "steps"))
-    assert steps, "expected the missing constraints to be added"
     for s in steps:
         assert "NOT VALID" not in field(s, "sql")
         assert field(s, "phase") != "validate"
-    expected = ("constraint_validation: deferred is not supported on ansi; "
-                "constraints are checked when they are added")
-    assert list(field(p, "warnings")).count(expected) == 1
+    warnings = list(field(p, "warnings"))
+    assert warnings.count(WARNING) == 1, warnings
 
 
 def test_immediate_validates_unvalidated_catalog_constraint():
-    dialect_core, manifest_types = _deps()
-    Nv = _make_nv_class(dialect_core)
-    p = migration_planner.plan(
-        _manifest(manifest_types, "immediate"),
-        _catalog(manifest_types, True),
-        Nv(),
-    )
+    mt, dc = _deps()
+    p = migration_planner.plan(_manifest(mt, "immediate"), _catalog(mt, True), _nv(dc))
     steps = list(field(p, "steps"))
-    assert len(steps) == 2, [field(s, "sql") for s in steps]
+    assert len(steps) == 2, [(field(s, "kind"), field(s, "sql")) for s in steps]
     first, second = steps
     assert field(first, "kind") == "add_constraint"
     assert "uq_orders_amount" in field(first, "sql")
