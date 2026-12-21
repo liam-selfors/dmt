@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T05:21:39Z",
+  "generated_at": "2026-12-21T08:46:46Z",
   "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -45,7 +45,13 @@
         "id": "AC-DIFF-001",
         "covers": "R-DIFF-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-002",
@@ -69,13 +75,7 @@
         "id": "AC-DIFF-005",
         "covers": "R-DIFF-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DIFF-006",
@@ -165,49 +165,25 @@
         "id": "AC-DIFF-020",
         "covers": "R-DIFF-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DIFF-021",
         "covers": "R-DIFF-011",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DIFF-022",
         "covers": "R-DIFF-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DIFF-023",
         "covers": "R-DIFF-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -227,31 +203,30 @@
       "R-DIFF-014": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8698630136986302,
+    "mutation_score": 0.8732394366197183,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 146,
-    "mutation_killed": 127,
+    "mutation_mutants": 142,
+    "mutation_killed": 124,
     "mutation_survivors": [
-      "diff_engine.py:104: existing is not None -> existing is None",
-      "diff_engine.py:137: False -> True",
-      "diff_engine.py:145: t.startswith('(') and t.endswith(')') -> t.startswith('(') or t.endswith(')')",
-      "diff_engine.py:106: ef and os.path.realpath(ef) == path -> ef or os.path.realpath(ef) == path",
-      "diff_engine.py:139: ch == \"'\" -> ch != \"'\"",
-      "diff_engine.py:151: v is None -> v is not None",
-      "diff_engine.py:106: os.path.realpath(ef) == path -> os.path.realpath(ef) != path",
-      "diff_engine.py:228: cat is None and renamed_from -> cat is None or renamed_from",
-      "diff_engine.py:371: _g(c, 'description') or '' -> _g(c, 'description') and ''",
-      "diff_engine.py:389: False -> True",
-      "diff_engine.py:402: j in taken or ck != kind -> j in taken and ck != kind",
-      "diff_engine.py:444: kind == 'check' and _g(self.caps, 'constraint_names') -> kind == 'check' or _g(self.caps, 'constraint_names')",
-      "diff_engine.py:256: _g(e, 'description') or '' -> _g(e, 'description') and ''",
-      "diff_engine.py:257: _g(cat, 'description') or '' -> _g(cat, 'description') and ''",
-      "diff_engine.py:364: 'change default of %s.%s from %s to %s' % (rk, name, cd, dd) -> 'change default of %s.%s from %s to %s' // (rk, name, cd, dd)",
-      "diff_engine.py:129: False -> True",
-      "diff_engine.py:281: c.column or c.constraint or '' -> c.column and c.constraint and ''",
-      "diff_engine.py:246: _g(e, 'physical') or {} -> _g(e, 'physical') and {}",
-      "diff_engine.py:247: _g(prev, 'physical') or {} -> _g(prev, 'physical') and {}"
+      "diff_engine.py:180: False -> True",
+      "diff_engine.py:203: value is None -> value is not None",
+      "diff_engine.py:126: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
+      "diff_engine.py:164: text.startswith('(') and text.endswith(')') -> text.startswith('(') or text.endswith(')')",
+      "diff_engine.py:182: ch == \"'\" -> ch != \"'\"",
+      "diff_engine.py:174: False -> True",
+      "diff_engine.py:314: _get(node, 'description') or '' -> _get(node, 'description') and ''",
+      "diff_engine.py:315: _get(catalog_node, 'description') or '' -> _get(catalog_node, 'description') and ''",
+      "diff_engine.py:416: _get(actual, 'description') or '' -> _get(actual, 'description') and ''",
+      "diff_engine.py:445: False -> True",
+      "diff_engine.py:495: True -> False",
+      "diff_engine.py:496: kind == 'check' and self.by_name -> kind == 'check' or self.by_name",
+      "diff_engine.py:108: 'no directory named gen above ' + __file__ -> 'no directory named gen above ' - __file__",
+      "diff_engine.py:153: False -> True",
+      "diff_engine.py:403: desired_default is not None -> desired_default is None",
+      "diff_engine.py:514: True -> False",
+      "diff_engine.py:294: c.column or c.constraint or '' -> c.column and c.constraint and ''",
+      "diff_engine.py:409: 'change default of %s from %s to %s' % (label, actual_default, desired_default) -> 'change default of %s from %s to %s' // (label, actual_default, desired_default)"
     ],
     "assets": [
       {

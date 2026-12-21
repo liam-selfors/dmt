@@ -19,7 +19,7 @@
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
+      "outcome": "passed",
       "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T03:46:15Z",
+  "generated_at": "2026-12-21T08:38:30Z",
   "verification_run_id": "dialect-postgres-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-postgres",
@@ -93,13 +93,7 @@
         "id": "AC-PG-009",
         "covers": "R-PG-008",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-PG-010",
@@ -117,7 +111,13 @@
         "id": "AC-PG-012",
         "covers": "R-PG-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-PG-013",
@@ -129,25 +129,13 @@
         "id": "AC-PG-014",
         "covers": "R-PG-008",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-PG-015",
         "covers": "R-PG-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -164,19 +152,16 @@
       "R-PG-011": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8478260869565217,
+    "mutation_score": 0.9230769230769231,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 46,
-    "mutation_killed": 39,
+    "mutation_mutants": 52,
+    "mutation_killed": 48,
     "mutation_survivors": [
-      "dialect_postgres.py:31: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == real -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == real",
-      "dialect_postgres.py:126: False -> True",
-      "dialect_postgres.py:362: name == 'PostgresDialect' -> name != 'PostgresDialect'",
-      "dialect_postgres.py:31: existing is not None -> existing is None",
-      "dialect_postgres.py:31: os.path.realpath(getattr(existing, '__file__', None) or '') == real -> os.path.realpath(getattr(existing, '__file__', None) or '') != real",
-      "dialect_postgres.py:148: False -> True",
-      "dialect_postgres.py:31: getattr(existing, '__file__', None) or '' -> getattr(existing, '__file__', None) and ''"
+      "dialect_postgres.py:42: existing is not None -> existing is None",
+      "dialect_postgres.py:43: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
+      "dialect_postgres.py:144: False -> True",
+      "dialect_postgres.py:322: False -> True"
     ],
     "assets": [
       {
@@ -220,7 +205,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
