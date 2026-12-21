@@ -1,14 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:20fb0a01b6a578a3737cea357e8662588f93588949cdba4ed936d30b952a1dce",
+  "spec_bundle_hash": "sha256:4edecdd49f6c18323c28263240d3106c76e4357ed38cb270e982a4fca0cf1578",
   "spec_bundle_parts": {
-    "spec": "sha256:de154a9aaab3dde762e778b8baaf3e89e1c0865d85462c88ebc11ded2bc06bdf",
-    "dependency_code": "sha256:6558c9d6328d4510d924f5e1d545798431ddf4a652fa4459e505f079ef54c201"
+    "spec": "sha256:8b1bab09c53f54bddbdbe1679da89a11bce99614ae3c3815eadb96dc0920e590",
+    "dependency_code": "sha256:f18d33f5a3740943bd287110bd97b7ac283ac1e1af04b4550acd94963d5065d2"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-DIFF-007"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -17,24 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-DIFF-007"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-DIFF-007"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -50,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T05:59:36Z",
-  "verification_run_id": "diff-engine-attempt-2",
+  "generated_at": "2026-12-21T21:38:18Z",
+  "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
     "criteria": [
@@ -210,6 +196,12 @@
         "covers": "R-DIFF-016",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-027",
+        "covers": "R-DIFF-003",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -231,29 +223,32 @@
       "R-DIFF-016": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8874172185430463,
+    "mutation_score": 0.8529411764705882,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 151,
-    "mutation_killed": 134,
+    "mutation_mutants": 136,
+    "mutation_killed": 116,
     "mutation_survivors": [
-      "diff_engine.py:168: False -> True",
-      "diff_engine.py:176: t.startswith('(') and t.endswith(')') -> t.startswith('(') or t.endswith(')')",
-      "diff_engine.py:112: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
-      "diff_engine.py:114: path == flat -> path != flat",
-      "diff_engine.py:137: value is None -> value is not None",
-      "diff_engine.py:170: ch == \"'\" -> ch != \"'\"",
-      "diff_engine.py:262: not isinstance(tree, exp.In) or not isinstance(tree.this, exp.Column) -> not isinstance(tree, exp.In) and (not isinstance(tree.this, exp.Column))",
-      "diff_engine.py:264: tree.args.get('query') or tree.args.get('unnest') or tree.args.get('field') -> tree.args.get('query') and tree.args.get('unnest') and tree.args.get('field')",
-      "diff_engine.py:261: False -> True",
-      "diff_engine.py:295: cnode is None and renamed_from -> cnode is None or renamed_from",
-      "diff_engine.py:342: _g(ent, 'description') or '' -> _g(ent, 'description') and ''",
-      "diff_engine.py:343: _g(cnode, 'description') or '' -> _g(cnode, 'description') and ''",
-      "diff_engine.py:434: _g(cc, 'description') or '' -> _g(cc, 'description') and ''",
-      "diff_engine.py:457: False -> True",
-      "diff_engine.py:505: kind == 'check' and self.constraint_names -> kind == 'check' or self.constraint_names",
-      "diff_engine.py:154: False -> True",
-      "diff_engine.py:326: c.column or c.constraint or '' -> c.column and c.constraint and ''"
+      "diff_engine.py:119: existing is not None -> existing is None",
+      "diff_engine.py:159: False -> True",
+      "diff_engine.py:167: t.startswith('(') and t.endswith(')') -> t.startswith('(') or t.endswith(')')",
+      "diff_engine.py:121: efile and os.path.realpath(efile) == os.path.realpath(path) -> efile or os.path.realpath(efile) == os.path.realpath(path)",
+      "diff_engine.py:161: ch == \"'\" -> ch != \"'\"",
+      "diff_engine.py:173: c.column or c.constraint or '' -> c.column and c.constraint and ''",
+      "diff_engine.py:243: not isinstance(tree, exp.In) or not isinstance(tree.this, exp.Column) -> not isinstance(tree, exp.In) and (not isinstance(tree.this, exp.Column))",
+      "diff_engine.py:467: False -> True",
+      "diff_engine.py:121: os.path.realpath(efile) == os.path.realpath(path) -> os.path.realpath(efile) != os.path.realpath(path)",
+      "diff_engine.py:153: False -> True",
+      "diff_engine.py:287: node is None and old -> node is None or old",
+      "diff_engine.py:335: _get(e, 'description') or '' -> _get(e, 'description') and ''",
+      "diff_engine.py:336: _get(node, 'description') or '' -> _get(node, 'description') and ''",
+      "diff_engine.py:436: _get(cc, 'description') or '' -> _get(cc, 'description') and ''",
+      "diff_engine.py:444: value is None -> value is not None",
+      "diff_engine.py:251: isinstance(v, exp.Literal) and v.is_string -> isinstance(v, exp.Literal) or v.is_string",
+      "diff_engine.py:278: _get(n, 'unique_id') or '' -> _get(n, 'unique_id') and ''",
+      "diff_engine.py:255: isinstance(v, exp.Neg) and isinstance(v.this, exp.Literal) and (not v.this.is_string) -> isinstance(v, exp.Neg) or isinstance(v.this, exp.Literal) or (not v.this.is_string)",
+      "diff_engine.py:325: _get(prev, 'physical') or {} -> _get(prev, 'physical') and {}",
+      "diff_engine.py:326: _get(e, 'physical') or {} -> _get(e, 'physical') and {}"
     ],
     "assets": [
       {
@@ -297,7 +292,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

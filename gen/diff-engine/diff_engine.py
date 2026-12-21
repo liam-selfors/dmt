@@ -1,5 +1,6 @@
 """Diff engine: compares a desired manifest with a target's catalog and
 lists every difference as a classified change."""
+from __future__ import annotations
 
 import copy
 import importlib.util
@@ -15,7 +16,7 @@ from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect as _SqlglotDialect
 
 
-KIND_ORDER = [
+_KIND_ORDER = [
     "create_table",
     "drop_table",
     "rename_table",
@@ -36,7 +37,7 @@ KIND_ORDER = [
     "grant",
     "revoke",
 ]
-_KIND_INDEX = {k: i for i, k in enumerate(KIND_ORDER)}
+_ORDER = {k: i for i, k in enumerate(_KIND_ORDER)}
 
 _CLASS = {
     "create_table": "additive",
@@ -59,17 +60,16 @@ _CLASS = {
     "revoke": "safe",
 }
 
-_AUDIT_TABLES = {"dmt_audit", "dmt_deploy_lock"}
-
-_TYPE_VERBS = {"widening": "widen", "narrowing": "narrow", "incompatible": "change type of"}
+_AUDIT = {"dmt_audit", "dmt_deploy_lock"}
+_DECLARED = ("native", "informational")
 
 
 @dataclass
 class Change:
     kind: str
-    unique_id: Optional[str]
-    relation_key: str
-    classification: str
+    unique_id: Optional[str] = None
+    relation_key: Optional[str] = None
+    classification: Optional[str] = None
     column: Optional[str] = None
     constraint: Optional[str] = None
     constraint_kind: Optional[str] = None
@@ -88,56 +88,50 @@ class ChangeSet:
 # helpers
 
 
-def _g(obj, key, default=None):
+def _get(obj, name, default=None):
     if isinstance(obj, dict):
-        return obj.get(key, default)
-    return getattr(obj, key, default)
+        return obj.get(name, default)
+    return getattr(obj, name, default)
 
 
 def _tool_root():
-    cur = os.path.dirname(os.path.abspath(__file__))
-    while os.path.basename(cur) != "gen" and os.path.dirname(cur) != cur:
-        cur = os.path.dirname(cur)
-    return os.path.dirname(cur)
+    here = os.path.dirname(os.path.abspath(__file__))
+    while os.path.basename(here) != "gen":
+        parent = os.path.dirname(here)
+        if parent == here:
+            return here
+        here = parent
+    return os.path.dirname(here)
 
 
-def _load_dep(slug, modname, repo_root):
-    base = os.path.join(repo_root, "gen", slug) if repo_root else None
-    if base is None or not os.path.isdir(base):
+def _load(slug, modname, repo_root):
+    base = None
+    if repo_root is not None:
+        cand = os.path.join(repo_root, "gen", slug)
+        if os.path.isdir(cand):
+            base = cand
+    if base is None:
         base = os.path.join(_tool_root(), "gen", slug)
-    flat = os.path.join(base, modname + ".py")
-    path = flat if os.path.isfile(flat) else os.path.join(base, modname, "__init__.py")
+    pkg_init = os.path.join(base, modname, "__init__.py")
+    is_pkg = os.path.isfile(pkg_init)
+    path = pkg_init if is_pkg else os.path.join(base, modname + ".py")
     existing = sys.modules.get(modname)
-    existing_file = getattr(existing, "__file__", None)
-    if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
-        return existing
-    kwargs = {} if path == flat else {"submodule_search_locations": [os.path.dirname(path)]}
-    spec = importlib.util.spec_from_file_location(modname, path, **kwargs)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[modname] = module
-    spec.loader.exec_module(module)
-    return module
+    if existing is not None:
+        efile = getattr(existing, "__file__", None)
+        if efile and os.path.realpath(efile) == os.path.realpath(path):
+            return existing
+    spec = importlib.util.spec_from_file_location(
+        modname,
+        path,
+        submodule_search_locations=[os.path.dirname(pkg_init)] if is_pkg else None,
+    )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[modname] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def _lc(cols):
-    return [str(c).lower() for c in (cols or [])]
-
-
-def _with_name(node, name):
-    if isinstance(node, dict):
-        new = dict(node)
-        new["name"] = name
-        return new
-    new = copy.copy(node)
-    new.name = name
-    return new
-
-
-def _cmp_default(value):
-    return None if value is None else str(value).strip().lower()
-
-
-def _sqlglot_dialect(name):
+def _read_dialect(name):
     try:
         _SqlglotDialect.get_or_raise(name)
     except Exception:
@@ -145,91 +139,77 @@ def _sqlglot_dialect(name):
     return name
 
 
-def _strip(node, identifiers):
-    """Replace every Paren by what it encloses (and, when `identifiers`,
-    every Identifier by an unquoted lower-cased one), at any depth."""
-    while isinstance(node, exp.Paren):
-        node = node.this
-    if identifiers and isinstance(node, exp.Identifier):
-        return exp.Identifier(this=node.name.lower(), quoted=False)
-    for key, val in list(node.args.items()):
-        if isinstance(val, exp.Expression):
-            node.set(key, _strip(val, identifiers))
-        elif isinstance(val, list):
-            node.set(
-                key,
-                [_strip(v, identifiers) if isinstance(v, exp.Expression) else v for v in val],
-            )
-    return node
+def _lcols(cols):
+    return [str(c).lower() for c in (cols or [])]
+
+
+def _canon(tree):
+    while isinstance(tree, exp.Paren):
+        tree = tree.this
+    for p in list(tree.find_all(exp.Paren)):
+        p.replace(p.this)
+    for ident in tree.find_all(exp.Identifier):
+        ident.set("this", ident.name.lower())
+        ident.set("quoted", False)
+    return tree
 
 
 def _text_norm(text):
     out = []
-    in_string = False
-    for ch in str(text):
+    in_str = False
+    for ch in text:
         if ch == "'":
-            in_string = not in_string
-        elif ch == '"' and not in_string:
+            in_str = not in_str
+        elif ch == '"' and not in_str:
             continue
         out.append(ch)
     t = re.sub(r"\s+", "", "".join(out).lower())
     if t.startswith("(") and t.endswith(")"):
-        depth = 0
-        for i, ch in enumerate(t):
-            depth += 1 if ch == "(" else -1 if ch == ")" else 0
-            if depth == 0:
-                break
-        if i == len(t) - 1:
-            t = t[1:-1]
+        t = t[1:-1]
     return t
 
 
-def _literal_key(v):
-    if isinstance(v, exp.Neg) and isinstance(v.this, exp.Literal) and v.this.is_number:
-        return ("n", -Decimal(v.this.this))
-    if isinstance(v, exp.Literal):
-        if v.is_string:
-            return ("s", v.this)
-        return ("n", Decimal(v.this))
-    if isinstance(v, exp.Boolean):
-        return ("b", bool(v.this))
-    return None
+def _sort_key(c):
+    return (c.relation_key or "", _ORDER[c.kind], c.column or c.constraint or "", c.message)
 
 
 # --------------------------------------------------------------------------
-# differ
 
 
 class _Differ:
-    def __init__(self, mt, ts, manifest, catalog, dialect, modes, previous):
-        self.rk = mt.relation_key
-        self.ts = ts
-        self.manifest = manifest
-        self.catalog = catalog
+    def __init__(self, manifest, dialect, modes, previous, mt, ts):
+        self.nodes = _get(manifest, "nodes") or {}
         self.dialect = dialect
+        self.caps = _get(dialect, "capabilities")
         self.modes = modes or {}
-        self.caps = dialect.capabilities
-        self.maxlen = _g(self.caps, "max_identifier_length")
-        self.constraint_names = _g(self.caps, "constraint_names")
-        self.drop_constraint_ok = _g(self.caps, "drop_constraint")
-        name = dialect.name
-        self.sgd = _sqlglot_dialect(name)
-        self.phys_key = _g(dialect, "variant") if name == "tsql" else name
-        self.manifest_nodes = _g(manifest, "nodes") or {}
-        self.prev_nodes = (_g(previous, "nodes") or {}) if previous is not None else {}
-        self.changes = []
-        self.warnings = []
-        self.unvalidated = {}
-        self._canon_cache = {}
+        self.mt = mt
+        self.ts = ts
+        self.changes: List[Change] = []
+        self.warnings: List[str] = []
+        self.maxlen = _get(self.caps, "max_identifier_length")
+        name = _get(dialect, "name")
+        self.read = _read_dialect(name)
+        self.phys_key = _get(dialect, "variant") if name == "tsql" else name
+        self._eq_cache = {}
+        self.prev_by_rk = {}
+        for n in (_get(previous, "nodes") or {}).values():
+            if _get(n, "resource_type") == "entity":
+                self.prev_by_rk[self.rk(n)] = n
 
-    # ---- primitives
+    # ---------------------------------------------------------------- basics
 
-    def _nk(self, name):
-        return str(name)[: self.maxlen].lower()
+    def rk(self, node):
+        return getattr(self.mt, "relation_key")(node)
 
-    def _add(self, kind, uid, rk, message, column=None, constraint=None,
-             constraint_kind=None, detail=None, classification=None):
-        self.changes.append(Change(
+    def cap(self, name):
+        return _get(self.caps, name)
+
+    def nkey(self, name):
+        return (name or "").lower()[: self.maxlen]
+
+    def add(self, uid, rk, kind, *, classification=None, column=None,
+            constraint=None, constraint_kind=None, detail=None, message=""):
+        ch = Change(
             kind=kind,
             unique_id=uid,
             relation_key=rk,
@@ -239,376 +219,405 @@ class _Differ:
             constraint_kind=constraint_kind,
             detail=detail if detail is not None else {},
             message=message,
-        ))
+        )
+        self.changes.append(ch)
+        return ch
 
-    def _canon(self, text):
-        tree = sqlglot.parse_one(text, read=self.sgd)
-        return _strip(tree, True)
+    def equiv(self, a, b):
+        key = (a, b)
+        if key not in self._eq_cache:
+            try:
+                ta = _canon(sqlglot.parse_one(a, read=self.read))
+                tb = _canon(sqlglot.parse_one(b, read=self.read))
+                res = ta == tb
+            except Exception:
+                res = _text_norm(a) == _text_norm(b)
+            self._eq_cache[key] = res
+        return self._eq_cache[key]
 
-    def _equiv(self, a, b):
+    def in_list(self, text):
         try:
-            ta = self._canon(a)
-            tb = self._canon(b)
-        except Exception:
-            return _text_norm(a) == _text_norm(b)
-        return ta == tb
-
-    def _value_list(self, text):
-        try:
-            tree = sqlglot.parse_one(text, read=self.sgd)
+            tree = _canon(sqlglot.parse_one(text, read=self.read))
         except Exception:
             return None
-        tree = _strip(tree, False)
         if not isinstance(tree, exp.In) or not isinstance(tree.this, exp.Column):
             return None
-        if tree.args.get("query") or tree.args.get("unnest") or tree.args.get("field"):
+        if not tree.expressions:
             return None
         values = set()
         for v in tree.expressions:
-            key = _literal_key(v)
-            if key is None:
+            if isinstance(v, exp.Boolean):
+                values.add(("b", bool(v.this)))
+            elif isinstance(v, exp.Literal) and v.is_string:
+                values.add(("s", v.this))
+            elif isinstance(v, exp.Literal):
+                values.add(("n", Decimal(v.this)))
+            elif (isinstance(v, exp.Neg) and isinstance(v.this, exp.Literal)
+                  and not v.this.is_string):
+                values.add(("n", -Decimal(v.this.this)))
+            else:
                 return None
-            values.add(key)
         return tree.this.name.lower(), values
 
-    def _phys(self, node):
-        return (_g(node, "physical") or {}).get(self.phys_key) or {}
+    def checks_of(self, node):
+        return list(_get(node, "checks") or []) + list(
+            self.dialect.accepted_value_checks(node))
 
-    # ---- top level
+    # ---------------------------------------------------------------- run
 
-    def run(self):
-        cat_by_key = {}
-        for node in (_g(self.catalog, "nodes") or {}).values():
-            if str(_g(node, "name") or "").lower() in _AUDIT_TABLES:
+    def run(self, catalog):
+        cat = {}
+        for n in (_get(catalog, "nodes") or {}).values():
+            if str(_get(n, "name") or "").lower() in _AUDIT:
                 continue
-            cat_by_key[self.rk(node).lower()] = node
+            cat[self.rk(n)] = n
 
         matched = set()
-        for ent in self.manifest_nodes.values():
-            if _g(ent, "resource_type") != "entity":
-                continue
-            uid = _g(ent, "unique_id")
-            key = self.rk(ent)
-            cnode = cat_by_key.get(key.lower())
-            renamed_from = _g(ent, "renamed_from")
+        entities = sorted(
+            (n for n in self.nodes.values() if _get(n, "resource_type") == "entity"),
+            key=lambda n: _get(n, "unique_id") or "",
+        )
+        for e in entities:
+            uid = _get(e, "unique_id")
+            rk = self.rk(e)
+            crk = rk
+            node = cat.get(rk)
             renamed = False
-            if cnode is None and renamed_from:
-                cnode = cat_by_key.get(self.rk(_with_name(ent, renamed_from)).lower())
-                renamed = cnode is not None
-            if cnode is None:
-                self._add("create_table", uid, key, f"create table {key}")
-                self._grants(ent, key)
+            old = _get(e, "renamed_from")
+            if node is None and old:
+                alias = copy.copy(e)
+                alias.name = old
+                crk = self.rk(alias)
+                node = cat.get(crk)
+                renamed = node is not None
+            if node is None:
+                self.add(uid, rk, "create_table", message=f"create table {rk}")
+                self.grants(e, uid, rk, None)
                 continue
-            matched.add(self.rk(cnode).lower())
-            if renamed:
-                self._add("rename_table", uid, key,
-                          f"rename table {self.rk(cnode)} to {key}",
-                          detail={"from": renamed_from, "to": _g(ent, "name")})
-            self._entity(ent, cnode, key)
+            matched.add(crk)
+            self.entity(e, uid, rk, node, crk, renamed)
 
-        prev_keys = {
-            self.rk(n).lower()
-            for n in self.prev_nodes.values()
-            if _g(n, "resource_type") == "entity"
-        }
         unmanaged = []
-        for k, cnode in cat_by_key.items():
-            if k in matched:
+        for crk in sorted(cat):
+            if crk in matched:
                 continue
-            ckey = self.rk(cnode)
-            if k in prev_keys:
-                self._add("drop_table", _g(cnode, "unique_id"), ckey, f"drop table {ckey}")
+            if crk in self.prev_by_rk:
+                self.add(_get(cat[crk], "unique_id"), crk, "drop_table",
+                         message=f"drop table {crk}")
             else:
-                unmanaged.append(ckey)
-        unmanaged.sort()
+                unmanaged.append(crk)
 
-        self.changes.sort(key=lambda c: (
-            c.relation_key, _KIND_INDEX[c.kind], c.column or c.constraint or ""))
-        self._widens()
-        return ChangeSet(changes=self.changes, unmanaged=unmanaged, warnings=self.warnings)
+        return ChangeSet(
+            changes=sorted(self.changes, key=_sort_key),
+            unmanaged=unmanaged,
+            warnings=self.warnings,
+        )
 
-    # ---- per entity
+    # ---------------------------------------------------------------- entity
 
-    def _entity(self, ent, cnode, key):
-        uid = _g(ent, "unique_id")
-        prev = self.prev_nodes.get(uid)
-        if prev is not None and self._phys(prev) != self._phys(ent):
-            self._add("rebuild_table", uid, key, f"rebuild table {key}: physical options changed",
-                      detail={"reason": "physical options changed"})
-            self._grants(ent, key)
-            return
-        self._columns(ent, cnode, key)
-        if _g(self.caps, "comments"):
-            d_desc = _g(ent, "description") or ""
-            c_desc = _g(cnode, "description") or ""
-            if d_desc != c_desc:
-                self._add("alter_table_comment", uid, key, f"change comment of table {key}",
-                          detail={"from": c_desc, "to": d_desc})
-        self._constraints(ent, cnode, key, prev)
-        if _g(self.caps, "indexes"):
-            self._indexes(ent, cnode, key)
-        self._grants(ent, key)
-
-    def _columns(self, ent, cnode, key):
-        uid = _g(ent, "unique_id")
-        cat_cols = {}
-        for cc in _g(cnode, "columns") or []:
-            cat_cols.setdefault(str(_g(cc, "name")).lower(), cc)
-        taken = set()
-        pairs = {}
-        desired = list(_g(ent, "columns") or [])
-        for i, dc in enumerate(desired):
-            lname = str(_g(dc, "name")).lower()
-            if lname in cat_cols and lname not in taken:
-                taken.add(lname)
-                pairs[i] = cat_cols[lname]
-        for i, dc in enumerate(desired):
-            if i in pairs:
-                continue
-            old = _g(dc, "renamed_from")
-            lold = str(old).lower() if old else None
-            name = _g(dc, "name")
-            if lold in cat_cols and lold not in taken:
-                taken.add(lold)
-                pairs[i] = cat_cols[lold]
-                self._add("rename_column", uid, key,
-                          f"rename column {key}.{old} to {name}",
-                          column=name, detail={"from": old, "to": name})
-                continue
-            requires_empty = (not _g(dc, "nullable")) and _g(dc, "default") is None
-            self._add("add_column", uid, key, f"add column {key}.{name}", column=name,
-                      detail={"requires_empty_table": bool(requires_empty)})
-        for lname, cc in cat_cols.items():
-            if lname not in taken:
-                cname = _g(cc, "name")
-                self._add("drop_column", uid, key, f"drop column {key}.{cname}", column=cname)
-        for i, dc in enumerate(desired):
-            if i in pairs:
-                self._compare_column(uid, key, dc, pairs[i])
-
-    def _compare_column(self, uid, key, dc, cc):
-        d = self.dialect
-        name = _g(dc, "name")
-        # type
-        to_type = d.normalize_physical(d.render_type(_g(dc, "type")))
-        phys = (_g(cc, "meta") or {}).get("physical_type")
-        if phys is None:
-            from_type = d.normalize_physical(d.render_type(_g(cc, "type")))
-        else:
-            from_type = d.normalize_physical(phys)
-        if from_type != to_type:
-            try:
-                old = self.ts.parse_type(_g(cc, "type"))
-            except Exception:
-                change = "incompatible"
-            else:
-                change = self.ts.classify_change(old, self.ts.parse_type(_g(dc, "type")))
-            if change != "identical":
-                self._add("alter_column_type", uid, key,
-                          f"{_TYPE_VERBS[change]} {key}.{name} from {from_type} to {to_type}",
-                          column=name,
-                          detail={"from_type": from_type, "to_type": to_type, "change": change},
-                          classification="safe" if change == "widening" else "destructive")
-        # nullability
-        d_null = bool(_g(dc, "nullable"))
-        if d_null != bool(_g(cc, "nullable")):
-            self._add("alter_column_nullable", uid, key,
-                      f"make {key}.{name} {'nullable' if d_null else 'not null'}",
-                      column=name, detail={"nullable": d_null})
-        # identity / default
-        d_ident = bool(_g(dc, "identity"))
-        c_ident = bool(_g(cc, "identity"))
-        if d_ident != c_ident:
-            self.warnings.append(f"cannot change identity of {key}.{name}")
-        elif not d_ident:
-            raw = _g(dc, "default")
-            d_def = None if raw is None else d.normalize_default(d.render_default(str(raw)))
-            c_def = _g(cc, "default")
-            if _cmp_default(d_def) != _cmp_default(c_def):
-                self._add("alter_column_default", uid, key,
-                          f"change default of {key}.{name} from {c_def} to {d_def}",
-                          column=name, detail={"from": c_def, "to": d_def})
-        # comment
-        if _g(self.caps, "comments"):
-            d_desc = _g(dc, "description") or ""
-            c_desc = _g(cc, "description") or ""
-            if d_desc != c_desc:
-                self._add("alter_column_comment", uid, key, f"change comment of {key}.{name}",
-                          column=name, detail={"from": c_desc, "to": d_desc})
-
-    # ---- constraints
-
-    def _constraint_list(self, node):
-        out = []
-        pk = _g(node, "primary_key")
-        if pk is not None:
-            out.append(("primary_key", pk))
-        out.extend(("unique", u) for u in _g(node, "unique_keys") or [])
-        out.extend(("foreign_key", f) for f in _g(node, "foreign_keys") or [])
-        out.extend(("check", c) for c in _g(node, "checks") or [])
-        return out
-
-    def _match(self, kind, d, c):
-        if kind == "check":
-            if self.constraint_names:
-                return self._nk(_g(d, "name")) == self._nk(_g(c, "name"))
-            return self._equiv(_g(d, "expression"), _g(c, "expression"))
-        if _lc(_g(d, "columns")) != _lc(_g(c, "columns")):
-            return False
-        if kind == "foreign_key":
-            d_ref = self.rk(self.manifest_nodes[_g(d, "ref_unique_id")]).lower()
-            c_ref = str(_g(c, "ref_unique_id")).removeprefix("table.").lower()
-            return d_ref == c_ref and _lc(_g(d, "referenced_columns")) == _lc(
-                _g(c, "referenced_columns"))
-        return True
-
-    def _constraints(self, ent, cnode, key, prev):
-        uid = _g(ent, "unique_id")
-        emodes = self.modes.get(uid) or {}
-        desired = self._constraint_list(ent)
-        desired.extend(("check", c) for c in self.dialect.accepted_value_checks(ent) or [])
-        cat_entries = [{"kind": k, "obj": c, "taken": False}
-                       for k, c in self._constraint_list(cnode)]
-        unvalidated = {str(n).lower()
-                       for n in (_g(cnode, "meta") or {}).get("unvalidated_constraints") or []}
-        self.unvalidated[uid] = unvalidated
-
-        prev_checks = {}
+    def entity(self, e, uid, rk, node, crk, renamed):
+        prev = self.prev_by_rk.get(crk)
+        if renamed:
+            self.add(uid, rk, "rename_table",
+                     detail={"from": _get(node, "name"), "to": _get(e, "name")},
+                     message=f"rename table {crk} to {rk}")
         if prev is not None:
-            prev_list = list(_g(prev, "checks") or [])
-            prev_list.extend(self.dialect.accepted_value_checks(prev) or [])
-            for pc in prev_list:
-                prev_checks.setdefault(self._nk(_g(pc, "name")), _g(pc, "expression"))
+            before = (_get(prev, "physical") or {}).get(self.phys_key) or {}
+            after = (_get(e, "physical") or {}).get(self.phys_key) or {}
+            if before != after:
+                self.add(uid, rk, "rebuild_table",
+                         detail={"reason": "physical options changed"},
+                         message=f"rebuild table {rk}: physical options changed")
+                self.grants(e, uid, rk, prev)
+                return
+        self.columns(e, uid, rk, node)
+        if self.cap("comments"):
+            want = _get(e, "description") or ""
+            have = _get(node, "description") or ""
+            if want != have:
+                self.add(uid, rk, "alter_table_comment",
+                         detail={"from": have, "to": want},
+                         message=f"change comment of {rk}")
+        self.constraints(e, uid, rk, node, prev)
+        if self.cap("indexes"):
+            self.indexes(e, uid, rk, node)
+        self.grants(e, uid, rk, prev)
 
+    # ---------------------------------------------------------------- columns
+
+    def columns(self, e, uid, rk, node):
+        cat_cols = {}
+        for cc in _get(node, "columns") or []:
+            cat_cols.setdefault(str(_get(cc, "name")).lower(), cc)
+        used = set()
         pairs = []
-        for phase in (("native", "informational"), ("test",)):
-            for kind, d in desired:
-                mode = emodes.get(_g(d, "name"))
-                if mode not in phase:
-                    continue
-                if mode == "test" and self.drop_constraint_ok:
-                    continue
-                hit = None
-                for ce in cat_entries:
-                    if ce["kind"] == kind and not ce["taken"] and self._match(kind, d, ce["obj"]):
-                        hit = ce
-                        break
-                if hit is not None:
-                    hit["taken"] = True
-                if mode != "test":
-                    pairs.append((kind, d, mode, hit))
+        pending = []
+        for c in _get(e, "columns") or []:
+            k = str(_get(c, "name")).lower()
+            if k in cat_cols:
+                used.add(k)
+                pairs.append((c, cat_cols[k]))
+            else:
+                pending.append(c)
+        for c in pending:
+            name = _get(c, "name")
+            old = _get(c, "renamed_from")
+            k = old.lower() if old else None
+            if k in cat_cols and k not in used:
+                used.add(k)
+                cc = cat_cols[k]
+                self.add(uid, rk, "rename_column", column=name,
+                         detail={"from": _get(cc, "name"), "to": name},
+                         message=f"rename column {rk}.{_get(cc, 'name')} to {name}")
+                pairs.append((c, cc))
+                continue
+            requires_empty = (not _get(c, "nullable")) and _get(c, "default") is None
+            self.add(uid, rk, "add_column", column=name,
+                     detail={"requires_empty_table": requires_empty},
+                     message=f"add column {rk}.{name}")
+            desc = _get(c, "description") or ""
+            if self.cap("comments") and desc:
+                self.add(uid, rk, "alter_column_comment", column=name,
+                         detail={"from": "", "to": desc},
+                         message=f"change comment of {rk}.{name}")
+        for c, cc in pairs:
+            self.column(uid, rk, c, cc)
+        for cc in _get(node, "columns") or []:
+            if str(_get(cc, "name")).lower() not in used:
+                name = _get(cc, "name")
+                self.add(uid, rk, "drop_column", column=name,
+                         message=f"drop column {rk}.{name}")
 
-        for kind, d, mode, hit in pairs:
+    def column(self, uid, rk, c, cc):
+        d = self.dialect
+        name = _get(c, "name")
+        want = d.normalize_physical(d.render_type(_get(c, "type")))
+        pt = (_get(cc, "meta") or {}).get("physical_type")
+        if pt:
+            have = d.normalize_physical(pt)
+        else:
+            have = d.normalize_physical(d.render_type(_get(cc, "type")))
+        if want != have:
+            ts = self.ts
+            try:
+                change = ts.classify_change(ts.parse_type(_get(cc, "type")),
+                                            ts.parse_type(_get(c, "type")))
+            except ts.TypeParseError:
+                change = "incompatible"
+            if change != "identical":
+                verb = {"widening": "widen", "narrowing": "narrow"}.get(change, "change type of")
+                self.add(uid, rk, "alter_column_type",
+                         classification="safe" if change == "widening" else "destructive",
+                         column=name,
+                         detail={"from_type": have, "to_type": want, "change": change},
+                         message=f"{verb} {rk}.{name} from {have} to {want}")
+
+        nullable = bool(_get(c, "nullable"))
+        if nullable != bool(_get(cc, "nullable")):
+            self.add(uid, rk, "alter_column_nullable", column=name,
+                     detail={"nullable": nullable},
+                     message=f"make {rk}.{name} {'nullable' if nullable else 'not null'}")
+
+        ident = bool(_get(c, "identity"))
+        cat_ident = bool(_get(cc, "identity"))
+        if ident != cat_ident:
+            self.warnings.append(f"cannot change identity of {rk}.{name}")
+        elif not ident:
+            raw = _get(c, "default")
+            want_d = None if raw is None else d.normalize_default(d.render_default(raw))
+            have_d = _get(cc, "default")
+            if self.dnorm(want_d) != self.dnorm(have_d):
+                self.add(uid, rk, "alter_column_default", column=name,
+                         detail={"from": have_d, "to": want_d},
+                         message=f"change default of {rk}.{name} from {have_d} to {want_d}")
+
+        if self.cap("comments"):
+            want_c = _get(c, "description") or ""
+            have_c = _get(cc, "description") or ""
+            if want_c != have_c:
+                self.add(uid, rk, "alter_column_comment", column=name,
+                         detail={"from": have_c, "to": want_c},
+                         message=f"change comment of {rk}.{name}")
+
+    @staticmethod
+    def dnorm(value):
+        return None if value is None else str(value).strip().lower()
+
+    # ---------------------------------------------------------------- constraints
+
+    def matches(self, kind, k, ck):
+        if kind in ("primary_key", "unique"):
+            return _lcols(_get(k, "columns")) == _lcols(_get(ck, "columns"))
+        if kind == "foreign_key":
+            want_ref = self.rk(self.nodes[_get(k, "ref_unique_id")]).lower()
+            have_ref = str(_get(ck, "ref_unique_id")).removeprefix("table.").lower()
+            return (_lcols(_get(k, "columns")) == _lcols(_get(ck, "columns"))
+                    and want_ref == have_ref
+                    and _lcols(_get(k, "referenced_columns"))
+                    == _lcols(_get(ck, "referenced_columns")))
+        if self.cap("constraint_names"):
+            return self.nkey(_get(k, "name")) == self.nkey(_get(ck, "name"))
+        return self.equiv(_get(k, "expression"), _get(ck, "expression"))
+
+    def redefined(self, prev, k):
+        key = self.nkey(_get(k, "name"))
+        for pk in self.checks_of(prev) if prev is not None else []:
+            if self.nkey(_get(pk, "name")) == key:
+                return not self.equiv(_get(pk, "expression"), _get(k, "expression"))
+        return False
+
+    def constraints(self, e, uid, rk, node, prev):
+        m = self.modes.get(uid) or {}
+        desired = []
+        pk = _get(e, "primary_key")
+        if pk is not None:
+            desired.append(("primary_key", pk))
+        desired += [("unique", k) for k in _get(e, "unique_keys") or []]
+        desired += [("foreign_key", k) for k in _get(e, "foreign_keys") or []]
+        desired += [("check", k) for k in self.checks_of(e)]
+
+        cat = []
+        cpk = _get(node, "primary_key")
+        if cpk is not None:
+            cat.append({"kind": "primary_key", "obj": cpk, "claimed": False})
+        cat += [{"kind": "unique", "obj": k, "claimed": False}
+                for k in _get(node, "unique_keys") or []]
+        cat += [{"kind": "foreign_key", "obj": k, "claimed": False}
+                for k in _get(node, "foreign_keys") or []]
+        cat += [{"kind": "check", "obj": k, "claimed": False}
+                for k in _get(node, "checks") or []]
+
+        unvalidated = {str(n).lower() for n in
+                       (_get(node, "meta") or {}).get("unvalidated_constraints") or []}
+
+        ordered = [(kind, k, m.get(_get(k, "name"))) for kind, k in desired
+                   if m.get(_get(k, "name")) in _DECLARED]
+        if not self.cap("drop_constraint"):
+            ordered += [(kind, k, "test") for kind, k in desired
+                        if m.get(_get(k, "name")) == "test"]
+
+        adds = []
+        drops = []
+        for kind, k, mode in ordered:
+            hit = next((c for c in cat if not c["claimed"] and c["kind"] == kind
+                        and self.matches(kind, k, c["obj"])), None)
             if hit is None:
-                self._add_constraint(uid, key, kind, d, mode)
+                if mode != "test":
+                    adds.append((kind, k, mode))
                 continue
-            if kind == "check" and self.constraint_names:
-                nk = self._nk(_g(d, "name"))
-                if nk in prev_checks and not self._equiv(prev_checks[nk], _g(d, "expression")):
-                    hit["taken"] = False
-                    self._add_constraint(uid, key, kind, d, mode)
-                    continue
-            cname = _g(hit["obj"], "name")
-            if (kind in ("check", "foreign_key") and mode == "native"
+            hit["claimed"] = True
+            if mode == "test":
+                continue
+            if kind == "check" and self.cap("constraint_names") and self.redefined(prev, k):
+                drops.append(hit)
+                adds.append((kind, k, mode))
+                continue
+            cname = _get(hit["obj"], "name")
+            if (mode == "native" and kind in ("check", "foreign_key")
                     and str(cname).lower() in unvalidated):
-                self._add("validate_constraint", uid, key,
-                          f"validate {kind} {cname} on {key}",
-                          constraint=_g(d, "name"), constraint_kind=kind,
-                          detail={"name": cname})
+                self.add(uid, rk, "validate_constraint",
+                         constraint=_get(k, "name"), constraint_kind=kind,
+                         detail={"name": cname},
+                         message=f"validate {kind} {cname} on {rk}")
+        drops += [c for c in cat if not c["claimed"]]
 
-        for ce in cat_entries:
-            if not ce["taken"]:
-                kind = ce["kind"]
-                cname = _g(ce["obj"], "name")
-                detail = {"name": cname}
-                message = f"drop {kind} {cname} on {key}"
-                if kind == "check":
-                    expression = _g(ce["obj"], "expression")
-                    detail["expression"] = expression
-                    message = f"{message}: {expression}"
-                self._add("drop_constraint", uid, key, message, constraint=cname,
-                          constraint_kind=kind, detail=detail)
+        dropped_checks = []
+        for c in drops:
+            kind = c["kind"]
+            ck = c["obj"]
+            cname = _get(ck, "name")
+            if kind == "check":
+                expr = _get(ck, "expression")
+                ch = self.add(uid, rk, "drop_constraint", constraint=cname,
+                              constraint_kind=kind,
+                              detail={"name": cname, "expression": expr},
+                              message=f"drop check {cname} on {rk}: {expr}")
+                dropped_checks.append((ch, ck))
+            else:
+                self.add(uid, rk, "drop_constraint", constraint=cname,
+                         constraint_kind=kind, detail={"name": cname},
+                         message=f"drop {kind} {cname} on {rk}")
+        dropped_checks.sort(key=lambda pair: _sort_key(pair[0]))
 
-    def _add_constraint(self, uid, key, kind, d, mode):
-        name = _g(d, "name")
-        detail = {"mode": mode}
-        message = f"add {kind} {name} on {key}"
-        if kind == "check":
-            expression = _g(d, "expression")
-            detail["expression"] = expression
-            message = f"{message}: {expression}"
-        self._add("add_constraint", uid, key, message, constraint=name,
-                  constraint_kind=kind, detail=detail)
+        for kind, k, mode in adds:
+            name = _get(k, "name")
+            if kind == "check":
+                expr = _get(k, "expression")
+                detail = {"mode": mode, "expression": expr}
+                if mode == "native":
+                    widens = self.widens(expr, dropped_checks, unvalidated)
+                    if widens is not None:
+                        detail["widens"] = widens
+                self.add(uid, rk, "add_constraint", constraint=name,
+                         constraint_kind=kind, detail=detail,
+                         message=f"add check {name} on {rk}: {expr}")
+            else:
+                self.add(uid, rk, "add_constraint", constraint=name,
+                         constraint_kind=kind, detail={"mode": mode},
+                         message=f"add {kind} {name} on {rk}")
 
-    def _widens(self):
-        drops = {}
-        for ch in self.changes:
-            if ch.kind == "drop_constraint" and ch.constraint_kind == "check":
-                drops.setdefault(ch.unique_id, []).append(ch)
-        for ch in self.changes:
-            if not (ch.kind == "add_constraint" and ch.constraint_kind == "check"
-                    and ch.detail.get("mode") == "native" and ch.unique_id in drops):
+    def widens(self, expr, dropped_checks, unvalidated):
+        new = self.in_list(expr)
+        if new is None:
+            return None
+        for _, ck in dropped_checks:
+            cname = _get(ck, "name")
+            if str(cname).lower() in unvalidated:
                 continue
-            new = self._value_list(ch.detail["expression"])
-            if new is None:
-                continue
-            unvalidated = self.unvalidated.get(ch.unique_id, set())
-            for dr in drops[ch.unique_id]:
-                if str(dr.detail["name"]).lower() in unvalidated:
-                    continue
-                old = self._value_list(dr.detail["expression"])
-                if old is not None and old[0] == new[0] and old[1] <= new[1]:
-                    ch.detail["widens"] = dr.detail["name"]
-                    break
+            old = self.in_list(_get(ck, "expression"))
+            if old is not None and old[0] == new[0] and old[1] <= new[1]:
+                return cname
+        return None
 
-    # ---- indexes and grants
+    # ---------------------------------------------------------------- indexes
 
-    def _indexes(self, ent, cnode, key):
-        uid = _g(ent, "unique_id")
-        cat_idx = {self._nk(_g(i, "name")): i for i in _g(cnode, "indexes") or []}
-        des_idx = {self._nk(_g(i, "name")): i for i in _g(ent, "indexes") or []}
-        for k, di in des_idx.items():
-            ci = cat_idx.get(k)
-            if ci is not None and _lc(_g(di, "columns")) == _lc(_g(ci, "columns")):
-                continue
+    def indexes(self, e, uid, rk, node):
+        cat_ix = {}
+        for ci in _get(node, "indexes") or []:
+            cat_ix.setdefault(self.nkey(_get(ci, "name")), ci)
+        seen = set()
+        for i in _get(e, "indexes") or []:
+            name = _get(i, "name")
+            k = self.nkey(name)
+            ci = cat_ix.get(k)
             if ci is not None:
-                self._drop_index(uid, key, ci)
-            name = _g(di, "name")
-            self._add("add_index", uid, key, f"add index {name} on {key}",
-                      constraint=name, constraint_kind="index")
-        for k, ci in cat_idx.items():
-            if k not in des_idx:
-                self._drop_index(uid, key, ci)
+                seen.add(k)
+                if _lcols(_get(i, "columns")) == _lcols(_get(ci, "columns")):
+                    continue
+                self.drop_index(uid, rk, ci)
+            self.add(uid, rk, "add_index", constraint=name,
+                     message=f"add index {name} on {rk}")
+        for k, ci in cat_ix.items():
+            if k not in seen:
+                self.drop_index(uid, rk, ci)
 
-    def _drop_index(self, uid, key, ci):
-        cname = _g(ci, "name")
-        self._add("drop_index", uid, key, f"drop index {cname} on {key}",
-                  constraint=cname, constraint_kind="index", detail={"name": cname})
+    def drop_index(self, uid, rk, ci):
+        cname = _get(ci, "name")
+        self.add(uid, rk, "drop_index", constraint=cname, detail={"name": cname},
+                 message=f"drop index {cname} on {rk}")
 
-    def _grant_pairs(self, node):
-        pairs = set()
-        for g in _g(node, "grants") or []:
-            for role in _g(g, "to") or []:
-                pairs.add((_g(g, "privilege"), role))
-        return pairs
+    # ---------------------------------------------------------------- grants
 
-    def _grants(self, ent, key):
-        if not _g(self.caps, "grants"):
+    @staticmethod
+    def grant_pairs(node):
+        return {(_get(g, "privilege"), role)
+                for g in _get(node, "grants") or []
+                for role in _get(g, "to") or []}
+
+    def grants(self, e, uid, rk, prev):
+        if not self.cap("grants"):
             return
-        uid = _g(ent, "unique_id")
-        desired = self._grant_pairs(ent)
-        prev = self.prev_nodes.get(uid)
-        previous = self._grant_pairs(prev) if prev is not None else set()
-        for priv, role in sorted(desired - previous):
-            self._add("grant", uid, key, f"grant {priv} on {key} to {role}",
-                      detail={"privilege": priv, "role": role})
-        for priv, role in sorted(previous - desired):
-            self._add("revoke", uid, key, f"revoke {priv} on {key} from {role}",
-                      detail={"privilege": priv, "role": role})
+        want = self.grant_pairs(e)
+        had = self.grant_pairs(prev)
+        for priv, role in sorted(want - had):
+            self.add(uid, rk, "grant", detail={"privilege": priv, "role": role},
+                     message=f"grant {priv} on {rk} to {role}")
+        for priv, role in sorted(had - want):
+            self.add(uid, rk, "revoke", detail={"privilege": priv, "role": role},
+                     message=f"revoke {priv} on {rk} from {role}")
 
 
-def diff(manifest, catalog, dialect, modes, *, previous=None, repo_root=None):
-    """Compare `manifest` (desired) with `catalog` (actual) and return a ChangeSet."""
-    mt = _load_dep("manifest-types", "manifest_types", repo_root)
-    ts = _load_dep("type-system", "type_system", repo_root)
-    return _Differ(mt, ts, manifest, catalog, dialect, modes, previous).run()
+def diff(manifest, catalog, dialect, modes, *, previous=None, repo_root=None) -> ChangeSet:
+    mt = _load("manifest-types", "manifest_types", repo_root)
+    ts = _load("type-system", "type_system", repo_root)
+    return _Differ(manifest, dialect, modes, previous, mt, ts).run(catalog)
