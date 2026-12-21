@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:d640ec7b2f6a70a459d863a64cb162c6be80cd92533766a626965ac9d26fe87e
+# hotdocs-criterion: sha256:2798aec378fe2618d20f1ca38e9b738ff412c5f1efbf021f6d20b4166c9adb8a
+import copy
 import dataclasses
 import importlib.util
 import sys
@@ -15,165 +16,123 @@ def load_module(path, module_name):
     return module
 
 
-def _dep_path(gen, slug):
-    module_name = slug.replace("-", "_")
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    if flat.is_file():
-        return flat
-    pkg = base / module_name / "__init__.py"
-    if pkg.is_file():
-        return pkg
-    return None
-
-
-def _gen_dirs():
-    here = Path(diff_engine.__file__).resolve()
-    out = []
-    for p in here.parents:
-        if p.name == "gen":
-            out.append(p)
-        cand = p / "gen"
-        if cand.is_dir():
-            out.append(cand)
-    cwd_gen = Path.cwd() / "gen"
-    if cwd_gen.is_dir():
-        out.append(cwd_gen)
-    return out
-
-
-def _load_dep(slug):
-    module_name = slug.replace("-", "_")
-    path = None
-    for gen in _gen_dirs():
-        path = _dep_path(gen, slug)
-        if path is not None:
-            break
-    assert path is not None, "cannot locate dependency " + repr(slug)
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(str(path), module_name)
-
-
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-UID = "entity.shop.t"
-TABLE_UID = "table.core.t"
+def _gen_dirs():
+    dirs = []
+    starts = [Path(diff_engine.__file__).resolve(), Path(__file__).resolve(), Path.cwd().resolve()]
+    for start in starts:
+        for p in [start] + list(start.parents):
+            if p.name == "gen" and p.is_dir() and p not in dirs:
+                dirs.append(p)
+            cand = p / "gen"
+            if cand.is_dir() and cand not in dirs:
+                dirs.append(cand)
+    return dirs
 
 
-def _column(mt, meta):
-    return mt.Column(
-        name="amount",
-        type="decimal(10,2)",
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta=meta,
-        renamed_from=None,
-    )
+def _dep(slug):
+    module_name = slug.replace("-", "_")
+    tried = []
+    for gen in _gen_dirs():
+        for folder in (slug, "comp-" + slug):
+            base = gen / folder
+            flat = base / (module_name + ".py")
+            pkg = base / module_name / "__init__.py"
+            for path in (flat, pkg):
+                tried.append(str(path))
+                if path.is_file():
+                    existing = sys.modules.get(module_name)
+                    if existing is not None:
+                        existing_file = getattr(existing, "__file__", None)
+                        if existing_file and Path(existing_file).resolve() == path.resolve():
+                            return existing
+                    return load_module(str(path), module_name)
+    raise AssertionError("dependency " + slug + " not found; tried " + repr(tried))
 
 
-def _node(mt, unique_id, resource_type, package, check_name, expression, column_meta, path):
+def make_dialect(dc, constraint_names):
+    d = dc.BaseDialect()
+    caps = dataclasses.replace(copy.deepcopy(d.capabilities), constraint_names=constraint_names)
+    try:
+        d.capabilities = caps
+    except AttributeError:
+        class _D(dc.BaseDialect):
+            capabilities = caps
+        d = _D()
+    assert field(d.capabilities, "constraint_names") is constraint_names
+    return d
+
+
+def entity(mt, checks):
     return mt.Node(
-        unique_id=unique_id,
-        resource_type=resource_type,
-        package=package,
+        unique_id="entity.shop.t",
+        resource_type="entity",
+        package="shop",
         name="t",
-        database=None,
         schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=[_column(mt, column_meta)],
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[mt.Check(name=check_name, expression=expression, enforcement="auto")],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path=path,
+        columns=[mt.Column(name="amount", type="integer", nullable=True)],
+        checks=checks,
+        original_file_path="models/t.yml",
     )
 
 
-def _entity(mt, check_name, expression):
-    return _node(mt, UID, "entity", "shop", check_name, expression, {}, "models/t.yml")
+def catalog_table(mt, checks):
+    return mt.Node(
+        unique_id="table.core.t",
+        resource_type="table",
+        package=None,
+        name="t",
+        schema="core",
+        columns=[mt.Column(name="amount", type="integer", nullable=True,
+                           meta={"physical_type": "INTEGER"})],
+        checks=checks,
+        original_file_path=None,
+    )
 
 
-def _table(mt, check_name, expression):
-    return _node(mt, TABLE_UID, "table", None, check_name, expression,
-                 {"physical_type": "DECIMAL(10,2)"}, None)
-
-
-def _manifest(mt, node, adapter_type, project_name):
+def manifest(mt, nodes, project_name="shop"):
     return mt.Manifest(
         metadata=mt.new_metadata(),
         project_name=project_name,
         target_name="dev",
-        adapter_type=adapter_type,
+        adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={field(node, "unique_id"): node},
+        nodes={field(n, "unique_id"): n for n in nodes},
     )
 
 
-def _constraint_changes(changeset):
-    out = []
-    for ch in field(changeset, "changes"):
-        if field(ch, "kind") in ("drop_constraint", "add_constraint", "validate_constraint"):
-            out.append(ch)
-    return out
-
-
-def _dialect(dc, constraint_names):
-    d = dc.BaseDialect()
-    d.capabilities = dataclasses.replace(d.capabilities, constraint_names=constraint_names)
-    return d
+def constraint_changes(cs):
+    return [c for c in field(cs, "changes")
+            if field(c, "kind") in ("drop_constraint", "add_constraint")]
 
 
 def test_ac_diff_007_check_matching_by_name_and_by_expression():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
+    mt = _dep("manifest-types")
+    dc = _dep("dialect-core")
 
-    # First: constraint_names true, matched by name, expression changed.
-    d1 = _dialect(dc, True)
-    adapter = "postgres"
-
-    desired = _manifest(mt, _entity(mt, "ck_t_1", "amount >= 0"), adapter, "shop")
-    previous = _manifest(mt, _entity(mt, "ck_t_1", "amount > 0"), adapter, "shop")
-    catalog = _manifest(mt, _table(mt, "ck_t_1", "(amount > 0)"), adapter, None)
-    modes = {UID: {"ck_t_1": "native"}}
+    # First: constraint_names true, name match with a non-equivalent expression.
+    d1 = make_dialect(dc, True)
+    desired = manifest(mt, [entity(mt, [mt.Check(name="ck_t_1", expression="amount >= 0")])])
+    previous = manifest(mt, [entity(mt, [mt.Check(name="ck_t_1", expression="amount > 0")])])
+    catalog = manifest(mt, [catalog_table(mt, [mt.Check(name="ck_t_1", expression="(amount > 0)")])],
+                       project_name=None)
+    modes = {"entity.shop.t": {"ck_t_1": "native"}}
 
     cs1 = diff_engine.diff(desired, catalog, d1, modes, previous=previous)
-    changes1 = _constraint_changes(cs1)
-    kinds1 = [field(c, "kind") for c in changes1]
-    assert kinds1 == ["drop_constraint", "add_constraint"], kinds1
-
+    changes1 = constraint_changes(cs1)
+    assert [field(c, "kind") for c in changes1] == ["drop_constraint", "add_constraint"], changes1
     drop, add = changes1
     assert field(drop, "detail")["name"] == "ck_t_1"
     assert field(add, "constraint") == "ck_t_1"
-    assert field(add, "detail").get("expression") == "amount >= 0"
 
     # Second: constraint_names false, matched by equivalent expression.
-    d2 = _dialect(dc, False)
-
-    desired2 = _manifest(mt, _entity(mt, "ck_t_1", "amount >= 0"), adapter, "shop")
-    catalog2 = _manifest(mt, _table(mt, "t_amount_check", "(amount >= 0)"), adapter, None)
-
+    d2 = make_dialect(dc, False)
+    desired2 = manifest(mt, [entity(mt, [mt.Check(name="ck_t_1", expression="amount >= 0")])])
+    catalog2 = manifest(mt, [catalog_table(mt, [mt.Check(name="t_amount_check",
+                                                         expression="(amount >= 0)")])],
+                        project_name=None)
     cs2 = diff_engine.diff(desired2, catalog2, d2, modes)
-    changes2 = _constraint_changes(cs2)
-    assert changes2 == [], [field(c, "kind") for c in changes2]
+    assert constraint_changes(cs2) == [], field(cs2, "changes")

@@ -171,3 +171,20 @@ Then the plan's output contains "NOT VALID" and "VALIDATE CONSTRAINT";
   contains "VALIDATE CONSTRAINT"; and the second apply exits 0 and its
   output contains "Converged"
 ```
+
+### CS-SAFE-008
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given a duckdb target and a project with entity "ticket" (columns id
+  bigint primary key, and kind string with accepted_values [bug, task]),
+  applied, and the rows (1, 'bug') and (2, 'task') inserted into ticket
+When kind's accepted_values become [bug, task, idea] and "dmt apply"
+  runs without --allow-destructive, then they become [bug, idea] and
+  "dmt apply" runs again without --allow-destructive
+Then the first of these applies exits 0, its output contains
+  "Converged", both rows are still there and the row (3, 'idea') can be
+  inserted; the second exits 2, its output names the rebuild of ticket,
+  and all three rows are still there
+```

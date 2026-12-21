@@ -1,10 +1,8 @@
-# hotdocs-criterion: sha256:3cb9cc7bdfc73ee7c092b1a50fe8f6a2b9888c84c7d2a413d20ff5f5b3c4bee1
-"""AC-DIFF-023: an identity difference on a matched column yields no change
-(not even alter_column_default) and the warning
-"cannot change identity of core.orders.id"."""
+# hotdocs-criterion: sha256:ef37e087750d52b7b20f03ae7fafe89878209a000dbb218cdb7cb750f3781352
+"""AC-DIFF-023: a difference in identity produces a warning and no change,
+not even an alter_column_default for that column (R-DIFF-005)."""
 
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -29,40 +27,46 @@ def _gen_dir():
     )
 
 
-def load_dependency(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
+    path = path.resolve()
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and Path(existing_file).resolve() == path:
             return existing
     return load_module(str(path), module_name)
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.0.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test",
-    }
-
-
-def test_ac_diff_023_identity_difference_warns_and_makes_no_change():
-    mt = load_dependency("manifest-types")
-    dc = load_dependency("dialect-core")
-
+def _build(mt, dc):
     desired_column = mt.Column(
         name="id",
         type="integer",
-        nullable=True,
+        nullable=False,
         default=None,
         identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta={},
+        renamed_from=None,
+    )
+    catalog_column = mt.Column(
+        name="id",
+        type="integer",
+        nullable=False,
+        default="nextval('s')",
+        identity=True,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta={"physical_type": "INTEGER"},
+        renamed_from=None,
     )
     entity = mt.Node(
         unique_id="entity.shop.orders",
@@ -71,25 +75,22 @@ def test_ac_diff_023_identity_difference_warns_and_makes_no_change():
         name="orders",
         database=None,
         schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
         columns=[desired_column],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
         original_file_path="models/orders.yml",
-    )
-    manifest = mt.Manifest(
-        metadata=_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.orders": entity},
-    )
-
-    catalog_column = mt.Column(
-        name="id",
-        type="integer",
-        nullable=True,
-        default="nextval('s')",
-        identity=True,
-        meta={"physical_type": "INTEGER"},
     )
     table = mt.Node(
         unique_id="table.core.orders",
@@ -98,31 +99,60 @@ def test_ac_diff_023_identity_difference_warns_and_makes_no_change():
         name="orders",
         database=None,
         schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
         columns=[catalog_column],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
         original_file_path=None,
     )
+    manifest = mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={"entity.shop.orders": entity},
+    )
     catalog = mt.Manifest(
-        metadata=_metadata(),
+        metadata=mt.new_metadata(),
         project_name=None,
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
         nodes={"table.core.orders": table},
     )
+    dialect = dc.BaseDialect(quoting=False)
+    resolved = dc.resolve_enforcement(entity, dialect.capabilities)
+    modes = {"entity.shop.orders": dict(field(resolved, "modes"))}
+    return manifest, catalog, dialect, modes
 
-    dialect = dc.BaseDialect()
 
-    result = diff_engine.diff(
-        manifest, catalog, dialect, {"entity.shop.orders": {}}
-    )
+def test_ac_diff_023_identity_difference_warns_and_makes_no_change():
+    mt = _load_dependency("manifest-types")
+    dc = _load_dependency("dialect-core")
+    manifest, catalog, dialect, modes = _build(mt, dc)
+
+    result = diff_engine.diff(manifest, catalog, dialect, modes)
 
     changes = list(field(result, "changes"))
     warnings = list(field(result, "warnings"))
 
-    assert changes == [], "expected no change, got: " + repr(
-        [(field(c, "kind"), field(c, "column")) for c in changes]
-    )
+    assert changes == [], "expected no change, got: " + repr(changes)
+    for change in changes:
+        assert field(change, "kind") != "alter_column_default"
+
     expected = "cannot change identity of core.orders.id"
     assert any(expected in str(w) for w in warnings), (
-        "expected warning " + repr(expected) + " in " + repr(warnings)
+        "expected a warning holding " + repr(expected) + ", got: " + repr(warnings)
     )

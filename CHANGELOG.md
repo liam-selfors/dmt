@@ -28,6 +28,10 @@ below.
 - A table that is renamed and rebuilt in one plan is copied from its new
   name. The copy used to read the old name, which no longer existed.
 - Plan errors for tables that cannot be created name each table.
+- Adding values to `accepted_values` on an existing DuckDB table applies
+  without `--allow-destructive`. The table is still rebuilt by copy, but
+  no existing row can be lost or rejected. Removing a value stays
+  destructive (#25).
 
 ## 0.1.0a2 (2026-12-20)
 

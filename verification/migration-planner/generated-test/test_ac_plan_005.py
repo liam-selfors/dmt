@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:7b1f72178cea68b6df8a1b6ba0ffaf57fbd06de73d28ec3bb5dd85bf9227db62
+# hotdocs-criterion: sha256:77d00939ce2977029a8f5be50f61f985609dd379e125dadf8b67c5984a4d573b
 import dataclasses
 import importlib.util
 import os
@@ -6,9 +6,6 @@ import sys
 from pathlib import Path
 
 import migration_planner
-
-
-REASON_KEYS = ["kind", "column", "constraint", "constraint_kind", "detail", "message"]
 
 
 def field(value, name):
@@ -29,7 +26,7 @@ def _gen_dir():
     )
 
 
-def _dependency(slug):
+def load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -42,35 +39,7 @@ def _dependency(slug):
     return load_module(str(path), module_name)
 
 
-def _reason_dict(r):
-    if isinstance(r, dict):
-        return dict(r)
-    return {k: getattr(r, k) for k in REASON_KEYS}
-
-
-def _make_lake_dialect(dialect_core):
-    BaseDialect = dialect_core.BaseDialect
-    UnsupportedOperation = dialect_core.UnsupportedOperation
-
-    class LakeDialect(BaseDialect):
-        name = "lake"
-
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self.name = "lake"
-            self.capabilities = dataclasses.replace(
-                self.capabilities, dialect="lake", alter_type=False
-            )
-
-        def alter_column_type(self, n, c, *, old=None):
-            if not self.capabilities.alter_type:
-                raise UnsupportedOperation("alter_column_type not supported on lake")
-            return super().alter_column_type(n, c, old=old)
-
-    return LakeDialect
-
-
-def _column(name, type_text, physical=None):
+def _column(name, type_text, meta=None):
     return {
         "name": name,
         "type": type_text,
@@ -81,7 +50,7 @@ def _column(name, type_text, physical=None):
         "classification": None,
         "tags": [],
         "accepted_values": None,
-        "meta": {"physical_type": physical} if physical else {},
+        "meta": meta or {},
         "renamed_from": None,
     }
 
@@ -113,83 +82,122 @@ def _node(unique_id, resource_type, package, columns, original_file_path):
     }
 
 
-def test_ac_plan_005_rebuild_when_alter_type_unsupported(tmp_path):
-    manifest_types = _dependency("manifest-types")
-    dialect_core = _dependency("dialect-core")
+def _build(manifest_types):
+    desired = _node(
+        "entity.shop.t",
+        "entity",
+        "shop",
+        [_column("amount", "decimal(12,2)")],
+        "models/t.yml",
+    )
+    current = _node(
+        "table.core.t",
+        "table",
+        None,
+        [_column("amount", "decimal(10,2)", {"physical_type": "DECIMAL(10,2)"})],
+        None,
+    )
+    manifest = manifest_types.manifest_from_dict(
+        {
+            "metadata": manifest_types.new_metadata(),
+            "project_name": "shop",
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {"entity.shop.t": desired},
+        }
+    )
+    catalog = manifest_types.manifest_from_dict(
+        {
+            "metadata": manifest_types.new_metadata(),
+            "project_name": None,
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {"table.core.t": current},
+        }
+    )
+    return manifest, catalog
 
-    manifest = manifest_types.manifest_from_dict({
-        "metadata": manifest_types.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "entity.shop.t": _node(
-                "entity.shop.t", "entity", "shop",
-                [_column("amount", "decimal(12,2)")], "models/t.yml",
-            ),
-        },
-    })
-    catalog = manifest_types.manifest_from_dict({
-        "metadata": manifest_types.new_metadata(),
-        "project_name": None,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "table.core.t": _node(
-                "table.core.t", "table", None,
-                [_column("amount", "decimal(10,2)", "DECIMAL(10,2)")], None,
-            ),
-        },
-    })
 
-    LakeDialect = _make_lake_dialect(dialect_core)
-    dialect = LakeDialect()
-    assert dialect.capabilities.alter_type is False
+def _make_lake_dialect_class(dialect_core):
+    class LakeDialect(dialect_core.BaseDialect):
+        name = "lake"
 
-    p = migration_planner.plan(manifest, catalog, dialect)
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.name = "lake"
+            self.capabilities = dataclasses.replace(
+                self.capabilities, dialect="lake", alter_type=False
+            )
+
+        def alter_column_type(self, n, c, *, old=None):
+            raise dialect_core.UnsupportedOperation(
+                "alter_column_type not supported on lake"
+            )
+
+    return LakeDialect
+
+
+def test_ac_plan_005_unsupported_alter_type_rebuilds_table(tmp_path):
+    manifest_types = load_dependency("manifest-types")
+    dialect_core = load_dependency("dialect-core")
+    LakeDialect = _make_lake_dialect_class(dialect_core)
+
+    manifest, catalog = _build(manifest_types)
+
+    p = migration_planner.plan(manifest, catalog, LakeDialect())
+
+    # Expected statements: the dialect's own rebuild_table rendering.
+    expected_manifest, expected_catalog = _build(manifest_types)
+    ref_dialect = LakeDialect()
+    ref_dialect.bind(expected_manifest)
+    desired_node = expected_manifest.nodes["entity.shop.t"]
+    catalog_node = expected_catalog.nodes["table.core.t"]
+    resolved = dialect_core.resolve_enforcement(desired_node, ref_dialect.capabilities)
+    modes = field(resolved, "modes")
+    expected_sql = ref_dialect.rebuild_table(catalog_node, desired_node, modes)
+    assert expected_sql, "dialect rebuild_table rendered no statements"
 
     steps = list(field(p, "steps"))
-    assert steps, "expected rebuild steps"
+    assert [field(s, "sql") for s in steps] == list(expected_sql)
 
+    # One change: rebuild_table for core.t, destructive.
     groups = migration_planner.group_steps(steps)
     assert len(groups) == 1
-    g = groups[0]
-    assert field(g, "kind") == "rebuild_table"
-    assert field(g, "classification") == "destructive"
-
+    assert field(groups[0], "kind") == "rebuild_table"
+    assert field(groups[0], "classification") == "destructive"
     for s in steps:
         assert field(s, "kind") == "rebuild_table"
         assert field(s, "classification") == "destructive"
         assert field(s, "relation_key") == "core.t"
+        assert field(s, "unique_id") == "entity.shop.t"
+    summary = field(p, "summary")
+    assert field(summary, "destructive") == 1
+    assert field(summary, "additive") == 0
+    assert field(summary, "safe") == 0
+    assert field(p, "has_destructive") is True
 
-    # Steps are the dialect's rebuild_table statements.
-    enforcement = field(p, "enforcement")
-    modes = enforcement.get("entity.shop.t", {}) if isinstance(enforcement, dict) else {}
-    ref_dialect = LakeDialect()
-    ref_dialect.bind(manifest)
-    m_nodes = field(manifest, "nodes")
-    c_nodes = field(catalog, "nodes")
-    expected_sql = ref_dialect.rebuild_table(
-        c_nodes["table.core.t"], m_nodes["entity.shop.t"], modes
-    )
-    assert [field(s, "sql") for s in steps] == list(expected_sql)
-
-    # Warning naming the table and reason.
     warnings = list(field(p, "warnings"))
     assert any(
         "core.t" in w and "alter_column_type not supported on lake" in w
         for w in warnings
     ), warnings
 
-    # Reasons and description.
     expected_reasons = None
     for s in steps:
-        reasons = [_reason_dict(r) for r in field(s, "reasons")]
+        reasons = list(field(s, "reasons"))
         assert len(reasons) == 1
         r = reasons[0]
-        assert list(r.keys()) == REASON_KEYS or set(r.keys()) == set(REASON_KEYS)
+        assert isinstance(r, dict)
+        assert set(r.keys()) == {
+            "kind",
+            "column",
+            "constraint",
+            "constraint_kind",
+            "detail",
+            "message",
+        }
         assert r["kind"] == "alter_column_type"
         assert r["column"] == "amount"
         assert r["constraint"] is None
@@ -202,7 +210,8 @@ def test_ac_plan_005_rebuild_when_alter_type_unsupported(tmp_path):
         assert isinstance(r["message"], str) and r["message"]
         assert field(s, "description") == (
             "rebuild core.t: alter_column_type not supported on lake ("
-            + r["message"] + ")"
+            + r["message"]
+            + ")"
         )
         if expected_reasons is None:
             expected_reasons = reasons
@@ -213,11 +222,8 @@ def test_ac_plan_005_rebuild_when_alter_type_unsupported(tmp_path):
     target_dir = tmp_path / "target"
     target_dir.mkdir()
     migration_planner.write_plan(p, str(target_dir))
-    plan_path = target_dir / "plan.json"
-    assert plan_path.is_file()
-    back = migration_planner.read_plan(str(plan_path))
-    back_steps = list(field(back, "steps"))
-    assert len(back_steps) == len(steps)
-    for s in back_steps:
-        reasons = [_reason_dict(r) for r in field(s, "reasons")]
-        assert reasons == expected_reasons
+    reread = migration_planner.read_plan(os.path.join(str(target_dir), "plan.json"))
+    reread_steps = list(field(reread, "steps"))
+    assert len(reread_steps) == len(steps)
+    for s in reread_steps:
+        assert list(field(s, "reasons")) == expected_reasons

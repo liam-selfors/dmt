@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:7141c64b31a7f72b7701f72f00afba37f2e72069616878c008037c784733acc5
+# hotdocs-criterion: sha256:d978c9c832bfaebc4086b20d2aa07b13c5004001c3e0fc4298753e8ba660accb
 import importlib.util
 import os
 import re
@@ -6,10 +6,6 @@ import sys
 from pathlib import Path
 
 import migration_planner
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -20,11 +16,17 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _gen_dir():
-    return next(p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def load_dependency(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -37,112 +39,112 @@ def load_dependency(slug):
     return load_module(str(path), module_name)
 
 
-def _node(mt, name, columns, primary_key, foreign_keys):
-    return mt.Node(
-        unique_id="entity.shop." + name,
-        resource_type="entity",
-        package="shop",
-        name=name,
-        database=None,
-        schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=columns,
-        primary_key=primary_key,
-        unique_keys=[],
-        foreign_keys=foreign_keys,
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path="models/" + name + ".yml",
-    )
+def _column(name, nullable=False):
+    return {
+        "name": name,
+        "type": "bigint",
+        "nullable": nullable,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
 
 
-def _col(mt, name, nullable):
-    return mt.Column(name=name, type="bigint", nullable=nullable)
+def _fk(name, cols, ref, ref_cols):
+    return {
+        "name": name,
+        "columns": cols,
+        "ref_unique_id": ref,
+        "referenced_columns": ref_cols,
+        "on_delete": "no_action",
+        "on_update": "no_action",
+        "cardinality": "many_to_one",
+        "optional": False,
+        "enforcement": "native",
+    }
 
 
-def test_ac_plan_022_each_cycle_fk_declared_exactly_once():
-    mt = load_dependency("manifest-types")
-    dc = load_dependency("dialect-core")
+def _node(name, columns, pk, fks):
+    return {
+        "unique_id": "entity.shop." + name,
+        "resource_type": "entity",
+        "package": "shop",
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": pk,
+        "unique_keys": [],
+        "foreign_keys": fks,
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/" + name + ".yml",
+    }
+
+
+def test_ac_plan_022_cyclic_foreign_keys_each_declared_once():
+    mt = _load_dep("manifest-types")
+    dc = _load_dep("dialect-core")
 
     orders = _node(
-        mt,
         "orders",
+        [_column("id"), _column("parent_id", True), _column("item_id", True)],
+        {"name": "pk_orders", "columns": ["id"], "enforcement": "native"},
         [
-            _col(mt, "id", False),
-            _col(mt, "parent_id", True),
-            _col(mt, "item_id", True),
-        ],
-        mt.KeyConstraint(name="pk_orders", columns=["id"], enforcement="native"),
-        [
-            mt.ForeignKey(
-                name="fk_self",
-                columns=["parent_id"],
-                ref_unique_id="entity.shop.orders",
-                referenced_columns=["id"],
-                enforcement="native",
-            ),
-            mt.ForeignKey(
-                name="fk_item",
-                columns=["item_id"],
-                ref_unique_id="entity.shop.item",
-                referenced_columns=["id"],
-                enforcement="native",
-            ),
+            _fk("fk_self", ["parent_id"], "entity.shop.orders", ["id"]),
+            _fk("fk_item", ["item_id"], "entity.shop.item", ["id"]),
         ],
     )
     item = _node(
-        mt,
         "item",
-        [
-            _col(mt, "id", False),
-            _col(mt, "order_id", True),
-        ],
-        mt.KeyConstraint(name="pk_item", columns=["id"], enforcement="native"),
-        [
-            mt.ForeignKey(
-                name="fk_order",
-                columns=["order_id"],
-                ref_unique_id="entity.shop.orders",
-                referenced_columns=["id"],
-                enforcement="native",
-            ),
-        ],
+        [_column("id"), _column("order_id", True)],
+        {"name": "pk_item", "columns": ["id"], "enforcement": "native"},
+        [_fk("fk_order", ["order_id"], "entity.shop.orders", ["id"])],
     )
 
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.orders": orders, "entity.shop.item": item},
-    )
-    catalog = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={},
-    )
+    manifest = mt.manifest_from_dict({
+        "metadata": mt.new_metadata(),
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {"entity.shop.orders": orders, "entity.shop.item": item},
+    })
+    catalog = mt.manifest_from_dict({
+        "metadata": mt.new_metadata(),
+        "project_name": None,
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {},
+    })
 
-    p = migration_planner.plan(manifest, catalog, dc.BaseDialect())
+    dialect = dc.BaseDialect()
+    p = migration_planner.plan(manifest, catalog, dialect)
+
     steps = field(p, "steps")
     sqls = [field(s, "sql") for s in steps]
 
-    for fk in ("fk_self", "fk_item", "fk_order"):
+    for fk_name in ("fk_self", "fk_item", "fk_order"):
         pattern = re.compile(
-            r'CONSTRAINT\s+"?' + re.escape(fk) + r'"?\s+FOREIGN\s+KEY', re.IGNORECASE
+            r'CONSTRAINT\s+"?' + re.escape(fk_name) + r'"?\s+FOREIGN\s+KEY',
+            re.IGNORECASE,
         )
+        total = sum(len(pattern.findall(sql or "")) for sql in sqls)
         declaring = [sql for sql in sqls if pattern.search(sql or "")]
-        assert len(declaring) == 1, (
-            fk + " declared by " + repr(len(declaring)) + " statements: " + repr(sqls)
-        )
+        assert len(declaring) == 1, (fk_name, sqls)
+        assert total == 1, (fk_name, sqls)

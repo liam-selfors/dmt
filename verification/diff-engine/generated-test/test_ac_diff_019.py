@@ -1,22 +1,14 @@
-# hotdocs-criterion: sha256:cb8f2fef1544ac35da726ad9c494aa61aa504ae77e2f6acb8cb0e9c970951c3a
+# hotdocs-criterion: sha256:c6b0fa27f9e3836d19419643ea70580621ee727da319d705fd041d327c1ba0f5
+"""AC-DIFF-019: physical option changes rebuild the table (R-DIFF-011)."""
+
 import copy
-import dataclasses
 import importlib.util
+import os
 import sys
+import types
 from pathlib import Path
 
-import pytest
-
 import diff_engine
-
-
-ENTITY_ID = "entity.shop.t"
-TABLE_ID = "table.core.t"
-RELATION = "core.t"
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -27,230 +19,224 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _module_path(base, module_name):
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat
+    pkg = base / module_name / "__init__.py"
+    if pkg.is_file():
+        return pkg
+    return None
+
+
 def _candidate_gen_dirs():
-    dirs = []
-    try:
-        here = Path(diff_engine.__file__).resolve()
-    except Exception:
-        here = None
-    if here is not None:
-        for p in here.parents:
-            if p.name == "gen":
-                dirs.append(p)
-            if (p / "gen").is_dir():
-                dirs.append(p / "gen")
-    cwd_gen = Path.cwd() / "gen"
-    if cwd_gen.is_dir():
-        dirs.append(cwd_gen)
     seen = []
-    for d in dirs:
-        if d not in seen:
-            seen.append(d)
+    starts = []
+    try:
+        starts.append(Path(diff_engine.__file__).resolve())
+    except Exception:
+        pass
+    starts.append(Path(os.getcwd()).resolve() / "_")
+    for start in starts:
+        for p in start.parents:
+            if p.name == "gen" and p not in seen:
+                seen.append(p)
+            g = p / "gen"
+            if g.is_dir() and g not in seen:
+                seen.append(g)
     return seen
 
 
-def _dependency(slug):
+def _from_diff_engine(module_name, required_attr):
+    for value in list(vars(diff_engine).values()):
+        if isinstance(value, types.ModuleType):
+            f = getattr(value, "__file__", None) or ""
+            stem = Path(f).stem if f else ""
+            parent = Path(f).parent.name if f else ""
+            if (stem == module_name or (stem == "__init__" and parent == module_name)) and hasattr(value, required_attr):
+                return value
+    return None
+
+
+def _dependency(slug, required_attr):
     module_name = slug.replace("-", "_")
-    # Prefer the copy the component under test already shares.
-    attr = getattr(diff_engine, module_name, None)
-    if attr is not None and hasattr(attr, "__file__"):
-        return attr
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        return existing
+    found = _from_diff_engine(module_name, required_attr)
+    if found is not None:
+        return found
     for gen in _candidate_gen_dirs():
-        base = gen / slug
-        flat = base / (module_name + ".py")
-        pkg = base / module_name / "__init__.py"
-        path = flat if flat.is_file() else pkg
-        if path.is_file():
-            return load_module(str(path), module_name)
+        path = _module_path(gen / slug, module_name)
+        if path is None:
+            continue
+        existing = sys.modules.get(module_name)
+        if existing is not None:
+            existing_file = getattr(existing, "__file__", None)
+            if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+                return existing
+        return load_module(str(path), module_name)
+    existing = sys.modules.get(module_name)
+    if existing is not None and hasattr(existing, required_attr):
+        return existing
     raise RuntimeError("cannot locate dependency " + slug)
 
 
-@pytest.fixture(scope="module")
+_DEPS = {}
+
+
 def deps():
-    mt = _dependency("manifest-types")
-    dc = _dependency("dialect-core")
-    return mt, dc
+    if not _DEPS:
+        _DEPS["mt"] = _dependency("manifest-types", "Manifest")
+        _DEPS["dc"] = _dependency("dialect-core", "BaseDialect")
+    return _DEPS["mt"], _DEPS["dc"]
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.0.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test-ac-diff-019",
-    }
+UID = "entity.p.t"
+CAT_UID = "table.core.t"
 
 
-def _columns(mt, descriptions=None, catalog=False):
-    descriptions = descriptions or {}
-    cols = []
-    for name in ("a", "b"):
-        meta = {"physical_type": "BIGINT"} if catalog else {}
-        cols.append(
-            mt.Column(
-                name=name,
-                type="bigint",
-                nullable=True,
-                default=None,
-                identity=False,
-                description=descriptions.get(name, ""),
-                classification=None,
-                tags=[],
-                accepted_values=None,
-                meta=meta,
-                renamed_from=None,
-            )
-        )
-    return cols
+def make_dialect():
+    _, dc = deps()
+
+    class SnowflakeDialect(dc.BaseDialect):
+        name = "snowflake"
+        variant = None
+
+        def validate_physical(self, options):
+            return []
+
+    d = SnowflakeDialect()
+    for attr, val in (("name", "snowflake"), ("variant", None)):
+        try:
+            setattr(d, attr, val)
+        except Exception:
+            pass
+    caps = copy.deepcopy(d.capabilities)
+    caps.dialect = "snowflake"
+    caps.indexes = True
+    caps.comments = True
+    try:
+        d.capabilities = caps
+    except Exception:
+        d.capabilities.indexes = True
+        d.capabilities.comments = True
+    return d
 
 
-def _entity(mt, physical, description="", col_descriptions=None, indexes=None, grants=None):
+def entity_columns(col_a_description=""):
+    mt, _ = deps()
+    return [
+        mt.Column(name="a", type="integer", description=col_a_description),
+        mt.Column(name="b", type="integer"),
+    ]
+
+
+def catalog_columns():
+    mt, _ = deps()
+    return [
+        mt.Column(name="a", type="integer", meta={"physical_type": "INTEGER"}),
+        mt.Column(name="b", type="integer", meta={"physical_type": "INTEGER"}),
+    ]
+
+
+def entity_node(physical, description="", col_a_description="", indexes=None, grants=None):
+    mt, _ = deps()
     return mt.Node(
-        unique_id=ENTITY_ID,
+        unique_id=UID,
         resource_type="entity",
-        package="shop",
+        package="p",
         name="t",
-        database=None,
         schema="core",
-        source_name=None,
         description=description,
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=_columns(mt, col_descriptions),
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
+        columns=entity_columns(col_a_description),
         indexes=list(indexes or []),
         physical=physical,
         grants=list(grants or []),
-        renamed_from=None,
         original_file_path="models/t.yml",
     )
 
 
-def _table(mt, indexes=None):
+def catalog_node(indexes=None):
+    mt, _ = deps()
     return mt.Node(
-        unique_id=TABLE_ID,
+        unique_id=CAT_UID,
         resource_type="table",
         package=None,
         name="t",
-        database=None,
         schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=_columns(mt, catalog=True),
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
+        columns=catalog_columns(),
         indexes=list(indexes or []),
         physical={},
-        grants=[],
-        renamed_from=None,
         original_file_path=None,
     )
 
 
-def _manifest(mt, nodes, project_name="shop"):
+def manifest(node, project_name="p"):
+    mt, _ = deps()
     return mt.Manifest(
-        metadata=_metadata(),
+        metadata=mt.new_metadata(),
         project_name=project_name,
         target_name="dev",
         adapter_type="snowflake",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={n.unique_id: n for n in nodes},
+        nodes={field(node, "unique_id"): node},
     )
 
 
-def _dialect(dc):
-    class SnowflakeLikeDialect(dc.BaseDialect):
-        pass
-
-    d = SnowflakeLikeDialect()
-    try:
-        d.name = "snowflake"
-    except Exception:
-        pass
-    try:
-        d.variant = None
-    except Exception:
-        pass
-    caps = d.capabilities
-    if dataclasses.is_dataclass(caps):
-        caps = dataclasses.replace(caps, dialect="snowflake", indexes=True, comments=True)
-    else:
-        caps = copy.deepcopy(caps)
-        caps.dialect = "snowflake"
-        caps.indexes = True
-        caps.comments = True
-    d.capabilities = caps
-    return d
-
-
-def _changes_for_t(change_set):
+def changes_for_t(change_set):
     out = []
     for c in field(change_set, "changes"):
-        if field(c, "relation_key") == RELATION or field(c, "unique_id") in (ENTITY_ID, TABLE_ID):
+        if field(c, "unique_id") in (UID, CAT_UID) or field(c, "relation_key") == "core.t":
             out.append(c)
     return out
 
 
-def _run(mt, dc, desired_physical, previous_physical):
-    manifest = _manifest(mt, [_entity(mt, copy.deepcopy(desired_physical))])
-    catalog = _manifest(mt, [_table(mt)], project_name=None)
-    previous = _manifest(mt, [_entity(mt, copy.deepcopy(previous_physical))])
-    cs = diff_engine.diff(manifest, catalog, _dialect(dc), {ENTITY_ID: {}}, previous=previous)
-    return _changes_for_t(cs)
+MODES = {UID: {}}
 
 
-def test_equivalent_empty_physical_options_produce_no_change(deps):
-    mt, dc = deps
-    assert _run(mt, dc, {"snowflake": {}}, {}) == []
-    assert _run(mt, dc, {}, {"snowflake": {}}) == []
-    assert _run(mt, dc, {"snowflake": None}, {"snowflake": {}}) == []
+def test_equivalent_empty_physical_options_produce_no_change():
+    cases = [
+        ({"snowflake": {}}, {}),
+        ({}, {"snowflake": {}}),
+        ({"snowflake": None}, {"snowflake": {}}),
+    ]
+    for desired_physical, previous_physical in cases:
+        desired = manifest(entity_node(desired_physical))
+        previous = manifest(entity_node(previous_physical))
+        catalog = manifest(catalog_node(), project_name=None)
+        result = diff_engine.diff(desired, catalog, make_dialect(), MODES, previous=previous)
+        found = changes_for_t(result)
+        assert found == [], (desired_physical, previous_physical, found)
 
 
-def test_changed_physical_options_rebuild_and_only_grant_besides(deps):
-    mt, dc = deps
-    desired = _entity(
-        mt,
+def test_changed_physical_options_rebuild_and_only_grant_besides():
+    mt, _ = deps()
+    desired_node = entity_node(
         {"snowflake": {"cluster_by": ["b"]}},
         description="the t table",
-        col_descriptions={"a": "column a"},
-        indexes=[mt.Index(name="ix_new", columns=["a"], unique=False)],
+        col_a_description="column a",
+        indexes=[mt.Index(name="ix_new", columns=["a"])],
         grants=[mt.Grant(privilege="select", to=["bi"])],
     )
-    catalog_table = _table(mt, indexes=[mt.Index(name="ix_old", columns=["b"], unique=False)])
-    previous_entity = _entity(
-        mt,
-        {"snowflake": {"cluster_by": ["a"]}},
-        indexes=[mt.Index(name="ix_old", columns=["b"], unique=False)],
-        grants=[],
+    previous_node = entity_node({"snowflake": {"cluster_by": ["a"]}})
+    catalog = manifest(
+        catalog_node(indexes=[mt.Index(name="ix_old", columns=["b"])]),
+        project_name=None,
     )
-    manifest = _manifest(mt, [desired])
-    catalog = _manifest(mt, [catalog_table], project_name=None)
-    previous = _manifest(mt, [previous_entity])
-
-    cs = diff_engine.diff(manifest, catalog, _dialect(dc), {ENTITY_ID: {}}, previous=previous)
-    changes = _changes_for_t(cs)
-    kinds = sorted(field(c, "kind") for c in changes)
+    result = diff_engine.diff(
+        manifest(desired_node), catalog, make_dialect(), MODES, previous=manifest(previous_node)
+    )
+    found = changes_for_t(result)
+    kinds = sorted(field(c, "kind") for c in found)
     assert kinds == ["grant", "rebuild_table"], kinds
 
-    rebuild = next(c for c in changes if field(c, "kind") == "rebuild_table")
+    rebuild = next(c for c in found if field(c, "kind") == "rebuild_table")
     assert field(rebuild, "detail")["reason"] == "physical options changed"
     assert field(rebuild, "classification") == "destructive"
 
-    grant = next(c for c in changes if field(c, "kind") == "grant")
+    grant = next(c for c in found if field(c, "kind") == "grant")
     detail = field(grant, "detail")
     assert detail["privilege"] == "select"
     assert detail["role"] == "bi"
