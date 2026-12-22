@@ -55,3 +55,4 @@ None.
 ## Change log
 
 - Initial draft (D11, #32).
+- A client that disconnects during a chunked body ends the request without calling the app (R-FRT-013, AC-FRT-013, liam-selfors/dmt#54).
