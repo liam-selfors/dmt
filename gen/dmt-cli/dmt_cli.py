@@ -1,10 +1,10 @@
-"""dmt CLI: routes ``dmt <verb>`` to the task component implementing that verb."""
+"""dmt CLI: routes `dmt <verb>` to the task component implementing that verb."""
 
 import importlib.util
 import os
 import sys
 
-VERSION = "0.1.0a3"
+VERSION = "0.1.0a5"
 USAGE = "usage: dmt <verb> [args]"
 
 _VERBS = [
@@ -35,26 +35,28 @@ def verbs():
 
 
 def _default_tool_root():
-    here = os.path.dirname(os.path.abspath(__file__))
-    current = here
+    current = os.path.dirname(os.path.abspath(__file__))
     while True:
         if os.path.basename(current) == "gen":
             return os.path.dirname(current)
         parent = os.path.dirname(current)
         if parent == current:
-            return os.path.dirname(here)
+            return None
         current = parent
 
 
-def _load(tool_root, slug):
+def _load(slug, tool_root):
     module_name = slug.replace("-", "_")
     base = os.path.join(tool_root, "gen", slug)
     flat = os.path.join(base, module_name + ".py")
-    package = os.path.join(base, module_name, "__init__.py")
+    pkg_dir = os.path.join(base, module_name)
+    pkg_init = os.path.join(pkg_dir, "__init__.py")
     if os.path.isfile(flat):
-        path, search = flat, None
-    elif os.path.isfile(package):
-        path, search = package, [os.path.dirname(package)]
+        path = flat
+        locations = None
+    elif os.path.isfile(pkg_init):
+        path = pkg_init
+        locations = [pkg_dir]
     else:
         raise ImportError("no module %s in %s" % (module_name, base))
 
@@ -64,7 +66,7 @@ def _load(tool_root, slug):
         return existing
 
     spec = importlib.util.spec_from_file_location(
-        module_name, path, submodule_search_locations=search
+        module_name, path, submodule_search_locations=locations
     )
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
@@ -93,7 +95,7 @@ def main(argv, *, tool_root=None):
         print("dmt %s" % VERSION)
         return 0
 
-    table = {verb: slug for verb, slug, _description in _VERBS}
+    table = {verb: slug for verb, slug, _desc in _VERBS}
     slug = table.get(argv[0])
     if slug is None:
         print("dmt: unknown verb %s" % argv[0], file=sys.stderr)
@@ -101,7 +103,7 @@ def main(argv, *, tool_root=None):
         return 3
 
     try:
-        module = _load(tool_root, slug)
+        module = _load(slug, tool_root)
     except Exception as exc:
         print("dmt: cannot load %s: %s" % (slug, exc), file=sys.stderr)
         return 3

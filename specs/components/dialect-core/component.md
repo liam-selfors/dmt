@@ -54,3 +54,4 @@ None.
 - `add_constraint_warning` hook, `None` in the base (issue #11).
 - `not_valid` capability, `add_constraint(..., not_valid=True)`, `validate_constraint`, and `is_validated` in the catalog rows recorded as `meta.unvalidated_constraints` (R-DCORE-010, AC-DCORE-016, liam-selfors/dmt#7).
 - `rebuild_table` keeps the names of accepted-value checks, so the rebuilt table still enforces them; `normalize_default` strips only a cast that ends the text, and only parentheses that enclose all of it; the base `logical_type` inverts its own `DOUBLE PRECISION` and `TIMESTAMP WITH TIME ZONE`, as R-DCORE-008 needs; a null list reads as empty. Apart from the parentheses, this is what the committed code did and no criterion checked (R-DCORE-005, AC-DCORE-017).
+- `build_catalog` keeps every constraint when several share a name, one check for each row, and reads an optional `constraint_id` (R-DCORE-011, AC-DCORE-018, liam-selfors/dmt#41).

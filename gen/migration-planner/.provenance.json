@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:ac3dfc7db65768b74d8b9a5f37741491ea50b29f9d1d689aeccde720a14222d2",
+  "spec_bundle_hash": "sha256:49811803fcfd8eaa6cf711dc7e95b8d75aebc9c71b40c85d9000e0e7605c67ba",
   "spec_bundle_parts": {
-    "spec": "sha256:1b8d0be36a48a7ff4a248f2aeaee602bab7ddae75fc40f784acc9f5778eac8a3",
-    "dependency_code": "sha256:5f5baeabc2708155095ac772f1e21f288e31391b127232d9377ca344bc36558b"
+    "spec": "sha256:cb3afea8623808fac02824335bd9f42b26e49ad2bb31ddc033c452c433101ee1",
+    "dependency_code": "sha256:3f2aac1bffc1126c1d5598837a3b71dcbbc1777782f4103969222ad402d0dfbc"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T17:23:14Z",
+  "generated_at": "2026-12-22T06:05:05Z",
   "verification_run_id": "migration-planner-attempt-1",
   "verification_report": {
     "component_id": "comp-migration-planner",
@@ -242,11 +242,11 @@
       "R-PLAN-017": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8731343283582089,
+    "mutation_score": 0.8656716417910447,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 134,
-    "mutation_killed": 117,
+    "mutation_killed": 116,
     "mutation_survivors": [
       "migration_planner.py:68: False -> True",
       "migration_planner.py:199: False -> True",
@@ -262,6 +262,7 @@
       "migration_planner.py:402: ckind == 'foreign_key' -> ckind != 'foreign_key'",
       "migration_planner.py:636: False -> True",
       "migration_planner.py:534: p[0] or '' -> p[0] and ''",
+      "migration_planner.py:534: p[1] or '' -> p[1] and ''",
       "migration_planner.py:441: False -> True",
       "migration_planner.py:441: False -> True",
       "migration_planner.py:165: fk == it -> fk != it"
@@ -308,7 +309,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

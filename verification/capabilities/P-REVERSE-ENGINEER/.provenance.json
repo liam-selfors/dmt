@@ -13,13 +13,23 @@
           "id": "CS-REV-002",
           "kind": "generated-test",
           "result": "pass"
+        },
+        {
+          "id": "CS-REV-003",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-REV-004",
+          "kind": "generated-test",
+          "result": "pass"
         }
       ]
     }
   },
-  "content_hash": "sha256:334d409e3e752c1a6db4661e4844e533da9c78e77e2d6706d0e3108ac66d4a6b",
+  "content_hash": "sha256:9addfa22bf273628f91e06e8632e0143bd8991348063ada93ad6a9a51be51892",
   "gate_version": "capability_scenario_verifier@4.0.0",
-  "model": "claude-cli:claude-opus-5-5",
+  "model": "claude-opus-5-5",
   "realizing_components": [
     "comp-catalog-introspector",
     "comp-connectors",

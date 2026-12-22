@@ -54,4 +54,6 @@ None.
 - Version 0.1.0a1 for the first alpha release (issue #15, A4).
 - Version 0.1.0a2. The version is stated in R-MAN-006 instead of the interface, so a release no longer changes what every dependent reads.
 - Version 0.1.0a3.
+- Version 0.1.0a4.
+- Version 0.1.0a5.
 - `Manifest.api`, left out of the JSON when there is none (D11, R-MAN-008, AC-MAN-008, liam-selfors/dmt#32).

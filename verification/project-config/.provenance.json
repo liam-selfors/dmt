@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:5709ec932da611d5aaf338b3b8ae0b4383ae8ad2393d40c81e65339c974a5f5c",
+  "spec_bundle_hash": "sha256:c9b31bc5eb0c8a5bfcb5ed458eeaacae0d87bd39bc29e43bee4b0fbc35bfd7cb",
   "spec_bundle_parts": {
-    "spec": "sha256:48032ac52bc5a8982e145b4794c94b4f4bc90476f75018e383ce761f84dcdb4b",
+    "spec": "sha256:8aa238715a09ac8e058cf61ee37802f45180e8905d6b659ba1737bd855dc5f71",
     "dependency_code": "sha256:b6c6cf9fcf6aa9a9041fb5ebba8a921e1a6da034463b4bfd2fb544e1cf6eaa38"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T03:49:12Z",
+  "generated_at": "2026-12-22T04:31:35Z",
   "verification_run_id": "project-config-attempt-1",
   "verification_report": {
     "component_id": "comp-project-config",
@@ -45,55 +45,121 @@
         "id": "AC-CFG-001",
         "covers": "R-CFG-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-002",
         "covers": "R-CFG-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-003",
         "covers": "R-CFG-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-004",
         "covers": "R-CFG-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-005",
         "covers": "R-CFG-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-006",
         "covers": "R-CFG-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-007",
         "covers": "R-CFG-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-008",
         "covers": "R-CFG-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-009",
         "covers": "R-CFG-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-CFG-010",
+        "covers": "R-CFG-003",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -106,22 +172,14 @@
       "R-CFG-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8360655737704918,
+    "mutation_score": 0.9565217391304348,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 61,
-    "mutation_killed": 51,
+    "mutation_mutants": 46,
+    "mutation_killed": 44,
     "mutation_survivors": [
-      "project_config.py:224: getattr(exc, 'problem', None) or str(exc) -> getattr(exc, 'problem', None) and str(exc)",
-      "project_config.py:150: base / module_name / '__init__.py' -> base / module_name * '__init__.py'",
-      "project_config.py:155: Path(existing_file).resolve() == module_file.resolve() -> Path(existing_file).resolve() != module_file.resolve()",
-      "project_config.py:405: key == 'keyfile_json' and (not isinstance(value, str)) -> key == 'keyfile_json' or not isinstance(value, str)",
-      "project_config.py:150: base / module_name -> base * module_name",
-      "project_config.py:210: False -> True",
-      "project_config.py:211: True -> False",
-      "project_config.py:405: key == 'keyfile_json' -> key != 'keyfile_json'",
-      "project_config.py:227: mark.line + 1 -> mark.line - 1",
-      "project_config.py:55: False -> True"
+      "project_config.py:110: os.path.realpath(existing_file) == os.path.realpath(file_path) -> os.path.realpath(existing_file) != os.path.realpath(file_path)",
+      "project_config.py:233: False -> True"
     ],
     "assets": [
       {
@@ -165,7 +223,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

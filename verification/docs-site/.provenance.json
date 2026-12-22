@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:2abaf6f2e59e901999bdbfdcd5f2fcaf3d18decc03beee222688d560af2fe140",
+  "spec_bundle_hash": "sha256:3ac6c7d7718dee5be8b41bd3bb39fb512020a44bf537a67c25fe170de1692ef0",
   "spec_bundle_parts": {
     "spec": "sha256:31a9439b0de4273691801588b7bb74a640e75f4117d190786fca04a41163145a",
-    "dependency_code": "sha256:cd31aed1a7ca7911c4e9054c6ff79266cce2b858c6bc523aa835c3139b83c55c"
+    "dependency_code": "sha256:ef4b1f5db4f192c97913d7d56a2e5d42ce76301ec2cb834f08425ca8cc5f66c6"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -38,7 +38,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T17:30:08Z",
+  "generated_at": "2026-12-22T05:17:47Z",
   "verification_run_id": "docs-site-attempt-11",
   "verification_report": {
     "component_id": "comp-docs-site",
@@ -84,7 +84,7 @@
         "covers": "R-DOCS-003",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "init(document) wires the page the way interface/assets/page.js.md describes, and holds no decision of its own.\n\n(1) Tabs: it collects every .dmt-tab-header and maps each to its data-tab id. Each header's click listener calls applyTabs(tabState(ids, h.getAttribute(\"data-tab\"))). So tabState gets the headers' ids and the clicked one, as the spec says. applyTabs, a helper nested in init, does two things. For each header it calls h.classList.toggle(\"active\", state.active[<data-tab>]), which toggles the header class `active` from tabState's result. For each id it sets document.getElementById(id).hidden = state.hidden[id], which sets each #<id> section's `hidden`.\n\n(2) Dictionary filter: on 'input' to #dmt-dictionary-filter, it reads Array.from(body.rows) of #dmt-dictionary-body. It maps each row to the textContent of its cells. It calls rowsHidden(texts, filter.value) and assigns r.hidden = flags[i] for each row. So each row's `hidden` comes from rowsHidden of the rows' cell texts.\n\n(3) Export: a click on #dmt-export runs document.dispatchEvent(new CustomEvent(\"dmt:export\")) on `document`.\n\nNo decision logic: I read all of init, including applyTabs and every callback. It has no comparison operator (===, !==, <, > and so on). It has no logical operator (!, &&, ||, ??) and no arithmetic operator (no +, -, *, /, %, ++ or compound assignment). It has no boolean literal (true/false), no if, no ternary and no conditional loop. It uses only const declarations, property and index access (flags[i] and state.hidden[id] are indexing, not arithmetic), plain assignment, method and function calls, callbacks and `new`. Every boolean that decides something comes straight from tabState or rowsHidden. The file's comparisons, negation, ternary and if are all inside rowsHidden and tabState, outside init."
+        "rationale": "I read all of init(document) in static/page.js, including the nested applyTabs helper and every listener callback, against interface/assets/page.js.md.\n\n(1) Tabs: init collects every `.dmt-tab-header` and maps each to its `data-tab` id (`ids`). Each header's click listener calls `applyTabs(tabState(ids, h.getAttribute(\"data-tab\")))`, so tabState gets the headers' ids and the clicked id. applyTabs calls `h.classList.toggle(\"active\", state.active[h.getAttribute(\"data-tab\")])` on each header. It then assigns `document.getElementById(id).hidden = state.hidden[id]` for each id. This toggles the header class `active` and sets each `#<id>` section's `hidden` from tabState's result.\n\n(2) Dictionary filter: on `input` to `#dmt-dictionary-filter`, init takes `Array.from(body.rows)` of `#dmt-dictionary-body` and maps each row to its cells' `textContent`. It calls `rowsHidden(texts, filter.value)` and assigns `r.hidden = flags[i]` for each row. So each row's `hidden` comes from rowsHidden of the rows' cell texts.\n\n(3) Export: a click on `#dmt-export` calls `document.dispatchEvent(new CustomEvent(\"dmt:export\"))`, dispatching on `document`.\n\nNo decision of its own: init contains no comparison operator, no logical operator (`!`, `&&`, `||`, `??`), no arithmetic, compound-assignment or increment operator, no boolean literal, and no `if`, ternary, `switch` or conditional loop. It uses only `const` declarations, property and index access (`flags[i]` and `state.hidden[id]` are indexing, not arithmetic), plain assignment, function and method calls, callbacks and `new`. Every boolean it passes to `classList.toggle` or assigns to `hidden` comes directly from tabState or rowsHidden. All comparisons, negations, ternaries and conditionals in the file are inside rowsHidden and tabState, outside init."
       },
       {
         "id": "AC-DOCS-008",
@@ -126,8 +126,8 @@
         "id": "AC-DOCS-014",
         "covers": "R-DOCS-006",
         "kind": "llm-judge",
-        "result": "fail",
-        "rationale": "Screenshots 2 and 3 (1280x800) meet every clause. Every table box (customer, orders, payment, country) is whole and inside the diagram area. The minimap sits inside the diagram area's bottom-right corner with a small margin. The detail panel's column table (column, type, nullable, keys, classification) fits the panel with each header readable on one line. On the plan page (screenshot 3) the changed table 'orders' has an orange border, fill and bold column text, so it stands out from the unchanged tables. Screenshot 1 (the narrower, resized page) fails the minimap clause. All four table boxes are whole and inside the diagram area, which runs from about x=260 to x=640. The minimap, however, starts at about x=490 and has the same width (~161px) as in screenshot 2, so it would end near x=651. That is past the diagram area's right edge at ~640, next to the detail panel. Its right border is not visible, so the minimap is clipped at that edge rather than sitting inside the bottom-right corner. In screenshot 2 the minimap keeps a ~9px gap from the right edge. Because the minimap is not wholly inside the diagram area after the resize, the criterion fails."
+        "result": "pass",
+        "rationale": "Screenshot 1 (smaller viewport, no node selected): all four table boxes (customer, orders, payment, country) are whole and inside the diagram area, which runs from the left sidebar to the empty detail-panel column. None is clipped or under a side panel. The minimap sits in the diagram area's bottom-right corner, its right edge on the area's boundary and its bottom just above the viewport edge. Screenshot 2 (customer selected): all four boxes are whole and well inside the diagram area; country is dimmed but fully drawn. The minimap is inside the bottom-right corner. The detail panel's column table fits the panel, and the headers 'column', 'type', 'nullable', 'keys' and 'classification' each read on one line with room to spare. Screenshot 3 (plan page with a Changes tab): the boxes and minimap are again whole and inside the diagram area, the column table fits with readable headers, and the changed table 'orders' has an orange border and orange column text, so it stands out from the unchanged grey-bordered tables."
       }
     ],
     "requirement_results": {
@@ -136,17 +136,19 @@
       "R-DOCS-003": "pass",
       "R-DOCS-004": "pass",
       "R-DOCS-005": "pass",
-      "R-DOCS-006": "fail"
+      "R-DOCS-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9661016949152542,
+    "mutation_score": 0.9322033898305084,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 59,
-    "mutation_killed": 57,
+    "mutation_killed": 55,
     "mutation_survivors": [
       "docs_site.py:72: existing is not None -> existing is None",
-      "docs_site.py:73: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)"
+      "docs_site.py:73: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
+      "docs_site.py:180: _get(manifest, 'metadata') or {} -> _get(manifest, 'metadata') and {}",
+      "docs_site.py:267: True -> False"
     ],
     "assets": [
       {
@@ -211,7 +213,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

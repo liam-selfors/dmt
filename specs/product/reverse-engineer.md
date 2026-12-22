@@ -77,3 +77,33 @@ Then the written model files declare both entities, and orders declares
   a foreign key on customer_id that references ref('customer'), either
   inline on the column or as an entry of its foreign_keys list
 ```
+
+### CS-REV-003
+Covers: P-REVERSE-ENGINEER
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a schema
+  holding the table item (id bigint primary key, and note varchar with
+  the default '{{x}}' and the check note <> '{%'), with the table comment
+  "Total {{ 7 * 7 }}" and the column comment "a {# b #}" on id
+When "dmt import warehouse --schema <schema> --out models/imported"
+  runs, then "dmt plan --detailed-exitcode" against the same database
+Then the import exits 0, the plan exits 0, and the compiled manifest has
+  the table description "Total {{ 7 * 7 }}" and the column description
+  "a {# b #}" exactly, so the text deploys back to what the database held
+```
+
+### CS-REV-004
+Covers: P-REVERSE-ENGINEER
+Kind: generated-test
+
+```gherkin
+Given a file holding CREATE TABLE item (id BIGINT PRIMARY KEY, note
+  VARCHAR DEFAULT '{{x}}') followed by COMMENT ON TABLE item IS
+  'Total {{ 7 * 7 }}'
+When "dmt import ddl --dialect postgres <file> --out models/imported"
+  runs, then "dmt compile"
+Then both exit 0, and the compiled manifest has the description
+  "Total {{ 7 * 7 }}" and the default "'{{x}}'" exactly
+```

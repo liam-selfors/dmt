@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:15866941d12bcaa2409d8dcfae3fed7107944b32730db9934678f41f8508eaed",
+  "spec_bundle_hash": "sha256:5c70ca1e4598aae74ec85cb343902e7c172f3fd57ec284a04e9361c95a274743",
   "spec_bundle_parts": {
-    "spec": "sha256:7333411c23ed378c327bb5bc46fc54ab0d57a3a363fd04386e71508bf7dce3e3",
-    "dependency_code": "sha256:22b312a94f49f7ad92f40c2a62840feabb1aab4c725b3ff6f4b1af0427c76fd8"
+    "spec": "sha256:bf8cc52f97091da6168c50e670ccd78f5d2125e36b593619dae28e3c16a56685",
+    "dependency_code": "sha256:6eb147a4ea61fdf4c58d004cf94947280304dcca5d77bad596b30f03053eba96"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 3,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T17:00:57Z",
-  "verification_run_id": "reverse-engineer-attempt-3",
+  "generated_at": "2026-12-22T04:27:42Z",
+  "verification_run_id": "reverse-engineer-attempt-1",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
     "criteria": [
@@ -45,49 +45,109 @@
         "id": "AC-REV-001",
         "covers": "R-REV-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-002",
         "covers": "R-REV-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-003",
         "covers": "R-REV-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-004",
         "covers": "R-REV-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-005",
         "covers": "R-REV-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-006",
         "covers": "R-REV-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-007",
         "covers": "R-REV-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-008",
         "covers": "R-REV-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-REV-009",
+        "covers": "R-REV-008",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -97,7 +157,8 @@
       "R-REV-004": "pass",
       "R-REV-005": "pass",
       "R-REV-006": "pass",
-      "R-REV-007": "pass"
+      "R-REV-007": "pass",
+      "R-REV-008": "pass"
     },
     "interface_drift": false,
     "mutation_score": 0.8918918918918919,
@@ -106,10 +167,10 @@
     "mutation_mutants": 37,
     "mutation_killed": 33,
     "mutation_survivors": [
-      "reverse_engineer.py:34: False -> True",
-      "reverse_engineer.py:110: False -> True",
-      "reverse_engineer.py:30: True -> False",
-      "reverse_engineer.py:147: True -> False"
+      "reverse_engineer.py:102: False -> True",
+      "reverse_engineer.py:150: False -> True",
+      "reverse_engineer.py:159: True -> False",
+      "reverse_engineer.py:97: True -> False"
     ],
     "assets": [
       {
@@ -153,7 +214,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

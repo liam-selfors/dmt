@@ -43,7 +43,8 @@ this file, the glossary and the interfaces of the realizing components:
 - `models/<name>.yml`: a mapping whose first key is `version: 1` and
   whose `entities` is a list. An entity has `name` and optionally
   `schema`, `description` (a string) and `checks` (a list of
-  `{expression: "<SQL>"}` mappings, entity-level only). Each of its
+  `{expression: "<SQL>"}` mappings, entity-level only, each with an
+  optional `name`). Each of its
   `columns` has `name` and `type` (a logical type such as `bigint`,
   `integer`, `string`, `string(320)`, `boolean`, `date`,
   `timestamp_tz` or `"decimal(12,2)"`, quoted in flow style because of
@@ -52,7 +53,13 @@ this file, the glossary and the interfaces of the realizing components:
   `references: "ref('<entity>')"`, which declares a single-column
   foreign key to that entity's primary key. An entity may also have
   `indexes` (a list of `{name: <index name>, columns: [<column>, ...]}`
-  mappings). No other keys are valid.
+  mappings, whose `name` is optional) and `unique_keys` (a list of
+  `{name: <key name>, columns: [<column>, ...]}` mappings). A model file may also have
+  `domains`, a list of `{name: <domain>, type: <type>, checks:
+  ["{column} >= 0", ...]}` mappings, where the token `{column}` stands
+  for the column; a column then has `domain: <domain>` in place of
+  `type`.
+  No other keys are valid.
 - A command written `dmt <verb> <args>` is run by calling the `main` of
   the realizing component that owns the verb with
   `["<verb>", <args>..., "--project-dir", <dir>, "--profiles-dir", <dir>]`;
@@ -187,4 +194,70 @@ Then the first of these applies exits 0, its output contains
   "Converged", both rows are still there and the row (3, 'idea') can be
   inserted; the second exits 2, its output names the rebuild of ticket,
   and all three rows are still there
+```
+
+### CS-SAFE-009
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given a postgres target and a project with entity "stake" (columns id
+  bigint primary key, closed_by_side_of_the_user string(4) and
+  closed_popularity_of_the_subject bigint), an index without a name on
+  [closed_by_side_of_the_user, closed_popularity_of_the_subject], and a
+  check named "ck_stake_" followed by 60 letters x, "id > 0"
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and its output contains "Converged", and the plan
+  exits 0, though PostgreSQL keeps only the first 63 characters of both
+  names (issue #38)
+```
+
+### CS-SAFE-010
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  the domain "percent" (integer, with the checks "{column} >= 0"
+  and "{column} <= 100") and the entity "score" with columns id bigint primary
+  key, n bigint, and share of the domain percent, and the entity checks
+  ck_a "n >= 0" and ck_b "n <= 100"
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and its output contains "Converged", the plan
+  exits 0, and inserting (1, 101, 5), (1, -1, 5), (1, 5, 101) or
+  (1, 5, -1) into score fails (issue #41: DuckDB gives both checks on a
+  column one name)
+```
+
+### CS-SAFE-011
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  the entity "score" (columns id bigint primary key, n bigint) and the
+  entity checks ck_a "n >= 0" and ck_b "n <= 100", applied, and the row
+  (1, 5) inserted into score
+When the check ck_c "n <> 7" is added and "dmt apply
+  --allow-destructive" runs, then "dmt plan --detailed-exitcode"; then
+  ck_b is removed and "dmt apply --allow-destructive" and "dmt plan
+  --detailed-exitcode" run again
+Then both applies exit 0 with "Converged" in their output and both plans
+  exit 0; after the first, inserting (2, 101) and (2, 7) fails; after the
+  second, (2, 7) and (2, -1) fail and (2, 101) can be inserted; and the
+  row (1, 5) is still there
+```
+
+### CS-SAFE-012
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  the entity "pair" (columns id bigint primary key, a_b integer, c
+  integer, a integer and b_c integer) and the unique_keys uq_one on
+  [a_b, c] and uq_two on [a, b_c], which DuckDB gives one name
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and its output contains "Converged", and the plan
+  exits 0
 ```
