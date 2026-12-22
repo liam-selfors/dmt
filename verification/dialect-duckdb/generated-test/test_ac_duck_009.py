@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:c6375a5805172ab93c03952608882bb93227ff9fb7efb2dc180831a8fc7422e6
-"""AC-DUCK-009: DuckDB logical_type maps normalized physical text (R-DUCK-004)."""
+# hotdocs-criterion: sha256:0d7b4e0d9da7094a265d5fc5e4355eb89cff8f05c9ee2dc8ba27547e6ac7ff7f
+"""AC-DUCK-009 (covers R-DUCK-004): DuckDB logical_type maps normalized
+physical text to dmt logical types."""
 
 import pytest
 
@@ -33,7 +34,6 @@ def test_logical_type_mapping(duck, physical, expected):
     assert duck.logical_type(physical) == expected
 
 
-def test_logical_type_all_results_in_order(duck):
-    inputs = [c[0] for c in CASES]
-    expected = [c[1] for c in CASES]
-    assert [duck.logical_type(t) for t in inputs] == expected
+def test_all_results_in_order(duck):
+    results = [duck.logical_type(physical) for physical, _ in CASES]
+    assert results == [expected for _, expected in CASES]
