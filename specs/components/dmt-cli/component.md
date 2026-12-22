@@ -57,4 +57,5 @@ None.
 - Version 0.1.0a4.
 - Version 0.1.0a5.
 - Version 0.1.0a6.
+- Version 0.1.0a7.
 - The `export` verb (D11, liam-selfors/dmt#32).

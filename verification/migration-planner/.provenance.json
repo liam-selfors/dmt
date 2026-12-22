@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:1234033a6d2f49adb5f0a5cde28be639627d602982be14eeeaeadcd9e8b1c0eb",
+  "spec_bundle_hash": "sha256:459ab880e977198e86af4a7bccd454d8756b98210bf6d376c8387e5f1e2d5296",
   "spec_bundle_parts": {
     "spec": "sha256:9550c1f5bd346c0035bf0bb06cc731eba6a78cbff211d015e570e639933d7619",
-    "dependency_code": "sha256:4daf3c34a74e509af7cfefb5c0c8b86c3fc74ccfc41cb28e6b891f31e2107133"
+    "dependency_code": "sha256:2e02e18335b0e95d2028f73f548115ed40f44b36c71b5f6020eb0073b7f703c2"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T11:52:15Z",
+  "generated_at": "2026-12-22T13:42:02Z",
   "verification_run_id": "migration-planner-attempt-1",
   "verification_report": {
     "component_id": "comp-migration-planner",
@@ -248,11 +248,11 @@
       "R-PLAN-017": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8582089552238806,
+    "mutation_score": 0.8656716417910447,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 134,
-    "mutation_killed": 115,
+    "mutation_killed": 116,
     "mutation_survivors": [
       "migration_planner.py:68: False -> True",
       "migration_planner.py:199: False -> True",
@@ -269,7 +269,6 @@
       "migration_planner.py:402: ckind == 'foreign_key' -> ckind != 'foreign_key'",
       "migration_planner.py:636: False -> True",
       "migration_planner.py:534: p[0] or '' -> p[0] and ''",
-      "migration_planner.py:534: p[1] or '' -> p[1] and ''",
       "migration_planner.py:441: False -> True",
       "migration_planner.py:441: False -> True",
       "migration_planner.py:165: fk == it -> fk != it"

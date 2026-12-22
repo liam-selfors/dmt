@@ -1,19 +1,45 @@
-# hotdocs-criterion: sha256:3c55d445ff2d62082b256f388e27d2dbf1efc558fce06b19171539b5146381b2
+# hotdocs-criterion: sha256:def9da39e3d577a2aa42b94c7db9cecc8147034e195a1f5680d43509a26437d5
 import json
 import os
-from pathlib import Path
 
-import duckdb
 import pytest
 
 import deploy_task
 
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+duckdb = pytest.importorskip("duckdb")
 
 
-MODEL_BEFORE = (
+AGE_MSG = (
+    "Cannot add main.customer.age: the table has rows, and the column is not "
+    "nullable and has no default. Give it a default, or add it as nullable, "
+    "fill it, and then set nullable: false."
+)
+EMAIL_MSG = (
+    "Cannot add main.customer.email: the table has rows, and the column is not "
+    "nullable and has no default. Give it a default, or add it as nullable, "
+    "fill it, and then set nullable: false."
+)
+AGE_LINE = "models/customer.yml: error E501: " + AGE_MSG
+EMAIL_LINE = "models/customer.yml: error E501: " + EMAIL_MSG
+
+EXPECTED_REFUSALS = [
+    {
+        "code": "E501",
+        "relation_key": "main.customer",
+        "column": "age",
+        "path": "models/customer.yml",
+        "message": AGE_MSG,
+    },
+    {
+        "code": "E501",
+        "relation_key": "main.customer",
+        "column": "email",
+        "path": "models/customer.yml",
+        "message": EMAIL_MSG,
+    },
+]
+
+MODEL_V1 = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -23,7 +49,7 @@ MODEL_BEFORE = (
     "        primary_key: true\n"
 )
 
-MODEL_AFTER = (
+MODEL_V2 = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -43,117 +69,139 @@ MODEL_AFTER = (
 )
 
 
-def message_for(column):
-    return (
-        "Cannot add main.customer." + column + ": the table has rows, and the column "
-        "is not nullable and has no default. Give it a default, or add it as "
-        "nullable, fill it, and then set nullable: false."
-    )
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def write_project(project_dir, db_path):
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
-    )
-    (project_dir / "profiles.yml").write_text(
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(str(db_path)) + "\n"
-        "      schema: main\n",
-        encoding="utf-8",
-    )
-    models = project_dir / "models"
-    models.mkdir(exist_ok=True)
-    (models / "customer.yml").write_text(MODEL_BEFORE, encoding="utf-8")
-
-
-def columns_of(db_path):
-    con = duckdb.connect(database=str(db_path))
+def _columns(db_path):
+    con = duckdb.connect(db_path)
     try:
         rows = con.execute(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE lower(table_schema) = 'main' AND lower(table_name) = 'customer'"
+            "WHERE lower(table_schema) = 'main' AND lower(table_name) = 'customer' "
+            "ORDER BY ordinal_position"
         ).fetchall()
     finally:
         con.close()
-    return sorted(r[0].lower() for r in rows)
+    return [r[0].lower() for r in rows]
 
 
-def run_sql(db_path, sql):
-    con = duckdb.connect(database=str(db_path))
+def _exec(db_path, sql):
+    con = duckdb.connect(db_path)
     try:
         con.execute(sql)
     finally:
         con.close()
 
 
-def test_ac_dtask_027_required_column_on_table_with_rows_is_refused(tmp_path, monkeypatch, capsys):
+def _assert_two_lines(stderr):
+    assert AGE_LINE in stderr, stderr
+    assert EMAIL_LINE in stderr, stderr
+    assert stderr.index(AGE_LINE) < stderr.index(EMAIL_LINE), stderr
+    assert "main.customer.note" not in stderr, stderr
+
+
+def _read_json(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def test_ac_dtask_027_refuses_required_columns_on_table_with_rows(
+    tmp_path, monkeypatch, capsys
+):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project_dir = tmp_path / "shop"
-    db_path = tmp_path / "dev.duckdb"
-    write_project(project_dir, db_path)
-    d = str(project_dir)
+
+    project = tmp_path / "shop"
+    project.mkdir()
+    d = str(project)
+    db_path = str(tmp_path / "dev.duckdb")
+
+    _write(os.path.join(d, "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
+    _write(
+        os.path.join(d, "profiles.yml"),
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      schema: main\n"
+        "      path: " + json.dumps(db_path) + "\n",
+    )
+    _write(os.path.join(d, "models", "customer.yml"), MODEL_V1)
+    monkeypatch.chdir(d)
 
     # Given: applied once
     assert deploy_task.main(["apply", "--project-dir", d]) == 0
     capsys.readouterr()
-    assert columns_of(db_path) == ["id"]
+    assert _columns(db_path) == ["id"]
 
     # row (1) inserted
-    run_sql(db_path, "INSERT INTO main.customer (id) VALUES (1)")
+    _exec(db_path, "INSERT INTO main.customer (id) VALUES (1)")
 
-    # columns added to the entity
-    (project_dir / "models" / "customer.yml").write_text(MODEL_AFTER, encoding="utf-8")
+    # columns added
+    _write(os.path.join(d, "models", "customer.yml"), MODEL_V2)
 
-    plan_json = project_dir / "target" / "plan.json"
-    if plan_json.exists():
-        plan_json.unlink()
-    assert not plan_json.exists()
-
-    age_msg = message_for("age")
-    email_msg = message_for("email")
+    target = os.path.join(d, "target")
+    plan_json = os.path.join(target, "plan.json")
+    plan_sql = os.path.join(target, "plan.sql")
+    for p in (plan_json, plan_sql):
+        if os.path.exists(p):
+            os.remove(p)
+    os.makedirs(target, exist_ok=True)
+    _write(plan_sql, "")
 
     # When: plan
     rc = deploy_task.main(["plan", "--project-dir", d])
     out, err = capsys.readouterr()
-    assert rc == 1, (out, err)
-    assert age_msg in err, err
-    assert email_msg in err, err
-    assert err.index(age_msg) < err.index(email_msg), err
-    assert "Cannot add main.customer.note" not in err, err
-    assert "ALTER TABLE" not in out, out
-    assert not plan_json.exists()
+    assert rc == 2, (out, err)
+    _assert_two_lines(err)
+    assert "ALTER TABLE" not in out
+    assert not os.path.exists(plan_sql)
+    data = _read_json(plan_json)
+    assert isinstance(data.get("metadata"), dict)
+    assert data["project_name"] == "shop"
+    assert "steps" not in data
+    assert data["refusals"] == EXPECTED_REFUSALS
 
-    # And: apply is refused
+    # plan --detailed-exitcode
+    rc = deploy_task.main(["plan", "--project-dir", d, "--detailed-exitcode"])
+    out, err = capsys.readouterr()
+    assert rc == 2, (out, err)
+    data = _read_json(plan_json)
+    assert data["refusals"] == EXPECTED_REFUSALS
+    assert "steps" not in data
+
+    # apply --plan target/plan.json
+    rc = deploy_task.main(
+        ["apply", "--project-dir", d, "--plan", "target/plan.json"]
+    )
+    out, err = capsys.readouterr()
+    assert rc == 2, (out, err)
+    _assert_two_lines(err)
+    assert _columns(db_path) == ["id"]
+
+    # apply (no saved plan)
     rc = deploy_task.main(["apply", "--project-dir", d])
     out, err = capsys.readouterr()
     assert rc == 2, (out, err)
-    assert age_msg in err, err
-    assert email_msg in err, err
-    assert err.index(age_msg) < err.index(email_msg), err
-    assert "Cannot add main.customer.note" not in err, err
-    assert columns_of(db_path) == ["id"]
+    _assert_two_lines(err)
+    assert _columns(db_path) == ["id"]
+    rr = _read_json(os.path.join(target, "run_results.json"))
+    assert rr["command"] == "apply"
+    assert rr["status"] == "refused"
+    assert not rr.get("results")
 
-    run_results_path = project_dir / "target" / "run_results.json"
-    assert run_results_path.is_file()
-    rr = json.loads(run_results_path.read_text(encoding="utf-8"))
-    assert field(rr, "command") == "apply"
-    assert field(rr, "status") == "refused"
-    assert field(rr, "results") == []
-
-    # And: --offline checks nothing
+    # plan --offline checks nothing
     rc = deploy_task.main(["plan", "--project-dir", d, "--offline"])
     out, err = capsys.readouterr()
     assert rc == 0, (out, err)
 
-    # And: after the row is deleted, apply succeeds
-    run_sql(db_path, "DELETE FROM main.customer")
+    # after the row is deleted, apply succeeds
+    _exec(db_path, "DELETE FROM main.customer")
     rc = deploy_task.main(["apply", "--project-dir", d])
     out, err = capsys.readouterr()
     assert rc == 0, (out, err)
-    assert columns_of(db_path) == sorted(["id", "email", "age", "note"])
+    assert sorted(_columns(db_path)) == sorted(["id", "email", "age", "note"])

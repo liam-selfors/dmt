@@ -6,7 +6,7 @@ in YAML, compile them into a manifest, and dmt plans and applies the
 DDL that makes a warehouse match, safely and repeatably, on every major
 platform.
 
-> **Alpha (0.1.0a6).** dmt is usable today on PostgreSQL and DuckDB, and
+> **Alpha (0.1.0a7).** dmt is usable today on PostgreSQL and DuckDB, and
 > experimental on six cloud platforms (see [Platform status](#platform-status)).
 > Command-line options, the model file format and `plan.json` may still
 > change between alpha releases; each change is listed in
@@ -44,7 +44,9 @@ models/*.yml ──compile──▶ target/manifest.json
   `dmt plan --preflight` counts existing rows that would violate the
   constraints a plan adds or tightens, before anything runs.
   `dmt plan --detailed-exitcode` exits 2 when changes are pending, for
-  drift detection in CI.
+  drift detection in CI. A plan that adds a required column with no
+  default to a table that has rows is refused: it exits 2, prints an
+  `E501` per column and writes the refusals to `plan.json`.
 - **Audited, locked deploys**: `dmt apply` takes a deploy lock, runs in a
   transaction where the platform allows, records every apply in a
   `dmt_audit` table, and writes `target/run_results.json`. After a
@@ -119,7 +121,7 @@ included, is an extra. Every build ships
 the generated components, so `python -m build` (or
 `python tools/build_wheel.py`) gives a self-contained wheel. A tool built
 on dmt depends on the published package with an exact pin, for example
-`biform-dmt==0.1.0a6`, and moves the pin when a new release is out; a
+`biform-dmt==0.1.0a7`, and moves the pin when a new release is out; a
 git install is only for trying unreleased changes.
 
 ## Quick start

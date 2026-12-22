@@ -56,3 +56,4 @@ None.
 - A `partial` apply (a constraint validation failed after the rest committed) prints `Apply partly complete: …`, writes status `partial` and returns 1 (R-DTASK-005, AC-DTASK-026, CS-SAFE-007, liam-selfors/dmt#7).
 - Every refused apply writes `run_results.json` with status `refused`, as the committed code did and no criterion checked for a stale plan or preflight violations (R-DTASK-005, AC-DTASK-006, AC-DTASK-022).
 - A plan that adds a required column without a default to a table with rows is refused with a message that says what to do; it used to be shown as additive and fail inside the apply (R-DTASK-015, AC-DTASK-027, AC-DTASK-028, liam-selfors/dmt#42).
+- A refused column is a diagnostic `E501` on stderr and a `refusals` item in `plan.json`, and a refused plan returns 2, the code for a refusal by policy; `dmt apply --plan` on that file refuses too (D13, R-DTASK-015, AC-DTASK-027, AC-DTASK-028, CS-SAFE-014, liam-selfors/dmt#50).
