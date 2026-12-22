@@ -1,21 +1,12 @@
-# hotdocs-criterion: sha256:c2b40e56e2d2c3a330145634dae9db81491ae646fc886b0f660dd4273ba65544
-"""CS-SAFE-005: a held lock makes apply fail fast with a lock timeout.
-
-Given that time_entry project applied to a postgres target whose output
-sets lock_timeout: 1, and a second database session that has run "BEGIN"
-and then a SELECT from time_entry and keeps its transaction open,
-when a nullable column "note" (string) is added to time_entry and
-"dmt apply" runs, then it exits 1 within 30 seconds and its output
-contains "lock timeout"; after the second session rolls back,
-"dmt apply" exits 0.
-"""
+# hotdocs-criterion: sha256:40eea70c490240c805f96150be6f18761cae57fa53928c76d516365fc8b342ac
+"""CS-SAFE-005: a held lock makes "dmt apply" fail with a lock timeout
+within 30 seconds; after the lock is released, "dmt apply" succeeds."""
 
 import json
 import os
 import threading
 import time
 import uuid
-from pathlib import Path
 
 import pytest
 
@@ -25,8 +16,9 @@ import deploy_task
 DSN_VAR = "DMT_TEST_POSTGRES_DSN"
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _write(path, text):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
 def _model_text(with_note):
@@ -54,8 +46,9 @@ def _model_text(with_note):
 
 
 def _write_project(project_dir, dsn, schema):
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n"
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\nconfig-version: 1\n",
     )
     profiles = (
         "shop:\n"
@@ -67,118 +60,91 @@ def _write_project(project_dir, dsn, schema):
         "      schema: " + json.dumps(schema) + "\n"
         "      lock_timeout: 1\n"
     )
-    (project_dir / "profiles.yml").write_text(profiles)
-    models = project_dir / "models"
-    models.mkdir(exist_ok=True)
-    (models / "time_entry.yml").write_text(_model_text(with_note=False))
+    _write(os.path.join(project_dir, "profiles.yml"), profiles)
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    _write(os.path.join(project_dir, "models", "time_entry.yml"), _model_text(False))
 
 
-def _run(verb_args, project_dir):
-    argv = list(verb_args) + [
-        "--project-dir",
-        str(project_dir),
-        "--profiles-dir",
-        str(project_dir),
-    ]
-    return deploy_task.main(argv)
+def _run(verb_args, project_dir, capfd):
+    capfd.readouterr()
+    argv = list(verb_args) + ["--project-dir", project_dir, "--profiles-dir", project_dir]
+    rc = deploy_task.main(argv)
+    captured = capfd.readouterr()
+    return rc, captured.out + captured.err
 
 
 def _quote_ident(name):
     return '"' + name.replace('"', '""') + '"'
 
 
-def test_cs_safe_005_apply_fails_on_lock_timeout_then_succeeds(tmp_path, capfd):
+def test_cs_safe_005_lock_timeout_then_success(tmp_path, capfd):
     dsn = os.environ.get(DSN_VAR)
     if not dsn:
         pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
 
-    schema = "dmt_cs_safe_005_" + uuid.uuid4().hex[:12]
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
+    schema = "dmt_cs_safe_005_" + uuid.uuid4().hex[:10]
+    project_dir = str(tmp_path / "project")
+    os.makedirs(project_dir)
     _write_project(project_dir, dsn, schema)
 
     blocker = None
     try:
-        # Given: the time_entry project applied.
-        capfd.readouterr()
-        rc_first = _run(["apply"], project_dir)
-        out, err = capfd.readouterr()
-        assert rc_first == 0, "initial apply failed:\n" + out + err
+        rc, out = _run(["apply"], project_dir, capfd)
+        assert rc == 0, "initial apply failed:\n" + out
 
-        # A second session that has run BEGIN and a SELECT, and keeps its
-        # transaction open.
+        # Second session: BEGIN, SELECT from time_entry, keep the transaction open.
         blocker = psycopg.connect(dsn, autocommit=True)
-        blocker.execute("BEGIN")
-        blocker.execute(
-            "SELECT * FROM " + _quote_ident(schema) + "." + _quote_ident("time_entry")
-        ).fetchall()
+        bcur = blocker.cursor()
+        bcur.execute("BEGIN")
+        bcur.execute("SELECT * FROM " + _quote_ident(schema) + ".time_entry")
+        bcur.fetchall()
 
-        # When: a nullable column "note" (string) is added and apply runs.
-        (project_dir / "models" / "time_entry.yml").write_text(
-            _model_text(with_note=True)
-        )
+        # Add the nullable column "note" (string).
+        _write(os.path.join(project_dir, "models", "time_entry.yml"), _model_text(True))
 
+        capfd.readouterr()
         result = {}
 
-        def _apply_in_thread():
+        def run_apply():
             try:
-                result["rc"] = _run(["apply"], project_dir)
+                result["rc"] = deploy_task.main(
+                    ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir]
+                )
             except BaseException as exc:  # pragma: no cover - reported below
                 result["exc"] = exc
 
-        capfd.readouterr()
         started = time.monotonic()
-        worker = threading.Thread(target=_apply_in_thread, daemon=True)
+        worker = threading.Thread(target=run_apply, daemon=True)
         worker.start()
         worker.join(timeout=30)
         elapsed = time.monotonic() - started
         hung = worker.is_alive()
         if hung:
-            # Unblock the apply so the test can finish, then fail.
-            blocker.execute("ROLLBACK")
+            # Release the lock so the apply can finish, then fail.
+            bcur.execute("ROLLBACK")
             worker.join(timeout=60)
-        out, err = capfd.readouterr()
-        output = out + err
+        captured = capfd.readouterr()
+        out = captured.out + captured.err
 
-        assert not hung, (
-            "dmt apply did not finish within 30 seconds while the lock was held:\n"
-            + output
-        )
-        assert "exc" not in result, "dmt apply raised: " + repr(result.get("exc"))
+        assert not hung, "dmt apply did not finish within 30 seconds:\n" + out
+        assert "exc" not in result, "dmt apply raised: " + repr(result.get("exc")) + "\n" + out
         assert elapsed < 30, "dmt apply took " + repr(elapsed) + " seconds"
-        assert result["rc"] == 1, (
-            "expected exit 1, got " + repr(result["rc"]) + ":\n" + output
-        )
-        assert "lock timeout" in output, (
-            "output does not mention 'lock timeout':\n" + output
-        )
+        assert result["rc"] == 1, "expected exit 1, got " + repr(result["rc"]) + ":\n" + out
+        assert "lock timeout" in out.lower(), "output lacks 'lock timeout':\n" + out
 
-        # After the second session rolls back, apply succeeds.
-        blocker.execute("ROLLBACK")
-        blocker.close()
-        blocker = None
-
-        capfd.readouterr()
-        rc_second = _run(["apply"], project_dir)
-        out, err = capfd.readouterr()
-        assert rc_second == 0, (
-            "apply after rollback exited " + repr(rc_second) + ":\n" + out + err
-        )
+        # The second session rolls back; the apply now succeeds.
+        bcur.execute("ROLLBACK")
+        rc, out = _run(["apply"], project_dir, capfd)
+        assert rc == 0, "apply after rollback failed:\n" + out
     finally:
         if blocker is not None:
-            try:
-                blocker.execute("ROLLBACK")
-            except Exception:
-                pass
             try:
                 blocker.close()
             except Exception:
                 pass
         try:
-            with psycopg.connect(dsn, autocommit=True) as cleanup:
-                cleanup.execute(
-                    "DROP SCHEMA IF EXISTS " + _quote_ident(schema) + " CASCADE"
-                )
+            with psycopg.connect(dsn, autocommit=True) as conn:
+                conn.execute("DROP SCHEMA IF EXISTS " + _quote_ident(schema) + " CASCADE")
         except Exception:
             pass

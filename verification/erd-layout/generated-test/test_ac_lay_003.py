@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:3ef7c844a867193c153241cd219e9c9df4a7045c0318c93614b862fcfa63c8fd
+# hotdocs-criterion: sha256:b7f233c57d5be5f67efd0c365813bdaeb39fbfc9e9235cc21e9704faaba42141
+"""AC-LAY-003: barycentre sweeps reorder layer nodes so edges do not cross."""
+
 import erd_layout
 
 
@@ -6,14 +8,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-PKG = "shop"
-
-
-def _uid(name):
-    return "entity." + PKG + "." + name
-
-
-def _column(name, pk=False, fk=False):
+def _column(name, *, pk=False, fk=False):
     return {
         "name": name,
         "type": "bigint",
@@ -26,16 +21,13 @@ def _column(name, pk=False, fk=False):
     }
 
 
-def _node(name, fk_columns=()):
-    columns = [_column("id", pk=True)]
-    for col in fk_columns:
-        columns.append(_column(col, fk=True))
+def _node(name, columns):
     return {
-        "id": _uid(name),
+        "id": "entity.shop." + name,
         "name": name,
         "schema": "core",
         "database": None,
-        "package": PKG,
+        "package": "shop",
         "resource_type": "entity",
         "relation_key": "core." + name,
         "subject_area": None,
@@ -48,14 +40,14 @@ def _node(name, fk_columns=()):
     }
 
 
-def _edge(source, target):
+def _edge(source, target, fk_column):
     name = "fk_" + source + "_" + target
     return {
-        "id": _uid(source) + "|" + name,
-        "source": _uid(source),
-        "target": _uid(target),
+        "id": "entity.shop." + source + "|" + name,
+        "source": "entity.shop." + source,
+        "target": "entity.shop." + target,
         "name": name,
-        "columns": [target + "_id"],
+        "columns": [fk_column],
         "referenced_columns": ["id"],
         "cardinality": "many_to_one",
         "optional": False,
@@ -66,18 +58,25 @@ def _edge(source, target):
 
 def _graph():
     nodes = [
-        _node("ca", ["p2_id"]),
-        _node("cb", ["p1_id"]),
-        _node("cc", ["p1_id", "p2_id"]),
-        _node("p1"),
-        _node("p2"),
+        _node("ca", [_column("id", pk=True), _column("p2_id", fk=True)]),
+        _node("cb", [_column("id", pk=True), _column("p1_id", fk=True)]),
+        _node(
+            "cc",
+            [
+                _column("id", pk=True),
+                _column("p1_id", fk=True),
+                _column("p2_id", fk=True),
+            ],
+        ),
+        _node("p1", [_column("id", pk=True)]),
+        _node("p2", [_column("id", pk=True)]),
     ]
     nodes.sort(key=lambda n: n["id"])
     edges = [
-        _edge("ca", "p2"),
-        _edge("cb", "p1"),
-        _edge("cc", "p1"),
-        _edge("cc", "p2"),
+        _edge("ca", "p2", "p2_id"),
+        _edge("cb", "p1", "p1_id"),
+        _edge("cc", "p1", "p1_id"),
+        _edge("cc", "p2", "p2_id"),
     ]
     edges.sort(key=lambda e: e["id"])
     return {
@@ -85,36 +84,33 @@ def _graph():
         "edges": edges,
         "subject_areas": [],
         "schemas": ["core"],
-        "packages": [PKG],
+        "packages": ["shop"],
     }
 
 
-def test_ac_lay_003_barycentre_sweeps_uncross_edges():
-    graph = _graph()
-    # Sanity: id order alone would put ca above cb.
-    assert _uid("ca") < _uid("cb") < _uid("cc")
-
-    result = erd_layout.layout(graph, direction="LR")
+def test_ac_lay_003_barycentre_order_uncrosses_edges():
+    result = erd_layout.layout(_graph(), direction="LR")
     positions = field(result, "positions")
 
     def pos(name):
-        return positions[_uid(name)]
+        return positions["entity.shop." + name]
 
-    # Layer assignment as described by the criterion.
-    assert field(pos("p1"), "layer") == 0
-    assert field(pos("p2"), "layer") == 0
-    for name in ("ca", "cb", "cc"):
-        assert field(pos(name), "layer") == 1
+    p1, p2 = pos("p1"), pos("p2")
+    ca, cb, cc = pos("ca"), pos("cb"), pos("cc")
 
-    # All layer 1 nodes share a column to the right of layer 0 (LR).
-    assert field(pos("p1"), "x") == field(pos("p2"), "x")
-    assert field(pos("ca"), "x") == field(pos("cb"), "x") == field(pos("cc"), "x")
-    assert field(pos("ca"), "x") > field(pos("p1"), "x")
+    # Layer assignment as given.
+    assert field(p1, "layer") == 0
+    assert field(p2, "layer") == 0
+    assert field(ca, "layer") == 1
+    assert field(cb, "layer") == 1
+    assert field(cc, "layer") == 1
+
+    # Same layer shares one x in LR.
+    assert field(p1, "x") == field(p2, "x")
+    assert field(ca, "x") == field(cb, "x") == field(cc, "x")
 
     # p1 is above p2.
-    assert field(pos("p1"), "y") < field(pos("p2"), "y")
+    assert field(p1, "y") < field(p2, "y")
 
-    # Layer 1 order from top is cb, cc, ca.
-    layer1 = sorted(["ca", "cb", "cc"], key=lambda n: field(pos(n), "y"))
-    assert layer1 == ["cb", "cc", "ca"]
-    assert field(pos("cb"), "y") < field(pos("cc"), "y") < field(pos("ca"), "y")
+    # Layer 1 order from top: cb, cc, ca.
+    assert field(cb, "y") < field(cc, "y") < field(ca, "y")

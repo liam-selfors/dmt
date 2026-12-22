@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:cfd4e11871f2f3c8752e1e1e98e507921cf80ab9fb15c54c9e2c7538b91f328b",
+  "spec_bundle_hash": "sha256:53727de13476b8e9c5eeca4e2eb57e8b016ab659aa81e5558b932f9ef5331802",
   "spec_bundle_parts": {
-    "spec": "sha256:aaab33925e3433fa885cdfb602ec5f0d629564560934e95f0959f179cf1b1d24",
-    "dependency_code": "sha256:dc3a2bd2d21f285e1db7dfe575637ae1fad19f9b2b3fcdf6d8ea37d32a2c74a8"
+    "spec": "sha256:e4fc3fd8262301253fb3684d3cfc8f78c176897e48f2ef0e65485d0e81d07754",
+    "dependency_code": "sha256:6d541781d021aa749cb767d9a10b7770f63b357ec491a35747dd1c0f10600ff5"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:50:43Z",
+  "generated_at": "2026-12-22T08:15:43Z",
   "verification_run_id": "erd-viewer-render-attempt-17",
   "verification_report": {
     "component_id": "comp-erd-viewer-render",
@@ -82,7 +82,7 @@
         "covers": "R-VREN-006",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "`init(document)` meets every clause of the criterion.\n\n**Data and hosts.** It reads `JSON.parse` of `#dmt-data`'s `textContent` as `data`. It adds `dmt-viewer-host` to `#dmt-erd` and appends `div.dmt-scene` and `div.dmt-minimap-host`.\n\n**Rendering.** `render` sets the scene host's `innerHTML` to `sceneSvg(data, state)` and the minimap host's to `minimapSvg(data, state)`. Every change goes through `dispatch`, which calls `reduce`, cancels any pending frame and schedules exactly one `win.requestAnimationFrame(render)`. The only direct `render()` call is the initial paint, which is not a change.\n\n**Node clicks.** At the end of every `render`, a `click` listener is attached to each `.dmt-node` in the scene. It dispatches `CustomEvent(\"dmt:select\", {detail: {id: node.getAttribute(\"data-id\"), shift: ev.shiftKey}})` on `document` and tests nothing.\n\n**Wheel.** The listener is registered with inline `{ passive: false }` and calls `ev.preventDefault()`. It takes `x` and `y` from `pointerOffset(ev.clientX, ev.clientY, scene.getBoundingClientRect())`, where `scene` is the scene host.\n\n**Other inputs fed to `reduce`:**\n- Drags use the event fields `movementX` and `movementY`.\n- Size comes from a `ResizeObserver` on the scene host, using `contentRect.width` and `contentRect.height`. The scene fills its host via `inset: 0`.\n- Minimap clicks go through `pointerOffset` against the minimap host's rect.\n- `dmt:viewer` passes `ev.detail` straight to `reduce`.\n\n**Export.** `dmt:export` downloads `exportSvg(data, state)` as `erd.svg` through a Blob URL and an anchor click.\n\n**Initial viewport.** It comes from `pointerOffset(box.right, box.bottom, box)`, so no local arithmetic is used.\n\n**No decisions of its own.** The body of `init` and all its closures contain no `if`, ternary, `switch` or loop condition. They contain no comparison, logical (`&&`, `||`, `??`, `!`) or arithmetic/unary operator. The only boolean literal is the permitted `{ passive: false }` options object."
+        "rationale": "`init(document)` satisfies every clause of the criterion.\n\n**Data and hosts.** It parses `#dmt-data`'s `textContent` with `JSON.parse` as `data`. It adds `dmt-viewer-host` to `#dmt-erd` and appends `div.dmt-scene` and `div.dmt-minimap-host`.\n\n**Rendering.** `render` sets the scene host's `innerHTML` to `sceneSvg(data, state)` and the minimap host's to `minimapSvg(data, state)`. Every change goes through `dispatch`. It calls `reduce`, cancels any pending frame and schedules exactly one `win.requestAnimationFrame(render)`, so each change produces one frame. The only direct `render()` call is the initial paint, which is not a change.\n\n**Inputs fed to `reduce`.**\n- Wheel: registered on the scene host with inline `{ passive: false }`. It calls `ev.preventDefault()` and takes `x`/`y` from `pointerOffset(ev.clientX, ev.clientY, scene.getBoundingClientRect())`.\n- Drag: dispatches `ev.movementX`/`ev.movementY`, which are event fields, from a `mousemove` listener added on `mousedown` and removed on `mouseup`.\n- Size: a `ResizeObserver` on the scene host passes `contentRect.width`/`height`. The scene fills its host via `inset: 0`.\n- Minimap clicks: go through `pointerOffset` against the minimap host's rect.\n- `dmt:viewer`: `ev.detail` is passed straight to `reduce`.\n\n**Node clicks.** At the end of every `render`, each `.dmt-node` in the scene gets a `click` listener. It dispatches `CustomEvent(\"dmt:select\", {detail: {id: node.getAttribute(\"data-id\"), shift: ev.shiftKey}})` on `document` and tests nothing.\n\n**Export.** A `dmt:export` listener on `document` downloads `exportSvg(data, state)` as `erd.svg` via a Blob URL and an anchor click.\n\n**Initial viewport.** It is `pointerOffset(box.right, box.bottom, box)`, which yields width and height without local arithmetic, so the value comes from `pointerOffset`.\n\n**No decisions of its own.** The body of `init` and all its closures contain no `if`, ternary, `switch` or loop condition. They contain no comparison, logical (`&&`, `||`, `??`, `!`), arithmetic or unary operator. The only boolean literal is the permitted `{ passive: false }` wheel options object."
       },
       {
         "id": "AC-VREN-008",

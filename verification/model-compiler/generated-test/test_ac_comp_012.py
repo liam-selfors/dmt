@@ -1,17 +1,10 @@
-# hotdocs-criterion: sha256:90718eea15438aa9ee5a7dc23008c250875eea4a6233a1b7135ad0567696f6c0
-"""AC-COMP-012: foreign key column types must be fk_compatible with the
-referenced column types, else E210 naming both types; the check is skipped
-when the referenced source table declares no columns."""
-
+# hotdocs-criterion: sha256:1c4b7adb96fa284af0710969cfbb831e8c20750f397dc9571afa19cd8239d4ed
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import model_compiler
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -22,28 +15,112 @@ def load_module(path, module_name):
     return module
 
 
-def _dep(slug):
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _gen_dir():
+    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
+
+
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
-    gen = next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
-    base = gen / slug
+    base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        f = getattr(existing, "__file__", None)
+        if f and os.path.realpath(f) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-def _project(project_dir):
-    pc = _dep("project-config")
-    return pc.ProjectConfig(
+def _positions(data):
+    positions = {}
+    counter = [1]
+
+    def esc(seg):
+        return str(seg).replace("~", "~0").replace("/", "~1")
+
+    def walk(value, pointer):
+        positions[pointer] = counter[0]
+        counter[0] += 1
+        if isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, pointer + "/" + esc(k))
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                walk(v, pointer + "/" + str(i))
+
+    walk(data, "")
+    return positions
+
+
+FK_SPECS = {
+    "int": {"columns": ["c_int"], "references": "ref('customer')"},
+    "str": {"columns": ["c_str"], "references": "ref('customer')"},
+    "dec": {"columns": ["c_dec"], "references": "ref('customer')"},
+    "src": {
+        "columns": ["c_src"],
+        "references": "source('ext', 'region')",
+        "referenced_columns": ["region_id"],
+    },
+}
+
+
+def _compile(tmp_path, fk_keys):
+    mfl = _load_dep("model-file-loader")
+    pc = _load_dep("project-config")
+
+    data = {
+        "version": 1,
+        "entities": [
+            {
+                "name": "customer",
+                "columns": [{"name": "id", "type": "bigint"}],
+                "primary_key": ["id"],
+            },
+            {
+                "name": "orders",
+                "columns": [
+                    {"name": "order_id", "type": "bigint"},
+                    {"name": "c_int", "type": "integer"},
+                    {"name": "c_str", "type": "string"},
+                    {"name": "c_dec", "type": "decimal(10,2)"},
+                    {"name": "c_src", "type": "integer"},
+                ],
+                "primary_key": ["order_id"],
+                "foreign_keys": [dict(FK_SPECS[k]) for k in fk_keys],
+            },
+        ],
+        "sources": [
+            {
+                "name": "ext",
+                "schema": "raw",
+                "tables": [
+                    {"name": "region", "columns": [], "primary_key": ["region_id"]},
+                ],
+            }
+        ],
+    }
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir(exist_ok=True)
+    file_path = models_dir / "model.yml"
+    ref = mfl.ModelFileRef(
+        package="shop",
+        path=str(file_path),
+        rel_path="models/model.yml",
+        model_path="models",
+        rel_dir="",
+    )
+    doc = mfl.RawDocument(ref=ref, data=data, positions=_positions(data))
+
+    project = pc.ProjectConfig(
         name="shop",
         version="0.1.0",
-        project_dir=str(project_dir),
+        project_dir=str(tmp_path),
         profile="shop",
         model_paths=["models"],
         fixture_paths=["fixtures"],
@@ -64,11 +141,7 @@ def _project(project_dir):
         on_apply_start=[],
         on_apply_end=[],
     )
-
-
-def _target():
-    pc = _dep("project-config")
-    return pc.TargetConfig(
+    target = pc.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
@@ -77,142 +150,75 @@ def _target():
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
+    return model_compiler.compile_documents([doc], project, target)
 
 
-def _doc(project_dir, data):
-    mfl = _dep("model-file-loader")
-    ref = mfl.ModelFileRef(
-        package="shop",
-        path=str(Path(project_dir) / "models" / "model.yml"),
-        rel_path="models/model.yml",
-        model_path="models",
-        rel_dir="",
-    )
-    return mfl.RawDocument(ref=ref, data=data, positions={"": 1})
-
-
-def _customer():
-    return {
-        "name": "customer",
-        "columns": [
-            {"name": "id", "type": "bigint"},
-            {"name": "label", "type": "string"},
-        ],
-        "primary_key": ["id"],
-    }
-
-
-def _orders_with_fk_type(fk_type):
-    return {
-        "name": "orders",
-        "columns": [
-            {"name": "order_id", "type": "bigint"},
-            {"name": "customer_id", "type": fk_type},
-        ],
-        "primary_key": ["order_id"],
-        "foreign_keys": [
-            {
-                "columns": ["customer_id"],
-                "references": "ref('customer')",
-                "referenced_columns": ["id"],
-            }
-        ],
-    }
-
-
-def _compile(tmp_path, data):
-    project = _project(tmp_path)
-    target = _target()
-    return model_compiler.compile_documents([_doc(tmp_path, data)], project, target)
-
-
-def _codes(result):
-    return [field(d, "code") for d in field(result, "diagnostics")]
+def _errors(result):
+    return [d for d in field(result, "diagnostics") if field(d, "severity") == "error"]
 
 
 def _e210(result):
     return [d for d in field(result, "diagnostics") if field(d, "code") == "E210"]
 
 
-def _error_codes(result):
-    return [
-        field(d, "code")
-        for d in field(result, "diagnostics")
-        if field(d, "severity") == "error"
-    ]
+def _norm(text):
+    return str(text).replace(" ", "").lower()
 
 
 def test_integer_fk_to_bigint_is_accepted(tmp_path):
-    data = {"version": 1, "entities": [_customer(), _orders_with_fk_type("integer")]}
-    result = _compile(tmp_path, data)
-    assert _e210(result) == [], _codes(result)
-    assert result.ok, _error_codes(result)
+    result = _compile(tmp_path, ["int"])
+    assert _e210(result) == []
+    assert _errors(result) == [], [str(d) for d in _errors(result)]
+    assert field(result, "ok") is True
     assert field(result, "manifest") is not None
 
 
 def test_string_fk_to_bigint_gives_e210_naming_both_types(tmp_path):
-    data = {"version": 1, "entities": [_customer(), _orders_with_fk_type("string")]}
-    result = _compile(tmp_path, data)
-    e210 = _e210(result)
-    assert len(e210) == 1, _codes(result)
-    diag = e210[0]
-    assert field(diag, "severity") == "error"
-    message = field(diag, "message")
-    assert "string" in message
-    assert "bigint" in message
-    assert not result.ok
+    result = _compile(tmp_path, ["str"])
+    diags = _e210(result)
+    assert len(diags) == 1, [str(d) for d in field(result, "diagnostics")]
+    msg = _norm(field(diags[0], "message"))
+    assert "string" in msg
+    assert "bigint" in msg
+    assert "c_str" in msg
+    assert field(diags[0], "severity") == "error"
+    assert field(result, "ok") is False
     assert field(result, "manifest") is None
 
 
 def test_decimal_fk_to_bigint_gives_e210_naming_both_types(tmp_path):
-    data = {
-        "version": 1,
-        "entities": [_customer(), _orders_with_fk_type("decimal(10,2)")],
-    }
-    result = _compile(tmp_path, data)
-    e210 = _e210(result)
-    assert len(e210) == 1, _codes(result)
-    diag = e210[0]
-    assert field(diag, "severity") == "error"
-    message = field(diag, "message")
-    assert "decimal" in message
-    assert "10" in message and "2" in message
-    assert "bigint" in message
-    assert not result.ok
+    result = _compile(tmp_path, ["dec"])
+    diags = _e210(result)
+    assert len(diags) == 1, [str(d) for d in field(result, "diagnostics")]
+    msg = _norm(field(diags[0], "message"))
+    assert "decimal(10,2)" in msg
+    assert "bigint" in msg
+    assert "c_dec" in msg
+    assert field(diags[0], "severity") == "error"
+    assert field(result, "ok") is False
     assert field(result, "manifest") is None
 
 
-def test_fk_to_source_table_without_columns_is_accepted(tmp_path):
-    data = {
-        "version": 1,
-        "sources": [
-            {
-                "name": "geo",
-                "schema": "raw",
-                "tables": [
-                    {"name": "region", "columns": [], "primary_key": ["region_id"]}
-                ],
-            }
-        ],
-        "entities": [
-            {
-                "name": "store",
-                "columns": [
-                    {"name": "store_id", "type": "bigint"},
-                    {"name": "region_id", "type": "string"},
-                ],
-                "primary_key": ["store_id"],
-                "foreign_keys": [
-                    {
-                        "columns": ["region_id"],
-                        "references": "source('geo', 'region')",
-                        "referenced_columns": ["region_id"],
-                    }
-                ],
-            }
-        ],
-    }
-    result = _compile(tmp_path, data)
-    assert _e210(result) == [], _codes(result)
-    assert result.ok, _error_codes(result)
+def test_fk_to_source_without_columns_is_accepted(tmp_path):
+    result = _compile(tmp_path, ["src"])
+    assert _e210(result) == []
+    assert _errors(result) == [], [str(d) for d in _errors(result)]
+    assert field(result, "ok") is True
     assert field(result, "manifest") is not None
+
+
+def test_all_four_together_give_exactly_two_e210(tmp_path):
+    result = _compile(tmp_path, ["int", "str", "dec", "src"])
+    diags = _e210(result)
+    assert len(diags) == 2, [str(d) for d in field(result, "diagnostics")]
+    msgs = [_norm(field(d, "message")) for d in diags]
+    str_msgs = [m for m in msgs if "c_str" in m]
+    dec_msgs = [m for m in msgs if "c_dec" in m]
+    assert len(str_msgs) == 1 and len(dec_msgs) == 1
+    assert "string" in str_msgs[0] and "bigint" in str_msgs[0]
+    assert "decimal(10,2)" in dec_msgs[0] and "bigint" in dec_msgs[0]
+    for m in msgs:
+        assert "c_int" not in m
+        assert "c_src" not in m
+    assert field(result, "ok") is False
+    assert field(result, "manifest") is None

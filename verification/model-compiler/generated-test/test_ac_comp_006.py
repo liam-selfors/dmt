@@ -1,14 +1,9 @@
-# hotdocs-criterion: sha256:59cec7290f6eec8cad6e3302ac6e9c80edfcf5130cc2914a8341ea504443d915
+# hotdocs-criterion: sha256:bef66426afaee045080f3d1a7bd7a0c834d077558e886b719a2fc9e2dcb99e77
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
 import model_compiler
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,11 +14,17 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _gen_dir():
-    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def _dep(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -31,7 +32,7 @@ def _dep(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
@@ -76,8 +77,32 @@ def _target(project_config):
 
 
 def _doc(loader, project_dir, columns):
-    # columns: list of (name, type)
-    lines = ["version: 1", "entities:", "  - name: orders", "    columns:"]
+    # Layout of the (virtual) YAML file:
+    # 1 version: 1
+    # 2 entities:
+    # 3   - name: things
+    # 4     columns:
+    # 5       - name: <col0>
+    # 6         type: <type0>
+    # 7       - name: <col1>
+    # 8         type: <type1>
+    # ...
+    ref = loader.ModelFileRef(
+        package="shop",
+        path=str(Path(project_dir) / "models" / "things.yml"),
+        rel_path="models/things.yml",
+        model_path="models",
+        rel_dir="",
+    )
+    data = {
+        "version": 1,
+        "entities": [
+            {
+                "name": "things",
+                "columns": [{"name": n, "type": t} for n, t in columns],
+            }
+        ],
+    }
     positions = {
         "": 1,
         "/version": 1,
@@ -86,81 +111,53 @@ def _doc(loader, project_dir, columns):
         "/entities/0/name": 3,
         "/entities/0/columns": 5,
     }
-    col_data = []
-    for i, (name, typ) in enumerate(columns):
-        name_line = len(lines) + 1
-        lines.append("      - name: " + name)
-        lines.append("        type: " + repr(typ))
-        positions["/entities/0/columns/" + str(i)] = name_line
-        positions["/entities/0/columns/" + str(i) + "/name"] = name_line
-        positions["/entities/0/columns/" + str(i) + "/type"] = name_line + 1
-        col_data.append({"name": name, "type": typ})
-    models = Path(project_dir) / "models"
-    models.mkdir(parents=True, exist_ok=True)
-    file_path = models / "orders.yml"
-    file_path.write_text("\n".join(lines) + "\n")
-    ref = loader.ModelFileRef(
-        package="shop",
-        path=str(file_path),
-        rel_path="models/orders.yml",
-        model_path="models",
-        rel_dir="",
-    )
-    data = {"version": 1, "entities": [{"name": "orders", "columns": col_data}]}
+    line = 5
+    for i, _ in enumerate(columns):
+        positions["/entities/0/columns/" + str(i)] = line
+        positions["/entities/0/columns/" + str(i) + "/name"] = line
+        positions["/entities/0/columns/" + str(i) + "/type"] = line + 1
+        line += 2
     return loader.RawDocument(ref=ref, data=data, positions=positions)
 
 
-def test_column_types_parsed_and_formatted_valid(tmp_path):
-    loader = _dep("model-file-loader")
-    project_config = _dep("project-config")
+def test_ac_comp_006_column_types_parsed_and_bad_type_is_e205(tmp_path):
+    loader = _load_dep("model-file-loader")
+    project_config = _load_dep("project-config")
+    (tmp_path / "models").mkdir()
     project = _project(project_config, tmp_path)
     target = _target(project_config)
-    doc = _doc(loader, tmp_path, [("a", "VARCHAR(20)"), ("b", "number(10,2)")])
 
-    result = model_compiler.compile_documents([doc], project, target)
-
-    diags = list(field(result, "diagnostics"))
-    errors = [d for d in diags if field(d, "severity") == "error"]
-    assert errors == [], [str(d) for d in errors]
-    assert result.ok is True
-    manifest = field(result, "manifest")
+    # The two valid types are stored in canonical form.
+    good_doc = _doc(
+        loader, tmp_path, [("a", "VARCHAR(20)"), ("b", "number(10,2)")]
+    )
+    good = model_compiler.compile_documents([good_doc], project, target)
+    good_diags = list(field(good, "diagnostics"))
+    assert not [d for d in good_diags if field(d, "severity") == "error"], [
+        str(d) for d in good_diags
+    ]
+    manifest = field(good, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
-    node = nodes["entity.shop.orders"]
-    cols = field(node, "columns")
-    by_name = {field(c, "name"): field(c, "type") for c in cols}
-    assert by_name["a"] == "string(20)"
-    assert by_name["b"] == "decimal(10,2)"
+    node = nodes["entity.shop.things"]
+    cols = {field(c, "name"): field(c, "type") for c in field(node, "columns")}
+    assert cols["a"] == "string(20)"
+    assert cols["b"] == "decimal(10,2)"
 
-
-def test_unparseable_type_gives_e205_at_type_line(tmp_path):
-    loader = _dep("model-file-loader")
-    project_config = _dep("project-config")
-    project = _project(project_config, tmp_path)
-    target = _target(project_config)
-    doc = _doc(
+    # With the misspelled third type, E205 is reported at its type line.
+    bad_doc = _doc(
         loader,
         tmp_path,
         [("a", "VARCHAR(20)"), ("b", "number(10,2)"), ("c", "integr")],
     )
-    expected_line = doc.positions["/entities/0/columns/2/type"]
-    assert expected_line == 10
-
-    result = model_compiler.compile_documents([doc], project, target)
-
-    assert result.ok is False
-    assert field(result, "manifest") is None
-    diags = list(field(result, "diagnostics"))
+    bad = model_compiler.compile_documents([bad_doc], project, target)
+    diags = list(field(bad, "diagnostics"))
     e205 = [d for d in diags if field(d, "code") == "E205"]
     assert len(e205) == 1, [str(d) for d in diags]
     d = e205[0]
     assert field(d, "severity") == "error"
-    assert field(d, "line") == expected_line
-    assert field(d, "path") == "models/orders.yml"
+    assert field(d, "line") == 10
+    assert field(d, "path") == "models/things.yml"
     assert "integr" in field(d, "message")
-    # The first two columns parse fine: no E205 at their type lines.
-    other_lines = {
-        doc.positions["/entities/0/columns/0/type"],
-        doc.positions["/entities/0/columns/1/type"],
-    }
-    assert not any(field(x, "line") in other_lines for x in e205)
+    assert field(bad, "manifest") is None
+    assert field(bad, "ok") is False

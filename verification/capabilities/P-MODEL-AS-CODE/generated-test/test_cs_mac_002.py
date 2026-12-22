@@ -1,97 +1,105 @@
-# hotdocs-criterion: sha256:cea0e0fc067245f6cc3ece651baf566732feb2760cc744be7e0bbb5536a945d7
-import os
+# hotdocs-criterion: sha256:d1160f50d8bc52fc982fec752f1a1e704d27d44582f2f973008d8d2e2009a44c
+"""CS-MAC-002: an unresolved ref() fails compile with exit 1, writes no
+manifest, and the error names the model file, its line and the missing
+entity's name."""
+
 import re
 
 import compile_task
 
 
-MODEL_FILE_LINES = [
-    "version: 1",
-    "entities:",
-    "  - name: orders",
-    "    columns:",
-    "      - name: id",
-    "        type: bigint",
-    "        primary_key: true",
-    "      - {name: customer_id, type: bigint, references: \"ref('missing_entity')\"}",
-]
-# 1-based line holding the column (and its references value) that names missing_entity
-REF_LINE = 8
+DMT_PROJECT_YML = (
+    "name: shop\n"
+    "config-version: 1\n"
+)
+
+PROFILES_YML = (
+    "shop:\n"
+    "  target: dev\n"
+    "  outputs:\n"
+    "    dev:\n"
+    "      type: duckdb\n"
+    "      path: shop.duckdb\n"
+    "      schema: main\n"
+)
+
+# Line numbers (1-based):
+#  1 version: 1
+#  2 entities:
+#  3   - name: orders
+#  4     columns:
+#  5       - name: id
+#  6         type: bigint
+#  7         primary_key: true
+#  8       - name: customer_id
+#  9         type: bigint
+# 10         references: "ref('missing_entity')"
+ORDERS_YML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        references: \"ref('missing_entity')\"\n"
+)
+
+REFERENCES_LINE = 10
+COLUMN_ITEM_LINE = 8
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _build_project(root):
-    project = os.path.join(str(root), "proj")
-    _write(
-        os.path.join(project, "dmt_project.yml"),
-        "name: shop\nconfig-version: 1\n",
-    )
-    duckdb_path = os.path.join(project, "shop.duckdb")
-    _write(
-        os.path.join(project, "profiles.yml"),
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(duckdb_path) + "\n"
-        "      schema: main\n",
-    )
-    _write(
-        os.path.join(project, "models", "orders.yml"),
-        "\n".join(MODEL_FILE_LINES) + "\n",
-    )
+def _make_project(root):
+    project = root / "shop"
+    (project / "models").mkdir(parents=True)
+    (project / "dmt_project.yml").write_text(DMT_PROJECT_YML)
+    (project / "profiles.yml").write_text(PROFILES_YML)
+    (project / "models" / "orders.yml").write_text(ORDERS_YML)
     return project
 
 
-def test_cs_mac_002_unresolved_ref_fails_compile(tmp_path, monkeypatch, capsys, caplog):
-    monkeypatch.delenv("DMT_TARGET", raising=False)
+def test_cs_mac_002_unresolved_ref_fails_compile(tmp_path, monkeypatch, capfd):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    project = _build_project(tmp_path)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    project = _make_project(tmp_path)
     monkeypatch.chdir(project)
 
-    caplog.set_level("DEBUG")
-    try:
-        rc = compile_task.main(
-            ["compile", "--project-dir", project, "--profiles-dir", project]
-        )
-    except SystemExit as exc:  # tolerate an implementation that exits
-        rc = exc.code
-
-    captured = capsys.readouterr()
-    output = captured.out + "\n" + captured.err + "\n" + caplog.text
-
-    # exits 1
-    assert rc == 1, "expected exit code 1, got " + repr(rc) + "; output:\n" + output
-
-    # writes no manifest
-    assert not os.path.exists(os.path.join(project, "target", "manifest.json")), (
-        "a manifest was written despite the compile error"
+    code = compile_task.main(
+        [
+            "compile",
+            "--project-dir",
+            str(project),
+            "--profiles-dir",
+            str(project),
+        ]
     )
+    captured = capfd.readouterr()
+    output = captured.out + "\n" + captured.err
 
-    # the error names "missing_entity"
+    # Exits 1: the command ran and found a compile error.
+    assert code == 1, output
+
+    # Writes no manifest.
+    assert not (project / "target" / "manifest.json").exists()
+
+    # The error names the missing entity.
     assert "missing_entity" in output, output
 
-    # the error names the model file
-    assert "orders.yml" in output, output
+    # The error names the model file and its line, as "<path>:<line>".
+    matches = re.findall(r"orders\.yml:(\d+)", output)
+    assert matches, output
+    lines = {int(m) for m in matches}
+    assert lines & {REFERENCES_LINE, COLUMN_ITEM_LINE}, output
 
-    # the error names the line: some output line naming the model file
-    # also carries the line number as a standalone number
-    line_pattern = re.compile(r"(?<!\d)" + str(REF_LINE) + r"(?!\d)")
-    matching = [
+    # The line-bearing error message is the one about missing_entity.
+    error_lines = [
         ln for ln in output.splitlines()
-        if "orders.yml" in ln and line_pattern.search(ln.split("orders.yml", 1)[1])
+        if "orders.yml:" in ln and "missing_entity" in ln
     ]
-    assert matching, (
-        "no error line names models/orders.yml together with line "
-        + str(REF_LINE) + "; output:\n" + output
-    )
-    # and the error line naming the file and line is about missing_entity
-    assert any("missing_entity" in ln for ln in matching) or re.search(
-        r"orders\.yml:" + str(REF_LINE) + r"(?!\d)", output
-    ), output
+    assert error_lines, output

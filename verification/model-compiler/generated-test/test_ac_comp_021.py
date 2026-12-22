@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:bd0469922a347651d712c31c35de8962a7cc49ecf0faf017c8198ae297d0ff2b
+# hotdocs-criterion: sha256:c2461c9059c899ba11e229e77482e694810e5c6effdea79646b9b189bd1946c6
 import importlib.util
 import sys
 from pathlib import Path
@@ -25,85 +25,83 @@ def _load_dependency(slug):
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-SHOP_PROJECT = "name: shop\nconfig-version: 1\n"
-DIMS_PROJECT = "name: dims\nconfig-version: 1\n"
-
-SHOP_MODELS = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: zeta\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: integer\n"
-    "  - name: alpha\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: integer\n"
-    "  - name: mid\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: integer\n"
-    "sources:\n"
-    "  - name: raw\n"
-    "    schema: raw\n"
-    "    tables:\n"
-    "      - name: t\n"
-    "        columns: []\n"
-)
-
-DIMS_MODELS = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: beta\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: integer\n"
-)
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
 def test_ac_comp_021_nodes_sorted_by_unique_id(tmp_path):
-    project_dir = tmp_path / "shop"
-    (project_dir / "models").mkdir(parents=True)
-    (project_dir / "dmt_project.yml").write_text(SHOP_PROJECT)
-    (project_dir / "models" / "a.yml").write_text(SHOP_MODELS)
-
-    dims_dir = project_dir / "dmt_packages" / "dims"
-    (dims_dir / "models").mkdir(parents=True)
-    (dims_dir / "dmt_project.yml").write_text(DIMS_PROJECT)
-    (dims_dir / "models" / "b.yml").write_text(DIMS_MODELS)
-
     project_config = _load_dependency("project-config")
-    project = project_config.load_project(str(project_dir))
 
-    target = project_config.TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
-        threads=4,
-        credentials={"path": "dev.duckdb"},
+    proj = tmp_path / "shop"
+    _write(proj / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
+    _write(
+        proj / "profiles.yml",
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      schema: main\n"
+        "      path: dev.duckdb\n",
     )
+    _write(
+        proj / "models" / "a.yml",
+        "version: 1\n"
+        "entities:\n"
+        "  - name: zeta\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "  - name: alpha\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "  - name: mid\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "sources:\n"
+        "  - name: raw\n"
+        "    schema: raw\n"
+        "    tables:\n"
+        "      - name: t\n"
+        "        columns:\n"
+        "          - name: id\n"
+        "            type: bigint\n",
+    )
+    pkg = proj / "dmt_packages" / "dims"
+    _write(pkg / "dmt_project.yml", "name: dims\nconfig-version: 1\n")
+    _write(
+        pkg / "models" / "b.yml",
+        "version: 1\n"
+        "entities:\n"
+        "  - name: beta\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n",
+    )
+
+    project = project_config.load_project(str(proj))
+    target = project_config.load_target(project, profiles_dir=str(proj))
 
     defaults = field(project, "defaults")
     if defaults.get("schema") is None:
-        defaults["schema"] = "main"
+        defaults["schema"] = field(target, "schema")
     if defaults.get("audit_schema") is None:
-        defaults["audit_schema"] = "main"
+        defaults["audit_schema"] = field(target, "schema")
 
     result = model_compiler.compile_project(project, target)
 
     diagnostics = field(result, "diagnostics")
-    assert field(result, "ok"), [str(d) for d in diagnostics]
     manifest = field(result, "manifest")
-    assert manifest is not None
+    assert manifest is not None, [str(d) for d in diagnostics]
 
     nodes = field(manifest, "nodes")
     assert list(nodes) == [

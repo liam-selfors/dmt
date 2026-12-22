@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:da3cdbeb101910e828112eab29627f3c21fc73941d1e8cb5590e26297195a6a5
+# hotdocs-criterion: sha256:1c15fc473993be7592b6a1bbf1d1c1a06bab3362ef4be558477d503a5c3f351e
 import erd_layout
 
 
@@ -6,7 +6,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def make_node(name):
+def _node(name):
     return {
         "id": "entity.shop." + name,
         "name": name,
@@ -23,46 +23,51 @@ def make_node(name):
             {"name": "id", "type": "bigint", "nullable": False,
              "pk": True, "fk": False, "unique": False,
              "description": "", "classification": None},
-            {"name": "ref_id", "type": "bigint", "nullable": True,
-             "pk": False, "fk": True, "unique": False,
-             "description": "", "classification": None},
-            {"name": "other_ref_id", "type": "bigint", "nullable": True,
-             "pk": False, "fk": True, "unique": False,
-             "description": "", "classification": None},
         ],
         "change": None,
         "dbt": {"sources": [], "models": []},
     }
 
 
-def make_edge(source, target, column):
-    src = "entity.shop." + source
-    name = "fk_" + source + "_" + target
+def _edge(source, target):
+    sid = "entity.shop." + source
+    tid = "entity.shop." + target
+    fk_name = "fk_" + source + "_" + target
     return {
-        "id": src + "|" + name,
-        "source": src,
-        "target": "entity.shop." + target,
-        "name": name,
-        "columns": [column],
+        "id": sid + "|" + fk_name,
+        "source": sid,
+        "target": tid,
+        "name": fk_name,
+        "columns": [target + "_id"],
         "referenced_columns": ["id"],
         "cardinality": "many_to_one",
-        "optional": True,
+        "optional": False,
         "mode": None,
         "change": None,
     }
 
 
-def build_graph():
+def _graph():
     names = ["a", "b", "c", "d", "x", "y"]
-    nodes = sorted((make_node(n) for n in names), key=lambda n: n["id"])
+    nodes = [_node(n) for n in names]
+    for node in nodes:
+        name = node["name"]
+        targets = {"a": ["b"], "b": ["c"], "d": ["c"],
+                   "x": ["y", "c"], "y": ["x"]}.get(name, [])
+        for t in targets:
+            node["columns"].append(
+                {"name": t + "_id", "type": "bigint", "nullable": False,
+                 "pk": False, "fk": True, "unique": False,
+                 "description": "", "classification": None})
     edges = [
-        make_edge("a", "b", "ref_id"),
-        make_edge("b", "c", "ref_id"),
-        make_edge("d", "c", "ref_id"),
-        make_edge("x", "y", "ref_id"),
-        make_edge("y", "x", "ref_id"),
-        make_edge("x", "c", "other_ref_id"),
+        _edge("a", "b"),
+        _edge("b", "c"),
+        _edge("d", "c"),
+        _edge("x", "y"),
+        _edge("y", "x"),
+        _edge("x", "c"),
     ]
+    nodes.sort(key=lambda n: n["id"])
     edges.sort(key=lambda e: e["id"])
     return {
         "nodes": nodes,
@@ -78,13 +83,13 @@ def _layers(result):
     out = {}
     for name in ["a", "b", "c", "d", "x", "y"]:
         uid = "entity.shop." + name
-        assert uid in positions, uid
+        assert uid in positions
         out[name] = field(positions[uid], "layer")
     return out
 
 
 def test_ac_lay_002_layers_per_strongly_connected_component():
-    result = erd_layout.layout(build_graph())
+    result = erd_layout.layout(_graph())
     layers = _layers(result)
     assert layers["c"] == 0
     assert layers["b"] == 1
@@ -94,7 +99,7 @@ def test_ac_lay_002_layers_per_strongly_connected_component():
     assert layers["y"] == 1
 
 
-def test_ac_lay_002_layers_same_for_tb_direction():
-    result = erd_layout.layout(build_graph(), direction="TB")
+def test_ac_lay_002_layers_same_in_tb_direction():
+    result = erd_layout.layout(_graph(), direction="TB", column_mode="all")
     layers = _layers(result)
     assert layers == {"a": 2, "b": 1, "c": 0, "d": 1, "x": 1, "y": 1}

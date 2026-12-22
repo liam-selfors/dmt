@@ -1,14 +1,10 @@
-# hotdocs-criterion: sha256:fb4e4db7bbed6e98af71522e8f32c14d39c2df9146c3e380de73a1a50abf25a8
+# hotdocs-criterion: sha256:df6e2693e0ce0fafb8a0222e88f5b1a29c46504ea47d14ded731072917978c19
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
 import model_compiler
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,13 +15,17 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _gen_dir():
     return next(
         p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
     )
 
 
-def load_dep(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -33,16 +33,44 @@ def load_dep(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _project(project_config, project_dir):
-    return project_config.ProjectConfig(
+def _positions(value, pointer, out, counter):
+    out[pointer] = counter[0]
+    counter[0] += 1
+    if isinstance(value, dict):
+        for k, v in value.items():
+            esc = str(k).replace("~", "~0").replace("/", "~1")
+            _positions(v, pointer + "/" + esc, out, counter)
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            _positions(v, pointer + "/" + str(i), out, counter)
+    return out
+
+
+def test_ac_comp_018_source_table_becomes_source_node(tmp_path):
+    project_config = _dep("project-config")
+    loader = _dep("model-file-loader")
+
+    project_dir = str(tmp_path.resolve())
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+
+    target = project_config.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=4,
+        credentials={"path": "dev.duckdb"},
+    )
+    project = project_config.ProjectConfig(
         name="shop",
         version="0.1.0",
-        project_dir=str(project_dir),
+        project_dir=project_dir,
         profile="shop",
         model_paths=["models"],
         fixture_paths=["fixtures"],
@@ -64,53 +92,13 @@ def _project(project_config, project_dir):
         on_apply_end=[],
     )
 
-
-def _target(project_config):
-    return project_config.TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
-        threads=4,
-        credentials={"path": "dev.duckdb"},
-    )
-
-
-def _doc(loader, project_dir):
-    models_dir = Path(project_dir) / "models"
-    models_dir.mkdir(parents=True, exist_ok=True)
-    text = (
-        "version: 1\n"
-        "sources:\n"
-        "  - name: erp\n"
-        "    database: lake\n"
-        "    schema: erp_raw\n"
-        "    tables:\n"
-        "      - name: regions\n"
-        "        columns:\n"
-        "          - name: region_id\n"
-        "            type: int\n"
-        "          - name: name\n"
-        "            type: varchar(50)\n"
-        "        primary_key: [region_id]\n"
-    )
-    file_path = models_dir / "sources.yml"
-    file_path.write_text(text)
-    ref = loader.ModelFileRef(
-        package="shop",
-        path=str(file_path.resolve()),
-        rel_path="models/sources.yml",
-        model_path="models",
-        rel_dir="",
-    )
     data = {
         "version": 1,
         "sources": [
             {
                 "name": "erp",
-                "database": "lake",
                 "schema": "erp_raw",
+                "database": "lake",
                 "tables": [
                     {
                         "name": "regions",
@@ -124,43 +112,19 @@ def _doc(loader, project_dir):
             }
         ],
     }
-    positions = {
-        "": 1,
-        "/version": 1,
-        "/sources": 3,
-        "/sources/0": 3,
-        "/sources/0/name": 3,
-        "/sources/0/database": 4,
-        "/sources/0/schema": 5,
-        "/sources/0/tables": 7,
-        "/sources/0/tables/0": 7,
-        "/sources/0/tables/0/name": 7,
-        "/sources/0/tables/0/columns": 9,
-        "/sources/0/tables/0/columns/0": 9,
-        "/sources/0/tables/0/columns/0/name": 9,
-        "/sources/0/tables/0/columns/0/type": 10,
-        "/sources/0/tables/0/columns/1": 11,
-        "/sources/0/tables/0/columns/1/name": 11,
-        "/sources/0/tables/0/columns/1/type": 12,
-        "/sources/0/tables/0/primary_key": 13,
-        "/sources/0/tables/0/primary_key/0": 13,
-    }
-    return loader.RawDocument(ref=ref, data=data, positions=positions)
+    abs_path = os.path.join(project_dir, "models", "sources.yml")
+    ref = loader.ModelFileRef(
+        package="shop",
+        path=abs_path,
+        rel_path="models/sources.yml",
+        model_path="models",
+        rel_dir="",
+    )
+    doc = loader.RawDocument(
+        ref=ref, data=data, positions=_positions(data, "", {}, [1])
+    )
 
-
-def test_source_table_becomes_source_node(tmp_path):
-    project_config = load_dep("project-config")
-    loader = load_dep("model-file-loader")
-
-    project_dir = tmp_path / "proj"
-    project_dir.mkdir()
-    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-
-    project = _project(project_config, project_dir.resolve())
-    target = _target(project_config)
-    docs = [_doc(loader, project_dir)]
-
-    result = model_compiler.compile_documents(docs, project, target)
+    result = model_compiler.compile_documents([doc], project, target)
 
     diagnostics = field(result, "diagnostics")
     errors = [d for d in diagnostics if field(d, "severity") == "error"]
@@ -168,13 +132,11 @@ def test_source_table_becomes_source_node(tmp_path):
 
     manifest = field(result, "manifest")
     assert manifest is not None
-
     nodes = field(manifest, "nodes")
     uid = "source.shop.erp.regions"
     assert uid in nodes, list(nodes)
     node = nodes[uid]
 
-    assert field(node, "unique_id") == uid
     assert field(node, "resource_type") == "source"
     assert field(node, "source_name") == "erp"
     assert field(node, "schema") == "erp_raw"
@@ -188,3 +150,5 @@ def test_source_table_becomes_source_node(tmp_path):
     assert pk is not None
     assert field(pk, "name") == "pk_regions"
     assert list(field(pk, "columns")) == ["region_id"]
+
+    assert list(field(node, "foreign_keys")) == []

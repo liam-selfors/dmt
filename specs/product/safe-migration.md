@@ -261,3 +261,34 @@ When "dmt apply" runs, then "dmt plan --detailed-exitcode"
 Then the apply exits 0 and its output contains "Converged", and the plan
   exits 0
 ```
+
+### CS-SAFE-013
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  the entity "item" (columns id bigint primary key, and name string),
+  applied, and the row (1, 'a') inserted into item
+When the nullable string column "note" with the description "A note" is
+  added and "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and its output contains "Converged", the plan
+  exits 0, and the comment of item.note in the database is "A note"
+  (issue #42)
+```
+
+### CS-SAFE-014
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  the entity "item" (columns id bigint primary key, and name string),
+  applied, and the row (1, 'a') inserted into item
+When the integer column "qty" with nullable: false and no default is
+  added, and "dmt plan" and "dmt apply" run
+Then the plan exits 1 and the apply exits 2, both with "Cannot add" and
+  "item.qty" on stderr, and item has no column qty; and with the default
+  "0" on qty, "dmt apply" exits 0 with "Converged" in its output and the
+  row's qty is 0 (issue #42)
+```

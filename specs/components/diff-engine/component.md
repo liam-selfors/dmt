@@ -59,3 +59,5 @@ None.
 - AC-DIFF-001's fake dialect has its own capabilities, so running every component's tests in one process gives the same results.
 - A check that only adds values to the list it replaces says which check it widens, in `detail.widens` (R-DIFF-015, AC-DIFF-024, AC-DIFF-025, liam-selfors/dmt#25).
 - Checks and indexes match by the name the platform stores, so a name longer than its limit converges (R-DIFF-016, AC-DIFF-026, liam-selfors/dmt#38).
+- An added column that has a description also gets its `alter_column_comment`, so one apply adds both; the comment used to wait for the next plan (R-DIFF-003, AC-DIFF-027, liam-selfors/dmt#42).
+- An entity's node in `previous` is found by `unique_id`, so a renamed table whose physical options changed is rebuilt, as the committed code did (R-DIFF-011; migration-planner AC-PLAN-020).

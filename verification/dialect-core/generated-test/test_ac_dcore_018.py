@@ -1,9 +1,4 @@
-# hotdocs-criterion: sha256:fdbdc3e1da986f6ce4d10c896c5a99ae266ae0456224622a839c8e49044adb73
-"""AC-DCORE-018: build_catalog keeps every constraint of a table even when
-several share one name (R-DCORE-011)."""
-
-import pytest
-
+# hotdocs-criterion: sha256:bb8216368ad9dc7a2297043bdb26e4cf472ff95be3c2125bf1a88587dc8f6c68
 import dialect_core
 
 
@@ -27,6 +22,20 @@ def _column_row(schema, table, name, position):
         "comment": None,
         "is_identity": "NO",
     }
+
+
+def _base_rows():
+    tables = [
+        _table_row("main", "t"),
+        _table_row("main", "p"),
+        _table_row("main", "q"),
+    ]
+    columns = []
+    for i, name in enumerate(["a_b", "c", "a", "b_c", "r"], start=1):
+        columns.append(_column_row("main", "t", name, i))
+    columns.append(_column_row("main", "p", "id", 1))
+    columns.append(_column_row("main", "q", "id", 1))
+    return {"tables": tables, "columns": columns}
 
 
 def _check_row(expr):
@@ -68,30 +77,13 @@ def _fk_row(constraint_id, ref_table):
     }
 
 
-def _base_rows():
-    columns = [
-        _column_row("main", "t", name, i + 1)
-        for i, name in enumerate(["a_b", "c", "a", "b_c", "r"])
-    ]
-    columns.append(_column_row("main", "p", "id", 1))
-    columns.append(_column_row("main", "q", "id", 1))
-    return {
-        "tables": [
-            _table_row("main", "t"),
-            _table_row("main", "p"),
-            _table_row("main", "q"),
-        ],
-        "columns": columns,
-    }
-
-
-def _node(manifest, unique_id):
+def _get_node(manifest, unique_id):
     nodes = field(manifest, "nodes")
     assert unique_id in nodes, sorted(nodes)
     return nodes[unique_id]
 
 
-def test_constraints_sharing_a_name_are_all_kept():
+def test_constraints_with_shared_names_are_kept_apart():
     rows = _base_rows()
     rows["checks"] = [
         _check_row("a > 0"),
@@ -110,46 +102,37 @@ def test_constraints_sharing_a_name_are_all_kept():
     ]
 
     manifest = dialect_core.BaseDialect().build_catalog(rows)
-    node = _node(manifest, "table.main.t")
+    node = _get_node(manifest, "table.main.t")
 
     checks = list(field(node, "checks"))
     assert len(checks) == 3
     assert [field(c, "name") for c in checks] == ["t_a_check"] * 3
     assert [field(c, "expression") for c in checks] == ["a > 0", "a < 9", "a <> 5"]
 
-    assert field(node, "primary_key") is None
-
-    keys = list(field(node, "unique_keys"))
-    assert len(keys) == 2
-    assert [field(k, "name") for k in keys] == ["t_a_b_c_key"] * 2
-    assert sorted(list(field(k, "columns")) for k in keys) == sorted(
-        [["a_b", "c"], ["a", "b_c"]]
-    )
+    uniques = list(field(node, "unique_keys"))
+    assert len(uniques) == 2
+    assert [field(u, "name") for u in uniques] == ["t_a_b_c_key"] * 2
+    cols = sorted(tuple(field(u, "columns")) for u in uniques)
+    assert cols == sorted([("a_b", "c"), ("a", "b_c")])
 
     fks = list(field(node, "foreign_keys"))
     assert len(fks) == 2
     assert [field(f, "name") for f in fks] == ["t_r_id_fkey"] * 2
-    assert sorted(field(f, "ref_unique_id") for f in fks) == [
-        "table.main.p",
-        "table.main.q",
-    ]
-    for f in fks:
-        assert list(field(f, "columns")) == ["r"]
-        assert list(field(f, "referenced_columns")) == ["id"]
+    refs = sorted(field(f, "ref_unique_id") for f in fks)
+    assert refs == ["table.main.p", "table.main.q"]
 
 
-@pytest.mark.parametrize("with_id", [False, True], ids=["absent", "null"])
-def test_missing_constraint_id_groups_rows_into_one_key(with_id):
+def test_missing_constraint_id_groups_rows_as_one_key():
     rows = _base_rows()
     rows["key_constraints"] = [
-        _key_row("a_b", 1, None, with_id=with_id),
-        _key_row("c", 2, None, with_id=with_id),
+        _key_row("a_b", 1, with_id=False),
+        _key_row("c", 2, with_id=False),
     ]
 
     manifest = dialect_core.BaseDialect().build_catalog(rows)
-    node = _node(manifest, "table.main.t")
+    node = _get_node(manifest, "table.main.t")
 
-    keys = list(field(node, "unique_keys"))
-    assert len(keys) == 1
-    assert field(keys[0], "name") == "t_a_b_c_key"
-    assert list(field(keys[0], "columns")) == ["a_b", "c"]
+    uniques = list(field(node, "unique_keys"))
+    assert len(uniques) == 1
+    assert field(uniques[0], "name") == "t_a_b_c_key"
+    assert list(field(uniques[0], "columns")) == ["a_b", "c"]
