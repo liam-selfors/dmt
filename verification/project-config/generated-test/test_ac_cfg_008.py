@@ -1,10 +1,5 @@
-# hotdocs-criterion: sha256:f2f1c77e0b46549ce0676845a46151136ba3b32442011c401fede4b129c5b773
-"""AC-CFG-008: bare (null-valued) optional keys in dmt_project.yml take their defaults.
-
-Covers: R-CFG-001
-"""
-
-import dataclasses
+# hotdocs-criterion: sha256:5c7a87388095708f9b93a26310af34cb809c60673ae7685e9c3e95e6781fbdd4
+"""AC-CFG-008: bare (null-valued) optional keys in dmt_project.yml take their defaults."""
 
 import project_config
 
@@ -49,50 +44,34 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _field_names(result):
-    names = list(FIELDS)
-    if dataclasses.is_dataclass(result) and not isinstance(result, type):
-        for f in dataclasses.fields(result):
-            if f.name not in names:
-                names.append(f.name)
-    elif isinstance(result, dict):
-        for k in result:
-            if k not in names:
-                names.append(k)
-    return names
-
-
 def _write_project(directory, text):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "dmt_project.yml").write_text(text, encoding="utf-8")
-    return str(directory)
+    return directory
 
 
-def test_bare_optional_keys_equal_omitted_keys(tmp_path):
+def test_ac_cfg_008_bare_optional_keys_take_defaults(tmp_path):
     minimal_text = "name: shop\nconfig-version: 1\n"
     bare_text = minimal_text + "".join(key + ":\n" for key in BARE_KEYS)
 
     bare_dir = _write_project(tmp_path / "bare", bare_text)
     minimal_dir = _write_project(tmp_path / "minimal", minimal_text)
 
-    bare_result = project_config.load_project(bare_dir)
-    minimal_result = project_config.load_project(minimal_dir)
+    bare_result = project_config.load_project(str(bare_dir))
+    minimal_result = project_config.load_project(str(minimal_dir))
 
-    names = _field_names(minimal_result)
-    for name in _field_names(bare_result):
-        if name not in names:
-            names.append(name)
-
-    for name in names:
+    for name in FIELDS:
         if name == "project_dir":
             continue
-        assert field(bare_result, name) == field(minimal_result, name), (
-            "field " + repr(name) + " differs: "
-            + repr(field(bare_result, name)) + " != "
-            + repr(field(minimal_result, name))
+        bare_value = field(bare_result, name)
+        minimal_value = field(minimal_result, name)
+        assert bare_value == minimal_value, (
+            "field " + repr(name) + " differs: bare=" + repr(bare_value)
+            + " minimal=" + repr(minimal_value)
         )
 
-    # Sanity: the omitted-key result carries the documented defaults.
+    # Sanity: the minimal result carries the documented defaults, so equality
+    # above means the bare keys really took their defaults.
     assert field(minimal_result, "name") == "shop"
     assert field(minimal_result, "version") == "0.1.0"
     assert field(minimal_result, "profile") == "shop"

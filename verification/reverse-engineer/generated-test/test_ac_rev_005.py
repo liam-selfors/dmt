@@ -1,9 +1,8 @@
-# hotdocs-criterion: sha256:b4d552cead53b45f630b172523f6576c15a6b1fb326ea77050efacce4410499f
-"""AC-REV-005: two tables whose names fold to the same name, even in
-different schemas, make to_model_files raise ReverseEngineerError naming both."""
+# hotdocs-criterion: sha256:aa646eb3ca2c10d7dacb94b4780bc6013eb63acea5da4ebd37ae22879b7976ca
+"""AC-REV-005: tables core.orders and sales.orders fold to the same entity
+name, so to_model_files raises ReverseEngineerError naming both."""
 
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -20,22 +19,20 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    for p in Path(reverse_engineer.__file__).resolve().parents:
-        if p.name == "gen":
-            return p
-    return Path(os.getcwd()) / "gen"
-
-
-def _manifest_types():
-    base = _gen_dir() / "manifest-types"
+def _load_manifest_types():
+    gen = next(
+        p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "manifest_types")
 
 
@@ -55,9 +52,9 @@ def _column(name, type_text, nullable):
     }
 
 
-def _table_node(unique_id, schema, name):
+def _table_node(schema, name):
     return {
-        "unique_id": unique_id,
+        "unique_id": "table." + schema + "." + name,
         "resource_type": "table",
         "package": None,
         "name": name,
@@ -71,13 +68,9 @@ def _table_node(unique_id, schema, name):
         "meta": {},
         "columns": [
             _column("order_id", "bigint", False),
-            _column("amount", "decimal(12,2)", True),
+            _column("amount", "integer", True),
         ],
-        "primary_key": {
-            "name": "pk_" + schema + "_" + name,
-            "columns": ["order_id"],
-            "enforcement": "auto",
-        },
+        "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [],
         "checks": [],
@@ -90,7 +83,9 @@ def _table_node(unique_id, schema, name):
 
 
 def _catalog():
-    mt = _manifest_types()
+    mt = _load_manifest_types()
+    core = _table_node("core", "orders")
+    sales = _table_node("sales", "orders")
     data = {
         "metadata": mt.new_metadata(),
         "project_name": None,
@@ -98,8 +93,8 @@ def _catalog():
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
-            "table.core.orders": _table_node("table.core.orders", "core", "orders"),
-            "table.sales.orders": _table_node("table.sales.orders", "sales", "orders"),
+            core["unique_id"]: core,
+            sales["unique_id"]: sales,
         },
     }
     return mt.manifest_from_dict(data)

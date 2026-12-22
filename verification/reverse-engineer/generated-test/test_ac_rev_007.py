@@ -1,17 +1,16 @@
-# hotdocs-criterion: sha256:53f1f097acd1ecfb9f57ce8dcad9619fe1ac19d44122c9bd3cba89613d2196bf
+# hotdocs-criterion: sha256:a1c4c9b45419309fe06550011b1ebc82848cd3d94380afdfd932d3eeb983cbf0
 import os
-from pathlib import Path
 
 import pytest
 
 import reverse_engineer
 
 
-def _norm(p):
-    return str(Path(p).resolve())
+def _real(p):
+    return os.path.realpath(str(p))
 
 
-def test_write_model_files_refuses_existing_then_overwrites(tmp_path):
+def test_ac_rev_007_existing_file_refused_then_overwritten(tmp_path):
     out_dir = tmp_path / "out"
     (out_dir / "core").mkdir(parents=True)
     existing = out_dir / "core" / "b.yml"
@@ -19,28 +18,35 @@ def test_write_model_files_refuses_existing_then_overwrites(tmp_path):
 
     files = {"core/a.yml": "x", "core/b.yml": "y"}
 
+    # First call: overwrite defaults to False; must refuse before writing anything.
     with pytest.raises(reverse_engineer.ReverseEngineerError) as excinfo:
         reverse_engineer.write_model_files(dict(files), str(out_dir))
 
+    assert isinstance(excinfo.value, ValueError)
     message = str(excinfo.value)
-    assert ("core/b.yml" in message) or (os.path.join("core", "b.yml") in message)
+    assert (
+        "core/b.yml" in message
+        or os.path.join("core", "b.yml") in message
+        or "core\\b.yml" in message
+    ), message
+
     assert not (out_dir / "core" / "a.yml").exists()
     assert existing.read_text(encoding="utf-8") == "old"
 
+    # Second call: overwrite True writes both and returns their sorted absolute paths.
     result = reverse_engineer.write_model_files(dict(files), str(out_dir), overwrite=True)
 
-    expected = sorted(
-        [
-            _norm(out_dir / "core" / "a.yml"),
-            _norm(out_dir / "core" / "b.yml"),
-        ]
-    )
-    result_list = list(result)
-    assert len(result_list) == 2
-    for p in result_list:
-        assert os.path.isabs(str(p))
-    assert [str(p) for p in result_list] == sorted(str(p) for p in result_list)
-    assert sorted(_norm(p) for p in result_list) == expected
+    result = list(result)
+    assert len(result) == 2
+    for p in result:
+        assert os.path.isabs(str(p)), p
+    assert [str(p) for p in result] == sorted(str(p) for p in result)
+
+    expected = [
+        _real(out_dir / "core" / "a.yml"),
+        _real(out_dir / "core" / "b.yml"),
+    ]
+    assert [_real(p) for p in result] == expected
 
     assert (out_dir / "core" / "a.yml").read_text(encoding="utf-8") == "x"
     assert (out_dir / "core" / "b.yml").read_text(encoding="utf-8") == "y"
