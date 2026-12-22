@@ -1,3 +1,7 @@
 # R-DUCK-011
 
-**R-DUCK-011** — For a column with `identity: true`, `add_column` MUST return, in order: `CREATE SEQUENCE IF NOT EXISTS <schema>.<table>_<column>_seq` (as R-DUCK-005 names it); `ALTER TABLE <relation> ADD COLUMN <column> <type> DEFAULT nextval('<schema>.<table>_<column>_seq')`, with no identity clause and no `NOT NULL`; and, when the column is not nullable, `ALTER TABLE <relation> ALTER COLUMN <column> SET NOT NULL`. DuckDB accepts neither an identity clause nor an inline `NOT NULL` in `ADD COLUMN` on a table with an index, so the column is added the way `create_table` creates it (#48). Existing rows get the sequence's next values, and introspection then reports the column as R-DUCK-005 says, so a fresh plan has no changes. `add_column` for any other column is unchanged.
+**R-DUCK-011** — DuckDB takes neither an identity clause in `ADD COLUMN`, nor, inside a transaction on a table that has rows, a `NOT NULL` added to a new column, inline or by `SET NOT NULL` ("Cannot create index with outstanding updates") (#48). So `add_column` for a column with `identity: true` MUST:
+- when the column is nullable, return `CREATE SEQUENCE IF NOT EXISTS <schema>.<table>_<column>_seq` (named as in R-DUCK-005) and then `ALTER TABLE <relation> ADD COLUMN <column> <type> DEFAULT nextval('<schema>.<table>_<column>_seq')`, with no identity clause; existing rows get the sequence's next values;
+- when the column is not nullable, raise `UnsupportedOperation` with the message `add_column of a required identity column is not supported on duckdb`, so that the planner rebuilds the table (migration-planner R-PLAN-005), which creates the column as `create_table` does.
+
+`add_column` for any other column is unchanged.
