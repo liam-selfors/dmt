@@ -117,9 +117,3 @@ Canonical vocabulary for this project's specs: every spec uses these terms as de
   without losing data, e.g. widening a type, adding or dropping a
   constraint, renaming via `renamed_from`), or `destructive` (see
   "Destructive change").
-
-- **Template escaping** — how dmt writes text it copies from somewhere
-  other than the project author (a database, a DDL file, a model) into a
-  file that Jinja renders: each `{{`, `{%` and `{#` in it, found scanning left to right, is written as `{{ '{{' }}`, `{{ '{%' }}` or `{{ '{#' }}`. Rendering the
-  file gives back the text exactly, and nothing in it runs as template
-  code.
