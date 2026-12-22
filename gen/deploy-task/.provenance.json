@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:98b0e86c201144e3764322dcb011be5e22f5b50da575b3e37a2026383e43de60",
+  "spec_bundle_hash": "sha256:91260d4bdd814b125e644680b31d1fe68398931c5fc517056a22e09e7f60b21c",
   "spec_bundle_parts": {
-    "spec": "sha256:f20b761cedd5afd5f387d149b0fb32a36668bca029497c689e38d2d8403a981e",
-    "dependency_code": "sha256:9deaf685feeb1f11d29d47a6f150ba9a943ef58f2e0acd003370dfb22f0c9bed"
+    "spec": "sha256:c3e9beb03a2445bd32992d94234ee8f68aa5c58640c1631117ee55f52c1dd381",
+    "dependency_code": "sha256:7111c0c5e7c347248851e9f6046876410db72ea8cef81c73e540069cd31b1b4d"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T09:03:54Z",
+  "generated_at": "2026-12-22T14:16:10Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -228,26 +228,19 @@
       "R-DTASK-015": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.888,
+    "mutation_score": 0.940677966101695,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 125,
+    "mutation_mutants": 118,
     "mutation_killed": 111,
     "mutation_survivors": [
-      "deploy_task.py:345: status == 'error' -> status != 'error'",
-      "deploy_task.py:645: time.monotonic() - start -> time.monotonic() + start",
-      "deploy_task.py:476: time.monotonic() - start -> time.monotonic() + start",
-      "deploy_task.py:577: uid in sel -> uid not in sel",
-      "deploy_task.py:346: 'Preflight: could not check %s on %s: %s' % (_get(r, 'constraint'), rel, _get(r, 'message')) -> 'Preflight: could not check %s on %s: %s' // (_get(r, 'constraint'), rel, _get(r, 'message'))",
-      "deploy_task.py:438: sql + '\\n' -> sql - '\\n'",
-      "deploy_task.py:597: 'ERROR %s: %s' % (name, _get(r, 'message')) -> 'ERROR %s: %s' // (name, _get(r, 'message'))",
-      "deploy_task.py:637: 'ERROR %s: %s' % (name, message) -> 'ERROR %s: %s' // (name, message)",
-      "deploy_task.py:279: _get(c, 'name').lower() == name.lower() -> _get(c, 'name').lower() != name.lower()",
-      "deploy_task.py:321: mode == 'native' -> mode != 'native'",
-      "deploy_task.py:555: time.monotonic() - start -> time.monotonic() + start",
-      "deploy_task.py:578: False -> True",
-      "deploy_task.py:322: False -> True",
-      "deploy_task.py:325: True -> False"
+      "deploy_task.py:398: status == 'error' -> status != 'error'",
+      "deploy_task.py:374: mode == 'native' -> mode != 'native'",
+      "deploy_task.py:399: 'Preflight: could not check %s on %s: %s' % (constraint, rk, _g(r, 'message')) -> 'Preflight: could not check %s on %s: %s' // (constraint, rk, _g(r, 'message'))",
+      "deploy_task.py:692: 'ERROR %s: %s' % (_g(r, 'name'), _g(r, 'message')) -> 'ERROR %s: %s' // (_g(r, 'name'), _g(r, 'message'))",
+      "deploy_task.py:727: 'ERROR %s: %s' % (_g(r, 'name'), _g(r, 'message')) -> 'ERROR %s: %s' // (_g(r, 'name'), _g(r, 'message'))",
+      "deploy_task.py:314: _g(c, 'name') == column -> _g(c, 'name') != column",
+      "deploy_task.py:413: False -> True"
     ],
     "assets": [
       {
@@ -291,7 +284,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

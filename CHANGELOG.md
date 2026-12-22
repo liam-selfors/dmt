@@ -6,6 +6,20 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## 0.1.0a7 (2026-12-22)
+
+### Changed
+- A plan refused because it adds a required column with no default to a
+  table that has rows now exits 2, the code for a refusal by policy,
+  instead of 1. Each refused column is printed as
+  `<model file>: error E501: Cannot add ...`, and `target/plan.json` is
+  written with a `refusals` list (`code`, `relation_key`, `column`,
+  `path`, `message`) and no `steps`; no `plan.sql` is written.
+  `dmt apply --plan` on that file refuses too (#50).
+- `dmt debug` prints one lowercase `key: value` line per item, and a
+  refused destructive apply starts with `error:`. `manifest.json` keeps
+  the order in which `defaults` were set instead of sorting them.
+
 ## 0.1.0a6 (2026-12-22)
 
 ### Changed
