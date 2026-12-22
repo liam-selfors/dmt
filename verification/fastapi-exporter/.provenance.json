@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:1c60b6eeede8047ca40b0e74084a096864e23370d52619e553fc19aaf745e303",
+  "spec_bundle_hash": "sha256:87d1a10a9aa5037c7790776be771481a062ee56ce5bd7bc663ec3a2f10a4659c",
   "spec_bundle_parts": {
     "spec": "sha256:c473ee26c01530abaa37c4efc6e7e768ddf14c7f9006cf2cc0f88df66616d63f",
-    "dependency_code": "sha256:ad6209ac77a0865ebc11a41c0e4a6ebd4ee98555b171207ced2f48f2bbd41143"
+    "dependency_code": "sha256:da18577c7f54f9dc5e6ed70f7f35df2430d2ac8af042698e475152c397e2a1e5"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T20:09:36Z",
+  "generated_at": "2026-12-22T23:30:25Z",
   "verification_run_id": "fastapi-exporter-attempt-1",
   "verification_report": {
     "component_id": "comp-fastapi-exporter",
@@ -121,7 +121,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
