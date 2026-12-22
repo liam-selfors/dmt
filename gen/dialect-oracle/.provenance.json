@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:2e3b14895ab040e7d4f340e8282c8b6227876635d06b5149d5911255b18b8368",
+  "spec_bundle_hash": "sha256:ec34fd7ee928a9c546916ca509be5555b0502977b8f334e6c4c3adbf6be7a972",
   "spec_bundle_parts": {
     "spec": "sha256:da5962d2cd1c42bbc2491eb896659ebda6ea4ad182d68c0424adbececa1f850c",
-    "dependency_code": "sha256:0b857604d8dcdd876cd8c46a9df65050d97b077c24229abc2478f949d9e42a1a"
+    "dependency_code": "sha256:05290f0236a4fb2ac070eac072bf0e07a041fa94e4fa143e18530d5213fbe2af"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T20:34:30Z",
+  "generated_at": "2026-12-22T05:57:22Z",
   "verification_run_id": "dialect-oracle-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-oracle",

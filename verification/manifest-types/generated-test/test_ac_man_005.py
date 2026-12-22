@@ -4,32 +4,35 @@
 import manifest_types
 
 
-def _node(**overrides):
-    kwargs = {
-        "unique_id": "entity.shop.orders",
-        "resource_type": "entity",
-        "package": "shop",
-        "name": "Orders",
-        "database": None,
-        "schema": "Core",
-        "original_file_path": "models/orders.yml",
-    }
-    kwargs.update(overrides)
-    return manifest_types.Node(**kwargs)
+def make_node(name, schema, database=None):
+    return manifest_types.Node(
+        unique_id="entity.shop." + name.lower(),
+        resource_type="entity",
+        package="shop",
+        name=name,
+        database=database,
+        schema=schema,
+        source_name=None,
+        description="",
+        original_file_path="models/orders.yml",
+    )
 
 
-def test_ac_man_005_relation_key_without_database():
-    node = _node(schema="Core", name="Orders", database=None)
+def test_relation_key_without_database():
+    node = make_node("Orders", "Core")
     assert manifest_types.relation_key(node) == "core.orders"
 
 
-def test_ac_man_005_relation_key_with_database():
-    node = _node(database="DW", schema="Core", name="Orders")
+def test_relation_key_with_database():
+    node = make_node("Orders", "Core", database="DW")
     assert manifest_types.relation_key(node) == "dw.core.orders"
 
 
-def test_ac_man_005_both_results_together():
-    a = _node(schema="Core", name="Orders")
-    b = _node(database="DW", schema="Core", name="Orders")
-    results = [manifest_types.relation_key(a), manifest_types.relation_key(b)]
+def test_relation_key_both_results():
+    without_db = make_node("Orders", "Core")
+    with_db = make_node("Orders", "Core", database="DW")
+    results = [
+        manifest_types.relation_key(without_db),
+        manifest_types.relation_key(with_db),
+    ]
     assert results == ["core.orders", "dw.core.orders"]

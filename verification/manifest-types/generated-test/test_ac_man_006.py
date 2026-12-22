@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:ee0bcbe4d0f008218cb40f39bd73584e86d601f1984514bc327939b5f5c27245
-"""AC-MAN-006: new_metadata() and dmt_version() (covers R-MAN-006)."""
-
+# hotdocs-criterion: sha256:442d915d406fec3e3054b15277785ae363d6e4f65e585918a417e96ea09f500b
 import re
 import uuid
 from datetime import datetime, timezone
@@ -16,38 +14,36 @@ def field(value, name):
 
 
 def _assert_uuid4(text):
-    assert isinstance(text, str)
+    assert isinstance(text, str), "invocation_id is not a string: " + repr(text)
     parsed = uuid.UUID(text)
-    assert parsed.version == 4
-    assert str(parsed) == text.lower()
+    assert parsed.version == 4, "invocation_id is not a UUID4: " + repr(text)
+    assert str(parsed) == text.lower(), "invocation_id is not a canonical UUID string: " + repr(text)
 
 
-def test_dmt_version_returns_package_version():
-    assert manifest_types.dmt_version() == "0.1.0a4"
-
-
-def test_new_metadata_twice():
+def test_ac_man_006_new_metadata_and_dmt_version():
     before = datetime.now(timezone.utc).replace(microsecond=0)
     first = manifest_types.new_metadata()
     second = manifest_types.new_metadata()
     after = datetime.now(timezone.utc).replace(microsecond=0)
 
-    ids = []
     for meta in (first, second):
         assert field(meta, "dmt_schema_version") == 1
-        assert field(meta, "dmt_version") == "0.1.0a4"
+        assert field(meta, "dmt_version") == "0.1.0a5"
 
         generated_at = field(meta, "generated_at")
         assert isinstance(generated_at, str)
-        assert GENERATED_AT_RE.match(generated_at), generated_at
+        assert GENERATED_AT_RE.match(generated_at), (
+            "generated_at has wrong format: " + repr(generated_at)
+        )
         stamp = datetime.strptime(generated_at, "%Y-%m-%dT%H:%M:%SZ").replace(
             tzinfo=timezone.utc
         )
-        assert before <= stamp <= after
+        assert before <= stamp <= after, (
+            "generated_at is not the current UTC time: " + repr(generated_at)
+        )
 
-        invocation_id = field(meta, "invocation_id")
-        _assert_uuid4(invocation_id)
-        ids.append(invocation_id)
+        _assert_uuid4(field(meta, "invocation_id"))
 
-    assert ids[0] != ids[1]
-    assert manifest_types.dmt_version() == "0.1.0a4"
+    assert field(first, "invocation_id") != field(second, "invocation_id")
+
+    assert manifest_types.dmt_version() == "0.1.0a5"

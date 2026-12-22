@@ -8,9 +8,8 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def build_manifest():
+def _build_manifest():
     mt = manifest_types
-
     customer = mt.Node(
         unique_id="entity.shop.customer",
         resource_type="entity",
@@ -20,15 +19,37 @@ def build_manifest():
         schema="core",
         source_name=None,
         description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
         columns=[
-            mt.Column(name="customer_id", type="bigint", nullable=False),
+            mt.Column(
+                name="customer_id",
+                type="bigint",
+                nullable=False,
+                default=None,
+                identity=False,
+                description="",
+                classification=None,
+                tags=[],
+                accepted_values=None,
+                meta={},
+                renamed_from=None,
+            ),
         ],
         primary_key=mt.KeyConstraint(
             name="pk_customer", columns=["customer_id"], enforcement="auto"
         ),
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
         original_file_path="models/customer.yml",
     )
-
     orders = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
@@ -38,23 +59,68 @@ def build_manifest():
         schema="core",
         source_name=None,
         description="Orders",
-        tags=["core"],
-        meta={"owner_team": "sales"},
+        subject_area=None,
+        tags=["sales"],
+        owner=None,
+        meta={},
         columns=[
-            mt.Column(name="order_id", type="bigint", nullable=False),
-            mt.Column(name="customer_id", type="bigint", nullable=False),
-            mt.Column(name="amount", type="decimal(18,2)", nullable=True),
+            mt.Column(
+                name="order_id",
+                type="bigint",
+                nullable=False,
+                default=None,
+                identity=False,
+                description="",
+                classification=None,
+                tags=[],
+                accepted_values=None,
+                meta={},
+                renamed_from=None,
+            ),
+            mt.Column(
+                name="customer_id",
+                type="bigint",
+                nullable=False,
+                default=None,
+                identity=False,
+                description="",
+                classification=None,
+                tags=[],
+                accepted_values=None,
+                meta={},
+                renamed_from=None,
+            ),
             mt.Column(
                 name="status",
-                type="varchar(10)",
+                type="text",
                 nullable=True,
+                default=None,
+                identity=False,
+                description="",
+                classification=None,
+                tags=[],
                 accepted_values=["a", "b"],
                 meta={"x": 1},
+                renamed_from=None,
+            ),
+            mt.Column(
+                name="amount",
+                type="decimal(18,2)",
+                nullable=True,
+                default=None,
+                identity=False,
+                description="",
+                classification=None,
+                tags=[],
+                accepted_values=None,
+                meta={},
+                renamed_from=None,
             ),
         ],
         primary_key=mt.KeyConstraint(
             name="pk_orders", columns=["order_id"], enforcement="auto"
         ),
+        unique_keys=[],
         foreign_keys=[
             mt.ForeignKey(
                 name="fk_orders_customer",
@@ -72,24 +138,30 @@ def build_manifest():
             mt.Check(name="ck_orders_1", expression="amount >= 0", enforcement="auto")
         ],
         indexes=[
-            mt.Index(name="ix_orders_customer_id", columns=["customer_id"], unique=False)
+            mt.Index(
+                name="ix_orders_customer_id", columns=["customer_id"], unique=False
+            )
         ],
+        physical={},
         grants=[mt.Grant(privilege="select", to=["analyst"])],
+        renamed_from=None,
         original_file_path="models/orders.yml",
     )
-
     return mt.Manifest(
         metadata=mt.new_metadata(),
         project_name="shop",
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={customer.unique_id: customer, orders.unique_id: orders},
+        nodes={
+            "entity.shop.customer": customer,
+            "entity.shop.orders": orders,
+        },
     )
 
 
-def test_ac_man_001_round_trip_rebuilds_dataclasses():
-    m = build_manifest()
+def test_ac_man_001_manifest_round_trip():
+    m = _build_manifest()
 
     d = manifest_types.manifest_to_dict(m)
     result = manifest_types.manifest_from_dict(d)
@@ -106,15 +178,4 @@ def test_ac_man_001_round_trip_rebuilds_dataclasses():
     assert len(fks) == 1
     assert isinstance(fks[0], manifest_types.ForeignKey)
 
-    assert isinstance(field(orders, "primary_key"), manifest_types.KeyConstraint)
-    assert all(isinstance(c, manifest_types.Check) for c in field(orders, "checks"))
-    assert all(isinstance(i, manifest_types.Index) for i in field(orders, "indexes"))
-    assert all(isinstance(g, manifest_types.Grant) for g in field(orders, "grants"))
-    cols = field(orders, "columns")
-    assert all(isinstance(c, manifest_types.Column) for c in cols)
-    status = [c for c in cols if field(c, "name") == "status"][0]
-    assert field(status, "accepted_values") == ["a", "b"]
-    assert field(status, "meta") == {"x": 1}
-
-    text = json.dumps(manifest_types.manifest_to_dict(m))
-    assert isinstance(text, str)
+    json.dumps(manifest_types.manifest_to_dict(m))

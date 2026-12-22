@@ -13,11 +13,16 @@
           "id": "CS-DBT-002",
           "kind": "generated-test",
           "result": "pass"
+        },
+        {
+          "id": "CS-DBT-003",
+          "kind": "generated-test",
+          "result": "pass"
         }
       ]
     }
   },
-  "content_hash": "sha256:b31006f4edf1f293e580a07c3ee93809cfb39c45bf1a95d8e10d8231d3cd94f9",
+  "content_hash": "sha256:db0d426acc05054ded580a0c43244eda6277a6261211cde278fde0db39d092af",
   "gate_version": "capability_scenario_verifier@4.0.0",
   "model": "claude-opus-5-5",
   "realizing_components": [

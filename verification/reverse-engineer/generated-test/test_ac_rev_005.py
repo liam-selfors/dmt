@@ -20,39 +20,26 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    for p in Path(reverse_engineer.__file__).resolve().parents:
-        if p.name == "gen":
-            return p
-    return Path(os.getcwd()) / "gen"
+def _dependency_path(slug):
+    module_name = slug.replace("-", "_")
+    gen = next(
+        p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat, module_name
+    return base / module_name / "__init__.py", module_name
 
 
 def _manifest_types():
-    base = _gen_dir() / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
+    path, module_name = _dependency_path("manifest-types")
+    existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
-    return load_module(str(path), "manifest_types")
-
-
-def _column(name, type_text, nullable):
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": nullable,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
+    return load_module(str(path), module_name)
 
 
 def _table_node(unique_id, schema, name):
@@ -70,11 +57,22 @@ def _table_node(unique_id, schema, name):
         "owner": None,
         "meta": {},
         "columns": [
-            _column("order_id", "bigint", False),
-            _column("amount", "decimal(12,2)", True),
+            {
+                "name": "order_id",
+                "type": "bigint",
+                "nullable": False,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            }
         ],
         "primary_key": {
-            "name": "pk_" + schema + "_" + name,
+            "name": "pk_" + name,
             "columns": ["order_id"],
             "enforcement": "auto",
         },
@@ -105,14 +103,14 @@ def _catalog():
     return mt.manifest_from_dict(data)
 
 
-def test_same_table_name_in_two_schemas_raises():
+def test_ac_rev_005_same_folded_name_in_two_schemas_raises():
     catalog = _catalog()
+
+    assert issubclass(reverse_engineer.ReverseEngineerError, ValueError)
+
     with pytest.raises(reverse_engineer.ReverseEngineerError) as excinfo:
         reverse_engineer.to_model_files(catalog)
+
     message = str(excinfo.value)
     assert "core.orders" in message
     assert "sales.orders" in message
-
-
-def test_error_is_a_value_error():
-    assert issubclass(reverse_engineer.ReverseEngineerError, ValueError)

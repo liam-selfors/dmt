@@ -6,6 +6,17 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## 0.1.0a5 (2026-12-21)
+
+### Security
+- Model files are rendered in a sandbox, and text that importers or the
+  dbt export copy from elsewhere is escaped, so it can't run template
+  code. Model files keep `env_var`, `var` and `target`; Jinja's default
+  globals, such as `range`, are no longer defined.
+- `dmt import warehouse` and `dmt import ddl` write comments, defaults
+  and expressions so that they compile back to exactly the text the
+  database or file held. `dmt dbt export` does the same for dbt.
+
 ## 0.1.0a4 (2026-12-21)
 
 ### Fixed

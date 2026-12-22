@@ -1,8 +1,14 @@
-# hotdocs-criterion: sha256:1a79738fb076d66972b21c5f9e427d12c89826cceda41b2bf98adf750158a3fb
-"""CS-DBT-001: `dmt dbt export --out <dir>` writes a sources YAML whose
-orders.customer_id column has a relationships test to customer.customer_id
-and whose customer.customer_id column has unique and not_null tests."""
+# hotdocs-criterion: sha256:9d2b4408f916541b0b08770e46fa74518d835b713e408eee5c70da0b86ccdd12
+"""CS-DBT-001: dbt export writes relationships, unique and not_null tests.
 
+Given a compiled project where orders references customer
+When "dmt dbt export --out <dir>" runs
+Then <dir> holds a sources YAML whose orders.customer_id column has a
+  relationships test to customer.customer_id and whose customer.customer_id
+  column has unique and not_null tests
+"""
+
+import importlib.util
 import re
 from pathlib import Path
 
@@ -14,43 +20,46 @@ import interop_task
 import project_config  # noqa: F401
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 # ---------------------------------------------------------------------------
 # A small YAML-subset reader (block mappings/sequences, flow collections,
-# quoted and plain scalars), enough for the exported dbt YAML files.
+# quoted and plain scalars, block scalars). Third-party YAML libraries are
+# deliberately not used.
 # ---------------------------------------------------------------------------
 
+
 def _strip_comment(text):
+    if text.lstrip().startswith("#"):
+        return ""
     quote = None
-    i = 0
-    while i < len(text):
-        c = text[i]
+    for idx, ch in enumerate(text):
         if quote:
-            if c == quote:
-                if quote == "'" and i + 1 < len(text) and text[i + 1] == "'":
-                    i += 2
-                    continue
+            if ch == quote:
                 quote = None
-            elif c == "\\" and quote == '"':
-                i += 2
-                continue
-        else:
-            if c in "'\"" and (i == 0 or text[i - 1] in " [{,:-"):
-                quote = c
-            elif c == "#" and (i == 0 or text[i - 1] in " \t"):
-                return text[:i].rstrip()
-        i += 1
-    return text
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == "#" and (idx == 0 or text[idx - 1] in (" ", "\t")):
+            return text[:idx].rstrip()
+    return text.rstrip()
 
 
-def _plain(text):
-    t = text.strip()
-    if t in ("true", "True", "TRUE"):
-        return True
-    if t in ("false", "False", "FALSE"):
-        return False
-    if t in ("null", "Null", "NULL", "~", ""):
+def _plain_scalar(text):
+    text = text.strip()
+    low = text.lower()
+    if low in ("null", "~", ""):
         return None
-    return t
+    if low == "true":
+        return True
+    if low == "false":
+        return False
+    if re.fullmatch(r"[-+]?[0-9]+", text):
+        return int(text)
+    if re.fullmatch(r"[-+]?[0-9]*\.[0-9]+", text):
+        return float(text)
+    return text
 
 
 class _Flow:
@@ -59,199 +68,237 @@ class _Flow:
         self.pos = 0
 
     def ws(self):
-        while self.pos < len(self.s) and self.s[self.pos] in " \t\r\n":
+        while self.pos < len(self.s) and self.s[self.pos] in " \t":
             self.pos += 1
 
-    def quoted(self):
-        q = self.s[self.pos]
+    def value(self, in_flow, is_key=False):
+        self.ws()
+        if self.pos >= len(self.s):
+            return None
+        ch = self.s[self.pos]
+        if ch == "[":
+            return self.seq()
+        if ch == "{":
+            return self.mapping()
+        if ch == '"':
+            return self.dquoted()
+        if ch == "'":
+            return self.squoted()
+        return self.plain(in_flow, is_key)
+
+    def plain(self, in_flow, is_key):
+        start = self.pos
+        while self.pos < len(self.s):
+            ch = self.s[self.pos]
+            if in_flow and ch in ",]}":
+                break
+            if is_key and ch == ":" and (
+                self.pos + 1 >= len(self.s) or self.s[self.pos + 1] in " \t,]}"
+            ):
+                break
+            self.pos += 1
+        return _plain_scalar(self.s[start:self.pos])
+
+    def dquoted(self):
+        self.pos += 1
+        out = []
+        escapes = {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "/": "/", "0": "\0", " ": " "}
+        while self.pos < len(self.s):
+            ch = self.s[self.pos]
+            if ch == "\\" and self.pos + 1 < len(self.s):
+                nxt = self.s[self.pos + 1]
+                out.append(escapes.get(nxt, nxt))
+                self.pos += 2
+                continue
+            if ch == '"':
+                self.pos += 1
+                return "".join(out)
+            out.append(ch)
+            self.pos += 1
+        raise ValueError("unterminated double-quoted scalar: " + repr(self.s))
+
+    def squoted(self):
         self.pos += 1
         out = []
         while self.pos < len(self.s):
-            c = self.s[self.pos]
-            if q == "'" and c == "'":
+            ch = self.s[self.pos]
+            if ch == "'":
                 if self.pos + 1 < len(self.s) and self.s[self.pos + 1] == "'":
                     out.append("'")
                     self.pos += 2
                     continue
                 self.pos += 1
                 return "".join(out)
-            if q == '"' and c == "\\" and self.pos + 1 < len(self.s):
-                n = self.s[self.pos + 1]
-                out.append({"n": "\n", "t": "\t", "\\": "\\", '"': '"', "/": "/"}.get(n, n))
-                self.pos += 2
-                continue
-            if q == '"' and c == '"':
+            out.append(ch)
+            self.pos += 1
+        raise ValueError("unterminated single-quoted scalar: " + repr(self.s))
+
+    def seq(self):
+        self.pos += 1
+        items = []
+        while True:
+            self.ws()
+            if self.pos >= len(self.s):
+                raise ValueError("unterminated flow sequence: " + repr(self.s))
+            if self.s[self.pos] == "]":
                 self.pos += 1
-                return "".join(out)
-            out.append(c)
-            self.pos += 1
-        return "".join(out)
+                return items
+            items.append(self.value(True))
+            self.ws()
+            if self.pos < len(self.s) and self.s[self.pos] == ",":
+                self.pos += 1
 
-    def plain(self, stops):
-        start = self.pos
-        while self.pos < len(self.s) and self.s[self.pos] not in stops:
-            self.pos += 1
-        return _plain(self.s[start:self.pos])
-
-    def parse(self, stops=",]}"):
-        self.ws()
-        if self.pos >= len(self.s):
-            return None
-        c = self.s[self.pos]
-        if c == "[":
-            self.pos += 1
-            items = []
-            while True:
+    def mapping(self):
+        self.pos += 1
+        result = {}
+        while True:
+            self.ws()
+            if self.pos >= len(self.s):
+                raise ValueError("unterminated flow mapping: " + repr(self.s))
+            if self.s[self.pos] == "}":
+                self.pos += 1
+                return result
+            key = self.value(True, is_key=True)
+            self.ws()
+            val = None
+            if self.pos < len(self.s) and self.s[self.pos] == ":":
+                self.pos += 1
                 self.ws()
-                if self.pos >= len(self.s):
-                    return items
-                if self.s[self.pos] == "]":
-                    self.pos += 1
-                    return items
-                items.append(self.parse())
-                self.ws()
-                if self.pos < len(self.s) and self.s[self.pos] == ",":
-                    self.pos += 1
-        if c == "{":
-            self.pos += 1
-            mapping = {}
-            while True:
-                self.ws()
-                if self.pos >= len(self.s):
-                    return mapping
-                if self.s[self.pos] == "}":
-                    self.pos += 1
-                    return mapping
-                if self.s[self.pos] in "'\"":
-                    key = self.quoted()
-                else:
-                    key = self.plain(":,}")
-                self.ws()
-                value = None
-                if self.pos < len(self.s) and self.s[self.pos] == ":":
-                    self.pos += 1
-                    self.ws()
-                    if self.pos < len(self.s) and self.s[self.pos] not in ",}":
-                        value = self.parse()
-                mapping[key] = value
-                self.ws()
-                if self.pos < len(self.s) and self.s[self.pos] == ",":
-                    self.pos += 1
-        if c in "'\"":
-            return self.quoted()
-        return self.plain(stops)
+                if self.pos < len(self.s) and self.s[self.pos] not in ",}":
+                    val = self.value(True)
+            result[key] = val
+            self.ws()
+            if self.pos < len(self.s) and self.s[self.pos] == ",":
+                self.pos += 1
 
 
-def _value(text):
-    t = text.strip()
-    if not t:
+def _flow_value(text):
+    text = text.strip()
+    if not text:
         return None
-    if t[0] in "[{'\"":
-        return _Flow(t).parse(stops="")
-    return _plain(t)
+    if text[0] in "[{\"'":
+        return _Flow(text).value(False)
+    return _plain_scalar(text)
 
 
-def _is_seq(text):
-    return text == "-" or text.startswith("- ")
-
-
-def _split_key(text):
-    if not text or text[0] in "[{":
-        return None
-    if text[0] in "'\"":
-        f = _Flow(text)
-        key = f.quoted()
-        rest = text[f.pos:].lstrip()
-        if not rest.startswith(":"):
-            return None
-        return key, rest[1:].strip()
-    idx = text.find(": ")
-    if idx >= 0:
-        return text[:idx].strip(), text[idx + 2:].strip()
-    if text.endswith(":"):
-        return text[:-1].strip(), ""
+def _find_colon(text):
+    quote = None
+    depth = 0
+    for idx, ch in enumerate(text):
+        if quote:
+            if ch == quote:
+                quote = None
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth -= 1
+        elif ch == ":" and depth == 0 and (idx + 1 == len(text) or text[idx + 1] in " \t"):
+            return idx
     return None
+
+
+def _is_seq_line(text):
+    return text == "-" or text.startswith("- ")
 
 
 class _Block:
     def __init__(self, text):
         self.lines = []
         for raw in text.splitlines():
-            stripped = raw.strip()
-            if not stripped or stripped.startswith("#") or stripped in ("---", "..."):
+            if raw.startswith("%"):
                 continue
-            indent = len(raw) - len(raw.lstrip(" "))
-            content = _strip_comment(stripped).rstrip()
-            if content:
-                self.lines.append([indent, content])
-        self.n = len(self.lines)
+            stripped = _strip_comment(raw)
+            if stripped.strip() in ("", "---", "..."):
+                continue
+            indent = len(stripped) - len(stripped.lstrip(" "))
+            self.lines.append([indent, stripped.strip()])
 
     def parse(self):
         if not self.lines:
             return None
-        value, _ = self.block(0, self.lines[0][0])
+        value, _ = self.node(0, self.lines[0][0])
         return value
 
-    def block(self, i, ind):
-        if i >= self.n:
+    def node(self, i, indent):
+        if i >= len(self.lines):
             return None, i
         text = self.lines[i][1]
-        if _is_seq(text):
-            return self.seq(i, ind)
-        if _split_key(text) is None:
-            return self.scalar(i, ind)
-        return self.mapping(i, ind)
+        if _is_seq_line(text):
+            return self.seq(i, indent)
+        if text[0] not in "[{\"'" and _find_colon(text) is not None:
+            return self.mapping(i, indent)
+        if text[0] in "\"'" and _find_colon(text) is not None:
+            # quoted key
+            return self.mapping(i, indent)
+        parts = [text]
+        i += 1
+        while i < len(self.lines) and self.lines[i][0] >= indent:
+            parts.append(self.lines[i][1])
+            i += 1
+        return _flow_value(" ".join(parts)), i
 
-    def scalar(self, i, ind):
-        text = self.lines[i][1]
-        j = i + 1
-        while j < self.n and self.lines[j][0] > ind:
-            text += " " + self.lines[j][1]
-            j += 1
-        return _value(text), j
-
-    def seq(self, i, ind):
-        out = []
-        while i < self.n and self.lines[i][0] == ind and _is_seq(self.lines[i][1]):
-            text = self.lines[i][1]
-            rest = text[1:].lstrip(" ")
-            if rest == "":
-                if i + 1 < self.n and self.lines[i + 1][0] > ind:
-                    value, i = self.block(i + 1, self.lines[i + 1][0])
+    def seq(self, i, indent):
+        items = []
+        while i < len(self.lines) and self.lines[i][0] == indent and _is_seq_line(self.lines[i][1]):
+            rest = self.lines[i][1][1:]
+            stripped = rest.lstrip(" ")
+            if stripped == "":
+                i += 1
+                if i < len(self.lines) and self.lines[i][0] > indent:
+                    val, i = self.node(i, self.lines[i][0])
                 else:
-                    value, i = None, i + 1
+                    val = None
             else:
-                newind = ind + len(text) - len(rest)
-                self.lines[i] = [newind, rest]
-                value, i = self.block(i, newind)
-            out.append(value)
-        return out, i
+                new_indent = indent + 1 + (len(rest) - len(stripped))
+                self.lines[i] = [new_indent, stripped]
+                val, i = self.node(i, new_indent)
+            items.append(val)
+        return items, i
 
-    def mapping(self, i, ind):
-        out = {}
-        while i < self.n and self.lines[i][0] == ind:
+    def mapping(self, i, indent):
+        result = {}
+        while i < len(self.lines) and self.lines[i][0] == indent:
             text = self.lines[i][1]
-            if _is_seq(text):
+            if _is_seq_line(text):
                 break
-            kv = _split_key(text)
-            assert kv is not None, "unparseable YAML line: " + repr(text)
-            key, rest = kv
+            pos = _find_colon(text)
+            if pos is None:
+                raise ValueError("expected a mapping key: " + repr(text))
+            key = _flow_value(text[:pos])
+            rest = text[pos + 1:].strip()
+            i += 1
             if rest == "":
-                if i + 1 < self.n and self.lines[i + 1][0] > ind:
-                    value, i = self.block(i + 1, self.lines[i + 1][0])
-                elif i + 1 < self.n and self.lines[i + 1][0] == ind and _is_seq(self.lines[i + 1][1]):
-                    value, i = self.seq(i + 1, ind)
+                if i < len(self.lines) and self.lines[i][0] > indent:
+                    val, i = self.node(i, self.lines[i][0])
+                elif i < len(self.lines) and self.lines[i][0] == indent and _is_seq_line(self.lines[i][1]):
+                    val, i = self.seq(i, indent)
                 else:
-                    value, i = None, i + 1
+                    val = None
+            elif rest[0] in "|>":
+                block = []
+                base = None
+                while i < len(self.lines) and self.lines[i][0] > indent:
+                    if base is None:
+                        base = self.lines[i][0]
+                    block.append(" " * (self.lines[i][0] - base) + self.lines[i][1])
+                    i += 1
+                if rest[0] == "|":
+                    val = "\n".join(block)
+                else:
+                    val = " ".join(block)
+                if not rest.endswith("-") and block:
+                    val += "\n"
             else:
-                j = i + 1
-                while j < self.n and self.lines[j][0] > ind:
-                    rest += " " + self.lines[j][1]
-                    j += 1
-                value = _value(rest)
-                i = j
-            out[key] = value
-        return out, i
+                parts = [rest]
+                while i < len(self.lines) and self.lines[i][0] > indent:
+                    parts.append(self.lines[i][1])
+                    i += 1
+                val = _flow_value(" ".join(parts))
+            result[key] = val
+        return result, i
 
 
 def parse_yaml(text):
@@ -262,115 +309,149 @@ def parse_yaml(text):
 # Project fixture
 # ---------------------------------------------------------------------------
 
+
 def _write_project(project_dir):
     project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n"
-        "config-version: 1\n"
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    db_path = str(project_dir / "dev.duckdb")
+    db_path = str((project_dir / "dev.duckdb").resolve())
     (project_dir / "profiles.yml").write_text(
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n",
+        encoding="utf-8",
     )
     models = project_dir / "models"
     models.mkdir()
     (models / "shop.yml").write_text(
         "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "        nullable: false\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "        nullable: false\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        references: " + repr("ref('customer')") + "\n"
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "        nullable: false\n"
+        + "      - name: email\n"
+        + "        type: string(320)\n"
+        + "  - name: orders\n"
+        + "    columns:\n"
+        + "      - name: order_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "        nullable: false\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        nullable: false\n"
+        + "        references: " + repr("ref('customer')") + "\n",
+        encoding="utf-8",
     )
 
 
-def _test_names(tests):
-    names = []
-    for t in tests or []:
-        if isinstance(t, str):
-            names.append(t)
-        elif isinstance(t, dict):
-            names.extend(t.keys())
-    return names
+def _common(project_dir):
+    return ["--project-dir", str(project_dir), "--profiles-dir", str(project_dir)]
+
+
+def _find_tables(out_dir):
+    tables = {}
+    files = sorted(list(out_dir.rglob("*.yml")) + list(out_dir.rglob("*.yaml")))
+    for path in files:
+        doc = parse_yaml(path.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict) or not doc.get("sources"):
+            continue
+        for source in doc["sources"]:
+            for table in source.get("tables") or []:
+                tables[table["name"]] = (source, table, path)
+    return tables
 
 
 def _column(table, name):
     for col in table.get("columns") or []:
-        if isinstance(col, dict) and col.get("name") == name:
+        if col.get("name") == name:
             return col
-    raise AssertionError("column " + repr(name) + " missing from table " + repr(table.get("name")))
+    raise AssertionError("column " + repr(name) + " not found in table " + repr(table.get("name")))
 
 
-def test_dbt_export_writes_relationship_and_key_tests(tmp_path, capsys):
+def _tests(column):
+    tests = column.get("data_tests")
+    if tests is None:
+        tests = column.get("tests")
+    return tests or []
+
+
+def _test_names(tests):
+    names = []
+    for entry in tests:
+        if isinstance(entry, str):
+            names.append(entry)
+        elif isinstance(entry, dict):
+            names.extend(entry.keys())
+    return names
+
+
+SOURCE_RE = re.compile(r"""source\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*\)""")
+
+
+def test_cs_dbt_001_export_has_relationships_unique_and_not_null(tmp_path, capsys):
     project_dir = tmp_path / "shop"
     _write_project(project_dir)
+
+    # Given a compiled project (compile first when the compile verb's owner is importable).
+    if importlib.util.find_spec("compile_task") is not None:
+        import compile_task
+
+        rc = compile_task.main(["compile"] + _common(project_dir))
+        captured = capsys.readouterr()
+        assert rc == 0, "compile failed: " + captured.out + captured.err
+
     out_dir = tmp_path / "dbt_out"
 
-    code = interop_task.main([
-        "dbt", "export", "--out", str(out_dir),
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(project_dir),
-    ])
+    # When "dmt dbt export --out <dir>" runs
+    rc = interop_task.main(["dbt", "export", "--out", str(out_dir)] + _common(project_dir))
     captured = capsys.readouterr()
-    assert code == 0, "exit " + repr(code) + "\n" + captured.out + captured.err
+    assert rc == 0, "dbt export failed: " + captured.out + captured.err
 
-    source_files = sorted((out_dir / "sources").glob("*.yml"))
-    assert source_files, "no sources YAML under " + str(out_dir / "sources") + "; found " + repr(
-        sorted(str(p.relative_to(out_dir)) for p in out_dir.rglob("*") if p.is_file())
-        if out_dir.exists() else [])
+    # Then <dir> holds a sources YAML ...
+    assert out_dir.is_dir(), "export did not create the output directory"
+    tables = _find_tables(out_dir)
+    assert "orders" in tables, "no sources YAML table for orders; found " + repr(sorted(tables))
+    assert "customer" in tables, "no sources YAML table for customer; found " + repr(sorted(tables))
 
-    tables = {}
-    for path in source_files:
-        doc = parse_yaml(path.read_text())
-        assert isinstance(doc, dict), "unparsed sources file " + str(path)
-        for source in doc.get("sources") or []:
-            for table in source.get("tables") or []:
-                tables[table.get("name")] = (source.get("name"), table)
+    customer_source, customer_table, _ = tables["customer"]
+    _, orders_table, _ = tables["orders"]
 
-    assert "customer" in tables, "customer missing from sources: " + repr(sorted(tables))
-    assert "orders" in tables, "orders missing from sources: " + repr(sorted(tables))
-
-    customer_source, customer = tables["customer"]
-    _, orders = tables["orders"]
-
-    # customer.customer_id carries unique and not_null tests
-    cust_col = _column(customer, "customer_id")
-    cust_tests = _test_names(cust_col.get("data_tests"))
-    assert "unique" in cust_tests, repr(cust_col)
-    assert "not_null" in cust_tests, repr(cust_col)
-
-    # orders.customer_id carries a relationships test to customer.customer_id
-    ord_col = _column(orders, "customer_id")
-    rels = [t["relationships"] for t in (ord_col.get("data_tests") or [])
-            if isinstance(t, dict) and "relationships" in t]
-    assert rels, "no relationships test on orders.customer_id: " + repr(ord_col)
-
-    pattern = re.compile(r"source\(\s*['\"]([^'\"]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)")
+    # ... whose orders.customer_id column has a relationships test to customer.customer_id
+    orders_fk = _column(orders_table, "customer_id")
+    relationships = [
+        entry["relationships"]
+        for entry in _tests(orders_fk)
+        if isinstance(entry, dict) and "relationships" in entry
+    ]
+    assert relationships, "orders.customer_id has no relationships test: " + repr(_tests(orders_fk))
     matched = False
-    for rel in rels:
-        args = rel.get("arguments", rel) if isinstance(rel, dict) else {}
+    for cfg in relationships:
+        args = cfg.get("arguments", cfg) if isinstance(cfg, dict) else {}
         if not isinstance(args, dict):
             continue
         to = args.get("to")
-        m = pattern.search(to) if isinstance(to, str) else None
-        if (m and m.group(2) == "customer" and m.group(1) == customer_source
-                and args.get("field") == "customer_id"):
+        fld = args.get("field")
+        match = SOURCE_RE.search(to) if isinstance(to, str) else None
+        if (
+            match
+            and match.group(2) == "customer"
+            and match.group(1) == customer_source.get("name")
+            and fld == "customer_id"
+        ):
             matched = True
-    assert matched, "relationships test does not point to customer.customer_id: " + repr(rels)
+    assert matched, "no relationships test to customer.customer_id: " + repr(relationships)
+
+    # ... and whose customer.customer_id column has unique and not_null tests
+    customer_pk = _column(customer_table, "customer_id")
+    names = _test_names(_tests(customer_pk))
+    assert "unique" in names, "customer.customer_id lacks a unique test: " + repr(names)
+    assert "not_null" in names, "customer.customer_id lacks a not_null test: " + repr(names)

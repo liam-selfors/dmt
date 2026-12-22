@@ -1,4 +1,6 @@
 # hotdocs-criterion: sha256:6db2570768989d44ed37e56a69d1df7469482ce6b90e73c3ae4fc6c9f52543e9
+"""AC-MAN-003: write_manifest / read_manifest round trip and determinism (R-MAN-003)."""
+
 import pytest
 
 import manifest_types
@@ -14,38 +16,21 @@ def _node(unique_id, name):
         resource_type="entity",
         package="p",
         name=name,
-        database=None,
         schema="core",
-        source_name=None,
         description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
         columns=[
-            manifest_types.Column(
-                name="id",
-                type="bigint",
-                nullable=False,
-            )
+            manifest_types.Column(name="id", type="bigint", nullable=False),
         ],
         primary_key=manifest_types.KeyConstraint(
             name="pk_" + name, columns=["id"], enforcement="auto"
         ),
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
         original_file_path="models/" + name + ".yml",
     )
 
 
 def _manifest():
+    # Insert "entity.p.b" before "entity.p.a" so ordering must come from the writer.
     nodes = {}
-    # Insert "b" before "a" deliberately so ordering must come from the writer.
     nodes["entity.p.b"] = _node("entity.p.b", "b")
     nodes["entity.p.a"] = _node("entity.p.a", "a")
     return manifest_types.Manifest(
@@ -58,45 +43,44 @@ def _manifest():
     )
 
 
-def test_ac_man_003_write_read_roundtrip_deterministic(tmp_path):
+def test_ac_man_003_write_read_round_trip(tmp_path):
     m = _manifest()
-    path_x = tmp_path / "x" / "manifest.json"
-    path_y = tmp_path / "y" / "manifest.json"
-    assert not path_x.parent.exists()
-    assert not path_y.parent.exists()
 
-    manifest_types.write_manifest(m, str(path_x))
-    manifest_types.write_manifest(m, str(path_y))
+    path1 = tmp_path / "x" / "manifest.json"
+    path2 = tmp_path / "y" / "z" / "manifest.json"
+    assert not path1.parent.exists()
+    assert not path2.parent.exists()
 
-    assert path_x.is_file()
-    assert path_y.is_file()
+    manifest_types.write_manifest(m, str(path1))
+    manifest_types.write_manifest(m, str(path2))
 
-    data_x = path_x.read_bytes()
-    data_y = path_y.read_bytes()
+    assert path1.is_file()
+    assert path2.is_file()
 
-    # Byte-identical
-    assert data_x == data_y
-    # Ends with a newline
-    assert data_x.endswith(b"\n")
+    data1 = path1.read_bytes()
+    data2 = path2.read_bytes()
 
-    # "entity.p.a" listed before "entity.p.b"
-    text = data_x.decode("utf-8")
-    pos_a = text.index('"entity.p.a"')
-    pos_b = text.index('"entity.p.b"')
+    assert data1 == data2
+    assert data1.endswith(b"\n")
+
+    text = data1.decode("utf-8")
+    pos_a = text.find('"entity.p.a"')
+    pos_b = text.find('"entity.p.b"')
+    assert pos_a != -1
+    assert pos_b != -1
     assert pos_a < pos_b
 
-    # Read back equals the original
-    read = manifest_types.read_manifest(str(path_x))
-    assert read == m
-    assert manifest_types.manifest_to_dict(read) == manifest_types.manifest_to_dict(m)
-    read_nodes = field(read, "nodes")
-    assert set(read_nodes.keys()) == {"entity.p.a", "entity.p.b"}
+    read_back = manifest_types.read_manifest(str(path1))
+    assert read_back == m
+    assert set(field(read_back, "nodes").keys()) == {"entity.p.a", "entity.p.b"}
 
 
 def test_ac_man_003_read_missing_path_raises(tmp_path):
-    missing = tmp_path / "nowhere" / "manifest.json"
+    missing = tmp_path / "nope" / "manifest.json"
     assert not missing.exists()
+
     with pytest.raises(manifest_types.ManifestFormatError) as excinfo:
         manifest_types.read_manifest(str(missing))
+
     assert isinstance(excinfo.value, ValueError)
     assert str(missing) in str(excinfo.value)

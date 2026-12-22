@@ -5,32 +5,34 @@ from pathlib import Path
 import dmt_cli
 
 
-def _candidate_paths(root):
-    root_str = str(root)
-    candidates = {
-        os.path.join(root_str, "gen", "docs-task"),
-        str(Path(root_str) / "gen" / "docs-task"),
-    }
-    resolved = str(Path(root_str).resolve())
-    candidates.add(os.path.join(resolved, "gen", "docs-task"))
-    candidates.add(str(Path(resolved) / "gen" / "docs-task"))
-    return candidates
-
-
-def test_ac_cli_003_missing_component_returns_3_with_reason(tmp_path, monkeypatch, capsys):
+def test_ac_cli_003_missing_docs_task_reports_cannot_load(tmp_path, monkeypatch, capsys):
+    # A tool root holding a gen directory but no gen/docs-task.
     root = tmp_path / "toolroot"
     (root / "gen").mkdir(parents=True)
     assert not (root / "gen" / "docs-task").exists()
 
-    # Run from a working directory with no gen/ so no repo-level copy is found.
-    cwd = tmp_path / "work"
-    cwd.mkdir()
-    monkeypatch.chdir(cwd)
+    # Run from an empty working directory so no repo-level gen/docs-task
+    # can be found either.
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
 
     rc = dmt_cli.main(["docs", "generate"], tool_root=str(root))
-    captured = capsys.readouterr()
 
     assert rc == 3
+
+    captured = capsys.readouterr()
+    stderr = captured.err
+
     prefix = "dmt: cannot load docs-task: no module docs_task in "
-    assert prefix in captured.err, captured.err
-    assert any(prefix + p in captured.err for p in _candidate_paths(root)), captured.err
+    assert prefix in stderr, stderr
+
+    candidates = {
+        str(root / "gen" / "docs-task"),
+        os.path.join(str(root), "gen", "docs-task"),
+        str(Path(os.path.realpath(str(root))) / "gen" / "docs-task"),
+        str(root.resolve() / "gen" / "docs-task"),
+    }
+    assert any(prefix + c in stderr for c in candidates), (
+        "expected one of " + repr(sorted(candidates)) + " after prefix in stderr: " + repr(stderr)
+    )
