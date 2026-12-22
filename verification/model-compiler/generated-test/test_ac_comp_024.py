@@ -1,12 +1,4 @@
-# hotdocs-criterion: sha256:d90a9bb26c47a979b565ea783819e9f8637666d19cad8279ba8b46063d377551
-"""AC-COMP-024: unnamed unique key and index take the column's declared spelling.
-
-Given an entity t with column Email string, an unnamed unique key on [EMAIL]
-and an unnamed index on [email]
-When compile_project runs
-Then the unique key is named "uq_t_Email" and the index "ix_t_Email"
-"""
-
+# hotdocs-criterion: sha256:4cd3d254043db08b335ba6976f3b530b010e88f4e4e428fe6ba86fda44b82460
 import importlib.util
 import sys
 from pathlib import Path
@@ -32,7 +24,7 @@ def _gen_dir():
     )
 
 
-def _load_dependency(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -45,7 +37,7 @@ def _load_dependency(slug):
     return load_module(str(path), module_name)
 
 
-MODEL_FILE = (
+MODEL_YAML = (
     "version: 1\n"
     "entities:\n"
     "  - name: t\n"
@@ -59,30 +51,33 @@ MODEL_FILE = (
 )
 
 
-def test_ac_comp_024_unnamed_key_and_index_use_declared_column_spelling(tmp_path):
+def test_ac_comp_024_unnamed_keys_use_declared_column_spelling(tmp_path):
+    project_config = _load_dep("project-config")
+
     project_dir = tmp_path / "proj"
     (project_dir / "models").mkdir(parents=True)
     (project_dir / "dmt_project.yml").write_text(
         "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    (project_dir / "models" / "t.yml").write_text(MODEL_FILE, encoding="utf-8")
+    (project_dir / "models" / "t.yml").write_text(MODEL_YAML, encoding="utf-8")
 
-    project_config = _load_dependency("project-config")
     project = project_config.load_project(str(project_dir))
+    defaults = field(project, "defaults")
+    if isinstance(defaults, dict):
+        if defaults.get("schema") is None:
+            defaults["schema"] = "public"
+        if defaults.get("audit_schema") is None:
+            defaults["audit_schema"] = "public"
+
     target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="postgres",
         schema="public",
-        database="shop",
+        database="db",
         threads=4,
-        credentials={"host": "localhost", "user": "dmt", "dbname": "shop"},
+        credentials={"host": "localhost", "user": "u", "dbname": "db"},
     )
-    defaults = field(project, "defaults")
-    if defaults.get("schema") is None:
-        defaults["schema"] = "public"
-    if defaults.get("audit_schema") is None:
-        defaults["audit_schema"] = "public"
 
     result = model_compiler.compile_project(project, target)
 
@@ -95,8 +90,10 @@ def test_ac_comp_024_unnamed_key_and_index_use_declared_column_spelling(tmp_path
     assert "entity.shop.t" in nodes, list(nodes)
     node = nodes["entity.shop.t"]
 
-    unique_names = [field(k, "name") for k in field(node, "unique_keys")]
-    assert unique_names == ["uq_t_Email"], unique_names
+    unique_keys = field(node, "unique_keys")
+    uk_names = [field(uk, "name") for uk in unique_keys]
+    assert uk_names == ["uq_t_Email"], uk_names
 
-    index_names = [field(i, "name") for i in field(node, "indexes")]
-    assert index_names == ["ix_t_Email"], index_names
+    indexes = field(node, "indexes")
+    ix_names = [field(ix, "name") for ix in indexes]
+    assert ix_names == ["ix_t_Email"], ix_names

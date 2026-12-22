@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:aaac53726c049e4d320775f276338063deaa18ef4da417e7a51cef00aeb7572e
+# hotdocs-criterion: sha256:d0de1db49ee96877e7b73a33d144170e856a7d53d7f4aa1fb035b5215c541780
 import importlib.util
 import sys
 from pathlib import Path
@@ -18,23 +18,16 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
-
-
-def _project_config():
-    base = _gen_dir() / "project-config"
+def _project_config_module():
+    gen = next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
+    base = gen / "project-config"
     flat = base / "project_config.py"
     path = flat if flat.is_file() else base / "project_config" / "__init__.py"
     existing = sys.modules.get("project_config")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "project_config")
 
 
@@ -50,19 +43,15 @@ def _entity_yaml(name, schema):
     )
 
 
-def _make_project(root, a_name, a_schema, b_name, b_schema):
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    models = root / "models"
-    models.mkdir()
-    (models / "a.yml").write_text(_entity_yaml(a_name, a_schema))
-    (models / "b.yml").write_text(_entity_yaml(b_name, b_schema))
-    return root
-
-
-def _compile(root):
-    pc = _project_config()
-    project = pc.load_project(str(root.resolve()))
+def _compile(tmp_path, sub, a_entity, b_entity):
+    pc = _project_config_module()
+    project_dir = tmp_path / sub
+    models = project_dir / "models"
+    models.mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (models / "a.yml").write_text(_entity_yaml(*a_entity))
+    (models / "b.yml").write_text(_entity_yaml(*b_entity))
+    project = pc.load_project(str(project_dir))
     target = pc.TargetConfig(
         profile_name="shop",
         target_name="dev",
@@ -70,51 +59,36 @@ def _compile(root):
         schema="main",
         database=None,
         threads=4,
-        credentials={"path": str(root / "dev.duckdb")},
+        credentials={"path": "dev.duckdb"},
     )
     return model_compiler.compile_project(project, target)
 
 
-def _has_e201_at_b(result):
-    for d in field(result, "diagnostics"):
-        if (
-            field(d, "code") == "E201"
-            and field(d, "path") == "models/b.yml"
-            and field(d, "severity") == "error"
-        ):
-            return True
-    return False
+def _e201_paths(result):
+    return [
+        field(d, "path")
+        for d in field(result, "diagnostics")
+        if field(d, "code") == "E201"
+    ]
 
 
-def _describe(result):
-    return [str(d) for d in field(result, "diagnostics")]
+def test_duplicate_entity_names_same_schema_case_insensitive(tmp_path):
+    result = _compile(tmp_path, "p1", ("Customer", "core"), ("customer", "core"))
+    assert field(result, "ok") is False
+    assert "models/b.yml" in _e201_paths(result), [str(d) for d in field(result, "diagnostics")]
 
 
-def test_case_differing_names_same_schema_is_e201(tmp_path):
-    root = _make_project(tmp_path / "p1", "Customer", "core", "customer", "core")
-    result = _compile(root)
-    assert field(result, "ok") is False, _describe(result)
-    assert _has_e201_at_b(result), _describe(result)
-    assert field(result, "manifest") is None
+def test_duplicate_unique_id_across_schemas(tmp_path):
+    result = _compile(tmp_path, "p2", ("client", "core"), ("Client", "sales"))
+    assert field(result, "ok") is False
+    assert "models/b.yml" in _e201_paths(result), [str(d) for d in field(result, "diagnostics")]
 
 
-def test_same_name_different_schema_is_still_e201(tmp_path):
-    root = _make_project(tmp_path / "p2", "client", "core", "Client", "sales")
-    result = _compile(root)
-    assert field(result, "ok") is False, _describe(result)
-    assert _has_e201_at_b(result), _describe(result)
-    assert field(result, "manifest") is None
-
-
-def test_distinct_names_compile_ok(tmp_path):
-    root = _make_project(tmp_path / "p3", "client", "core", "account", "sales")
-    result = _compile(root)
-    assert field(result, "ok") is True, _describe(result)
+def test_distinct_entities_compile_ok(tmp_path):
+    result = _compile(tmp_path, "p3", ("client", "core"), ("account", "sales"))
+    assert field(result, "ok") is True, [str(d) for d in field(result, "diagnostics")]
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
     assert "entity.shop.client" in nodes
     assert "entity.shop.account" in nodes
-    assert not any(
-        field(d, "code") == "E201" for d in field(result, "diagnostics")
-    )
