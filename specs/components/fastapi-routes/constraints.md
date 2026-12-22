@@ -10,6 +10,11 @@
   SQLAlchemy and, relatively, the package's own modules.
 - **Generated routes hold no logic.** Order, transactions and errors are
   the runtime's; a route function only names its values.
+- **Import paths.** An endpoint's `handler` and `guard` are
+  `"<module>:<name>"`, as in `specs/product/api-from-model.md`
+  (`"shop_rules:order_product"`), and are passed to `load_function` as
+  they are. Tests write such a module to a directory on `sys.path` and
+  name its functions with a colon, never as `<module>.<name>`.
 - **Tests** write these files with those of `fastapi-models` and
   `fastapi-runtime` to a package in a temporary directory, and use
   FastAPI's `TestClient` on a DuckDB file.
