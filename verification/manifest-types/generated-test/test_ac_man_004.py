@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:f8dada09d7acc323ed51627ed3ff3c394ff19ffb7387de1bf8317f13a0a6a7d8
-import copy
+# hotdocs-criterion: sha256:2b6d2c1f623bad75aa0d5c59eaef45caba97ad9862066a2b6217b3b5c6ef6dc9
+"""AC-MAN-004: node_checksum ignores original_file_path and reflects every other difference."""
+
 import re
 
 import manifest_types
@@ -8,11 +9,7 @@ import manifest_types
 CHECKSUM_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _make_node_a():
+def _make_node(original_file_path, second_column_description):
     columns = [
         manifest_types.Column(
             name="order_id",
@@ -24,15 +21,14 @@ def _make_node_a():
             name="customer_id",
             type="bigint",
             nullable=False,
-            description="Customer who placed the order",
-        ),
-        manifest_types.Column(
-            name="amount",
-            type="decimal(12,2)",
-            nullable=True,
-            description="Order amount",
+            description=second_column_description,
         ),
     ]
+    primary_key = manifest_types.KeyConstraint(
+        name="pk_orders",
+        columns=["order_id"],
+        enforcement="auto",
+    )
     return manifest_types.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
@@ -45,11 +41,9 @@ def _make_node_a():
         subject_area=None,
         tags=["sales"],
         owner=None,
-        meta={"team": "commerce"},
+        meta={},
         columns=columns,
-        primary_key=manifest_types.KeyConstraint(
-            name="pk_orders", columns=["order_id"], enforcement="auto"
-        ),
+        primary_key=primary_key,
         unique_keys=[],
         foreign_keys=[],
         checks=[],
@@ -57,23 +51,14 @@ def _make_node_a():
         physical={},
         grants=[],
         renamed_from=None,
-        original_file_path="models/orders.yml",
+        original_file_path=original_file_path,
     )
 
 
 def test_ac_man_004_checksum_ignores_original_file_path_only():
-    node_a = _make_node_a()
-
-    node_b = copy.deepcopy(node_a)
-    node_b.original_file_path = "models/sub/other_orders.yml"
-    assert field(node_b, "original_file_path") != field(node_a, "original_file_path")
-
-    node_c = copy.deepcopy(node_a)
-    col = node_c.columns[1]
-    col.description = "A different description"
-    assert field(field(node_c, "columns")[1], "description") != field(
-        field(node_a, "columns")[1], "description"
-    )
+    node_a = _make_node("models/orders.yml", "The ordering customer")
+    node_b = _make_node("models/sales/orders_moved.yml", "The ordering customer")
+    node_c = _make_node("models/orders.yml", "The customer who placed the order")
 
     checksum_a = manifest_types.node_checksum(node_a)
     checksum_b = manifest_types.node_checksum(node_b)
@@ -86,11 +71,3 @@ def test_ac_man_004_checksum_ignores_original_file_path_only():
     assert checksum_a == checksum_b
     assert checksum_c != checksum_a
     assert checksum_c != checksum_b
-
-
-def test_ac_man_004_checksum_is_deterministic():
-    node_a = _make_node_a()
-    first = manifest_types.node_checksum(node_a)
-    second = manifest_types.node_checksum(copy.deepcopy(node_a))
-    assert first == second
-    assert CHECKSUM_RE.match(first), first

@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:ddaf17df55ee0d5fa59f567571f9e4b1c34d94410ccaa899959a49ffc446d3a4",
+  "spec_bundle_hash": "sha256:0dcad28f60c5239e317cdd65b2506127d293eebab0b4185447519959d9b7abe3",
   "spec_bundle_parts": {
-    "spec": "sha256:ddaf17df55ee0d5fa59f567571f9e4b1c34d94410ccaa899959a49ffc446d3a4",
+    "spec": "sha256:0dcad28f60c5239e317cdd65b2506127d293eebab0b4185447519959d9b7abe3",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T00:54:15Z",
+  "generated_at": "2026-12-22T04:17:59Z",
   "verification_run_id": "manifest-types-attempt-1",
   "verification_report": {
     "component_id": "comp-manifest-types",
@@ -45,43 +45,85 @@
         "id": "AC-MAN-001",
         "covers": "R-MAN-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-MAN-002",
         "covers": "R-MAN-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-MAN-003",
         "covers": "R-MAN-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-MAN-004",
         "covers": "R-MAN-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-MAN-005",
         "covers": "R-MAN-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-MAN-006",
         "covers": "R-MAN-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-MAN-007",
         "covers": "R-MAN-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -144,7 +186,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

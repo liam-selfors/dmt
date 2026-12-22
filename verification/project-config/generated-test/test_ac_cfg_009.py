@@ -1,9 +1,4 @@
-# hotdocs-criterion: sha256:076fa51fa85ce0f64374d4979a0917782096d0d79704c84ba5662b37d023c562
-"""AC-CFG-009: non-string keys in the models mapping are ignored, never an error.
-
-Covers R-CFG-007.
-"""
-
+# hotdocs-criterion: sha256:9952fd2e50c0c8cd14c8f6d6611d3b698e6167e3dead365738e0251762e72a40
 import project_config
 
 
@@ -11,42 +6,37 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write_project(project_dir):
-    lines = [
-        "name: shop",
-        "config-version: 1",
-        "models:",
-        "  shop:",
-        "    +tags: [top]",
-        "    off:",
-        "      +tags: [a]",
-        "    2024:",
-        "      +tags: [b]",
-        '    "2025":',
-        "      +tags: [c]",
-    ]
-    (project_dir / "dmt_project.yml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+PROJECT_YML = (
+    "name: shop\n"
+    "config-version: 1\n"
+    "models:\n"
+    "  shop:\n"
+    "    +tags: [\"top\"]\n"
+    "    off:\n"
+    "      +tags: [\"a\"]\n"
+    "    2024:\n"
+    "      +tags: [\"b\"]\n"
+    "    \"2025\":\n"
+    "      +tags: [\"c\"]\n"
+)
 
 
-def _tags(cfg):
-    if isinstance(cfg, dict):
-        return cfg.get("tags")
-    return getattr(cfg, "tags", None)
-
-
-def test_ac_cfg_009_non_string_keys_ignored(tmp_path):
+def test_ac_cfg_009_non_string_keys_are_ignored(tmp_path):
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_project(project_dir)
+    (project_dir / "dmt_project.yml").write_text(PROJECT_YML, encoding="utf-8")
+    (project_dir / "models").mkdir()
 
     project = project_config.load_project(str(project_dir))
 
-    results = {}
-    for rel_dir in ["", "off", "2024", "2025"]:
-        cfg = project_config.folder_config(project, "shop", rel_dir)
-        results[rel_dir] = cfg
+    expected = {
+        "": ["top"],
+        "off": ["top"],
+        "2024": ["top"],
+        "2025": ["top", "c"],
+    }
 
-    assert list(_tags(results[""])) == ["top"]
-    assert list(_tags(results["off"])) == ["top"]
-    assert list(_tags(results["2024"])) == ["top"]
-    assert list(_tags(results["2025"])) == ["top", "c"]
+    for rel_dir, want in expected.items():
+        cfg = project_config.folder_config(project, "shop", rel_dir)
+        tags = field(cfg, "tags")
+        assert list(tags) == want, (rel_dir, tags)

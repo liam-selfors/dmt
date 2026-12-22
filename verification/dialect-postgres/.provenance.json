@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:37acebc25a732babe862ea2ee2ab133707fba02c5c9f728ceed298736412f937",
+  "spec_bundle_hash": "sha256:3700d84e30d907ce300a1108147277cd9a32c8550b005972c2d871d49f272465",
   "spec_bundle_parts": {
     "spec": "sha256:91fbb4275c0f6802695704fb57f910d82a480acb081e50ebefdaecbbb3d946f1",
-    "dependency_code": "sha256:0b857604d8dcdd876cd8c46a9df65050d97b077c24229abc2478f949d9e42a1a"
+    "dependency_code": "sha256:185583eee08aaecf98dad648ba185c53e112e2fb16e935c8bed3cecef0aeb9f1"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T20:31:51Z",
+  "generated_at": "2026-12-22T04:48:35Z",
   "verification_run_id": "dialect-postgres-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-postgres",

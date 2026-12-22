@@ -1,13 +1,19 @@
-# hotdocs-criterion: sha256:3ca95a5e277751b06d94f5ce2333615145ca43f0b790add38fc9308692535330
+# hotdocs-criterion: sha256:f9bf035d097e76c9f9cf4a1ee477e318506054779e079969439d191f700f638b
 """AC-REV-006: every file produced by to_model_files validates with model-schema."""
-
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
 import reverse_engineer
+
+yaml = pytest.importorskip("yaml")
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -38,16 +44,12 @@ def load_dependency(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _column(name, type_, nullable=True):
+def _column(name, type_, nullable):
     return {
         "name": name,
         "type": type_,
@@ -63,15 +65,14 @@ def _column(name, type_, nullable=True):
     }
 
 
-def _node(uid, name, schema, columns, primary_key=None, unique_keys=None,
-          foreign_keys=None, checks=None, indexes=None):
+def _node(name, columns, primary_key, unique_keys, foreign_keys, checks, indexes):
     return {
-        "unique_id": uid,
+        "unique_id": "table.core." + name,
         "resource_type": "table",
         "package": None,
         "name": name,
         "database": None,
-        "schema": schema,
+        "schema": "core",
         "source_name": None,
         "description": "",
         "subject_area": None,
@@ -80,10 +81,10 @@ def _node(uid, name, schema, columns, primary_key=None, unique_keys=None,
         "meta": {},
         "columns": columns,
         "primary_key": primary_key,
-        "unique_keys": unique_keys or [],
-        "foreign_keys": foreign_keys or [],
-        "checks": checks or [],
-        "indexes": indexes or [],
+        "unique_keys": unique_keys,
+        "foreign_keys": foreign_keys,
+        "checks": checks,
+        "indexes": indexes,
         "physical": {},
         "grants": [],
         "renamed_from": None,
@@ -91,49 +92,46 @@ def _node(uid, name, schema, columns, primary_key=None, unique_keys=None,
     }
 
 
-def _catalog(manifest_types):
-    customer_uid = "table.main.customer"
-    orders_uid = "table.main.orders"
+def _build_catalog(manifest_types):
     customer = _node(
-        customer_uid,
         "customer",
-        "main",
         [
-            _column("customer_id", "bigint", nullable=False),
-            _column("email", "varchar(200)", nullable=False),
-            _column("name", "varchar(100)"),
+            _column("customer_id", "bigint", False),
+            _column("customer_code", "integer", False),
+            _column("credit_limit", "integer", True),
         ],
-        primary_key={
-            "name": "pk_customer",
-            "columns": ["customer_id"],
-            "enforcement": "auto",
-        },
-        unique_keys=[
-            {"name": "uq_customer_email", "columns": ["email"], "enforcement": "auto"}
+        {"name": "pk_customer", "columns": ["customer_id"], "enforcement": "auto"},
+        [
+            {
+                "name": "uq_customer_customer_code",
+                "columns": ["customer_code"],
+                "enforcement": "auto",
+            }
         ],
-        indexes=[
-            {"name": "ix_customer_name", "columns": ["name"], "unique": False}
+        [],
+        [
+            {
+                "name": "ck_customer_1",
+                "expression": "credit_limit >= 0",
+                "enforcement": "auto",
+            }
         ],
+        [],
     )
     orders = _node(
-        orders_uid,
         "orders",
-        "main",
         [
-            _column("order_id", "bigint", nullable=False),
-            _column("customer_id", "bigint", nullable=False),
-            _column("amount", "decimal(12,2)", nullable=False),
+            _column("order_id", "bigint", False),
+            _column("customer_id", "bigint", False),
+            _column("amount", "integer", False),
         ],
-        primary_key={
-            "name": "pk_orders",
-            "columns": ["order_id"],
-            "enforcement": "auto",
-        },
-        foreign_keys=[
+        {"name": "pk_orders", "columns": ["order_id"], "enforcement": "auto"},
+        [],
+        [
             {
                 "name": "fk_orders_customer",
                 "columns": ["customer_id"],
-                "ref_unique_id": customer_uid,
+                "ref_unique_id": "table.core.customer",
                 "referenced_columns": ["customer_id"],
                 "on_delete": "no_action",
                 "on_update": "no_action",
@@ -142,10 +140,14 @@ def _catalog(manifest_types):
                 "enforcement": "auto",
             }
         ],
-        checks=[
-            {"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}
+        [
+            {
+                "name": "ck_orders_1",
+                "expression": "amount >= 0",
+                "enforcement": "auto",
+            }
         ],
-        indexes=[
+        [
             {
                 "name": "ix_orders_customer_id",
                 "columns": ["customer_id"],
@@ -159,27 +161,29 @@ def _catalog(manifest_types):
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {customer_uid: customer, orders_uid: orders},
+        "nodes": {
+            customer["unique_id"]: customer,
+            orders["unique_id"]: orders,
+        },
     }
     return manifest_types.manifest_from_dict(data)
 
 
 def test_ac_rev_006_every_file_validates_with_model_schema():
-    yaml = pytest.importorskip("yaml")
     manifest_types = load_dependency("manifest-types")
     model_schema = load_dependency("model-schema")
 
-    catalog = _catalog(manifest_types)
+    catalog = _build_catalog(manifest_types)
     files = reverse_engineer.to_model_files(catalog)
 
     assert isinstance(files, dict)
-    assert "main/customer.yml" in files
-    assert "main/orders.yml" in files
+    assert len(files) == 2, sorted(files)
 
     for rel_path, text in files.items():
+        assert rel_path.endswith(".yml"), rel_path
         data = yaml.safe_load(text)
         issues = model_schema.validate(data)
         rendered = [
             (field(i, "pointer"), field(i, "message")) for i in list(issues)
         ]
-        assert list(issues) == [], (rel_path, rendered)
+        assert list(issues) == [], (rel_path, rendered, text)

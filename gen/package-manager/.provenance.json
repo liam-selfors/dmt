@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:cc7ce5d282584a56ec8d8ebc0cd737a17eba083b0d86445ed851f83add40b5c6",
+  "spec_bundle_hash": "sha256:c49c63bd842d701d212bb6d03fc4ad3d1a74f0b542d1507c8a0d8f1ff9aeae24",
   "spec_bundle_parts": {
-    "spec": "sha256:22c41f50e421683c032bc4470dd55c5a5ec08b842e69f4edf2cb996e1c2edaf2",
-    "dependency_code": "sha256:7202aebbc15fcdfcb7b0303857a1ecf4a194c2e1621c00901548b76a33a6761f"
+    "spec": "sha256:0b4a412b257c67e7f265dcac644b64622780b2586a8815d9d5be6a40ce864c02",
+    "dependency_code": "sha256:89016c24f0b135dfdd7e694a4fd0c94b30b55f742b31d7deb1b45185ee459dd3"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T04:39:45Z",
+  "generated_at": "2026-12-22T04:42:06Z",
   "verification_run_id": "package-manager-attempt-9",
   "verification_report": {
     "component_id": "comp-package-manager",

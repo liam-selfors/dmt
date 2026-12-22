@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:d168886029c60aa5028f88130048e9966f291531557794db4863d323c8425764",
+  "spec_bundle_hash": "sha256:c9b31bc5eb0c8a5bfcb5ed458eeaacae0d87bd39bc29e43bee4b0fbc35bfd7cb",
   "spec_bundle_parts": {
-    "spec": "sha256:9b1254103ffd5db636e6794cfb4ad24718fa7b2e8e178259feb042271b0a476b",
+    "spec": "sha256:8aa238715a09ac8e058cf61ee37802f45180e8905d6b659ba1737bd855dc5f71",
     "dependency_code": "sha256:b6c6cf9fcf6aa9a9041fb5ebba8a921e1a6da034463b4bfd2fb544e1cf6eaa38"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T00:21:34Z",
+  "generated_at": "2026-12-22T04:31:35Z",
   "verification_run_id": "project-config-attempt-1",
   "verification_report": {
     "component_id": "comp-project-config",
@@ -45,61 +45,121 @@
         "id": "AC-CFG-001",
         "covers": "R-CFG-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-002",
         "covers": "R-CFG-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-003",
         "covers": "R-CFG-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-004",
         "covers": "R-CFG-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-005",
         "covers": "R-CFG-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-006",
         "covers": "R-CFG-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-007",
         "covers": "R-CFG-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-008",
         "covers": "R-CFG-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-009",
         "covers": "R-CFG-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CFG-010",
         "covers": "R-CFG-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -118,8 +178,8 @@
     "mutation_mutants": 46,
     "mutation_killed": 44,
     "mutation_survivors": [
-      "project_config.py:163: False -> True",
-      "project_config.py:164: True -> False"
+      "project_config.py:110: os.path.realpath(existing_file) == os.path.realpath(file_path) -> os.path.realpath(existing_file) != os.path.realpath(file_path)",
+      "project_config.py:233: False -> True"
     ],
     "assets": [
       {
@@ -163,7 +223,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

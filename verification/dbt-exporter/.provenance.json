@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:51206d5bdde298dd84ee8c721e6a605d55c84836d5638332062e5e78c334dc49",
+  "spec_bundle_hash": "sha256:da87918623478f8b14a88ba8b3fff1117c4b22322ac918860578eb1f126ea313",
   "spec_bundle_parts": {
-    "spec": "sha256:51bda3a5108c7e7e807f3af41400ef728920c0953da207894f75ea761ec4feb4",
-    "dependency_code": "sha256:0b857604d8dcdd876cd8c46a9df65050d97b077c24229abc2478f949d9e42a1a"
+    "spec": "sha256:b5c7adb937f6e3dfd32d014379482b3ed1dc20509585c018b00345cf9425e397",
+    "dependency_code": "sha256:185583eee08aaecf98dad648ba185c53e112e2fb16e935c8bed3cecef0aeb9f1"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T00:49:08Z",
+  "generated_at": "2026-12-22T05:36:54Z",
   "verification_run_id": "dbt-exporter-attempt-1",
   "verification_report": {
     "component_id": "comp-dbt-exporter",
@@ -45,37 +45,73 @@
         "id": "AC-DBTX-001",
         "covers": "R-DBTX-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DBTX-002",
         "covers": "R-DBTX-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DBTX-003",
         "covers": "R-DBTX-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DBTX-004",
         "covers": "R-DBTX-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DBTX-005",
         "covers": "R-DBTX-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DBTX-006",
         "covers": "R-DBTX-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -136,7 +172,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

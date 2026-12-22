@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:8ffca44588dd461d00c73894da671450869285ea7670c3f68113eebf9b948677",
+  "spec_bundle_hash": "sha256:42b1277c2720dc2ae18c04577ed1e4c29c94fdded3aef7a8d6345d0141d5cc03",
   "spec_bundle_parts": {
     "spec": "sha256:672410632a8f13bebe66484cc56e5af5ce9ce57293271397e80a7dddf79b13dd",
-    "dependency_code": "sha256:516a07a0374dac669f0f6a0e8bf4f5d29bff819f1bea9a92a944745e9b9584b9"
+    "dependency_code": "sha256:1c4a4aedf37026d335c1755b08001c49fde2c76812042ea3c6c4933f7e980526"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T20:23:33Z",
+  "generated_at": "2026-12-22T04:21:01Z",
   "verification_run_id": "model-linter-attempt-1",
   "verification_report": {
     "component_id": "comp-model-linter",

@@ -1,9 +1,11 @@
-# hotdocs-criterion: sha256:713914f2e456897de5fb925cd72deb5a6c100dbb70a210ed3acf5e51e9738089
-"""AC-REV-001: a catalog table becomes one model file <schema>/<name>.yml."""
+# hotdocs-criterion: sha256:3bb35c4fdc75aec7b24b643db29c5fb01a011411b5c5ba3ceab30705d6e7a0a3
+"""AC-REV-001: a catalog table becomes one model file with keys in order,
+each written only when non-default."""
 
 import importlib.util
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -22,218 +24,206 @@ def load_module(path, module_name):
     return module
 
 
-def _load_dependency(slug):
-    module_name = slug.replace("-", "_")
+def _manifest_types():
     gen = next(
         p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
     )
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(str(path), module_name)
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
+    return load_module(str(path), "manifest_types")
 
 
 # ---------------------------------------------------------------------------
-# Minimal YAML reader for the subset a model file uses (block mappings,
-# block sequences, flow sequences/mappings of scalars, quoted/plain scalars).
+# Minimal YAML subset reader (block mappings/sequences, plain and quoted
+# scalars, simple flow collections). No third-party packages are imported.
 # ---------------------------------------------------------------------------
 
-def _split_top(text, sep):
-    parts, depth, buf, quote = [], 0, "", None
+_INT_RE = re.compile(r"^[-+]?[0-9]+$")
+_FLOAT_RE = re.compile(r"^[-+]?([0-9]+\.[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$")
+
+
+def _split_flow(text):
+    items = []
+    depth = 0
+    quote = None
+    cur = ""
     i = 0
     while i < len(text):
-        c = text[i]
+        ch = text[i]
         if quote:
-            buf += c
-            if c == quote:
+            cur += ch
+            if ch == quote:
                 if quote == "'" and i + 1 < len(text) and text[i + 1] == "'":
-                    buf += "'"
+                    cur += "'"
                     i += 1
                 else:
                     quote = None
-            elif c == "\\" and quote == '"' and i + 1 < len(text):
-                buf += text[i + 1]
+            elif ch == "\\" and quote == '"' and i + 1 < len(text):
+                cur += text[i + 1]
                 i += 1
-        elif c in "'\"" and buf.strip() == "":
-            quote = c
-            buf += c
-        elif c in "[{":
+        elif ch in "'\"":
+            quote = ch
+            cur += ch
+        elif ch in "[{":
             depth += 1
-            buf += c
-        elif c in "]}":
+            cur += ch
+        elif ch in "]}":
             depth -= 1
-            buf += c
-        elif c == sep and depth == 0:
-            parts.append(buf)
-            buf = ""
+            cur += ch
+        elif ch == "," and depth == 0:
+            items.append(cur.strip())
+            cur = ""
         else:
-            buf += c
+            cur += ch
         i += 1
-    if buf.strip() != "" or parts:
-        parts.append(buf)
-    return parts
+    if cur.strip():
+        items.append(cur.strip())
+    return items
 
 
 def _find_colon(text):
+    """Index of the mapping ':' separator outside quotes/brackets, or -1."""
     quote = None
     depth = 0
     i = 0
     while i < len(text):
-        c = text[i]
+        ch = text[i]
         if quote:
-            if c == quote:
+            if ch == quote:
                 if quote == "'" and i + 1 < len(text) and text[i + 1] == "'":
                     i += 1
                 else:
                     quote = None
-            elif c == "\\" and quote == '"':
+            elif ch == "\\" and quote == '"':
                 i += 1
-        elif c in "'\"" and (i == 0 or text[:i].strip() == ""):
-            quote = c
-        elif c in "[{":
+        elif ch in "'\"" and (i == 0 or text[i - 1] in " ,[{"):
+            quote = ch
+        elif ch in "[{":
             depth += 1
-        elif c in "]}":
+        elif ch in "]}":
             depth -= 1
-        elif c == ":" and depth == 0 and (i + 1 == len(text) or text[i + 1] in " \t"):
+        elif ch == ":" and depth == 0 and (i + 1 == len(text) or text[i + 1] == " "):
             return i
         i += 1
     return -1
 
 
-def _strip_comment(text):
-    quote = None
-    i = 0
-    while i < len(text):
-        c = text[i]
-        if quote:
-            if c == quote:
-                if quote == "'" and i + 1 < len(text) and text[i + 1] == "'":
-                    i += 1
-                else:
-                    quote = None
-            elif c == "\\" and quote == '"':
-                i += 1
-        elif c in "'\"":
-            quote = c
-        elif c == "#" and (i == 0 or text[i - 1] in " \t"):
-            return text[:i].rstrip()
-        i += 1
+def _scalar(text):
+    text = text.strip()
+    if text.startswith('"'):
+        end = text.rfind('"')
+        return json.loads(text[: end + 1])
+    if text.startswith("'"):
+        end = text.rfind("'")
+        return text[1:end].replace("''", "'")
+    if text.startswith("["):
+        inner = text[1 : text.rfind("]")]
+        return [_scalar(x) for x in _split_flow(inner)]
+    if text.startswith("{"):
+        inner = text[1 : text.rfind("}")]
+        out = {}
+        for item in _split_flow(inner):
+            idx = _find_colon(item)
+            out[_scalar(item[:idx])] = _scalar(item[idx + 1 :])
+        return out
+    hash_at = text.find(" #")
+    if hash_at >= 0:
+        text = text[:hash_at].rstrip()
+    if text in ("", "~", "null", "Null", "NULL"):
+        return None
+    if text in ("true", "True", "TRUE"):
+        return True
+    if text in ("false", "False", "FALSE"):
+        return False
+    if _INT_RE.match(text):
+        return int(text)
+    if _FLOAT_RE.match(text):
+        return float(text)
     return text
 
 
-def _scalar(text):
-    t = text.strip()
-    if t == "":
-        return None
-    if t.startswith("'") and t.endswith("'") and len(t) >= 2:
-        return t[1:-1].replace("''", "'")
-    if t.startswith('"') and t.endswith('"') and len(t) >= 2:
-        return json.loads(t)
-    if t.startswith("[") and t.endswith("]"):
-        inner = t[1:-1]
-        return [_scalar(p) for p in _split_top(inner, ",") if p.strip() != ""]
-    if t.startswith("{") and t.endswith("}"):
-        out = {}
-        for p in _split_top(t[1:-1], ","):
-            if p.strip() == "":
-                continue
-            k = _find_colon(p)
-            if k < 0:
-                out[_scalar(p)] = None
-            else:
-                out[_scalar(p[:k])] = _scalar(p[k + 1:])
-        return out
-    low = t.lower()
-    if low in ("true",):
-        return True
-    if low in ("false",):
-        return False
-    if low in ("null", "~"):
-        return None
-    try:
-        return int(t)
-    except ValueError:
-        pass
-    try:
-        if any(ch.isdigit() for ch in t):
-            return float(t)
-    except ValueError:
-        pass
-    return t
+def _is_seq_item(content):
+    return content == "-" or content.startswith("- ")
 
 
 def yaml_load(text):
-    try:
-        return json.loads(text)
-    except ValueError:
-        pass
     lines = []
     for raw in text.splitlines():
-        stripped = _strip_comment(raw.rstrip())
-        if stripped.strip() == "" or stripped.strip() in ("---", "..."):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
             continue
-        indent = len(stripped) - len(stripped.lstrip(" "))
-        lines.append([indent, stripped.strip()])
-    if not lines:
-        return None
+        if stripped in ("---", "..."):
+            continue
+        if stripped.startswith("--- "):
+            raw = stripped[4:]
+            stripped = raw.strip()
+        indent = len(raw) - len(raw.lstrip(" "))
+        lines.append([indent, raw.strip()])
 
-    def is_item(t):
-        return t == "-" or t.startswith("- ")
-
-    def parse_node(i, ind):
-        if is_item(lines[i][1]):
-            return parse_seq(i, ind)
+    def parse_node(i, indent):
+        if _is_seq_item(lines[i][1]):
+            return parse_seq(i, indent)
         if _find_colon(lines[i][1]) >= 0:
-            return parse_map(i, ind)
+            return parse_map(i, indent)
         return _scalar(lines[i][1]), i + 1
 
-    def parse_seq(i, ind):
-        items = []
-        while i < len(lines) and lines[i][0] == ind and is_item(lines[i][1]):
-            t = lines[i][1]
-            rest = t[1:].lstrip(" ")
+    def parse_seq(i, indent):
+        out = []
+        while i < len(lines) and lines[i][0] == indent and _is_seq_item(lines[i][1]):
+            content = lines[i][1]
+            rest = content[1:].lstrip(" ")
             if rest == "":
-                if i + 1 < len(lines) and lines[i + 1][0] > ind:
-                    val, i = parse_node(i + 1, lines[i + 1][0])
+                if i + 1 < len(lines) and lines[i + 1][0] > indent:
+                    value, i = parse_node(i + 1, lines[i + 1][0])
                 else:
-                    val, i = None, i + 1
+                    value, i = None, i + 1
+                out.append(value)
+                continue
+            offset = len(content) - len(rest)
+            if _is_seq_item(rest) or (
+                _find_colon(rest) >= 0 and not rest.startswith(("[", "{", '"', "'"))
+            ) or (
+                rest.startswith(('"', "'")) and _find_colon(rest) >= 0
+            ):
+                lines[i] = [indent + offset, rest]
+                value, i = parse_node(i, indent + offset)
+                out.append(value)
             else:
-                new_ind = ind + (len(t) - len(rest))
-                lines[i] = [new_ind, rest]
-                val, i = parse_node(i, new_ind)
-            items.append(val)
-        return items, i
+                out.append(_scalar(rest))
+                i += 1
+        return out, i
 
-    def parse_map(i, ind):
+    def parse_map(i, indent):
         out = {}
-        while i < len(lines) and lines[i][0] == ind and not is_item(lines[i][1]):
-            t = lines[i][1]
-            k = _find_colon(t)
-            assert k >= 0, "unparseable YAML line: " + repr(t)
-            key = _scalar(t[:k])
-            rest = t[k + 1:].strip()
+        while i < len(lines) and lines[i][0] == indent and not _is_seq_item(lines[i][1]):
+            content = lines[i][1]
+            idx = _find_colon(content)
+            assert idx >= 0, "unparseable YAML line: " + repr(content)
+            key = _scalar(content[:idx])
+            rest = content[idx + 1 :].strip()
             if rest == "":
                 nxt = i + 1
                 if nxt < len(lines) and (
-                    lines[nxt][0] > ind or (lines[nxt][0] == ind and is_item(lines[nxt][1]))
+                    lines[nxt][0] > indent
+                    or (lines[nxt][0] == indent and _is_seq_item(lines[nxt][1]))
                 ):
-                    val, i = parse_node(nxt, lines[nxt][0])
+                    value, i = parse_node(nxt, lines[nxt][0])
                 else:
-                    val, i = None, i + 1
+                    value, i = None, i + 1
             else:
-                val, i = _scalar(rest), i + 1
-            out[key] = val
+                value, i = _scalar(rest), i + 1
+            out[key] = value
         return out, i
 
-    value, end = parse_node(0, lines[0][0])
-    assert end == len(lines), "YAML not fully consumed"
+    if not lines:
+        return None
+    value, _ = parse_node(0, lines[0][0])
     return value
 
 
@@ -297,14 +287,14 @@ def _catalog(mt):
 
 
 def test_ac_rev_001_table_becomes_model_file():
-    mt = _load_dependency("manifest-types")
+    mt = _manifest_types()
     catalog = _catalog(mt)
 
-    files = reverse_engineer.to_model_files(catalog)
+    result = reverse_engineer.to_model_files(catalog)
 
-    assert isinstance(files, dict)
-    assert "core/customer.yml" in files
-    text = files["core/customer.yml"]
+    assert isinstance(result, dict)
+    assert "core/customer.yml" in result, sorted(result)
+    text = result["core/customer.yml"]
     assert isinstance(text, str)
 
     loaded = yaml_load(text)
@@ -324,4 +314,4 @@ def test_ac_rev_001_table_becomes_model_file():
             }
         ],
     }
-    assert loaded == expected
+    assert loaded == expected, text

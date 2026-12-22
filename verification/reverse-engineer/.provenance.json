@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:302acb2d80a28934fbcd0a15752d2248b24ad4fa001d80809c7ef261800f3a38",
+  "spec_bundle_hash": "sha256:5c70ca1e4598aae74ec85cb343902e7c172f3fd57ec284a04e9361c95a274743",
   "spec_bundle_parts": {
-    "spec": "sha256:88c3779532e9e712ac18adc98e14015843efe4a1eee11c0f97f1dda1fc5ad44c",
-    "dependency_code": "sha256:9577bde585f259c99dcebb79713847fa3d8db12519e969be387b01952ce316fa"
+    "spec": "sha256:bf8cc52f97091da6168c50e670ccd78f5d2125e36b593619dae28e3c16a56685",
+    "dependency_code": "sha256:6eb147a4ea61fdf4c58d004cf94947280304dcca5d77bad596b30f03053eba96"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T00:50:50Z",
+  "generated_at": "2026-12-22T04:27:42Z",
   "verification_run_id": "reverse-engineer-attempt-1",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
@@ -45,49 +45,97 @@
         "id": "AC-REV-001",
         "covers": "R-REV-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-002",
         "covers": "R-REV-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-003",
         "covers": "R-REV-003",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-004",
         "covers": "R-REV-004",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-005",
         "covers": "R-REV-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-006",
         "covers": "R-REV-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-007",
         "covers": "R-REV-007",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-008",
         "covers": "R-REV-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-009",

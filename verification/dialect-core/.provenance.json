@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:56f8f7c0e1b1a1f5dc4dcda4c33d3ee52b33d9eb73aa71c12a64caba423c9469",
+  "spec_bundle_hash": "sha256:aa01fc9fc602561b9fe101d70454aac9ae5496a2c24972bbc7d5afc1deaaa8b9",
   "spec_bundle_parts": {
     "spec": "sha256:b4da00c5ee362138793f614c9f626dd420db1e18d53494c8a384a5b7f479374a",
-    "dependency_code": "sha256:3f813ba1906b1bd9da5062738f65b212e7b704d9fb62ab3a6c93e01c5ab487ed"
+    "dependency_code": "sha256:c7b6e1d8c0bbbb4e7412984cbc639bbf18b43f2264c313698ba8bd8ddb0444dd"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T20:26:13Z",
+  "generated_at": "2026-12-22T04:38:34Z",
   "verification_run_id": "dialect-core-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-core",
@@ -164,22 +164,22 @@
       "R-DCORE-011": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9137931034482759,
+    "mutation_score": 0.9056603773584906,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 116,
-    "mutation_killed": 106,
+    "mutation_mutants": 106,
+    "mutation_killed": 96,
     "mutation_survivors": [
-      "dialect_core.py:36: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == target -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == target",
-      "dialect_core.py:240: False -> True",
-      "dialect_core.py:36: existing is not None -> existing is None",
-      "dialect_core.py:36: os.path.realpath(getattr(existing, '__file__', None) or '') == target -> os.path.realpath(getattr(existing, '__file__', None) or '') != target",
-      "dialect_core.py:430: True -> False",
-      "dialect_core.py:314: m is not None -> m is None",
-      "dialect_core.py:37: getattr(existing, '__file__', None) or '' -> getattr(existing, '__file__', None) and ''",
-      "dialect_core.py:390: True -> False",
-      "dialect_core.py:494: True -> False",
-      "dialect_core.py:606: False -> True"
+      "dialect_core.py:101: False -> True",
+      "dialect_core.py:34: base / modname / '__init__.py' -> base / modname * '__init__.py'",
+      "dialect_core.py:38: Path(existing_file).resolve() == path -> Path(existing_file).resolve() != path",
+      "dialect_core.py:40: path.name == '__init__.py' -> path.name != '__init__.py'",
+      "dialect_core.py:427: True -> False",
+      "dialect_core.py:34: base / modname -> base * modname",
+      "dialect_core.py:393: True -> False",
+      "dialect_core.py:488: True -> False",
+      "dialect_core.py:584: False -> True",
+      "dialect_core.py:584: False -> True"
     ],
     "assets": [
       {
@@ -223,7 +223,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

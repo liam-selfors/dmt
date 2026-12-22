@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:6f370c950ded8491b64a53cf2220fb46cc9685e90f06831c39ce920d128f0635",
+  "spec_bundle_hash": "sha256:ed9ebf05ec5665aadb68985fe3cfe2bf084b7b97765e3bf1672b837d95567347",
   "spec_bundle_parts": {
-    "spec": "sha256:528c98b7754d12eeb0d1be2ae6f076a0b96a242a231d54c63a1743e6c7967972",
-    "dependency_code": "sha256:153ea40901812a9c600ecbe4cdaae189c7bdabcbce81cc4e615e4218fe45341f"
+    "spec": "sha256:3dc1145f2b8f96404a616f55f3562bdebe2f403505ef49f30c3de5bdf282040f",
+    "dependency_code": "sha256:c591ca0383b18cd4e09979ccd31ab56ae373fab078d74e4294058fe68cef8299"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -50,7 +50,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T16:49:31Z",
+  "generated_at": "2026-12-22T04:41:18Z",
   "verification_run_id": "connectors-attempt-2",
   "verification_report": {
     "component_id": "comp-connectors",
@@ -198,7 +198,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:907caf5160eec19f154773c588138a5b71156c4d39a720bac3408de0c45fb6af",
+  "spec_bundle_hash": "sha256:3ecdea09d834974b6a2f767d3e9f0e2e812b4708c36697f92a11a62116f91ee4",
   "spec_bundle_parts": {
     "spec": "sha256:4aaccc64e64ba6b19d596b9b3456af28a8fbae62da81fead89939ec930a7696b",
-    "dependency_code": "sha256:0b857604d8dcdd876cd8c46a9df65050d97b077c24229abc2478f949d9e42a1a"
+    "dependency_code": "sha256:185583eee08aaecf98dad648ba185c53e112e2fb16e935c8bed3cecef0aeb9f1"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -50,7 +50,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T20:20:29Z",
+  "generated_at": "2026-12-22T04:45:41Z",
   "verification_run_id": "dialect-duckdb-attempt-2",
   "verification_report": {
     "component_id": "comp-dialect-duckdb",
@@ -135,15 +135,16 @@
       "R-DUCK-010": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9369369369369369,
+    "mutation_score": 0.9279279279279279,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 111,
-    "mutation_killed": 104,
+    "mutation_killed": 103,
     "mutation_survivors": [
       "dialect_duckdb.py:37: existing is not None -> existing is None",
       "dialect_duckdb.py:402: name == 'DuckDBDialect' -> name != 'DuckDBDialect'",
       "dialect_duckdb.py:39: f and os.path.realpath(f) == os.path.realpath(path) -> f or os.path.realpath(f) == os.path.realpath(path)",
+      "dialect_duckdb.py:39: os.path.realpath(f) == os.path.realpath(path) -> os.path.realpath(f) != os.path.realpath(path)",
       "dialect_duckdb.py:213: False -> True",
       "dialect_duckdb.py:239: t.startswith('struct<') and t.endswith('>') -> t.startswith('struct<') or t.endswith('>')",
       "dialect_duckdb.py:296: True -> False",
@@ -191,7 +192,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

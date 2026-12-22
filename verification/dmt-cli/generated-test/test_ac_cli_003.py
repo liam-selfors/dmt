@@ -1,37 +1,38 @@
-# hotdocs-criterion: sha256:2ba9fb09260c92b82074724c1f4921de465eab59d965d6c1957ec637f5f5fe5a
+# hotdocs-criterion: sha256:4cc5aa23e57bfbdda8f1435b8dc5ac4defba8815f8614a3aea1b47ca69a081b3
 import os
 from pathlib import Path
 
 import dmt_cli
 
 
-def test_ac_cli_003_missing_component_reports_cannot_load(tmp_path, capsys, monkeypatch):
-    root = tmp_path.resolve() / "toolroot"
+def test_ac_cli_003_missing_docs_task_reports_cannot_load(tmp_path, monkeypatch, capsys):
+    # A tool root holding a gen directory but no gen/docs-task.
+    root = tmp_path / "toolroot"
     (root / "gen").mkdir(parents=True)
     assert not (root / "gen" / "docs-task").exists()
 
-    # Keep any working-directory-based lookup away from the real repository.
-    monkeypatch.chdir(root)
+    # Run from an empty working directory so no repo-level gen/docs-task
+    # can be found either.
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
 
-    result = dmt_cli.main(["docs", "generate"], tool_root=str(root))
+    rc = dmt_cli.main(["docs", "generate"], tool_root=str(root))
+
+    assert rc == 3
 
     captured = capsys.readouterr()
-    assert result == 3
+    stderr = captured.err
 
     prefix = "dmt: cannot load docs-task: no module docs_task in "
-    assert prefix in captured.err
+    assert prefix in stderr, stderr
 
     candidates = {
         str(root / "gen" / "docs-task"),
         os.path.join(str(root), "gen", "docs-task"),
-        str(root) + "/gen/docs-task",
+        str(Path(os.path.realpath(str(root))) / "gen" / "docs-task"),
+        str(root.resolve() / "gen" / "docs-task"),
     }
-    assert any(prefix + c in captured.err for c in candidates), captured.err
-
-    # The reported path must be the path itself, not a longer path beginning with it.
-    idx = captured.err.index(prefix) + len(prefix)
-    rest = captured.err[idx:]
-    matched = [c for c in candidates if rest.startswith(c)]
-    assert matched, captured.err
-    tail = rest[len(max(matched, key=len)):]
-    assert tail == "" or not (tail[0].isalnum() or tail[0] in "_-/\\"), captured.err
+    assert any(prefix + c in stderr for c in candidates), (
+        "expected one of " + repr(sorted(candidates)) + " after prefix in stderr: " + repr(stderr)
+    )

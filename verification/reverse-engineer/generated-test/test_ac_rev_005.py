@@ -1,8 +1,9 @@
-# hotdocs-criterion: sha256:aa646eb3ca2c10d7dacb94b4780bc6013eb63acea5da4ebd37ae22879b7976ca
-"""AC-REV-005: tables core.orders and sales.orders fold to the same entity
-name, so to_model_files raises ReverseEngineerError naming both."""
+# hotdocs-criterion: sha256:b4d552cead53b45f630b172523f6576c15a6b1fb326ea77050efacce4410499f
+"""AC-REV-005: two tables whose names fold to the same name, even in
+different schemas, make to_model_files raise ReverseEngineerError naming both."""
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -19,42 +20,31 @@ def load_module(path, module_name):
     return module
 
 
-def _load_manifest_types():
+def _dependency_path(slug):
+    module_name = slug.replace("-", "_")
     gen = next(
         p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
     )
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(str(path), "manifest_types")
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat, module_name
+    return base / module_name / "__init__.py", module_name
 
 
-def _column(name, type_text, nullable):
+def _manifest_types():
+    path, module_name = _dependency_path("manifest-types")
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
+    return load_module(str(path), module_name)
+
+
+def _table_node(unique_id, schema, name):
     return {
-        "name": name,
-        "type": type_text,
-        "nullable": nullable,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
-
-
-def _table_node(schema, name):
-    return {
-        "unique_id": "table." + schema + "." + name,
+        "unique_id": unique_id,
         "resource_type": "table",
         "package": None,
         "name": name,
@@ -67,10 +57,25 @@ def _table_node(schema, name):
         "owner": None,
         "meta": {},
         "columns": [
-            _column("order_id", "bigint", False),
-            _column("amount", "integer", True),
+            {
+                "name": "order_id",
+                "type": "bigint",
+                "nullable": False,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            }
         ],
-        "primary_key": None,
+        "primary_key": {
+            "name": "pk_" + name,
+            "columns": ["order_id"],
+            "enforcement": "auto",
+        },
         "unique_keys": [],
         "foreign_keys": [],
         "checks": [],
@@ -83,9 +88,7 @@ def _table_node(schema, name):
 
 
 def _catalog():
-    mt = _load_manifest_types()
-    core = _table_node("core", "orders")
-    sales = _table_node("sales", "orders")
+    mt = _manifest_types()
     data = {
         "metadata": mt.new_metadata(),
         "project_name": None,
@@ -93,21 +96,21 @@ def _catalog():
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
-            core["unique_id"]: core,
-            sales["unique_id"]: sales,
+            "table.core.orders": _table_node("table.core.orders", "core", "orders"),
+            "table.sales.orders": _table_node("table.sales.orders", "sales", "orders"),
         },
     }
     return mt.manifest_from_dict(data)
 
 
-def test_same_table_name_in_two_schemas_raises():
+def test_ac_rev_005_same_folded_name_in_two_schemas_raises():
     catalog = _catalog()
+
+    assert issubclass(reverse_engineer.ReverseEngineerError, ValueError)
+
     with pytest.raises(reverse_engineer.ReverseEngineerError) as excinfo:
         reverse_engineer.to_model_files(catalog)
+
     message = str(excinfo.value)
     assert "core.orders" in message
     assert "sales.orders" in message
-
-
-def test_error_is_a_value_error():
-    assert issubclass(reverse_engineer.ReverseEngineerError, ValueError)

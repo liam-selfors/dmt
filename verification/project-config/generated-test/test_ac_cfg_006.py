@@ -1,7 +1,7 @@
-# hotdocs-criterion: sha256:9aec41143dfa2b77857ef4e8a73a35d1ca81f09bea6ab9900e19e168838e3f09
+# hotdocs-criterion: sha256:342000ee2e1dd9536ed4d8a5c577de5cdf5f9c5cb4423f6c5300c2b72562ddeb
 import importlib.util
 import io
-import os
+import json
 import sys
 from pathlib import Path
 
@@ -20,41 +20,110 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(project_config.__file__).resolve().parents if p.name == "gen"
+def _fake_logging_source(secrets_path, calls_path):
+    return (
+        "import json\n"
+        "import sys\n"
+        "import uuid\n"
+        "from datetime import datetime, timezone\n"
+        "\n"
+        "_SECRETS_PATH = " + repr(str(secrets_path)) + "\n"
+        "_CALLS_PATH = " + repr(str(calls_path)) + "\n"
+        "_state = {'fmt': 'text', 'level': 'info', 'stream': None, 'log_path': None,\n"
+        "          'invocation_id': uuid.uuid4().hex}\n"
+        "_LEVELS = ['debug', 'info', 'warn', 'error']\n"
+        "\n"
+        "def _record(name):\n"
+        "    with open(_CALLS_PATH, 'a', encoding='utf-8') as fh:\n"
+        "        fh.write(name + '\\n')\n"
+        "\n"
+        "def _secrets():\n"
+        "    try:\n"
+        "        with open(_SECRETS_PATH, 'r', encoding='utf-8') as fh:\n"
+        "            return [json.loads(line) for line in fh if line.strip()]\n"
+        "    except FileNotFoundError:\n"
+        "        return []\n"
+        "\n"
+        "def configure(*, fmt=None, level='info', stream=None, log_path=None):\n"
+        "    _record('configure')\n"
+        "    _state['fmt'] = fmt or 'text'\n"
+        "    _state['level'] = level\n"
+        "    _state['stream'] = stream\n"
+        "    _state['log_path'] = log_path\n"
+        "    return None\n"
+        "\n"
+        "def register_secret(value):\n"
+        "    _record('register_secret')\n"
+        "    if value:\n"
+        "        with open(_SECRETS_PATH, 'a', encoding='utf-8') as fh:\n"
+        "            fh.write(json.dumps(value) + '\\n')\n"
+        "    return None\n"
+        "\n"
+        "def redact(text):\n"
+        "    out = text\n"
+        "    for s in sorted(_secrets(), key=len, reverse=True):\n"
+        "        if s:\n"
+        "            out = out.replace(s, '***')\n"
+        "    return out\n"
+        "\n"
+        "def invocation_id():\n"
+        "    return _state['invocation_id']\n"
+        "\n"
+        "def log(level, event, msg, **fields):\n"
+        "    _record('log')\n"
+        "    if _LEVELS.index(level) < _LEVELS.index(_state['level']):\n"
+        "        return None\n"
+        "    stream = _state['stream'] if _state['stream'] is not None else sys.stderr\n"
+        "    if _state['fmt'] == 'json':\n"
+        "        ts = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.') + \\\n"
+        "            '%03dZ' % (datetime.now(timezone.utc).microsecond // 1000)\n"
+        "        rec = {'ts': ts, 'level': level, 'event': event, 'msg': msg,\n"
+        "               'invocation_id': _state['invocation_id']}\n"
+        "        for k, v in fields.items():\n"
+        "            rec[k] = v\n"
+        "        line = json.dumps(rec, default=str)\n"
+        "    else:\n"
+        "        line = level + ' ' + event + ' ' + msg\n"
+        "    stream.write(redact(line) + '\\n')\n"
+        "    return None\n"
+        "\n"
+        "def reset():\n"
+        "    _state['fmt'] = 'text'\n"
+        "    _state['level'] = 'info'\n"
+        "    _state['stream'] = None\n"
+        "    _state['log_path'] = None\n"
+        "    _state['invocation_id'] = uuid.uuid4().hex\n"
+        "    try:\n"
+        "        open(_SECRETS_PATH, 'w', encoding='utf-8').close()\n"
+        "    except OSError:\n"
+        "        pass\n"
+        "    return None\n"
     )
 
 
-def _dmt_logging_path(gen):
-    base = gen / "dmt-logging"
-    flat = base / "dmt_logging.py"
-    if flat.is_file():
-        return flat
-    return base / "dmt_logging" / "__init__.py"
+def test_ac_cfg_006_load_target_registers_secrets(tmp_path):
+    repo_root = tmp_path / "repo"
+    fake_dir = repo_root / "gen" / "dmt-logging"
+    fake_dir.mkdir(parents=True)
+    secrets_path = tmp_path / "secrets.jsonl"
+    calls_path = tmp_path / "calls.log"
+    fake_path = fake_dir / "dmt_logging.py"
+    fake_path.write_text(
+        _fake_logging_source(secrets_path, calls_path), encoding="utf-8"
+    )
 
-
-def _get_dmt_logging():
-    gen = _gen_dir()
-    path = _dmt_logging_path(gen).resolve()
-    existing = sys.modules.get("dmt_logging")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path:
-            return existing, gen
-    return load_module(str(path), "dmt_logging"), gen
-
-
-def test_ac_cfg_006_credentials_registered_as_secrets(tmp_path):
-    dmt_logging, gen = _get_dmt_logging()
-    repo_root = str(gen.parent)
+    dmt_logging = load_module(str(fake_path.resolve()), "dmt_logging")
+    dmt_logging.reset()
+    buf = io.StringIO()
+    dmt_logging.configure(fmt="json", stream=buf)
 
     project_dir = tmp_path / "shop"
     project_dir.mkdir()
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    profiles_text = (
+
+    profiles = (
         "shop:\n"
         + "  target: prod\n"
         + "  outputs:\n"
@@ -62,42 +131,37 @@ def test_ac_cfg_006_credentials_registered_as_secrets(tmp_path):
         + "      type: postgres\n"
         + "      schema: core\n"
         + "      host: localhost\n"
-        + "      port: 5432\n"
-        + "      user: shop_user\n"
+        + "      user: u\n"
         + "      dbname: shopdb\n"
-        + "      password: "
-        + repr("pw-Secret-77")
-        + "\n"
-        + "      token: "
-        + repr("tok-Secret-88")
-        + "\n"
+        + "      password: " + json.dumps("pw-Secret-77") + "\n"
+        + "      token: " + json.dumps("tok-Secret-88") + "\n"
     )
-    (project_dir / "profiles.yml").write_text(profiles_text, encoding="utf-8")
+    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
 
-    buf = io.StringIO()
-    dmt_logging.reset()
     try:
-        dmt_logging.configure(fmt="json", stream=buf)
-
         project = project_config.load_project(str(project_dir))
         target = project_config.load_target(
             project,
             profiles_dir=str(project_dir),
             target="prod",
-            repo_root=repo_root,
+            repo_root=str(repo_root),
         )
         assert field(target, "target_name") == "prod"
-        assert field(target, "type") == "postgres"
 
         dmt_logging.log("info", "e", "pw-Secret-77 tok-Secret-88")
+
+        calls = calls_path.read_text(encoding="utf-8").splitlines()
+        assert "register_secret" in calls, "load_target never called register_secret"
+
         output = buf.getvalue()
+        lines = [ln for ln in output.splitlines() if ln.strip()]
+        assert lines, "expected a logged line in the buffer"
+        logged = [ln for ln in lines if json.loads(ln).get("event") == "e"]
+        assert logged, "expected the line for event 'e' to be logged"
+        line = logged[-1]
+        assert "pw-Secret-77" not in line
+        assert "tok-Secret-88" not in line
     finally:
         dmt_logging.reset()
-
-    lines = [line for line in output.splitlines() if line.strip()]
-    assert lines, "expected a logged line"
-    logged = lines[-1]
-    assert "pw-Secret-77" not in logged
-    assert "tok-Secret-88" not in logged
-    assert "pw-Secret-77" not in output
-    assert "tok-Secret-88" not in output
+        if sys.modules.get("dmt_logging") is dmt_logging:
+            del sys.modules["dmt_logging"]

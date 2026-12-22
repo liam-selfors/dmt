@@ -1,29 +1,38 @@
-# hotdocs-criterion: sha256:a43a9dea83bf189e92b80b0622dc31d4397031d8a4752ec8acea921a3bbb2dc8
+# hotdocs-criterion: sha256:f98dd5aa75792705eeddfe2cdacdd315ac819e324d72ac970708638f2b6ed7be
 """AC-MAN-005: relation_key lowercases schema.name, prefixed by database when set."""
 
 import manifest_types
 
 
-def _node(**kwargs):
-    base = {
-        "unique_id": "entity.shop.orders",
-        "resource_type": "entity",
-        "package": "shop",
-        "name": "Orders",
-        "schema": "Core",
-    }
-    base.update(kwargs)
-    return manifest_types.Node(**base)
+def make_node(name, schema, database=None):
+    return manifest_types.Node(
+        unique_id="entity.shop." + name.lower(),
+        resource_type="entity",
+        package="shop",
+        name=name,
+        database=database,
+        schema=schema,
+        source_name=None,
+        description="",
+        original_file_path="models/orders.yml",
+    )
 
 
-def test_ac_man_005_relation_key_without_and_with_database():
-    without_db = _node()
-    with_db = _node(database="DW")
+def test_relation_key_without_database():
+    node = make_node("Orders", "Core")
+    assert manifest_types.relation_key(node) == "core.orders"
 
-    assert without_db.database is None
 
-    key_without = manifest_types.relation_key(without_db)
-    key_with = manifest_types.relation_key(with_db)
+def test_relation_key_with_database():
+    node = make_node("Orders", "Core", database="DW")
+    assert manifest_types.relation_key(node) == "dw.core.orders"
 
-    assert key_without == "core.orders"
-    assert key_with == "dw.core.orders"
+
+def test_relation_key_both_results():
+    without_db = make_node("Orders", "Core")
+    with_db = make_node("Orders", "Core", database="DW")
+    results = [
+        manifest_types.relation_key(without_db),
+        manifest_types.relation_key(with_db),
+    ]
+    assert results == ["core.orders", "dw.core.orders"]

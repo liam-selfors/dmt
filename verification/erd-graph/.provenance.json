@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:cbed665486e366823f4cddcf26fe1af520fdbc5c74694a2a01c4771be16ca260",
+  "spec_bundle_hash": "sha256:71757aad5a9d9cd4d15b8019903f7728e93e10c58c68cfaefec844dea0debbac",
   "spec_bundle_parts": {
     "spec": "sha256:317d9d080e58f06a23396b89b6c9149d7338e66cabb71309c5b1c7e07a075693",
-    "dependency_code": "sha256:516a07a0374dac669f0f6a0e8bf4f5d29bff819f1bea9a92a944745e9b9584b9"
+    "dependency_code": "sha256:1c4a4aedf37026d335c1755b08001c49fde2c76812042ea3c6c4933f7e980526"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T20:22:20Z",
+  "generated_at": "2026-12-22T04:19:59Z",
   "verification_run_id": "erd-graph-attempt-7",
   "verification_report": {
     "component_id": "comp-erd-graph",
