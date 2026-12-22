@@ -1,12 +1,13 @@
 {
-  "spec_bundle_hash": "sha256:1acd51264a36238bbc3ded345282ce466b285ea0b70bf14c2edbfcb667b54e4b",
+  "spec_bundle_hash": "sha256:5c38a2156bbf4f996cbe250d238dd8715a99b838f4d856cda74df561713ab049",
   "spec_bundle_parts": {
-    "spec": "sha256:9bc15fa1a9b9fd4b557d03daea417b84bc0d9548531495aa524bf08f279c04ba",
+    "spec": "sha256:ab7130d1699cca52c4f71b3b8d810286545d71808258baefcf9621cbda506436",
     "dependency_code": "sha256:2264e6624088cc4ec22114d63f4a60eca6a3d9add63be04c898896fa207632ad"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": [
+    "R-DUCK-004",
     "R-DUCK-007"
   ],
   "generation": {
@@ -17,7 +18,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 3,
   "attempt_history": [
     {
       "number": 1,
@@ -31,8 +32,21 @@
     },
     {
       "number": 2,
+      "outcome": "verification_failed",
+      "retry_feedback": [
+        "R-DUCK-007"
+      ],
+      "error_category": null,
+      "failed_requirements": [
+        "R-DUCK-004"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 3,
       "outcome": "passed",
       "retry_feedback": [
+        "R-DUCK-004",
         "R-DUCK-007"
       ],
       "error_category": null,
@@ -50,8 +64,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T13:23:57Z",
-  "verification_run_id": "dialect-duckdb-attempt-2",
+  "generated_at": "2026-12-22T21:52:16Z",
+  "verification_run_id": "dialect-duckdb-attempt-3",
   "verification_report": {
     "component_id": "comp-dialect-duckdb",
     "criteria": [
@@ -120,6 +134,12 @@
         "covers": "R-DUCK-006",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DUCK-012",
+        "covers": "R-DUCK-011",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -132,23 +152,23 @@
       "R-DUCK-007": "pass",
       "R-DUCK-008": "pass",
       "R-DUCK-009": "pass",
-      "R-DUCK-010": "pass"
+      "R-DUCK-010": "pass",
+      "R-DUCK-011": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9279279279279279,
+    "mutation_score": 0.9204545454545454,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 111,
-    "mutation_killed": 103,
+    "mutation_mutants": 88,
+    "mutation_killed": 81,
     "mutation_survivors": [
-      "dialect_duckdb.py:37: existing is not None -> existing is None",
-      "dialect_duckdb.py:402: name == 'DuckDBDialect' -> name != 'DuckDBDialect'",
-      "dialect_duckdb.py:39: f and os.path.realpath(f) == os.path.realpath(path) -> f or os.path.realpath(f) == os.path.realpath(path)",
-      "dialect_duckdb.py:39: os.path.realpath(f) == os.path.realpath(path) -> os.path.realpath(f) != os.path.realpath(path)",
-      "dialect_duckdb.py:213: False -> True",
-      "dialect_duckdb.py:239: t.startswith('struct<') and t.endswith('>') -> t.startswith('struct<') or t.endswith('>')",
-      "dialect_duckdb.py:296: True -> False",
-      "dialect_duckdb.py:397: 'duckdb has no variant ' + repr(variant) -> 'duckdb has no variant ' - repr(variant)"
+      "dialect_duckdb.py:43: os.path.realpath(existing_file) == path -> os.path.realpath(existing_file) != path",
+      "dialect_duckdb.py:89: ch == quote -> ch != quote",
+      "dialect_duckdb.py:163: False -> True",
+      "dialect_duckdb.py:197: low.startswith('struct<') and low.endswith('>') -> low.startswith('struct<') or low.endswith('>')",
+      "dialect_duckdb.py:264: low in ('true', 'false') -> low not in ('true', 'false')",
+      "dialect_duckdb.py:283: True -> False",
+      "dialect_duckdb.py:381: 'duckdb has no variant %r' % (variant,) -> 'duckdb has no variant %r' // (variant,)"
     ],
     "assets": [
       {
@@ -192,7 +212,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
