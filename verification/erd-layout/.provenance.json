@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:4370fdf737b585c4eba43471dd07efdbec5ce1a4cf90c7367b04d7b93b7320e1",
+  "spec_bundle_hash": "sha256:3048bd82e92b83b90802fb6ed21724d740bb2bf23ddf8c38aafb8ba524800f26",
   "spec_bundle_parts": {
-    "spec": "sha256:b70345abd9e4acb7b7c3c5178601075b7d16670fdf3012b0f163b7fb4d094cc8",
+    "spec": "sha256:3d27278ff5f6e1fb07e319bff1b6ea98240fc041e5739f4560beb747741de37e",
     "dependency_code": "sha256:af1a57fa01ee92e169c9d771059f9786f6a37f15f2b72923de794910219590a9"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T07:13:40Z",
+  "generated_at": "2026-12-22T15:05:20Z",
   "verification_run_id": "erd-layout-attempt-1",
   "verification_report": {
     "component_id": "comp-erd-layout",
@@ -155,20 +155,32 @@
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -232,20 +244,32 @@
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null

@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:46cb1b277a7df26c4846ae460fedcf4a2eafe0e12bc9ce5cc4a09ad0304b9352",
+  "spec_bundle_hash": "sha256:23f2640f3fd044e83890ebdfe6721097ddf3cad31c397e76d48fb470f6b758c3",
   "spec_bundle_parts": {
-    "spec": "sha256:46cb1b277a7df26c4846ae460fedcf4a2eafe0e12bc9ce5cc4a09ad0304b9352",
+    "spec": "sha256:23f2640f3fd044e83890ebdfe6721097ddf3cad31c397e76d48fb470f6b758c3",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T12:27:53Z",
+  "generated_at": "2026-12-22T14:51:27Z",
   "verification_run_id": "manifest-types-attempt-1",
   "verification_report": {
     "component_id": "comp-manifest-types",
@@ -104,8 +104,8 @@
     "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 34,
-    "mutation_killed": 34,
+    "mutation_mutants": 30,
+    "mutation_killed": 30,
     "mutation_survivors": [],
     "assets": [
       {
@@ -116,23 +116,32 @@
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
             "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
             "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
+            "sqlalchemy": "2.1.10",
             "sqlglot": "30.32.0",
-            "typing-extensions": "4.16.0"
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -196,23 +205,32 @@
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
           "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
           "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
+          "sqlalchemy": "2.1.10",
           "sqlglot": "30.32.0",
-          "typing-extensions": "4.16.0"
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null

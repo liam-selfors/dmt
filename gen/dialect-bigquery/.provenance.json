@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:c2969046f095b36d34b19f9ef6364cf2a74c85d277b74ea2e1b9bd678e0e9789",
+  "spec_bundle_hash": "sha256:e859e0ed1d8bf02efd16e3dc5128ea1713593128936b1e97335f2c00a20e7fbd",
   "spec_bundle_parts": {
-    "spec": "sha256:e303c00d43defaece7e9549c6e9394e6aa20d3a201f1ffcef1f12322b0373028",
-    "dependency_code": "sha256:2264e6624088cc4ec22114d63f4a60eca6a3d9add63be04c898896fa207632ad"
+    "spec": "sha256:f3739b5ce20c9dc35a0e722024d0279bff5d2cd6e07a2e20b6ef710ccaf4af83",
+    "dependency_code": "sha256:0823cbb98c698aeeb1e6e1c80937380b24e32d1526b9eca664418894be766ab1"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T13:25:22Z",
+  "generated_at": "2026-12-22T15:11:21Z",
   "verification_run_id": "dialect-bigquery-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-bigquery",
@@ -164,20 +164,32 @@
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -197,7 +209,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -241,20 +253,32 @@
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null

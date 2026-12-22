@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:dfc2ba5b68dde9fd2913643f76fe900f05d697568ccc2d079d71485bb9f9660f",
+  "spec_bundle_hash": "sha256:6a4bb78a3b3fc2e2fd71c5950d1a11237d430f46c5547196e15a0477297175ea",
   "spec_bundle_parts": {
-    "spec": "sha256:bf8cc52f97091da6168c50e670ccd78f5d2125e36b593619dae28e3c16a56685",
-    "dependency_code": "sha256:c894e1c1756499d75af96e3196c2343eab53bed6f9295d488c5db90c63f640e8"
+    "spec": "sha256:90e3127c5e049df3901d683e1414d3ddaf0d1bcbb3e82328a4c14c37e39d519a",
+    "dependency_code": "sha256:7ba572a25bdbee275c88b65c373fcccb31a94d2911d2eb3efd9c820f962aa10e"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T13:18:36Z",
+  "generated_at": "2026-12-22T14:58:50Z",
   "verification_run_id": "reverse-engineer-attempt-1",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
@@ -127,20 +127,32 @@
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -160,7 +172,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -204,20 +216,32 @@
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null

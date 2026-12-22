@@ -1,8 +1,6 @@
-# hotdocs-criterion: sha256:2367408d627d1cf33d361f6b9244041ce3544964d9d2369c52d650b3a60ec279
-"""AC-CLI-004: dmt main loads the verb's component module by file path from
-<tool_root>/gen/<slug>/, sharing one copy via sys.modules (R-CLI-001)."""
-
+# hotdocs-criterion: sha256:989ff81d0f28fdc6d6cebd8b1e542c44f3754b6196224e11e494bcb8d06b2b74
 import importlib.util
+import shutil
 import sys
 import uuid
 from pathlib import Path
@@ -20,73 +18,66 @@ def load_module(path, module_name):
     return module
 
 
-@pytest.fixture
-def clean_modules():
-    saved = sys.modules.get("compile_task")
-    added = []
-    sys.modules.pop("compile_task", None)
-    yield added
+@pytest.fixture(autouse=True)
+def _restore_compile_task():
+    saved = sys.modules.pop("compile_task", None)
+    yield
     sys.modules.pop("compile_task", None)
     if saved is not None:
         sys.modules["compile_task"] = saved
-    for name in added:
-        sys.modules.pop(name, None)
 
 
-def build_root(root, added):
-    root = Path(root)
+def _build_root(tmp_path):
+    root = tmp_path / "root"
     cli_dir = root / "gen" / "dmt-cli"
     cli_dir.mkdir(parents=True)
+    source = Path(dmt_cli.__file__).resolve()
     copied = cli_dir / "dmt_cli.py"
-    copied.write_bytes(Path(dmt_cli.__file__).read_bytes())
+    shutil.copyfile(str(source), str(copied))
 
-    ct_dir = root / "gen" / "compile-task"
-    ct_dir.mkdir(parents=True)
+    task_dir = root / "gen" / "compile-task"
+    task_dir.mkdir(parents=True)
     loads = root / "loads.txt"
     recorded = root / "repo_root.txt"
-    source = (
-        "with open(" + repr(str(loads)) + ", 'a') as _f:\n"
-        "    _f.write('loaded' + chr(10))\n"
+    task_source = (
+        "LOADS_PATH = " + repr(str(loads)) + "\n"
+        "RECORD_PATH = " + repr(str(recorded)) + "\n"
+        "with open(LOADS_PATH, 'a') as _fh:\n"
+        "    _fh.write('loaded\\n')\n"
         "\n"
         "\n"
         "def main(argv, repo_root=None):\n"
-        "    with open(" + repr(str(recorded)) + ", 'a') as f:\n"
-        "        f.write(str(repo_root) + chr(10))\n"
+        "    with open(RECORD_PATH, 'w') as fh:\n"
+        "        fh.write(str(repo_root))\n"
         "    return 0\n"
     )
-    (ct_dir / "compile_task.py").write_text(source)
+    task_file = task_dir / "compile_task.py"
+    task_file.write_text(task_source)
 
-    name = "dmt_cli_copy_" + uuid.uuid4().hex
-    added.append(name)
-    module = load_module(str(copied), name)
-    return module, loads, recorded, ct_dir / "compile_task.py"
+    module_name = "dmt_cli_copy_" + uuid.uuid4().hex
+    module = load_module(str(copied), module_name)
+    return root, module, loads, recorded, task_file
 
 
-def read_lines(path):
-    path = Path(path)
-    if not path.exists():
+def _load_lines(loads):
+    if not loads.exists():
         return []
-    return [line for line in path.read_text().splitlines() if line != ""]
+    return [line for line in loads.read_text().splitlines() if line.strip()]
 
 
-def test_default_tool_root_is_root(tmp_path, clean_modules):
-    root = tmp_path / "root"
-    root.mkdir()
-    module, loads, recorded, _ = build_root(root, clean_modules)
+def test_default_tool_root_is_parent_of_nearest_gen(tmp_path):
+    root, module, loads, recorded, task_file = _build_root(tmp_path)
     sys.modules.pop("compile_task", None)
 
     result = module.main(["compile"])
 
     assert result == 0
-    lines = read_lines(recorded)
-    assert len(lines) == 1
-    assert Path(lines[0]).resolve() == root.resolve()
+    assert recorded.exists()
+    assert Path(recorded.read_text()).resolve() == root.resolve()
 
 
-def test_called_twice_loads_once(tmp_path, clean_modules):
-    root = tmp_path / "root"
-    root.mkdir()
-    module, loads, recorded, ct_file = build_root(root, clean_modules)
+def test_two_calls_load_dependency_once(tmp_path):
+    root, module, loads, recorded, task_file = _build_root(tmp_path)
     sys.modules.pop("compile_task", None)
 
     first = module.main(["compile"], tool_root=str(root))
@@ -94,20 +85,18 @@ def test_called_twice_loads_once(tmp_path, clean_modules):
 
     assert first == 0
     assert second == 0
-    assert len(read_lines(loads)) == 1
+    assert len(_load_lines(loads)) == 1
     assert "compile_task" in sys.modules
-    assert Path(sys.modules["compile_task"].__file__).resolve() == ct_file.resolve()
+    assert Path(sys.modules["compile_task"].__file__).resolve() == task_file.resolve()
 
 
-def test_foreign_module_under_same_name_is_replaced(tmp_path, clean_modules):
-    root = tmp_path / "root"
-    root.mkdir()
-    module, loads, recorded, ct_file = build_root(root, clean_modules)
+def test_module_from_other_file_is_replaced(tmp_path):
+    root, module, loads, recorded, task_file = _build_root(tmp_path)
     sys.modules.pop("compile_task", None)
 
-    other = tmp_path / "other"
-    other.mkdir()
-    other_file = other / "compile_task.py"
+    other_dir = tmp_path / "other"
+    other_dir.mkdir()
+    other_file = other_dir / "compile_task.py"
     other_file.write_text(
         "def main(argv, repo_root=None):\n"
         "    return 9\n"
@@ -118,5 +107,5 @@ def test_foreign_module_under_same_name_is_replaced(tmp_path, clean_modules):
     result = module.main(["compile"], tool_root=str(root))
 
     assert result == 0
-    assert len(read_lines(loads)) == 1
-    assert Path(sys.modules["compile_task"].__file__).resolve() == ct_file.resolve()
+    assert len(_load_lines(loads)) == 1
+    assert Path(sys.modules["compile_task"].__file__).resolve() == task_file.resolve()

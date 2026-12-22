@@ -1,64 +1,75 @@
-# hotdocs-criterion: sha256:3b29e912e7fee56cbd9470eecbac07fb61159dd4de12076118a940c021b6ca7d
-"""AC-CLI-002: version, help and unknown-verb handling of dmt main()."""
+# hotdocs-criterion: sha256:7ddf59fde781fb0b29c50933f63aa36d98639b91534e213a5e0d6f304b63dd24
+"""AC-CLI-002: --version / help / unknown verb behaviour of dmt main()."""
 
 import pytest
 
 import dmt_cli
 
 
-USAGE = "usage: dmt <verb> [args]"
+VERSION_LINE = "dmt 0.1.0a7"
+USAGE_LINE = "usage: dmt <verb> [args]"
 
 
-def _verb_rows():
-    rows = []
-    for entry in dmt_cli.verbs():
-        if isinstance(entry, dict):
-            rows.append((entry["verb"], entry["description"]))
-        elif isinstance(entry, (tuple, list)):
-            rows.append((entry[0], entry[2]))
+def _verb_entries():
+    entries = []
+    for item in dmt_cli.verbs():
+        if isinstance(item, dict):
+            verb, desc = item["verb"], item["description"]
+        elif isinstance(item, (tuple, list)):
+            verb, desc = item[0], item[2]
         else:
-            rows.append((getattr(entry, "verb"), getattr(entry, "description")))
-    return rows
+            verb, desc = getattr(item, "verb"), getattr(item, "description")
+        entries.append((verb, desc))
+    return entries
+
+
+def _call(argv, tool_root, capsys):
+    capsys.readouterr()
+    if tool_root is None:
+        rc = dmt_cli.main(list(argv))
+    else:
+        rc = dmt_cli.main(list(argv), tool_root=tool_root)
+    captured = capsys.readouterr()
+    return rc, captured.out, captured.err
+
+
+@pytest.fixture(params=["default", "tmp"])
+def tool_root(request, tmp_path):
+    if request.param == "default":
+        return None
+    return str(tmp_path)
+
+
+def test_verbs_nonempty():
+    entries = _verb_entries()
+    assert entries
+    verbs = [v for v, _ in entries]
+    assert "init" in verbs and "schema" in verbs
 
 
 @pytest.mark.parametrize("argv", [["--version"], ["-V"]])
-def test_version_prints_version_and_returns_0(argv, tmp_path, capsys):
-    rc = dmt_cli.main(list(argv), tool_root=str(tmp_path))
-    out = capsys.readouterr().out
+def test_version(argv, tool_root, capsys):
+    rc, out, err = _call(argv, tool_root, capsys)
     assert rc == 0
-    assert "dmt 0.1.0a7" in out.splitlines() or out.strip() == "dmt 0.1.0a7"
+    lines = [l.rstrip() for l in (out + err).splitlines()]
+    assert VERSION_LINE in lines
 
 
 @pytest.mark.parametrize("argv", [[], ["help"], ["--help"], ["-h"]])
-def test_help_prints_usage_and_every_verb_and_returns_0(argv, tmp_path, capsys):
-    rc = dmt_cli.main(list(argv), tool_root=str(tmp_path))
-    out = capsys.readouterr().out
+def test_help(argv, tool_root, capsys):
+    rc, out, err = _call(argv, tool_root, capsys)
     assert rc == 0
-    lines = out.splitlines()
-    assert USAGE in [line.rstrip() for line in lines]
-
-    rows = _verb_rows()
-    assert rows, "verbs() returned no verbs"
-    for verb, description in rows:
-        prefix = "  " + verb.ljust(12)
-        matching = [
-            line
-            for line in lines
-            if line.startswith(prefix)
-            and line[len(prefix):].strip() == description
-        ]
-        assert len(matching) == 1, (
-            "expected exactly one help line for verb " + repr(verb)
-            + " with description " + repr(description) + "; got:\n" + out
-        )
+    lines = [l.rstrip() for l in (out + err).splitlines()]
+    assert USAGE_LINE in lines
+    for verb, desc in _verb_entries():
+        expected = "  " + verb.ljust(12) + " " + desc
+        assert expected in lines, (verb, lines)
 
 
-@pytest.mark.parametrize("bad", ["frobnicate", "--nope"])
-def test_unknown_verb_or_option_returns_3(bad, tmp_path, capsys):
-    rc = dmt_cli.main([bad], tool_root=str(tmp_path))
-    captured = capsys.readouterr()
+@pytest.mark.parametrize("argv", [["frobnicate"], ["--nope"]])
+def test_unknown_verb(argv, tool_root, capsys):
+    rc, out, err = _call(argv, tool_root, capsys)
     assert rc == 3
-    err = captured.err
     assert "dmt: unknown verb" in err
-    assert ("dmt: unknown verb " + bad) in err
-    assert USAGE in [line.rstrip() for line in err.splitlines()]
+    assert ("dmt: unknown verb " + argv[0]) in err
+    assert USAGE_LINE in err
