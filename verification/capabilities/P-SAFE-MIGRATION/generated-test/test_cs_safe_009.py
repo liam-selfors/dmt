@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:7013041042f30cd0e24b225326f04033d5a7ec76a88204a1a90b2754abaf9d9b
+# hotdocs-criterion: sha256:ec2cd025f689a5c84879b88b97f2278c411d74e28b295a429193bdc42c020f12
 """CS-SAFE-009: names longer than PostgreSQL's 63-character limit converge.
 
 Given a postgres target and a project with entity "stake" whose unnamed
@@ -7,6 +7,7 @@ x's both exceed 63 characters, "dmt apply" exits 0 with "Converged" and
 the following "dmt plan --detailed-exitcode" exits 0 (issue #38).
 """
 
+import json
 import os
 import uuid
 
@@ -16,33 +17,46 @@ import deploy_task
 
 
 DSN_VAR = "DMT_TEST_POSTGRES_DSN"
+CHECK_NAME = "ck_stake_" + "x" * 60
 
 
-def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def _drop_schema(dsn, schema):
+    try:
+        import psycopg
+    except ImportError:
+        return
+    try:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+    except Exception:
+        pass
 
 
-def _project(tmp_path, dsn, schema):
-    project_dir = str(tmp_path)
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\nconfig-version: 1\n",
+@pytest.fixture
+def pg_project(tmp_path):
+    dsn = os.environ.get(DSN_VAR)
+    if not dsn:
+        pytest.skip(DSN_VAR + " is not set")
+    schema = "dmt_cs_safe_009_" + uuid.uuid4().hex[:12]
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    (project_dir / "models").mkdir()
+
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
+    profiles = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: postgres\n"
-        "      dsn: " + repr(dsn) + "\n"
-        "      schema: " + repr(schema) + "\n",
+        "      dsn: " + json.dumps(dsn) + "\n"
+        "      schema: " + json.dumps(schema) + "\n"
     )
-    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
-    check_name = "ck_stake_" + ("x" * 60)
-    _write(
-        os.path.join(project_dir, "models", "stake.yml"),
+    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
+
+    model = (
         "version: 1\n"
         "entities:\n"
         "  - name: stake\n"
@@ -51,43 +65,42 @@ def _project(tmp_path, dsn, schema):
         "        type: bigint\n"
         "        primary_key: true\n"
         "      - name: closed_by_side_of_the_user\n"
-        "        type: " + repr("string(4)") + "\n"
+        "        type: string(4)\n"
         "      - name: closed_popularity_of_the_subject\n"
         "        type: bigint\n"
         "    indexes:\n"
         "      - columns: [closed_by_side_of_the_user, closed_popularity_of_the_subject]\n"
         "    checks:\n"
-        "      - name: " + repr(check_name) + "\n"
-        "        expression: " + repr("id > 0") + "\n",
+        "      - name: " + json.dumps(CHECK_NAME) + "\n"
+        "        expression: " + json.dumps("id > 0") + "\n"
     )
-    return project_dir
+    (project_dir / "models" / "stake.yml").write_text(model, encoding="utf-8")
+
+    try:
+        yield str(project_dir)
+    finally:
+        _drop_schema(dsn, schema)
 
 
 def _run(capfd, verb_args, project_dir):
     capfd.readouterr()
-    code = deploy_task.main(
-        list(verb_args) + ["--project-dir", project_dir, "--profiles-dir", project_dir]
+    argv = list(verb_args) + [
+        "--project-dir", project_dir,
+        "--profiles-dir", project_dir,
+    ]
+    code = deploy_task.main(argv)
+    captured = capfd.readouterr()
+    return code, captured.out + captured.err
+
+
+def test_cs_safe_009_long_names_converge_on_postgres(pg_project, capfd):
+    assert len(CHECK_NAME) > 63
+
+    apply_code, apply_out = _run(capfd, ["apply"], pg_project)
+    assert apply_code == 0, "apply exited " + repr(apply_code) + ":\n" + apply_out
+    assert "Converged" in apply_out, apply_out
+
+    plan_code, plan_out = _run(capfd, ["plan", "--detailed-exitcode"], pg_project)
+    assert plan_code == 0, (
+        "plan --detailed-exitcode exited " + repr(plan_code) + ":\n" + plan_out
     )
-    out, err = capfd.readouterr()
-    return code, out + err
-
-
-def test_cs_safe_009_long_names_converge_on_postgres(tmp_path, capfd):
-    dsn = os.environ.get(DSN_VAR)
-    if not dsn:
-        pytest.skip(DSN_VAR + " is not set")
-    psycopg = pytest.importorskip("psycopg")
-
-    schema = "dmt_cs_safe_009_" + uuid.uuid4().hex[:10]
-    project_dir = _project(tmp_path, dsn, schema)
-
-    try:
-        apply_code, apply_out = _run(capfd, ["apply"], project_dir)
-        assert apply_code == 0, apply_out
-        assert "Converged" in apply_out, apply_out
-
-        plan_code, plan_out = _run(capfd, ["plan", "--detailed-exitcode"], project_dir)
-        assert plan_code == 0, plan_out
-    finally:
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
