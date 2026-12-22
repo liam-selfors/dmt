@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:e75c749937133d5f7b8b9b05ffafb5ec8caee40fc329a3754885e193337f4644",
+  "spec_bundle_hash": "sha256:efe36bd48f2a245b6e0a7ab81a49171f68cfe7911d36c75feb869b9ec44fa22a",
   "spec_bundle_parts": {
     "spec": "sha256:4fa1638741b78946e9f9321df6ce08d95b2e89c433bd4cb2595ea85459b2389f",
-    "dependency_code": "sha256:8bd00b5736481fb873f1230a8652f6062c391fe7dfab9bc7699e40f674c9e726"
+    "dependency_code": "sha256:87eaffee71527f4b031fa087fc8ba1c8dc83939e0b2af16ce154ff87f4927cc9"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T16:01:23Z",
+  "generated_at": "2026-12-22T19:58:45Z",
   "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -303,7 +303,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

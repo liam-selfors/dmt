@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:f9197ec52f4d52a860d8fbaeabf9baf3c8d771e1bdbec2dfdd159feb30fb8e2a",
+  "spec_bundle_hash": "sha256:03ee865f7e21432af2c9796001b89e7cc88bfda41cb635ad61cb1835d9c30030",
   "spec_bundle_parts": {
     "spec": "sha256:bbb21460f3b6bdd5cf5baab8d12fc0ee22578bac7f9855b61c3a339e6939ca7b",
-    "dependency_code": "sha256:513b75fd7439014c82fc7950a9756bb77c1796045a2be71c72dd930e4fd7e61a"
+    "dependency_code": "sha256:7667649d37410e75b3605a9ee94c4db7f6959896b8b77401697ca35832704eb9"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -38,7 +38,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T18:27:49Z",
+  "generated_at": "2026-12-22T20:18:20Z",
   "verification_run_id": "docs-site-attempt-11",
   "verification_report": {
     "component_id": "comp-docs-site",
@@ -84,7 +84,7 @@
         "covers": "R-DOCS-003",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "I read init(document) in static/page.js, including its inner applyTabs helper and all listener callbacks, against interface/assets/page.js.md.\n\n(1) Tabs: init collects every `.dmt-tab-header` into `headers` and maps each to its `data-tab` attribute (`ids`). Each header's click listener calls `applyTabs(tabState(ids, h.getAttribute(\"data-tab\")))`, so tabState receives the headers' data-tab ids and the clicked one. applyTabs toggles each header's `active` class with `h.classList.toggle(\"active\", state.active[<its data-tab>])`. It sets each `#<id>` section's `hidden` with `document.getElementById(id).hidden = state.hidden[id]`.\n\n(2) Dictionary filter: an `input` listener on `#dmt-dictionary-filter` takes `Array.from(body.rows)` of `#dmt-dictionary-body` and maps each row to its cells' `textContent`. It calls `rowsHidden(texts, filter.value)` and assigns `r.hidden = flags[i]` per row, so each row's `hidden` comes straight from rowsHidden of the rows' cell texts.\n\n(3) Export: a click on `#dmt-export` calls `document.dispatchEvent(new CustomEvent(\"dmt:export\"))`, which dispatches `dmt:export` on `document`.\n\nNo decision of its own: init and its inner functions contain no comparison operator (`===`, `!==`, `<`, `>`, etc.). They contain no logical operator (`!`, `&&`, `||`, `??`, optional chaining), and no arithmetic, compound-assignment or increment/decrement operator. They contain no `true`/`false` literal, and no `if`, ternary, `switch` or condition-driven loop. The only constructs are `const` declarations, plain `=` assignment, property and index access, function/method calls, function-expression callbacks and `new`. `flags[i]` and `state.hidden[id]` are indexing, and `i` is supplied by forEach. Every boolean passed to `classList.toggle` or assigned to `hidden` comes directly from tabState or rowsHidden. The file's comparisons, negation, ternary and `if` all sit in rowsHidden and tabState, outside init."
+        "rationale": "I read init(document) in static/page.js, including its inner applyTabs helper and every listener callback, against interface/assets/page.js.md.\n\n(1) Tabs: init collects all `.dmt-tab-header` elements into `headers` and maps them to their `data-tab` attributes (`ids`). Each header's click listener calls `applyTabs(tabState(ids, h.getAttribute(\"data-tab\")))`, so tabState gets the headers' data-tab ids and the clicked id. applyTabs toggles each header's `active` class via `h.classList.toggle(\"active\", state.active[<its data-tab>])` and sets each `#<id>` section's `hidden` via `document.getElementById(id).hidden = state.hidden[id]`.\n\n(2) Dictionary filter: an `input` listener on `#dmt-dictionary-filter` takes `Array.from(body.rows)` of `#dmt-dictionary-body` and maps each row to its cells' `textContent`. It calls `rowsHidden(texts, filter.value)` and assigns `r.hidden = flags[i]` to each row, so every row's `hidden` comes from rowsHidden of the rows' cell texts.\n\n(3) Export: a click on `#dmt-export` calls `document.dispatchEvent(new CustomEvent(\"dmt:export\"))`, which dispatches `dmt:export` on `document`.\n\nNo decision of its own: init and its nested functions contain no comparison operator (`===`, `!==`, `==`, `<`, `>`, etc.). They contain no logical operator (`!`, `&&`, `||`, `??`, `?.`), no arithmetic, compound-assignment or increment/decrement operator, and no `true`/`false` literal. There is no `if`, ternary, `switch` or condition-driven loop. The only constructs are `const` declarations, plain `=` assignment, property and index access, function and method calls, function-expression callbacks and `new`. The forEach callbacks iterate without testing anything. Every boolean passed to `classList.toggle` or assigned to `hidden` comes directly from tabState or rowsHidden. The file's comparisons, negation, ternary and `if` all sit in rowsHidden and tabState, outside init."
       },
       {
         "id": "AC-DOCS-008",
@@ -126,8 +126,8 @@
         "id": "AC-DOCS-014",
         "covers": "R-DOCS-006",
         "kind": "llm-judge",
-        "result": "fail",
-        "rationale": "Screenshots 2 and 3 (1280x800) look correct. All four table boxes are whole and inside the diagram area. The minimap sits in the bottom-right corner with a small margin on both the right and bottom. The detail panel's column table (column, type, nullable, keys, classification) fits the 360px panel, and every header is readable on one line. On the plan page the changed table (orders) has an orange outline and orange column text, so it stands out from the unchanged tables. Screenshot 1 (the narrower, resized window) fails the minimap check. The table boxes are all whole and inside the diagram area, which ends at about x=640, but the minimap does not fit inside it. Its frame runs from about x=490 to exactly x=640, the diagram area's right edge, with no right margin, while it keeps the usual roughly 9px gap at the bottom. Its inner viewport rectangle is also off-centre: about 41px of space on the left but only about 29px on the right, whereas screenshot 2 has about 25px on each side. This shows the minimap's right part runs past the diagram area's edge and is cut off behind the right-hand panel. So after the resize the minimap does not sit wholly inside the diagram area's bottom-right corner."
+        "result": "pass",
+        "rationale": "All three screenshots meet the criterion. Every table box (customer, orders, payment, country) is drawn whole inside the diagram area. None is clipped at an edge or covered by the filter sidebar or the detail panel. In screenshot 2, country is dimmed by the selection highlight but still whole and visible. In each screenshot the minimap sits inside the bottom-right corner of the diagram area, up against its right and bottom edges and not overlapping any box. In screenshots 2 and 3 the detail panel's column table (column, type, nullable, keys, classification) fits the panel with no horizontal overflow, and every header is on one line and readable. On the plan page (screenshot 3, with the Changes tab), the changed table 'orders' has an orange border and orange column text, so it stands out from the unchanged grey/blue boxes."
       }
     ],
     "requirement_results": {
@@ -136,7 +136,7 @@
       "R-DOCS-003": "pass",
       "R-DOCS-004": "pass",
       "R-DOCS-005": "pass",
-      "R-DOCS-006": "fail"
+      "R-DOCS-006": "pass"
     },
     "interface_drift": false,
     "mutation_score": 0.9322033898305084,
@@ -225,7 +225,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

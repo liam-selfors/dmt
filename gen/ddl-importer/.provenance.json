@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:9d5e7963a09672c32de6f82130f2c099f00d38b6e15ef0817c53b3167a2d12e5",
+  "spec_bundle_hash": "sha256:63bff1bf374303514f951409b24ac7547c22936ea1f5d1784067f8e99f57187a",
   "spec_bundle_parts": {
     "spec": "sha256:a7fa58663672b3c6f30505073d710e484a3eaf25efdbce6881a0703d1510b124",
-    "dependency_code": "sha256:cbb38f536c99c914d65aba557f45c05d0494e81f6c20c48565fad4cc9ec0858d"
+    "dependency_code": "sha256:f6514e03e50f86aabe544ebf369e1c11339a6abf53d72ead6a7072c6cd459f42"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T18:20:43Z",
+  "generated_at": "2026-12-22T20:11:32Z",
   "verification_run_id": "ddl-importer-attempt-4",
   "verification_report": {
     "component_id": "comp-ddl-importer",
@@ -149,7 +149,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

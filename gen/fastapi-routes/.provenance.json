@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:c64b8b556ad258b88e38b37f3276954caefb0c7294270959fdf21ac2948dca44",
+  "spec_bundle_hash": "sha256:c9883fbdc8b043e146aa5c9c6a2f4013a2dfb54cc9c2291f9661391f3b696e88",
   "spec_bundle_parts": {
     "spec": "sha256:abf6ef5b38430c9627e0183b1117662bff4467f581a05567bb57e6ceef769741",
-    "dependency_code": "sha256:f7bfeaa336df2ff17de5df339fa84d8168b8e74fc6cc52a5d93d7a374118d0dd"
+    "dependency_code": "sha256:e84bb6981af7720382503e9c62d97c7f6e359645a1b0599fb4a780b7d992978c"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -44,7 +44,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T17:46:04Z",
+  "generated_at": "2026-12-22T20:02:57Z",
   "verification_run_id": "fastapi-routes-attempt-2",
   "verification_report": {
     "component_id": "comp-fastapi-routes",
@@ -53,25 +53,13 @@
         "id": "AC-FRTE-001",
         "covers": "R-FRTE-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRTE-002",
         "covers": "R-FRTE-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRTE-003",
@@ -157,7 +145,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

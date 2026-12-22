@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:fec55ab99c672d071405241f850bc9c5aa34b53825b127eb0f740b1143b39738",
+  "spec_bundle_hash": "sha256:1675f0837ed2d639936742f175788479f642423eb70b39234cb56ceddcfdcd48",
   "spec_bundle_parts": {
     "spec": "sha256:29c7543ad2b9d4b50b3f6c466cdb9deedd01de94b2db7f8aae7e68707dbcacd5",
-    "dependency_code": "sha256:0823cbb98c698aeeb1e6e1c80937380b24e32d1526b9eca664418894be766ab1"
+    "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -50,7 +50,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T15:09:36Z",
+  "generated_at": "2026-12-22T19:48:41Z",
   "verification_run_id": "dialect-duckdb-attempt-2",
   "verification_report": {
     "component_id": "comp-dialect-duckdb",
@@ -204,7 +204,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

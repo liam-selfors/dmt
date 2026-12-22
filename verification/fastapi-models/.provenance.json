@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:7e5f8288ac0ac49aca034a923471e49c9f25a83cf14d1e5afb250a096384b1ad",
+  "spec_bundle_hash": "sha256:0f511e48b1dbcd1cd38d6500b831203a6cdca1f4bbadb7b1814e13fcab29867b",
   "spec_bundle_parts": {
     "spec": "sha256:eabaaf0c29b75618408be6478dc8a086bc80c264b1641e8cf39acc442a3116e2",
-    "dependency_code": "sha256:2803db4ad85137387e72d095808478632bdee93e2d85820a9c840ea45d202cf4"
+    "dependency_code": "sha256:c81ec9e7f9915537196829a3ef9b476d1cd999d95580d015d621e227e6f19bd4"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T15:54:49Z",
+  "generated_at": "2026-12-22T19:52:05Z",
   "verification_run_id": "fastapi-models-attempt-1",
   "verification_report": {
     "component_id": "comp-fastapi-models",
@@ -45,73 +45,37 @@
         "id": "AC-FMOD-001",
         "covers": "R-FMOD-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FMOD-002",
         "covers": "R-FMOD-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FMOD-003",
         "covers": "R-FMOD-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FMOD-004",
         "covers": "R-FMOD-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FMOD-005",
         "covers": "R-FMOD-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FMOD-006",
         "covers": "R-FMOD-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -192,7 +156,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

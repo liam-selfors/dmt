@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:3a9401330c3ee05c68cdabe6f6f467a72632cae648c247a094aee5b6f671d819",
+  "spec_bundle_hash": "sha256:c2900167bfb0b75463951fc65516178985fa68d650e78b474154a5bd971e92eb",
   "spec_bundle_parts": {
     "spec": "sha256:dcae6faee70614196a0f1a77fe8bcde1df2c2b10900f45f5f1573e8533a44ac5",
-    "dependency_code": "sha256:0823cbb98c698aeeb1e6e1c80937380b24e32d1526b9eca664418894be766ab1"
+    "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -61,7 +61,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T15:07:56Z",
+  "generated_at": "2026-12-22T19:47:00Z",
   "verification_run_id": "dialect-tsql-attempt-12",
   "verification_report": {
     "component_id": "comp-dialect-tsql",
@@ -230,7 +230,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
