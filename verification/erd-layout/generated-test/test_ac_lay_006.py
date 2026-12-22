@@ -1,5 +1,18 @@
-# hotdocs-criterion: sha256:2b99e231758d53087328258f8c0cf83b1687027c23b60c980634eb16c2712729
-"""AC-LAY-006: edge routes are exactly the 4 integer points of the Routes table."""
+# hotdocs-criterion: sha256:142516960fba223c658599a6d6553850a49bd96f9c98a5dc623ca95f65500b4e
+"""AC-LAY-006: LR edge routes follow the Routes table of Layout.md.
+
+Given the LR layout of a referencing b and a self-referencing node s
+When the routes are inspected
+Then the a->b route has 4 integer points starting on a left side x = a.x
+and ending at b.x + 240, the two middle points share x, and the s route
+has 4 points starting and ending at x = s.x + 240.
+
+Note: every node height is 36 + 18 * n, always even, so two single-node
+layers centre on the same cy and the a->b route would collapse to a
+straight line (a repeated point is left out). The fixture therefore also
+lets a reference a second node c, which shares b's layer, so that a.cy and
+b.cy differ and the a->b route keeps its four points.
+"""
 
 import erd_layout
 
@@ -8,7 +21,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _col(name, pk=False, fk=False, unique=False):
+def make_column(name, pk=False, fk=False, unique=False):
     return {
         "name": name,
         "type": "bigint",
@@ -21,7 +34,7 @@ def _col(name, pk=False, fk=False, unique=False):
     }
 
 
-def _node(name, columns):
+def make_node(name, columns):
     return {
         "id": "entity.shop." + name,
         "name": name,
@@ -40,14 +53,14 @@ def _node(name, columns):
     }
 
 
-def _edge(source, target, name, columns, referenced):
+def make_edge(source, target, name, columns):
     return {
         "id": "entity.shop." + source + "|" + name,
         "source": "entity.shop." + source,
         "target": "entity.shop." + target,
         "name": name,
         "columns": columns,
-        "referenced_columns": referenced,
+        "referenced_columns": ["id"],
         "cardinality": "many_to_one",
         "optional": False,
         "mode": None,
@@ -55,17 +68,34 @@ def _edge(source, target, name, columns, referenced):
     }
 
 
-def _graph():
+A = "entity.shop.a"
+B = "entity.shop.b"
+C = "entity.shop.c"
+S = "entity.shop.s"
+E_AB = A + "|fk_a_b"
+E_AC = A + "|fk_a_c"
+E_SS = S + "|fk_s_parent"
+
+
+def build_graph():
     nodes = [
-        _node("a", [_col("id", pk=True), _col("b_id", fk=True)]),
-        _node("b", [_col("id", pk=True)]),
-        _node("s", [_col("id", pk=True), _col("parent_id", fk=True)]),
+        make_node("a", [
+            make_column("id", pk=True),
+            make_column("b_id", fk=True),
+            make_column("c_id", fk=True),
+        ]),
+        make_node("b", [make_column("id", pk=True)]),
+        make_node("c", [make_column("id", pk=True)]),
+        make_node("s", [
+            make_column("id", pk=True),
+            make_column("parent_id", fk=True),
+        ]),
     ]
     edges = [
-        _edge("a", "b", "fk_a_b", ["b_id"], ["id"]),
-        _edge("s", "s", "fk_s_s", ["parent_id"], ["id"]),
+        make_edge("a", "b", "fk_a_b", ["b_id"]),
+        make_edge("a", "c", "fk_a_c", ["c_id"]),
+        make_edge("s", "s", "fk_s_parent", ["parent_id"]),
     ]
-    nodes.sort(key=lambda n: n["id"])
     edges.sort(key=lambda e: e["id"])
     return {
         "nodes": nodes,
@@ -76,54 +106,85 @@ def _graph():
     }
 
 
-def _is_int(v):
+def rect(positions, node_id):
+    p = positions[node_id]
+    return (field(p, "x"), field(p, "y"), field(p, "w"), field(p, "h"))
+
+
+def as_points(route):
+    return [[pt[0], pt[1]] for pt in route]
+
+
+def dedupe(points):
+    out = []
+    for pt in points:
+        if not out or out[-1] != pt:
+            out.append(pt)
+    return out
+
+
+def is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-def _points(route):
-    pts = [list(p) for p in route]
-    for p in pts:
-        assert len(p) == 2
-        assert _is_int(p[0]) and _is_int(p[1]), pts
-    return pts
-
-
-def _pos(positions, uid):
-    p = positions[uid]
-    return {k: field(p, k) for k in ("x", "y", "w", "h")}
+def segment_crosses_rect(p, q, r):
+    x, y, w, h = r
+    (x1, y1), (x2, y2) = p, q
+    if y1 == y2:
+        lo, hi = min(x1, x2), max(x1, x2)
+        return y < y1 < y + h and lo < x + w and hi > x
+    if x1 == x2:
+        lo, hi = min(y1, y2), max(y1, y2)
+        return x < x1 < x + w and lo < y + h and hi > y
+    return False
 
 
 def test_ac_lay_006_lr_routes():
-    result = erd_layout.layout(_graph(), direction="LR", column_mode="keys")
+    result = erd_layout.layout(build_graph(), direction="LR", column_mode="keys")
     positions = field(result, "positions")
     routes = field(result, "routes")
 
-    a = _pos(positions, "entity.shop.a")
-    b = _pos(positions, "entity.shop.b")
-    s = _pos(positions, "entity.shop.s")
-    assert a["w"] == 240 and b["w"] == 240 and s["w"] == 240
+    ax, ay, aw, ah = rect(positions, A)
+    bx, by, bw, bh = rect(positions, B)
+    sx, sy, sw, sh = rect(positions, S)
+    assert aw == 240 and bw == 240 and sw == 240
 
-    # a -> b: target b in an earlier layer
-    ab = _points(routes["entity.shop.a|fk_a_b"])
-    assert len(ab) == 4
-    assert ab[0][0] == a["x"]
-    assert ab[-1][0] == b["x"] + 240
+    # a -> b: LR, target in the layer before.
+    ab = as_points(routes[E_AB])
+    assert len(ab) == 4, ab
+    for pt in ab:
+        assert len(pt) == 2
+        assert is_int(pt[0]) and is_int(pt[1]), ab
+    assert ab[0][0] == ax
+    assert ab[-1][0] == bx + 240
     assert ab[1][0] == ab[2][0]
-    a_cy = a["y"] + a["h"] // 2
-    b_cy = b["y"] + b["h"] // 2
-    m = (a["x"] + b["x"] + b["w"]) // 2
-    assert ab == [[a["x"], a_cy], [m, a_cy], [m, b_cy], [b["x"] + b["w"], b_cy]]
 
-    # s -> s: self-edge
-    ss = _points(routes["entity.shop.s|fk_s_s"])
-    assert len(ss) == 4
-    assert ss[0][0] == s["x"] + 240
-    assert ss[-1][0] == s["x"] + 240
-    x, y, w, h = s["x"], s["y"], s["w"], s["h"]
-    cy = y + h // 2
-    assert ss == [
-        [x + w, cy - h // 4],
-        [x + w + 40, cy - h // 4],
-        [x + w + 40, cy + h // 4],
-        [x + w, cy + h // 4],
+    a_cy = ay + ah // 2
+    b_cy = by + bh // 2
+    m = ax - 60
+    expected_ab = dedupe([[ax, a_cy], [m, a_cy], [m, b_cy], [bx + bw, b_cy]])
+    assert ab == expected_ab
+
+    # The a->b route crosses no rectangle other than a's and b's.
+    for other in (C, S):
+        r = rect(positions, other)
+        for i in range(len(ab) - 1):
+            assert not segment_crosses_rect(ab[i], ab[i + 1], r), (other, ab)
+
+    # s -> s: LR self-edge.
+    ss = as_points(routes[E_SS])
+    assert len(ss) == 4, ss
+    for pt in ss:
+        assert len(pt) == 2
+        assert is_int(pt[0]) and is_int(pt[1]), ss
+    assert ss[0][0] == sx + 240
+    assert ss[-1][0] == sx + 240
+
+    s_cy = sy + sh // 2
+    expected_ss = [
+        [sx + sw, s_cy - sh // 4],
+        [sx + sw + 40, s_cy - sh // 4],
+        [sx + sw + 40, s_cy + sh // 4],
+        [sx + sw, s_cy + sh // 4],
     ]
+    assert ss == expected_ss
