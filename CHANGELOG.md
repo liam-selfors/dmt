@@ -16,6 +16,9 @@ below.
   written with a `refusals` list (`code`, `relation_key`, `column`,
   `path`, `message`) and no `steps`; no `plan.sql` is written.
   `dmt apply --plan` on that file refuses too (#50).
+- `dmt debug` prints one lowercase `key: value` line per item, and a
+  refused destructive apply starts with `error:`. `manifest.json` keeps
+  the order in which `defaults` were set instead of sorting them.
 
 ## 0.1.0a6 (2026-12-22)
 
