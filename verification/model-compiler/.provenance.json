@@ -1,15 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:f1c6adf857d97252e53cf6373eb1f6cb13eb77b0f9d71be85148e30a3a475e45",
+  "spec_bundle_hash": "sha256:7d73816d8d375006f2e1a2f8d6a98490a4a44cd7181f9c8a0f102be5e0fe5c08",
   "spec_bundle_parts": {
-    "spec": "sha256:c171203d8fff3deecd8846fcf53766ec86c47a245b58b631e8b4bfde0d04b1ba",
+    "spec": "sha256:c87f2658571ad527543b5b7ac7bc58f6d1e5cd27fd7a5f2ffd413c7129f2bd02",
     "dependency_code": "sha256:fabc12340b4ae9bb504c069bbca306f49e39895980cca93e6eb55ef1f7e3a2b0"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-COMP-003",
-    "R-COMP-021"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -18,26 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-COMP-003",
-        "R-COMP-021"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-COMP-003",
-        "R-COMP-021"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -53,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T20:09:18Z",
-  "verification_run_id": "model-compiler-attempt-2",
+  "generated_at": "2026-12-22T21:27:48Z",
+  "verification_run_id": "model-compiler-attempt-1",
   "verification_report": {
     "component_id": "comp-model-compiler",
     "criteria": [
@@ -246,31 +229,24 @@
       "R-COMP-022": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8741721854304636,
+    "mutation_score": 0.9178082191780822,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 151,
-    "mutation_killed": 132,
+    "mutation_mutants": 146,
+    "mutation_killed": 134,
     "mutation_survivors": [
-      "model_compiler.py:38: repo_root is not None -> repo_root is None",
-      "model_compiler.py:49: existing is not None -> existing is None",
-      "model_compiler.py:51: ef and os.path.realpath(ef) == os.path.realpath(path) -> ef or os.path.realpath(ef) == os.path.realpath(path)",
-      "model_compiler.py:99: True -> False",
-      "model_compiler.py:147: False -> True",
-      "model_compiler.py:423: subject_area is None -> subject_area is not None",
-      "model_compiler.py:426: owner is None -> owner is not None",
-      "model_compiler.py:51: os.path.realpath(ef) == os.path.realpath(path) -> os.path.realpath(ef) != os.path.realpath(path)",
-      "model_compiler.py:217: False -> True",
-      "model_compiler.py:451: True -> False",
-      "model_compiler.py:498: v or 'auto' -> v and 'auto'",
-      "model_compiler.py:769: path is not None and os.path.isabs(path) -> path is not None or os.path.isabs(path)",
-      "model_compiler.py:540: True -> False",
-      "model_compiler.py:283: False -> True",
-      "model_compiler.py:751: d.path or '' -> d.path and ''",
-      "model_compiler.py:460: False -> True",
-      "model_compiler.py:566: rr is not None -> rr is None",
-      "model_compiler.py:751: d.line is not None -> d.line is None",
-      "model_compiler.py:253: n - 1 -> n + 1"
+      "model_compiler.py:35: os.path.realpath(cur_file) == os.path.realpath(path) -> os.path.realpath(cur_file) != os.path.realpath(path)",
+      "model_compiler.py:54: True -> False",
+      "model_compiler.py:249: False -> True",
+      "model_compiler.py:373: True -> False",
+      "model_compiler.py:510: False -> True",
+      "model_compiler.py:544: cc is None or pc is None or cc.ltype is None or (pc.ltype is None) -> cc is None and pc is None and (cc.ltype is None) and (pc.ltype is None)",
+      "model_compiler.py:582: n.base + '/name' -> n.base - '/name'",
+      "model_compiler.py:231: d.path or '' -> d.path and ''",
+      "model_compiler.py:231: d.line or 0 -> d.line and 0",
+      "model_compiler.py:455: False -> True",
+      "model_compiler.py:592: False -> True",
+      "model_compiler.py:362: m - 1 -> m + 1"
     ],
     "assets": [
       {
@@ -326,7 +302,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
