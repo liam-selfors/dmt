@@ -1,11 +1,10 @@
-"""dmt CLI: routes ``dmt <verb>`` to the task component implementing it."""
+"""dmt CLI: routes `dmt <verb>` to the task component implementing that verb."""
 
 import importlib.util
 import os
 import sys
 
 VERSION = "0.1.0a7"
-
 USAGE = "usage: dmt <verb> [args]"
 
 _VERBS = [
@@ -22,6 +21,7 @@ _VERBS = [
     ("unlock", "deploy-task", "Release a stale deploy lock"),
     ("import", "interop-task", "Import a warehouse schema or DDL as model files"),
     ("dbt", "interop-task", "Export dbt sources and contracts, show dbt lineage"),
+    ("export", "export-task", "Export a FastAPI app that serves the model"),
     ("docs", "docs-task", "Generate or serve the documentation site"),
     ("erd", "docs-task", "Export the ERD to diagram formats"),
     ("conformance", "conformance-task", "Verify dmt against a live target"),
@@ -31,40 +31,32 @@ _VERBS = [
 
 
 def verbs():
-    """Return ``(verb, component slug, description)`` tuples in table order."""
+    """Return (verb, component slug, description) tuples in Verbs.md order."""
     return list(_VERBS)
 
 
 def _default_tool_root():
-    d = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.abspath(__file__))
     while True:
-        if os.path.basename(d) == "gen":
-            return os.path.dirname(d)
-        parent = os.path.dirname(d)
-        if parent == d:
-            return d
-        d = parent
+        if os.path.basename(here) == "gen":
+            return os.path.dirname(here)
+        parent = os.path.dirname(here)
+        if parent == here:
+            raise RuntimeError("no gen directory above " + __file__)
+        here = parent
 
 
-class _LoadError(Exception):
-    pass
-
-
-def _load_component(tool_root, slug):
+def _load(slug, tool_root):
     module_name = slug.replace("-", "_")
     base = os.path.join(tool_root, "gen", slug)
     flat = os.path.join(base, module_name + ".py")
-    pkg_init = os.path.join(base, module_name, "__init__.py")
+    pkg = os.path.join(base, module_name, "__init__.py")
     if os.path.isfile(flat):
-        path = flat
-        search = None
-    elif os.path.isfile(pkg_init):
-        path = pkg_init
-        search = [os.path.dirname(pkg_init)]
+        path, search = flat, None
+    elif os.path.isfile(pkg):
+        path, search = pkg, [os.path.dirname(pkg)]
     else:
-        raise _LoadError(
-            "no module %s in %s" % (module_name, os.path.join(tool_root, "gen", slug))
-        )
+        raise ImportError("no module %s in %s" % (module_name, base))
 
     existing = sys.modules.get(module_name)
     existing_file = getattr(existing, "__file__", None) if existing is not None else None
@@ -76,11 +68,7 @@ def _load_component(tool_root, slug):
     )
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
-    try:
-        spec.loader.exec_module(module)
-    except Exception as exc:
-        sys.modules.pop(module_name, None)
-        raise _LoadError(str(exc))
+    spec.loader.exec_module(module)
     return module
 
 
@@ -91,31 +79,25 @@ def _print_help():
 
 
 def main(argv, *, tool_root=None):
-    if tool_root is None:
-        tool_root = _default_tool_root()
-
+    argv = list(argv)
     if not argv or argv[0] in ("help", "--help", "-h"):
         _print_help()
         return 0
     first = argv[0]
     if first in ("--version", "-V"):
-        print("dmt %s" % VERSION)
+        print("dmt " + VERSION)
         return 0
-
-    slug = None
-    for verb, verb_slug, _description in _VERBS:
-        if verb == first:
-            slug = verb_slug
-            break
-    if slug is None:
+    table = {verb: slug for verb, slug, _d in _VERBS}
+    if first not in table:
         print("dmt: unknown verb %s" % first, file=sys.stderr)
         print(USAGE, file=sys.stderr)
         return 3
-
+    if tool_root is None:
+        tool_root = _default_tool_root()
+    slug = table[first]
     try:
-        module = _load_component(tool_root, slug)
-    except _LoadError as exc:
-        print("dmt: cannot load %s: %s" % (slug, exc), file=sys.stderr)
+        module = _load(slug, tool_root)
+    except Exception as exc:
+        print("dmt: cannot load %s: %s" % (slug, exc.args[0] if isinstance(exc, ImportError) and exc.args else exc), file=sys.stderr)
         return 3
-
     return int(module.main(argv, repo_root=tool_root) or 0)
