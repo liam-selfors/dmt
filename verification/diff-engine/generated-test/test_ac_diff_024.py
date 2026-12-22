@@ -1,10 +1,18 @@
-# hotdocs-criterion: sha256:83adac989caa2c49deb2f9f657201c0a26622c2514b4ee6f25aadfd55413d707
+# hotdocs-criterion: sha256:7eaed1ad3c4375e1b9856197e122e05110c790b7903375308046332454b5b821
+"""AC-DIFF-024: a native accepted_values check that widens a dropped catalog
+check carries detail.widens; the drop_constraint has no widens key."""
+
 import dataclasses
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import diff_engine
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,15 +23,11 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
     return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
 
 
-def _dependency(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -31,110 +35,96 @@ def _dependency(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-def _metadata():
+def _column(name, type_text):
     return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.0.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test",
+        "name": name, "type": type_text, "nullable": True, "default": None,
+        "identity": False, "description": "", "classification": None, "tags": [],
+        "accepted_values": None, "meta": {}, "renamed_from": None,
     }
 
 
-def _detail(change):
-    detail = field(change, "detail")
-    return detail if detail is not None else {}
+def _node(unique_id, resource_type, package, columns, checks, path):
+    return {
+        "unique_id": unique_id, "resource_type": resource_type, "package": package,
+        "name": "t", "database": None, "schema": "core", "source_name": None,
+        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
+        "columns": columns, "primary_key": None, "unique_keys": [], "foreign_keys": [],
+        "checks": checks, "indexes": [], "physical": {}, "grants": [], "renamed_from": None,
+        "original_file_path": path,
+    }
 
 
-def _has_key(detail, key):
-    if isinstance(detail, dict):
-        return key in detail
-    return hasattr(detail, key)
+def _manifest(project_name, nodes):
+    return {
+        "metadata": {"dmt_schema_version": 1, "dmt_version": "0.0.0",
+                     "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "x"},
+        "project_name": project_name, "target_name": "dev", "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": nodes,
+    }
 
 
-def test_ac_diff_024_widened_value_lists_carry_widens():
-    mt = _dependency("manifest-types")
-    dc = _dependency("dialect-core")
+def test_accepted_values_checks_widen_dropped_catalog_checks():
+    manifest_types = _dep("manifest-types")
+    dialect_core = _dep("dialect-core")
 
-    dialect = dc.BaseDialect()
+    kind = _column("kind", "string")
+    kind["accepted_values"] = ["b", "a", "it's"]
+    lvl = _column("lvl", "integer")
+    lvl["accepted_values"] = [1, 2, 3]
+    entity = _node("entity.shop.t", "entity", "shop", [kind, lvl], [], "models/t.yml")
+    manifest = manifest_types.manifest_from_dict(
+        _manifest("shop", {"entity.shop.t": entity}))
+
+    cat_kind = _column("kind", "string")
+    cat_kind["meta"] = {"physical_type": "VARCHAR"}
+    cat_lvl = _column("lvl", "integer")
+    cat_lvl["meta"] = {"physical_type": "INTEGER"}
+    table = _node(
+        "table.core.t", "table", None, [cat_kind, cat_lvl],
+        [
+            {"name": "t_kind_check", "expression": "(kind IN ('a', 'it''s'))",
+             "enforcement": "auto"},
+            {"name": "t_lvl_check", "expression": "(lvl IN (1, 2))",
+             "enforcement": "auto"},
+        ],
+        None,
+    )
+    catalog = manifest_types.manifest_from_dict(
+        _manifest(None, {"table.core.t": table}))
+
+    dialect = dialect_core.BaseDialect()
     dialect.capabilities = dataclasses.replace(dialect.capabilities, constraint_names=False)
     assert dialect.capabilities.constraint_names is False
 
-    entity = mt.Node(
-        unique_id="entity.shop.t",
-        resource_type="entity",
-        package="shop",
-        name="t",
-        schema="core",
-        columns=[
-            mt.Column(name="kind", type="string", accepted_values=["b", "a", "it's"]),
-            mt.Column(name="lvl", type="integer", accepted_values=[1, 2, 3]),
-        ],
-        original_file_path="models/t.yml",
-    )
-    manifest = mt.Manifest(
-        metadata=_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.t": entity},
-    )
-
-    table = mt.Node(
-        unique_id="table.core.t",
-        resource_type="table",
-        package=None,
-        name="t",
-        schema="core",
-        columns=[
-            mt.Column(name="kind", type="string", meta={"physical_type": "VARCHAR"}),
-            mt.Column(name="lvl", type="integer", meta={"physical_type": "INTEGER"}),
-        ],
-        checks=[
-            mt.Check(name="t_kind_check", expression="(kind IN ('a', 'it''s'))"),
-            mt.Check(name="t_lvl_check", expression="(lvl IN (1, 2))"),
-        ],
-        original_file_path=None,
-    )
-    catalog = mt.Manifest(
-        metadata=_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.t": table},
-    )
-
-    entity_modes = {"ck_t_kind_values": "native", "ck_t_lvl_values": "native"}
-    for check in dialect.accepted_value_checks(entity):
-        entity_modes[field(check, "name")] = "native"
-    modes = {"entity.shop.t": entity_modes}
+    modes = {"entity.shop.t": {"ck_t_kind_values": "native", "ck_t_lvl_values": "native"}}
 
     result = diff_engine.diff(manifest, catalog, dialect, modes)
     changes = list(field(result, "changes"))
 
-    adds = {}
-    for c in changes:
-        if field(c, "kind") == "add_constraint":
-            adds[field(c, "constraint")] = c
-    assert "ck_t_kind_values" in adds, changes
-    assert "ck_t_lvl_values" in adds, changes
+    def adds(name):
+        return [c for c in changes
+                if field(c, "kind") == "add_constraint" and field(c, "constraint") == name]
 
-    kind_detail = _detail(adds["ck_t_kind_values"])
-    lvl_detail = _detail(adds["ck_t_lvl_values"])
-    assert field(kind_detail, "widens") == "t_kind_check"
-    assert field(lvl_detail, "widens") == "t_lvl_check"
+    def drops(catalog_name):
+        return [c for c in changes
+                if field(c, "kind") == "drop_constraint"
+                and field(c, "detail").get("name") == catalog_name]
 
-    drops = {}
-    for c in changes:
-        if field(c, "kind") == "drop_constraint":
-            drops[field(_detail(c), "name")] = c
-    assert "t_kind_check" in drops, changes
-    assert "t_lvl_check" in drops, changes
-    for name in ("t_kind_check", "t_lvl_check"):
-        assert not _has_key(_detail(drops[name]), "widens"), drops[name]
+    kind_adds = adds("ck_t_kind_values")
+    assert len(kind_adds) == 1, changes
+    assert field(kind_adds[0], "detail").get("widens") == "t_kind_check"
+
+    lvl_adds = adds("ck_t_lvl_values")
+    assert len(lvl_adds) == 1, changes
+    assert field(lvl_adds[0], "detail").get("widens") == "t_lvl_check"
+
+    for catalog_name in ("t_kind_check", "t_lvl_check"):
+        found = drops(catalog_name)
+        assert len(found) == 1, (catalog_name, changes)
+        assert "widens" not in field(found[0], "detail")

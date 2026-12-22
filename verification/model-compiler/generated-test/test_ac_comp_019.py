@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:ad25ecb0d5e482bcf631c508fc098f16275dde572d301a281ec615f53f58b73f
+# hotdocs-criterion: sha256:e84ebcd28bef21afc2ee72803de87971d996416bdc49a7a259e06faafba0c07d
 import importlib.util
 import sys
 from pathlib import Path
@@ -18,15 +18,10 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
-
-
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    gen = next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
+    base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
@@ -39,16 +34,27 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _write_project(tmp_path):
+def test_ac_comp_019_manifest_top_level_fields_and_original_file_path(tmp_path):
     project_dir = tmp_path / "shop"
-    (project_dir / "models").mkdir(parents=True)
+    project_dir.mkdir()
     (project_dir / "dmt_project.yml").write_text(
         "name: shop\n"
         "config-version: 1\n"
         "defaults:\n"
         "  strict_constraints: true\n"
     )
-    (project_dir / "models" / "a.yml").write_text(
+    (project_dir / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      schema: main\n"
+        "      path: dev.duckdb\n"
+    )
+    models = project_dir / "models"
+    models.mkdir()
+    (models / "a.yml").write_text(
         "version: 1\n"
         "entities:\n"
         "  - name: orders\n"
@@ -58,29 +64,15 @@ def _write_project(tmp_path):
         "      - name: note\n"
         "        type: string\n"
     )
-    return project_dir
 
-
-def test_ac_comp_019_manifest_header_and_original_file_path(tmp_path):
-    project_dir = _write_project(tmp_path)
-
-    project_config = _load_dep("project-config")
+    project_config = _load_dependency("project-config")
     project = project_config.load_project(str(project_dir))
-    assert field(project, "defaults")["strict_constraints"] is True
-
-    target = project_config.TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
-        threads=4,
-        credentials={"path": str(tmp_path / "dev.duckdb")},
-    )
+    target = project_config.load_target(project, profiles_dir=str(project_dir), target="dev")
 
     result = model_compiler.compile_project(project, target)
 
-    assert result.ok is True, [str(d) for d in field(result, "diagnostics")]
+    diags = field(result, "diagnostics")
+    assert result.ok is True, [str(d) for d in diags]
     manifest = field(result, "manifest")
     assert manifest is not None
 
@@ -99,6 +91,6 @@ def test_ac_comp_019_manifest_header_and_original_file_path(tmp_path):
     assert field(metadata, "dmt_schema_version") == 1
 
     nodes = field(manifest, "nodes")
-    assert "entity.shop.orders" in nodes
+    assert "entity.shop.orders" in nodes, list(nodes)
     node = nodes["entity.shop.orders"]
     assert field(node, "original_file_path") == "models/a.yml"

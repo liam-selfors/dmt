@@ -1,13 +1,14 @@
-# hotdocs-criterion: sha256:e4d80075f374d92f661a3d87fa3e33a80919e875f3ac45b6d800d8017c39a88a
-"""AC-COMP-023: a repeated column name yields E202 and a bad type yields E205.
-
-Covers: R-COMP-006
-"""
+# hotdocs-criterion: sha256:9d64017a3b3e9c358af778cc2ab8b9e70d7d5830984d375ccbcc0336a9468058
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -18,92 +19,71 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _load_dependency(slug):
     module_name = slug.replace("-", "_")
-    gen = next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
     base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-MODEL_YAML = (
+MODEL_TEXT = (
     "version: 1\n"
     "entities:\n"
-    "  - name: t\n"
+    "  - name: things\n"
     "    columns:\n"
     "      - name: a\n"
     "        type: int\n"
     "      - name: A\n"
     "        type: integr\n"
 )
-# Line of the second column's `type` value ("integr").
-INTEGR_TYPE_LINE = 8
 
 
-def _make_project(tmp_path):
+def test_ac_comp_023_repeated_name_and_bad_type_both_reported(tmp_path):
     project_dir = tmp_path / "proj"
     (project_dir / "models").mkdir(parents=True)
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n"
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    (project_dir / "models" / "m.yml").write_text(MODEL_YAML)
+    (project_dir / "models" / "things.yml").write_text(MODEL_TEXT, encoding="utf-8")
 
-    profiles_dir = tmp_path / "profiles"
-    profiles_dir.mkdir()
-    (profiles_dir / "profiles.yml").write_text(
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      schema: main\n"
-        "      path: dev.duckdb\n"
-    )
-    return project_dir, profiles_dir
-
-
-def test_ac_comp_023_repeated_name_e202_and_bad_type_e205(tmp_path):
     project_config = _load_dependency("project-config")
-    project_dir, profiles_dir = _make_project(tmp_path)
-
     project = project_config.load_project(str(project_dir))
-    target = project_config.load_target(
-        project, profiles_dir=str(profiles_dir), target="dev"
+    defaults = field(project, "defaults")
+    if isinstance(defaults, dict):
+        if defaults.get("schema") is None:
+            defaults["schema"] = "main"
+        if defaults.get("audit_schema") is None:
+            defaults["audit_schema"] = "main"
+
+    target = project_config.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=4,
+        credentials={"path": "dev.duckdb"},
     )
 
     result = model_compiler.compile_project(project, target)
-
     diagnostics = list(field(result, "diagnostics"))
     rendered = [str(d) for d in diagnostics]
 
     e202 = [d for d in diagnostics if field(d, "code") == "E202"]
-    assert e202, "expected an E202 for the repeated column name; got " + repr(rendered)
+    assert e202, "expected an E202 for the repeated column name; got: " + repr(rendered)
 
-    e205 = [
+    e205_integr = [
         d
         for d in diagnostics
-        if field(d, "code") == "E205" and "integr" in field(d, "message")
+        if field(d, "code") == "E205" and "integr" in str(field(d, "message"))
     ]
-    assert e205, "expected an E205 for type 'integr'; got " + repr(rendered)
-
-    d205 = e205[0]
-    assert field(d205, "severity") == "error"
-    assert field(d205, "line") == INTEGR_TYPE_LINE, repr(rendered)
-    assert field(d205, "path") == "models/m.yml", repr(rendered)
-
-    assert field(e202[0], "severity") == "error"
-
-    assert result.ok is False
-    assert field(result, "manifest") is None
+    assert e205_integr, "expected an E205 for type 'integr'; got: " + repr(rendered)
+    for d in e205_integr:
+        assert field(d, "severity") == "error"

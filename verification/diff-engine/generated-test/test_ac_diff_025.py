@@ -1,8 +1,8 @@
-# hotdocs-criterion: sha256:e4965c537f11f95a664137ca013224668c753bda12d5067e4f02ac039ae01675
+# hotdocs-criterion: sha256:ddef5fd8639a4a2df17c8cb53193d16b56ba2d1e1ef21b81e5bcca11941672e2
 import dataclasses
 import importlib.util
-import os
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -18,173 +18,169 @@ def load_module(path, module_name):
     return module
 
 
-def _candidate_paths(slug):
-    module_name = slug.replace("-", "_")
-    roots = []
-    here = Path(diff_engine.__file__).resolve()
-    for p in here.parents:
-        if p.name == "gen":
-            roots.append(p)
-        roots.append(p / "gen")
-    roots.append(Path(os.getcwd()).resolve() / "gen")
-    for p in Path(__file__).resolve().parents:
-        roots.append(p / "gen")
-    seen = set()
-    for root in roots:
-        key = str(root)
-        if key in seen:
-            continue
-        seen.add(key)
-        base = root / slug
-        flat = base / (module_name + ".py")
-        if flat.is_file():
-            yield flat
-        pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            yield pkg
-
-
-_CACHE = {}
-
-
-def _dependency(slug, required_attr):
-    if slug in _CACHE:
-        return _CACHE[slug]
-    module_name = slug.replace("-", "_")
-    existing = sys.modules.get(module_name)
-    if existing is not None and hasattr(existing, required_attr):
-        _CACHE[slug] = existing
-        return existing
-    for path in _candidate_paths(slug):
-        existing = sys.modules.get(module_name)
-        existing_file = getattr(existing, "__file__", None) if existing is not None else None
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            _CACHE[slug] = existing
-            return existing
-        module = load_module(str(path), module_name)
-        _CACHE[slug] = module
-        return module
-    raise RuntimeError("cannot locate dependency " + repr(slug))
-
-
-def mt():
-    return _dependency("manifest-types", "Manifest")
-
-
-def dc():
-    return _dependency("dialect-core", "BaseDialect")
-
-
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-ENTITY_ID = "entity.shop.t"
-CATALOG_ID = "table.core.t"
-
-
-def make_dialect():
-    dialect = dc().BaseDialect()
-    caps = dataclasses.replace(dialect.capabilities, constraint_names=False)
+def _gen_candidates():
+    seen = []
     try:
-        dialect.capabilities = caps
-    except AttributeError:
-        base_cls = type(dialect)
-        sub = type("NoNamesDialect", (base_cls,), {"capabilities": property(lambda self: caps)})
-        dialect = sub()
-    assert dialect.capabilities.constraint_names is False
-    return dialect
+        here = Path(diff_engine.__file__).resolve()
+        for p in here.parents:
+            if p.name == "gen" and p not in seen:
+                seen.append(p)
+    except Exception:
+        pass
+    for root in [Path.cwd()] + list(Path(__file__).resolve().parents):
+        g = root / "gen"
+        if g.is_dir() and g not in seen:
+            seen.append(g)
+    return seen
 
 
-def make_manifest(nodes, project_name):
-    m = mt()
-    return m.Manifest(
-        metadata=m.new_metadata(),
-        project_name=project_name,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes=nodes,
-    )
+def _module_has(mod, names):
+    return isinstance(mod, types.ModuleType) and all(hasattr(mod, n) for n in names)
 
 
-def make_desired(entity_expr):
-    m = mt()
-    node = m.Node(
-        unique_id=ENTITY_ID,
+def _load_dep(slug, required):
+    module_name = slug.replace("-", "_")
+    # Prefer the copy diff_engine itself already holds, so classes are shared.
+    for value in list(vars(diff_engine).values()):
+        if _module_has(value, required):
+            return value
+    existing = sys.modules.get(module_name)
+    if _module_has(existing, required):
+        return existing
+    for gen in _gen_candidates():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        pkg = base / module_name / "__init__.py"
+        path = flat if flat.is_file() else pkg
+        if path.is_file():
+            return load_module(str(path), module_name)
+    raise RuntimeError("cannot locate dependency " + slug)
+
+
+_DEPS = {}
+
+
+def _mt():
+    if "mt" not in _DEPS:
+        _DEPS["mt"] = _load_dep("manifest-types", ["Manifest", "Node", "Column", "Check"])
+    return _DEPS["mt"]
+
+
+def _dc():
+    if "dc" not in _DEPS:
+        _mt()
+        _DEPS["dc"] = _load_dep("dialect-core", ["BaseDialect"])
+    return _DEPS["dc"]
+
+
+UID = "entity.p.t"
+CAT_UID = "table.core.t"
+
+
+def _dialect():
+    d = _dc().BaseDialect()
+    caps = d.capabilities
+    if dataclasses.is_dataclass(caps):
+        d.capabilities = dataclasses.replace(caps, constraint_names=False)
+    else:
+        caps.constraint_names = False
+    return d
+
+
+def _manifest(entity_expr):
+    mt = _mt()
+    node = mt.Node(
+        unique_id=UID,
         resource_type="entity",
-        package="shop",
+        package="p",
         name="t",
         schema="core",
         columns=[
-            m.Column(name="kind", type="string"),
-            m.Column(name="other", type="string"),
+            mt.Column(name="kind", type="string"),
+            mt.Column(name="other", type="string"),
         ],
-        checks=[m.Check(name="ck_t_1", expression=entity_expr, enforcement="native")],
+        checks=[mt.Check(name="ck_t_1", expression=entity_expr, enforcement="native")],
         original_file_path="models/t.yml",
     )
-    return make_manifest({ENTITY_ID: node}, "shop")
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="p",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={UID: node},
+    )
 
 
-def make_catalog(catalog_expr, meta=None):
-    m = mt()
-    node = m.Node(
-        unique_id=CATALOG_ID,
+def _catalog(catalog_expr, meta=None):
+    mt = _mt()
+    node = mt.Node(
+        unique_id=CAT_UID,
         resource_type="table",
         package=None,
         name="t",
         schema="core",
         meta=dict(meta or {}),
         columns=[
-            m.Column(name="kind", type="string", meta={"physical_type": "VARCHAR"}),
-            m.Column(name="other", type="string", meta={"physical_type": "VARCHAR"}),
+            mt.Column(name="kind", type="string", meta={"physical_type": "VARCHAR"}),
+            mt.Column(name="other", type="string", meta={"physical_type": "VARCHAR"}),
         ],
-        checks=[m.Check(name="t_kind_check", expression=catalog_expr)],
+        checks=[mt.Check(name="t_kind_check", expression=catalog_expr)],
         original_file_path=None,
     )
-    return make_manifest({CATALOG_ID: node}, None)
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=None,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={CAT_UID: node},
+    )
 
 
-MODES = {ENTITY_ID: {"ck_t_1": "native"}}
+def _modes():
+    return {UID: {"ck_t_1": "native"}}
 
 
-def run_diff(catalog_expr, entity_expr, meta=None):
+def _run(catalog_expr, entity_expr, meta=None):
     result = diff_engine.diff(
-        make_desired(entity_expr),
-        make_catalog(catalog_expr, meta),
-        make_dialect(),
-        MODES,
+        _manifest(entity_expr), _catalog(catalog_expr, meta), _dialect(), _modes()
     )
     return list(field(result, "changes"))
 
 
-def find_drop(changes):
-    found = []
-    for c in changes:
-        if field(c, "kind") != "drop_constraint":
-            continue
-        detail = field(c, "detail") or {}
-        if detail.get("name") == "t_kind_check" or field(c, "constraint") == "t_kind_check":
-            found.append(c)
-    return found
+def _detail(change):
+    d = field(change, "detail")
+    if d is None:
+        return {}
+    return d if isinstance(d, dict) else dict(vars(d))
 
 
-def find_add(changes):
-    found = []
-    for c in changes:
-        if field(c, "kind") != "add_constraint":
-            continue
-        if field(c, "constraint") == "ck_t_1":
-            found.append(c)
-    return found
+def _drop(changes):
+    found = [
+        c for c in changes
+        if field(c, "kind") == "drop_constraint"
+        and _detail(c).get("name") == "t_kind_check"
+    ]
+    assert len(found) == 1, changes
+    return found[0]
 
 
-def describe(changes):
-    return [(field(c, "kind"), field(c, "constraint"), field(c, "detail")) for c in changes]
+def _add(changes):
+    found = [
+        c for c in changes
+        if field(c, "kind") == "add_constraint" and field(c, "constraint") == "ck_t_1"
+    ]
+    assert len(found) == 1, changes
+    return found[0]
 
 
 @pytest.mark.parametrize(
-    "catalog_expr, entity_expr",
+    "catalog_expr,entity_expr",
     [
         ("(kind IN ('a', 'b'))", "kind IN ('a')"),
         ("(kind IN ('a', 'b'))", "kind IN ('a', 'c')"),
@@ -195,30 +191,25 @@ def describe(changes):
     ],
 )
 def test_non_widening_check_has_no_widens(catalog_expr, entity_expr):
-    changes = run_diff(catalog_expr, entity_expr)
-    drops = find_drop(changes)
-    adds = find_add(changes)
-    assert len(drops) == 1, describe(changes)
-    assert len(adds) == 1, describe(changes)
-    detail = field(adds[0], "detail") or {}
-    assert "widens" not in detail, describe(changes)
+    changes = _run(catalog_expr, entity_expr)
+    _drop(changes)
+    add = _add(changes)
+    assert "widens" not in _detail(add)
 
 
-def test_unvalidated_dropped_check_never_qualifies():
-    changes = run_diff(
+def test_unvalidated_dropped_check_never_widened():
+    changes = _run(
         "(kind IN ('a'))",
         "kind IN ('a', 'b')",
         meta={"unvalidated_constraints": ["t_kind_check"]},
     )
-    adds = find_add(changes)
-    assert len(adds) == 1, describe(changes)
-    detail = field(adds[0], "detail") or {}
-    assert "widens" not in detail, describe(changes)
+    _drop(changes)
+    add = _add(changes)
+    assert "widens" not in _detail(add)
 
 
 def test_validated_dropped_check_is_widened():
-    changes = run_diff("(kind IN ('a'))", "kind IN ('a', 'b')")
-    adds = find_add(changes)
-    assert len(adds) == 1, describe(changes)
-    detail = field(adds[0], "detail") or {}
-    assert detail.get("widens") == "t_kind_check", describe(changes)
+    changes = _run("(kind IN ('a'))", "kind IN ('a', 'b')")
+    _drop(changes)
+    add = _add(changes)
+    assert _detail(add).get("widens") == "t_kind_check"

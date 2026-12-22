@@ -1,13 +1,13 @@
 {
-  "spec_bundle_hash": "sha256:f3f359919d2f68f835828e9a00e6b5d78a022e4a67cd3c65f095b5c0a296a717",
+  "spec_bundle_hash": "sha256:20b3518ea3aa1cac332c1e580c7fac8134d08d7bbf930dcf117ad6cebee77605",
   "spec_bundle_parts": {
-    "spec": "sha256:9809a57e85f567206f8e11295077ae0724a68a065d471afe964e406358ceba69",
-    "dependency_code": "sha256:8be8a674c88b0ccfdc2c49bbb5ce2d81888194fded40711cbcc731afbb978708"
+    "spec": "sha256:9b1aea1a42556e1407c80f5ff1314076a725180c4398e6f2ac990676f4e3a200",
+    "dependency_code": "sha256:388bced0e2c8aed5ba1c436f0784c40c0e95b11cee22f248a698407f498ceb4e"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": [
-    "R-COMP-003"
+    "R-COMP-021"
   ],
   "generation": {
     "mode": "single",
@@ -25,20 +25,18 @@
       "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [
-        "R-COMP-003"
+        "R-COMP-021"
       ],
       "transcript_sha256": null
     },
     {
       "number": 2,
-      "outcome": "verification_failed",
+      "outcome": "passed",
       "retry_feedback": [
-        "R-COMP-003"
+        "R-COMP-021"
       ],
       "error_category": null,
-      "failed_requirements": [
-        "R-COMP-003"
-      ],
+      "failed_requirements": [],
       "transcript_sha256": null
     }
   ],
@@ -52,7 +50,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T05:06:42Z",
+  "generated_at": "2026-12-22T07:45:52Z",
   "verification_run_id": "model-compiler-attempt-2",
   "verification_report": {
     "component_id": "comp-model-compiler",
@@ -206,6 +204,12 @@
         "covers": "R-COMP-005",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-COMP-026",
+        "covers": "R-COMP-021",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -228,48 +232,39 @@
       "R-COMP-017": "pass",
       "R-COMP-018": "pass",
       "R-COMP-019": "pass",
-      "R-COMP-020": "pass"
+      "R-COMP-020": "pass",
+      "R-COMP-021": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8070175438596491,
+    "mutation_score": 0.8662790697674418,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 171,
-    "mutation_killed": 138,
+    "mutation_mutants": 172,
+    "mutation_killed": 149,
     "mutation_survivors": [
-      "model_compiler.py:43: False -> True",
-      "model_compiler.py:49: existing is not None -> existing is None",
-      "model_compiler.py:46: True -> False",
-      "model_compiler.py:51: f and os.path.realpath(f) == real -> f or os.path.realpath(f) == real",
-      "model_compiler.py:78: True -> False",
-      "model_compiler.py:391: _get(self.project, 'defaults') or {} -> _get(self.project, 'defaults') and {}",
-      "model_compiler.py:399: subject_area is None -> subject_area is not None",
-      "model_compiler.py:402: owner_v is None -> owner_v is not None",
-      "model_compiler.py:51: os.path.realpath(f) == real -> os.path.realpath(f) != real",
-      "model_compiler.py:264: True -> False",
-      "model_compiler.py:431: True -> False",
-      "model_compiler.py:569: en is None -> en is not None",
-      "model_compiler.py:610: not no_cols and len(rc) == len(child) -> not no_cols or len(rc) == len(child)",
-      "model_compiler.py:239: 'type' not in c -> 'type' in c",
-      "model_compiler.py:269: merged.get('description') or '' -> merged.get('description') and ''",
-      "model_compiler.py:472: e.get('description') or '' -> e.get('description') and ''",
-      "model_compiler.py:506: t.get('description') or '' -> t.get('description') and ''",
-      "model_compiler.py:573: tgt['kind'] == 'source' -> tgt['kind'] != 'source'",
-      "model_compiler.py:194: True -> False",
-      "model_compiler.py:343: False -> True",
-      "model_compiler.py:559: raw.get('name') or f'foreign key {text}' -> raw.get('name') and f'foreign key {text}'",
-      "model_compiler.py:560: en is None -> en is not None",
-      "model_compiler.py:570: True -> False",
-      "model_compiler.py:614: cen is None or pen is None or cen['lt'] is None or (pen['lt'] is None) -> cen is None and pen is None and (cen['lt'] is None) and (pen['lt'] is None)",
-      "model_compiler.py:657: r['ptr'] + '/name' -> r['ptr'] - '/name'",
-      "model_compiler.py:153: d.path or '' -> d.path and ''",
-      "model_compiler.py:461: g.get('to') or [] -> g.get('to') and []",
-      "model_compiler.py:631: raw.get('on_delete') or 'no_action' -> raw.get('on_delete') and 'no_action'",
-      "model_compiler.py:632: raw.get('on_update') or 'no_action' -> raw.get('on_update') and 'no_action'",
-      "model_compiler.py:153: d.line is not None -> d.line is None",
-      "model_compiler.py:184: ptr + '/name' -> ptr - '/name'",
-      "model_compiler.py:202: ptr + '/name' -> ptr - '/name'",
-      "model_compiler.py:245: n - 1 -> n + 1"
+      "model_compiler.py:40: existing is not None -> existing is None",
+      "model_compiler.py:41: os.path.realpath(efile) == os.path.realpath(path) -> os.path.realpath(efile) != os.path.realpath(path)",
+      "model_compiler.py:62: True -> False",
+      "model_compiler.py:114: isinstance(path, str) and os.path.isabs(path) -> isinstance(path, str) or os.path.isabs(path)",
+      "model_compiler.py:424: False -> True",
+      "model_compiler.py:458: e.get('subject_area') is not None -> e.get('subject_area') is None",
+      "model_compiler.py:459: e.get('owner') is not None -> e.get('owner') is None",
+      "model_compiler.py:285: pick('description', '') or '' -> pick('description', '') and ''",
+      "model_compiler.py:463: e.get('description') or '' -> e.get('description') and ''",
+      "model_compiler.py:556: False -> True",
+      "model_compiler.py:286: pick('tags', []) or [] -> pick('tags', []) and []",
+      "model_compiler.py:288: raw.get('meta') or {} -> raw.get('meta') and {}",
+      "model_compiler.py:466: e.get('physical') or {} -> e.get('physical') and {}",
+      "model_compiler.py:535: False -> True",
+      "model_compiler.py:189: d.path is not None -> d.path is None",
+      "model_compiler.py:189: d.path or '' -> d.path and ''",
+      "model_compiler.py:190: d.line is not None -> d.line is None",
+      "model_compiler.py:190: d.line or 0 -> d.line and 0",
+      "model_compiler.py:284: True -> False",
+      "model_compiler.py:380: t.get('description') or '' -> t.get('description') and ''",
+      "model_compiler.py:280: n - 1 -> n + 1",
+      "model_compiler.py:467: g.get('to') or [] -> g.get('to') and []",
+      "model_compiler.py:446: False -> True"
     ],
     "assets": [
       {
@@ -313,7 +308,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

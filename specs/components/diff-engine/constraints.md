@@ -7,3 +7,4 @@
   R-DIFF-007).
 - **Deterministic.** Changes are sorted as R-DIFF-012 states.
 - **Scale.** 2000 entities of 30 columns diff in under 5 seconds.
+- **Fake dialects in tests** subclass `dialect-core`'s `BaseDialect` and override only what a criterion names, because `diff` calls the whole dialect protocol (for example `accepted_value_checks`, R-DIFF-007).

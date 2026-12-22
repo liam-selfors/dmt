@@ -1,11 +1,4 @@
-# hotdocs-criterion: sha256:c5e4b50e5c2625ce9296332309daa41e40b972a42d973f4f36e3e9396a159069
-"""CS-SAFE-007: deferred constraint validation on postgres.
-
-A foreign key added to a table that already holds an orphan row is added
-NOT VALID, is enforced for new rows, leaves the apply partly complete
-until the orphan is removed, and then validates on the next apply.
-"""
-
+# hotdocs-criterion: sha256:f954df0a1d4ebae0f28725abed97fab17361c1f02ecdb3dfbefff6037d22832e
 import json
 import os
 import uuid
@@ -18,68 +11,63 @@ import deploy_task
 DSN_VAR = "DMT_TEST_POSTGRES_DSN"
 
 
-def _yaml_str(value):
-    # A JSON string is a valid double-quoted YAML scalar.
-    return json.dumps(str(value))
-
-
 def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
 
-def _project_yml():
-    return (
+def _write_project(project_dir, dsn, schema):
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
         "name: shop\n"
-        "config-version: 1\n"
-        "defaults:\n"
-        "  constraint_validation: deferred\n"
+        + "config-version: 1\n"
+        + "defaults: {constraint_validation: deferred}\n",
     )
-
-
-def _profiles_yml(dsn, schema):
-    return (
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: postgres\n"
-        "      dsn: " + _yaml_str(dsn) + "\n"
-        "      schema: " + _yaml_str(schema) + "\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: postgres\n"
+        + "      dsn: " + json.dumps(dsn) + "\n"
+        + "      schema: " + json.dumps(schema) + "\n",
     )
 
 
-def _model_yml(with_reference):
-    text = (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-    )
+def _write_model(project_dir, with_reference):
+    customer_id_col = "      - name: customer_id\n" + "        type: bigint\n"
     if with_reference:
-        text += "        references: " + _yaml_str("ref('customer')") + "\n"
-    return text
+        customer_id_col += "        references: \"ref('customer')\"\n"
+    _write(
+        os.path.join(project_dir, "models", "shop.yml"),
+        "version: 1\n"
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "  - name: orders\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + customer_id_col,
+    )
 
 
-def _run(capfd, project_dir, verb, *args):
+def _run(capfd, project_dir, *args):
     capfd.readouterr()
-    argv = [verb] + list(args) + [
-        "--project-dir", project_dir,
-        "--profiles-dir", project_dir,
-    ]
+    argv = list(args) + ["--project-dir", project_dir, "--profiles-dir", project_dir]
     code = deploy_task.main(argv)
     captured = capfd.readouterr()
     return code, captured.out + captured.err
+
+
+def _qi(name):
+    return '"' + name.replace('"', '""') + '"'
 
 
 def test_cs_safe_007_deferred_foreign_key_validation(tmp_path, capfd):
@@ -88,65 +76,59 @@ def test_cs_safe_007_deferred_foreign_key_validation(tmp_path, capfd):
         pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
 
-    schema = "dmt_cs_safe_007_" + uuid.uuid4().hex[:10]
+    schema = "dmt_cs_safe_007_" + uuid.uuid4().hex[:12]
     project_dir = str(tmp_path / "project")
-    os.makedirs(os.path.join(project_dir, "models"))
-    _write(os.path.join(project_dir, "dmt_project.yml"), _project_yml())
-    _write(os.path.join(project_dir, "profiles.yml"), _profiles_yml(dsn, schema))
-    model_path = os.path.join(project_dir, "models", "shop.yml")
-    _write(model_path, _model_yml(with_reference=False))
+    os.makedirs(project_dir, exist_ok=True)
+    _write_project(project_dir, dsn, schema)
+    _write_model(project_dir, with_reference=False)
 
-    admin = psycopg.connect(dsn, autocommit=True)
+    conn = psycopg.connect(dsn, autocommit=True)
     try:
-        # Given: the project applied.
+        # Given: the project applied
         code, out = _run(capfd, project_dir, "apply")
         assert code == 0, out
 
-        # Rows: customer (1), orders (1, 99) -- an orphan.
-        admin.execute('INSERT INTO "' + schema + '"."customer" (id) VALUES (1)')
-        admin.execute(
-            'INSERT INTO "' + schema + '"."orders" (id, customer_id) VALUES (1, 99)'
-        )
+        customer = _qi(schema) + "." + _qi("customer")
+        orders = _qi(schema) + "." + _qi("orders")
+        conn.execute("INSERT INTO " + customer + " (id) VALUES (1)")
+        conn.execute("INSERT INTO " + orders + " (id, customer_id) VALUES (1, 99)")
 
-        # orders.customer_id now references customer.
-        _write(model_path, _model_yml(with_reference=True))
+        _write_model(project_dir, with_reference=True)
 
-        # When: dmt plan.
-        code, plan_out = _run(capfd, project_dir, "plan")
+        # When: dmt plan
+        plan_code, plan_out = _run(capfd, project_dir, "plan")
         assert "NOT VALID" in plan_out, plan_out
         assert "VALIDATE CONSTRAINT" in plan_out, plan_out
 
-        # Then dmt apply: partly complete, exit 1.
-        code, apply_out = _run(capfd, project_dir, "apply")
-        assert code == 1, apply_out
+        # then dmt apply
+        apply_code, apply_out = _run(capfd, project_dir, "apply")
+        assert apply_code == 1, apply_out
         assert "Apply partly complete" in apply_out, apply_out
 
-        # The constraint is in place: a new orphan is rejected.
-        with pytest.raises(psycopg.Error) as excinfo:
-            admin.execute(
-                'INSERT INTO "' + schema + '"."orders" (id, customer_id) VALUES (2, 98)'
-            )
-        err = excinfo.value
-        sqlstate = getattr(err, "sqlstate", None)
-        is_fk = sqlstate == "23503" or isinstance(
-            err, getattr(psycopg.errors, "ForeignKeyViolation", ())
-        )
-        assert is_fk, "expected a foreign key violation, got " + repr(err)
+        # then inserting (2, 98) is tried: fails with a foreign key violation
+        fk_error = None
+        try:
+            conn.execute("INSERT INTO " + orders + " (id, customer_id) VALUES (2, 98)")
+        except psycopg.Error as exc:
+            fk_error = exc
+        assert fk_error is not None, "insert of (2, 98) succeeded although the foreign key is in place"
+        sqlstate = getattr(fk_error, "sqlstate", None)
+        if sqlstate is None and getattr(fk_error, "diag", None) is not None:
+            sqlstate = fk_error.diag.sqlstate
+        assert sqlstate == "23503" or "foreign key" in str(fk_error).lower(), str(fk_error)
 
-        # dmt plan --detailed-exitcode: validation still pending.
-        code, plan2_out = _run(capfd, project_dir, "plan", "--detailed-exitcode")
-        assert code == 2, plan2_out
+        # then dmt plan --detailed-exitcode
+        plan2_code, plan2_out = _run(capfd, project_dir, "plan", "--detailed-exitcode")
+        assert plan2_code == 2, plan2_out
         assert "VALIDATE CONSTRAINT" in plan2_out, plan2_out
 
-        # Remove the orphan and apply again.
-        admin.execute(
-            'DELETE FROM "' + schema + '"."orders" WHERE id = 1 AND customer_id = 99'
-        )
-        code, apply2_out = _run(capfd, project_dir, "apply")
-        assert code == 0, apply2_out
+        # then the orders row (1, 99) is deleted and dmt apply runs again
+        conn.execute("DELETE FROM " + orders + " WHERE id = 1")
+        apply2_code, apply2_out = _run(capfd, project_dir, "apply")
+        assert apply2_code == 0, apply2_out
         assert "Converged" in apply2_out, apply2_out
     finally:
         try:
-            admin.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+            conn.execute("DROP SCHEMA IF EXISTS " + _qi(schema) + " CASCADE")
         finally:
-            admin.close()
+            conn.close()

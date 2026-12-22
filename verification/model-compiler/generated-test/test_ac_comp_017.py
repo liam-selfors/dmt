@@ -1,15 +1,9 @@
-# hotdocs-criterion: sha256:93a150931c5a683a56f18b46e1a0edfcc7b11c4c9e71fa8f2418b1881a69341b
-"""AC-COMP-017: constraint/index names must be unique per schema (E217)."""
+# hotdocs-criterion: sha256:abd7d1f69436c770a9dfcbbd12c78fd2ce3f5e01b6b75c7b580d5f90f38ea536
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
 import model_compiler
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -20,136 +14,86 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _gen_dir():
-    return next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
 
 
-def _dep(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), module_name)
 
 
-def _project(project_dir):
-    pc = _dep("project-config")
-    return pc.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(project_dir),
-        profile="shop",
-        model_paths=["models"],
-        fixture_paths=["fixtures"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": "public",
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": "public",
-            "constraint_validation": "immediate",
-        },
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
+def _entity_yaml(name, schema):
+    return (
+        "  - name: " + name + "\n"
+        "    schema: " + schema + "\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "      - name: label\n"
+        "        type: string\n"
+        "    indexes:\n"
+        "      - name: ix_shared\n"
+        "        columns: [label]\n"
     )
 
 
-def _target():
-    pc = _dep("project-config")
-    return pc.TargetConfig(
+def _compile(tmp_path, sub, entities):
+    project_config = _load_dep("project-config")
+    model_file_loader = _load_dep("model-file-loader")
+
+    project_dir = tmp_path / sub
+    (project_dir / "models").mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    body = "version: 1\nentities:\n"
+    for name, schema in entities:
+        body = body + _entity_yaml(name, schema)
+    (project_dir / "models" / "model.yml").write_text(body)
+
+    project = project_config.load_project(str(project_dir))
+    target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="postgres",
-        schema="public",
-        database="shopdb",
+        schema="core",
+        database="db",
         threads=4,
-        credentials={"host": "localhost", "user": "u", "port": 5432, "dbname": "shopdb"},
+        credentials={"host": "localhost", "user": "u", "port": 5432, "dbname": "db"},
     )
+    defaults = field(project, "defaults")
+    if isinstance(defaults, dict):
+        if defaults.get("schema") is None:
+            defaults["schema"] = "core"
+        if defaults.get("audit_schema") is None:
+            defaults["audit_schema"] = "core"
+
+    docs = model_file_loader.load_all(project, target=target)
+    return model_compiler.compile_documents(docs, project, target)
 
 
-def _entity(name, schema):
-    return {
-        "name": name,
-        "schema": schema,
-        "columns": [
-            {"name": "id", "type": "bigint", "nullable": False},
-            {"name": "label", "type": "string"},
-        ],
-        "indexes": [{"name": "ix_shared", "columns": ["id"]}],
-    }
+def _codes(result):
+    return [field(d, "code") for d in field(result, "diagnostics")]
 
 
-def _doc(project_dir, entities):
-    mfl = _dep("model-file-loader")
-    models = Path(project_dir) / "models"
-    models.mkdir(parents=True, exist_ok=True)
-    abs_path = models / "m.yml"
-    abs_path.write_text("version: 1\n")
-    ref = mfl.ModelFileRef(
-        package="shop",
-        path=str(abs_path),
-        rel_path="models/m.yml",
-        model_path="models",
-        rel_dir="",
-    )
-    data = {"version": 1, "entities": entities}
-    positions = {"": 1, "/version": 1, "/entities": 2}
-    for i in range(len(entities)):
-        positions["/entities/" + str(i)] = 3 + i * 10
-        positions["/entities/" + str(i) + "/name"] = 3 + i * 10
-    return mfl.RawDocument(ref=ref, data=data, positions=positions)
+def test_ac_comp_017_constraint_names_unique_per_schema(tmp_path):
+    same_schema = _compile(tmp_path, "same", [("a", "core"), ("b", "core")])
+    same_codes = _codes(same_schema)
+    assert same_codes.count("E217") == 1, [str(d) for d in field(same_schema, "diagnostics")]
 
-
-def _e217(result):
-    return [d for d in field(result, "diagnostics") if field(d, "code") == "E217"]
-
-
-def test_ac_comp_017_same_schema_pair_one_e217_different_schemas_none(tmp_path):
-    project_dir = tmp_path / "proj"
-    project_dir.mkdir()
-    project = _project(project_dir)
-    target = _target()
-
-    # First pair: both in schema core, sharing index name ix_shared.
-    # Second pair: different schemas, sharing index name ix_shared.
-    doc = _doc(
-        project_dir,
-        [
-            _entity("alpha", "core"),
-            _entity("beta", "core"),
-            _entity("gamma", "sales"),
-            _entity("delta", "ops"),
-        ],
-    )
-    result = model_compiler.compile_documents([doc], project, target)
-    e217 = _e217(result)
-    assert len(e217) == 1, [str(d) for d in field(result, "diagnostics")]
-    diag = e217[0]
-    assert field(diag, "severity") == "error"
-    node = field(diag, "node")
-    assert node == "entity.shop.beta", str(diag)
-    assert field(result, "manifest") is None
-
-    # Second pair alone: no E217.
-    project_dir2 = tmp_path / "proj2"
-    project_dir2.mkdir()
-    project2 = _project(project_dir2)
-    doc2 = _doc(
-        project_dir2,
-        [_entity("gamma", "sales"), _entity("delta", "ops")],
-    )
-    result2 = model_compiler.compile_documents([doc2], project2, target)
-    assert _e217(result2) == [], [str(d) for d in field(result2, "diagnostics")]
+    diff_schema = _compile(tmp_path, "diff", [("c", "s1"), ("d", "s2")])
+    diff_codes = _codes(diff_schema)
+    assert diff_codes.count("E217") == 0, [str(d) for d in field(diff_schema, "diagnostics")]

@@ -60,7 +60,8 @@ Kind: generated-test
 Given a duckdb database with tables customer and orders, where orders has
   a foreign key to customer
 When "dmt import warehouse --schema main --out models/imported" runs and
-  then "dmt plan" runs against the same database
+  then "dmt plan" runs against the same database, both through `dmt-cli`'s
+  `main`, which routes each verb to the task that owns it
 Then the import writes model files that compile, and the plan contains
   no steps
 ```

@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:197c7f0ae630bd93029bcfca1dcb1427d06b10379a628a6b4899d3b0d1da03f0
+# hotdocs-criterion: sha256:21c454d5fc75ea9d7b1fc8bc4b52c063afea0d66bd3a08e21ecec5e4b18d2fbd
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -33,51 +32,54 @@ def _load_dependency(slug):
     return load_module(str(path), module_name)
 
 
-def test_ac_comp_025_duplicate_source_table_column_is_e202(tmp_path):
+MODEL_FILE = (
+    "version: 1\n"
+    "sources:\n"
+    "  - name: raw\n"
+    "    schema: raw\n"
+    "    tables:\n"
+    "      - name: events\n"
+    "        columns:\n"
+    "          - name: a\n"
+    "            type: integer\n"
+    "          - name: A\n"
+    "            type: string\n"
+)
+
+
+def test_ac_comp_025_duplicate_source_column_is_e202(tmp_path):
     project_config = _load_dependency("project-config")
 
     project_dir = tmp_path / "proj"
     (project_dir / "models").mkdir(parents=True)
-
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n"
-        + "config-version: 1\n"
-    )
-
-    (project_dir / "profiles.yml").write_text(
-        "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      schema: main\n"
-        + "      path: dev.duckdb\n"
-    )
-
-    (project_dir / "models" / "sources.yml").write_text(
-        "version: 1\n"
-        + "sources:\n"
-        + "  - name: raw\n"
-        + "    schema: raw\n"
-        + "    tables:\n"
-        + "      - name: events\n"
-        + "        columns:\n"
-        + "          - name: a\n"
-        + "            type: integer\n"
-        + "          - name: A\n"
-        + "            type: string\n"
-    )
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (project_dir / "models" / "sources.yml").write_text(MODEL_FILE)
 
     project = project_config.load_project(str(project_dir))
-    target = project_config.load_target(
-        project, profiles_dir=str(project_dir), target="dev"
+    defaults = field(project, "defaults")
+    if isinstance(defaults, dict):
+        if defaults.get("schema") is None:
+            defaults["schema"] = "main"
+        if defaults.get("audit_schema") is None:
+            defaults["audit_schema"] = "main"
+
+    target = project_config.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=4,
+        credentials={"path": "dev.duckdb"},
     )
 
     result = model_compiler.compile_project(project, target)
 
     assert field(result, "ok") is False
+    assert field(result, "manifest") is None
 
     diagnostics = list(field(result, "diagnostics"))
     e202 = [d for d in diagnostics if field(d, "code") == "E202"]
     assert len(e202) == 1, [str(d) for d in diagnostics]
     assert field(e202[0], "node") == "source.shop.raw.events"
+    assert field(e202[0], "severity") == "error"

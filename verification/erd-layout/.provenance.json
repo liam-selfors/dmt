@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:87acc4e9e0d7bb01eb67b1b0433f6244d16d83986698c1cc2784f15d80078144",
+  "spec_bundle_hash": "sha256:4370fdf737b585c4eba43471dd07efdbec5ce1a4cf90c7367b04d7b93b7320e1",
   "spec_bundle_parts": {
-    "spec": "sha256:0e2162cb718d19788ee969e971ab04b5da42a7613659968f7ce03ee953de747e",
+    "spec": "sha256:b70345abd9e4acb7b7c3c5178601075b7d16670fdf3012b0f163b7fb4d094cc8",
     "dependency_code": "sha256:af1a57fa01ee92e169c9d771059f9786f6a37f15f2b72923de794910219590a9"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 9,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:37:49Z",
-  "verification_run_id": "erd-layout-attempt-9",
+  "generated_at": "2026-12-22T07:13:40Z",
+  "verification_run_id": "erd-layout-attempt-1",
   "verification_report": {
     "component_id": "comp-erd-layout",
     "criteria": [
@@ -94,6 +94,24 @@
         "covers": "R-LAY-006",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-LAY-010",
+        "covers": "R-LAY-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-LAY-011",
+        "covers": "R-LAY-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-LAY-012",
+        "covers": "R-LAY-006",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -105,20 +123,28 @@
       "R-LAY-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.926605504587156,
+    "mutation_score": 0.8823529411764706,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 109,
-    "mutation_killed": 101,
+    "mutation_mutants": 136,
+    "mutation_killed": 120,
     "mutation_survivors": [
-      "erd_layout.py:181: s['y'] + s['h'] + 20 -> s['y'] + s['h'] - 20",
-      "erd_layout.py:107: sweep % 2 -> sweep // 2",
-      "erd_layout.py:181: s['y'] + s['h'] -> s['y'] - s['h']",
-      "erd_layout.py:184: s['y'] + t['y'] -> s['y'] - t['y']",
-      "erd_layout.py:178: s['x'] + t['x'] -> s['x'] - t['x']",
-      "erd_layout.py:182: s['y'] + s['h'] -> s['y'] - s['h']",
-      "erd_layout.py:183: t['y'] + t['h'] -> t['y'] - t['h']",
-      "erd_layout.py:110: i + 1 -> i - 1"
+      "erd_layout.py:107: lo - 20 -> lo + 20",
+      "erd_layout.py:187: NODE_W * L + LAYER_GAP * (L - 1) -> NODE_W * L - LAYER_GAP * (L - 1)",
+      "erd_layout.py:203: y - LAYER_GAP -> y + LAYER_GAP",
+      "erd_layout.py:162: sweep % 2 -> sweep // 2",
+      "erd_layout.py:187: NODE_W * L -> NODE_W / L",
+      "erd_layout.py:116: abs(c - s_c) + abs(c - t_c) -> abs(c - s_c) - abs(c - t_c)",
+      "erd_layout.py:187: L - 1 -> L + 1",
+      "erd_layout.py:246: far(layers[ls]) + 20 -> far(layers[ls]) - 20",
+      "erd_layout.py:248: ls - lt -> ls + lt",
+      "erd_layout.py:165: i + 1 -> i - 1",
+      "erd_layout.py:190: len(lay) - 1 -> len(lay) + 1",
+      "erd_layout.py:116: c - s_c -> c + s_c",
+      "erd_layout.py:116: c - t_c -> c + t_c",
+      "erd_layout.py:247: sy + sh -> sy - sh",
+      "erd_layout.py:247: ty + th -> ty - th",
+      "erd_layout.py:256: lt + 1 -> lt - 1"
     ],
     "assets": [
       {
@@ -162,7 +188,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

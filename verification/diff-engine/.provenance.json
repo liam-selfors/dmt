@@ -1,14 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:20fb0a01b6a578a3737cea357e8662588f93588949cdba4ed936d30b952a1dce",
+  "spec_bundle_hash": "sha256:f1b256c28bb81169b1dec3e2dbeeda38d456bfab542accb98ea603bb50e2a7c1",
   "spec_bundle_parts": {
-    "spec": "sha256:de154a9aaab3dde762e778b8baaf3e89e1c0865d85462c88ebc11ded2bc06bdf",
-    "dependency_code": "sha256:6558c9d6328d4510d924f5e1d545798431ddf4a652fa4459e505f079ef54c201"
+    "spec": "sha256:d3322668df350ba9b19191072e3420e5800dfd9e96ba6e3a6a411dd52f15a009",
+    "dependency_code": "sha256:a25b90ca1cb3f829f67d9285e3de59d8675bd7b2bdad6c86f3c4a3b1d2f1c946"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-DIFF-007"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -17,24 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-DIFF-007"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-DIFF-007"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -50,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T05:59:36Z",
-  "verification_run_id": "diff-engine-attempt-2",
+  "generated_at": "2026-12-22T11:47:22Z",
+  "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
     "criteria": [
@@ -210,6 +196,12 @@
         "covers": "R-DIFF-016",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-027",
+        "covers": "R-DIFF-003",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -231,29 +223,31 @@
       "R-DIFF-016": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8874172185430463,
+    "mutation_score": 0.8272727272727273,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 151,
-    "mutation_killed": 134,
+    "mutation_mutants": 110,
+    "mutation_killed": 91,
     "mutation_survivors": [
-      "diff_engine.py:168: False -> True",
-      "diff_engine.py:176: t.startswith('(') and t.endswith(')') -> t.startswith('(') or t.endswith(')')",
-      "diff_engine.py:112: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
-      "diff_engine.py:114: path == flat -> path != flat",
-      "diff_engine.py:137: value is None -> value is not None",
-      "diff_engine.py:170: ch == \"'\" -> ch != \"'\"",
-      "diff_engine.py:262: not isinstance(tree, exp.In) or not isinstance(tree.this, exp.Column) -> not isinstance(tree, exp.In) and (not isinstance(tree.this, exp.Column))",
-      "diff_engine.py:264: tree.args.get('query') or tree.args.get('unnest') or tree.args.get('field') -> tree.args.get('query') and tree.args.get('unnest') and tree.args.get('field')",
-      "diff_engine.py:261: False -> True",
-      "diff_engine.py:295: cnode is None and renamed_from -> cnode is None or renamed_from",
-      "diff_engine.py:342: _g(ent, 'description') or '' -> _g(ent, 'description') and ''",
-      "diff_engine.py:343: _g(cnode, 'description') or '' -> _g(cnode, 'description') and ''",
-      "diff_engine.py:434: _g(cc, 'description') or '' -> _g(cc, 'description') and ''",
-      "diff_engine.py:457: False -> True",
-      "diff_engine.py:505: kind == 'check' and self.constraint_names -> kind == 'check' or self.constraint_names",
-      "diff_engine.py:154: False -> True",
-      "diff_engine.py:326: c.column or c.constraint or '' -> c.column and c.constraint and ''"
+      "diff_engine.py:113: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == os.path.realpath(path) -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == os.path.realpath(path)",
+      "diff_engine.py:174: False -> True",
+      "diff_engine.py:181: s.startswith('(') and s.endswith(')') -> s.startswith('(') or s.endswith(')')",
+      "diff_engine.py:189: isinstance(e, exp.Neg) and isinstance(e.this, exp.Literal) and (not e.this.is_string) -> isinstance(e, exp.Neg) or isinstance(e.this, exp.Literal) or (not e.this.is_string)",
+      "diff_engine.py:113: existing is not None -> existing is None",
+      "diff_engine.py:113: os.path.realpath(getattr(existing, '__file__', None) or '') == os.path.realpath(path) -> os.path.realpath(getattr(existing, '__file__', None) or '') != os.path.realpath(path)",
+      "diff_engine.py:176: ch == \"'\" -> ch != \"'\"",
+      "diff_engine.py:197: value is None -> value is not None",
+      "diff_engine.py:256: not isinstance(tree, exp.In) or not isinstance(tree.this, exp.Column) -> not isinstance(tree, exp.In) and (not isinstance(tree.this, exp.Column))",
+      "diff_engine.py:259: not values or None in values -> not values and None in values",
+      "diff_engine.py:302: cnode is None and renamed_from -> cnode is None or renamed_from",
+      "diff_engine.py:433: _get(node, 'description') or '' -> _get(node, 'description') and ''",
+      "diff_engine.py:434: _get(cnode, 'description') or '' -> _get(cnode, 'description') and ''",
+      "diff_engine.py:190: '-' + e.this.this -> '-' - e.this.this",
+      "diff_engine.py:423: _get(cat, 'description') or '' -> _get(cat, 'description') and ''",
+      "diff_engine.py:458: False -> True",
+      "diff_engine.py:114: getattr(existing, '__file__', None) or '' -> getattr(existing, '__file__', None) and ''",
+      "diff_engine.py:166: False -> True",
+      "diff_engine.py:293: c.column or c.constraint or '' -> c.column and c.constraint and ''"
     ],
     "assets": [
       {
@@ -297,7 +291,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

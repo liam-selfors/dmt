@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:4077e241efb16f447ce394ee98865df8f2cc48f5063da591cc9e9acde4d041f9
+# hotdocs-criterion: sha256:9e636daa38a7224ccafe99ae53eadcfd2638c5d1f375a35450e08da49a8fdb94
 import importlib.util
 import os
 import sys
@@ -15,31 +15,43 @@ def load_module(path, module_name):
     return module
 
 
-def _dependency_path(slug):
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _find_dependency_file(slug):
     module_name = slug.replace("-", "_")
-    gen = next(
-        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
-    )
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    if flat.is_file():
-        return flat, module_name
-    return base / module_name / "__init__.py", module_name
+    here = Path(dialect_core.__file__).resolve()
+    candidates = []
+    for parent in here.parents:
+        if parent.name == "gen":
+            candidates.append(parent / slug)
+            candidates.append(parent.parent / "gen" / slug)
+    cwd_gen = Path(os.getcwd()) / "gen" / slug
+    candidates.append(cwd_gen)
+    for base in candidates:
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    raise RuntimeError("cannot locate dependency " + slug)
 
 
-def _load_manifest_types():
-    path, module_name = _dependency_path("manifest-types")
+def _manifest_types():
+    module_name = "manifest_types"
+    path = _find_dependency_file("manifest-types").resolve()
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and Path(existing_file).resolve() == path:
             return existing
     return load_module(str(path), module_name)
 
 
-def _build_node(mt):
+def _build_node():
+    mt = _manifest_types()
     column = mt.Column(
         name="amount",
         type="bigint",
@@ -83,14 +95,11 @@ def _build_node(mt):
 
 
 def test_ac_dcore_015_add_constraint_warning_returns_none():
-    mt = _load_manifest_types()
-    node, check, pk = _build_node(mt)
     dialect = dialect_core.BaseDialect()
+    node, check, pk = _build_node()
 
     check_warning = dialect.add_constraint_warning(node, "check", check, "native")
-    pk_warning = dialect.add_constraint_warning(
-        node, "primary_key", pk, "informational"
-    )
+    pk_warning = dialect.add_constraint_warning(node, "primary_key", pk, "informational")
 
     assert check_warning is None
     assert pk_warning is None

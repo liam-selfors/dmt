@@ -6,6 +6,31 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## 0.1.0a6 (2026-12-22)
+
+### Changed
+- `dmt plan` (exit 1) and `dmt apply` (exit 2) refuse to add a column
+  that is `nullable: false` and has no `default` to a table that has
+  rows, and say what to do. The plan used to show it as additive and the
+  apply failed at that step (#42).
+- Some compile errors, the `fk-index` lint warning and `dmt debug` are
+  worded differently; codes, paths, lines and exit codes are unchanged.
+
+### Fixed
+- A column added with a `description` gets its comment in the same plan,
+  so one apply converges (#42).
+- A model file that fails to render is reported as
+  `models/h.yml: error E101: ...` instead of `models/h.yml:None: ...` (#47).
+- `accepted_values` works on a column whose name has to be quoted, such
+  as `group`; the check used to be invalid SQL (#44).
+- An unquoted `off` in `lint.rules`, which YAML reads as `false`, turns
+  the rule off (#45).
+- ERD layouts are large enough for every line, so a foreign key to its
+  own table is no longer cut off in the last column, and a line that
+  passes a column goes between its tables instead of through them (#39).
+- The manifest's `defaults` carry `constraint_validation`, as specified;
+  it was left out.
+
 ## 0.1.0a5 (2026-12-21)
 
 ### Security

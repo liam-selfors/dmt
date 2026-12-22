@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:90cdb0e81782db4cba41bd63c8a234ac7629d6e6f99016e12de75aab41afd3ea",
+  "spec_bundle_hash": "sha256:05c7a79f6f78cb08ef7215ee2055a1d5170558d9d2cf90c2f5bb2bc9f5eb719b",
   "spec_bundle_parts": {
-    "spec": "sha256:c49281f3e80815525b1dbd8427417936a74c8ac51d1151c65b013551a54d9d83",
+    "spec": "sha256:7ec8fbfc8f42239b610e1f3d5db0f855f2c097b03ddd3882ddb6d0eeedec4d60",
     "dependency_code": "sha256:01980eb055cb0ae516df9c43a233113a115af81ce2ca0ce9c1d25e124384b776"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T05:18:58Z",
+  "generated_at": "2026-12-22T08:58:47Z",
   "verification_run_id": "interop-task-attempt-11",
   "verification_report": {
     "component_id": "comp-interop-task",

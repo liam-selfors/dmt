@@ -55,3 +55,4 @@ None.
 - apply prints one line per change with the plan's [i] / [i-j] label and reports `Apply complete: <n> change(s)`, matching the plan summary; the non-convergence message counts changes too; run_results.json stays per statement (issue #10).
 - A `partial` apply (a constraint validation failed after the rest committed) prints `Apply partly complete: …`, writes status `partial` and returns 1 (R-DTASK-005, AC-DTASK-026, CS-SAFE-007, liam-selfors/dmt#7).
 - Every refused apply writes `run_results.json` with status `refused`, as the committed code did and no criterion checked for a stale plan or preflight violations (R-DTASK-005, AC-DTASK-006, AC-DTASK-022).
+- A plan that adds a required column without a default to a table with rows is refused with a message that says what to do; it used to be shown as additive and fail inside the apply (R-DTASK-015, AC-DTASK-027, AC-DTASK-028, liam-selfors/dmt#42).

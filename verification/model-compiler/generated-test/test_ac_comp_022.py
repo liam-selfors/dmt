@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:a1b866c8e50953e7c22c94295028287d2c49aa06de4242d9813509e1a3a5f1d8
+# hotdocs-criterion: sha256:a2a8c26434783792c65c26a81397f74e21a63009d40bb706f31a189c015befce
 import importlib.util
 import os
 import sys
@@ -22,14 +22,12 @@ def load_module(path, module_name):
 def _project_config_module():
     gen = next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
     base = gen / "project-config"
-    if (base / "project_config.py").is_file():
-        path = base / "project_config.py"
-    else:
-        path = base / "project_config" / "__init__.py"
+    flat = base / "project_config.py"
+    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
     existing = sys.modules.get("project_config")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "project_config")
 
@@ -39,46 +37,7 @@ def _write(path, text):
     path.write_text(text, encoding="utf-8")
 
 
-def _make_project(pc, project_dir, models):
-    return pc.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(project_dir),
-        profile="shop",
-        model_paths=["models"],
-        fixture_paths=["fixtures"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": None,
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": None,
-            "constraint_validation": "immediate",
-        },
-        models=models,
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
-    )
-
-
-def _make_target(pc, project_dir):
-    return pc.TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
-        threads=4,
-        credentials={"path": os.path.join(str(project_dir), "dev.duckdb")},
-    )
-
-
-def _entity_yaml(name):
+def _entity_file(name):
     return (
         "version: 1\n"
         "entities:\n"
@@ -90,29 +49,39 @@ def _entity_yaml(name):
     )
 
 
+def _target(pc):
+    return pc.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=4,
+        credentials={"path": "dev.duckdb"},
+    )
+
+
 def _diag_text(result):
-    return "; ".join(str(d) for d in (field(result, "diagnostics") or []))
+    return [str(d) for d in field(result, "diagnostics")]
 
 
 def test_null_folder_configs_count_as_not_given(tmp_path):
     pc = _project_config_module()
-    project_dir = tmp_path / "proj"
+    proj = tmp_path / "proj"
     _write(
-        project_dir / "dmt_project.yml",
+        proj / "dmt_project.yml",
         "name: shop\n"
         "config-version: 1\n"
         "models:\n"
         "  shop:\n"
-        "    +enabled:\n"
-        "    +schema:\n"
-        "    +enforcement:\n",
+        "    \"+enabled\": null\n"
+        "    \"+schema\": null\n"
+        "    \"+enforcement\": null\n",
     )
-    _write(project_dir / "models" / "t.yml", _entity_yaml("t"))
+    _write(proj / "models" / "t.yml", _entity_file("t"))
 
-    models = {"shop": {"+enabled": None, "+schema": None, "+enforcement": None}}
-    project = _make_project(pc, project_dir, models)
-    target = _make_target(pc, project_dir)
-
+    project = pc.load_project(str(proj))
+    target = _target(pc)
     result = model_compiler.compile_project(project, target)
 
     assert field(result, "ok") is True, _diag_text(result)
@@ -124,32 +93,35 @@ def test_null_folder_configs_count_as_not_given(tmp_path):
     assert field(node, "schema") == "main"
     pk = field(node, "primary_key")
     assert pk is not None
+    assert field(pk, "columns") == ["id"]
     assert field(pk, "enforcement") == "auto"
 
 
 def test_folder_enabled_zero_disables_entities(tmp_path):
     pc = _project_config_module()
-    project_dir = tmp_path / "proj"
+    proj = tmp_path / "proj"
     _write(
-        project_dir / "dmt_project.yml",
+        proj / "dmt_project.yml",
         "name: shop\n"
         "config-version: 1\n"
         "models:\n"
         "  shop:\n"
         "    legacy:\n"
-        "      +enabled: 0\n",
+        "      \"+enabled\": 0\n",
     )
-    _write(project_dir / "models" / "legacy" / "old.yml", _entity_yaml("old_thing"))
-    _write(project_dir / "models" / "kept.yml", _entity_yaml("kept"))
+    _write(proj / "models" / "legacy" / "old.yml", _entity_file("old_t"))
+    _write(proj / "models" / "keep.yml", _entity_file("keep_t"))
 
-    models = {"shop": {"legacy": {"+enabled": 0}}}
-    project = _make_project(pc, project_dir, models)
-    target = _make_target(pc, project_dir)
-
+    project = pc.load_project(str(proj))
+    target = _target(pc)
     result = model_compiler.compile_project(project, target)
 
     assert field(result, "ok") is True, _diag_text(result)
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
-    assert set(nodes.keys()) == {"entity.shop.kept"}
+    entity_ids = {
+        uid for uid, n in nodes.items() if field(n, "resource_type") == "entity"
+    }
+    assert entity_ids == {"entity.shop.keep_t"}, sorted(nodes)
+    assert "entity.shop.old_t" not in nodes

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:49811803fcfd8eaa6cf711dc7e95b8d75aebc9c71b40c85d9000e0e7605c67ba",
+  "spec_bundle_hash": "sha256:1234033a6d2f49adb5f0a5cde28be639627d602982be14eeeaeadcd9e8b1c0eb",
   "spec_bundle_parts": {
-    "spec": "sha256:cb3afea8623808fac02824335bd9f42b26e49ad2bb31ddc033c452c433101ee1",
-    "dependency_code": "sha256:3f2aac1bffc1126c1d5598837a3b71dcbbc1777782f4103969222ad402d0dfbc"
+    "spec": "sha256:9550c1f5bd346c0035bf0bb06cc731eba6a78cbff211d015e570e639933d7619",
+    "dependency_code": "sha256:4daf3c34a74e509af7cfefb5c0c8b86c3fc74ccfc41cb28e6b891f31e2107133"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T06:05:05Z",
+  "generated_at": "2026-12-22T11:52:15Z",
   "verification_run_id": "migration-planner-attempt-1",
   "verification_report": {
     "component_id": "comp-migration-planner",
@@ -45,7 +45,13 @@
         "id": "AC-PLAN-001",
         "covers": "R-PLAN-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-PLAN-002",
@@ -242,14 +248,15 @@
       "R-PLAN-017": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8656716417910447,
+    "mutation_score": 0.8582089552238806,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 134,
-    "mutation_killed": 116,
+    "mutation_killed": 115,
     "mutation_survivors": [
       "migration_planner.py:68: False -> True",
       "migration_planner.py:199: False -> True",
+      "migration_planner.py:114: mfile and os.path.realpath(mfile) == real -> mfile or os.path.realpath(mfile) == real",
       "migration_planner.py:162: _g(it, 'unique_id') or _g(it, 'child') -> _g(it, 'unique_id') and _g(it, 'child')",
       "migration_planner.py:163: uid is None -> uid is not None",
       "migration_planner.py:176: _g(ch, 'kind') == 'add_constraint' and detail.get('widens') -> _g(ch, 'kind') == 'add_constraint' or detail.get('widens')",
