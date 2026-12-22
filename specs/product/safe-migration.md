@@ -287,8 +287,9 @@ Given, for each of a duckdb target and a postgres target, a project with
   applied, and the row (1, 'a') inserted into item
 When the integer column "qty" with nullable: false and no default is
   added, and "dmt plan" and "dmt apply" run
-Then the plan exits 1 and the apply exits 2, both with "Cannot add" and
-  "item.qty" on stderr, and item has no column qty; and with the default
+Then the plan exits 2 and the apply exits 2, both with "error E501",
+  "Cannot add" and "item.qty" on stderr, target/plan.json has one refusal
+  with code "E501" and column "qty", and item has no column qty; and with the default
   "0" on qty, "dmt apply" exits 0 with "Converged" in its output and the
   row's qty is 0 (issue #42)
 ```
