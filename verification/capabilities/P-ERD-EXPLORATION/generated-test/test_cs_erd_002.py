@@ -1,77 +1,59 @@
-# hotdocs-criterion: sha256:c61fde28dd5fcf85f371cf078034403db36a09fd455b5f81d3834ce1e9406661
+# hotdocs-criterion: sha256:f5e3e6a188f256c9c67f8edbef9263318c4792110ac283b9d1856110064cdfb2
+"""CS-ERD-002: "dmt erd export --format mermaid" prints an erDiagram with one
+block per entity and one relationship line per foreign key."""
+
 import re
 
-import dbt_importer
-import docs_server
-import docs_site
 import docs_task
-import erd_exporters
-import erd_graph
-import erd_layout
-import erd_viewer_interact
-import erd_viewer_render
 
 
-def write_project(project_dir):
+def _write_project(project_dir):
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    db_path = str((project_dir / "dev.duckdb").resolve())
     (project_dir / "profiles.yml").write_text(
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n",
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + str(project_dir / "dev.duckdb") + "\n"
+        "      schema: main\n",
         encoding="utf-8",
     )
     models = project_dir / "models"
     models.mkdir()
     (models / "shop.yml").write_text(
         "version: 1\n"
-        + "entities:\n"
-        + "  - name: customer\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: email\n"
-        + "        type: string(320)\n"
-        + "  - name: orders\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
-        + "        nullable: false\n"
-        + "        references: \"ref('customer')\"\n"
-        + "  - name: order_item\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: order_id\n"
-        + "        type: bigint\n"
-        + "        nullable: false\n"
-        + "        references: \"ref('orders')\"\n",
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - {name: id, type: bigint, primary_key: true}\n"
+        "      - {name: email, type: string(320)}\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - {name: id, type: bigint, primary_key: true}\n"
+        "      - {name: customer_id, type: bigint, nullable: false, references: \"ref('customer')\"}\n"
+        "      - {name: total, type: \"decimal(12,2)\"}\n"
+        "  - name: order_item\n"
+        "    columns:\n"
+        "      - {name: id, type: bigint, primary_key: true}\n"
+        "      - {name: order_id, type: bigint, nullable: false, references: \"ref('orders')\"}\n"
+        "      - {name: quantity, type: integer}\n",
         encoding="utf-8",
     )
 
 
-BLOCK_OPEN = re.compile(r"^  ([A-Za-z0-9_]+) \{$")
-BLOCK_CLOSE = re.compile(r"^  \}$")
-REL = re.compile(
-    r'^  ([A-Za-z0-9_]+) (\|o|\|\|)--(o\{|o\|) ([A-Za-z0-9_]+) : "([^"]*)"$'
+BLOCK_START = re.compile(r"^  ([A-Za-z0-9_]+) \{$")
+RELATIONSHIP = re.compile(
+    r'^  ([A-Za-z0-9_]+) (\|\||\|o)--(o\{|o\|) ([A-Za-z0-9_]+) : "[^"]*"$'
 )
 
 
-def test_cs_erd_002_mermaid_export_has_block_per_entity_and_line_per_fk(tmp_path, capsys):
+def test_cs_erd_002_mermaid_export(tmp_path, capsys):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    write_project(project_dir)
+    _write_project(project_dir)
 
     code = docs_task.main(
         [
@@ -90,28 +72,35 @@ def test_cs_erd_002_mermaid_export_has_block_per_entity_and_line_per_fk(tmp_path
 
     assert code == 0, output
 
-    lines = output.splitlines()
+    lines = captured.out.splitlines()
     stripped = [line.strip() for line in lines]
     assert "erDiagram" in stripped, output
     start = stripped.index("erDiagram")
-    diagram = lines[start:]
+    body = lines[start + 1:]
 
     blocks = []
-    closes = 0
-    rels = []
-    for line in diagram:
-        m = BLOCK_OPEN.match(line)
+    relationships = []
+    in_block = None
+    for line in body:
+        if in_block is not None:
+            if line.rstrip() == "  }":
+                in_block = None
+            continue
+        m = BLOCK_START.match(line.rstrip())
         if m:
             blocks.append(m.group(1))
+            in_block = m.group(1)
             continue
-        if BLOCK_CLOSE.match(line):
-            closes += 1
-            continue
-        r = REL.match(line)
+        r = RELATIONSHIP.match(line.rstrip())
         if r:
-            rels.append((r.group(1), r.group(4)))
+            relationships.append((r.group(1), r.group(4)))
 
+    assert in_block is None, output
     assert sorted(blocks) == ["customer", "order_item", "orders"], output
-    assert closes == 3, output
-    assert len(rels) == 2, output
-    assert sorted(rels) == [("customer", "orders"), ("orders", "order_item")], output
+    assert len(blocks) == 3, output
+
+    assert len(relationships) == 2, output
+    assert sorted(relationships) == [
+        ("customer", "orders"),
+        ("orders", "order_item"),
+    ], output

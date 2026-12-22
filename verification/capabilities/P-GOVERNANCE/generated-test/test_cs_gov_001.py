@@ -1,11 +1,8 @@
-# hotdocs-criterion: sha256:23061a2d2fad3aa4a1fa30b3affbe5ff70831d7fbea8a8c6769405c9d3d91a8d
-"""CS-GOV-001: dmt lint reports require-primary-key and require-description.
+# hotdocs-criterion: sha256:5ad5face5261646e0a8194c07ad3bdb4c8283cf9dca24ba90d8331eef6c0ffd3
+"""CS-GOV-001: dmt lint reports require-primary-key and require-description
+for an entity that has neither a primary key nor a description, and exits 1."""
 
-Given a project with an entity that has no primary key and no description
-When "dmt lint" runs
-Then it exits 1 and reports rule "require-primary-key" and rule
-  "require-description" for that entity
-"""
+import os
 
 import compile_task
 import dmt_logging
@@ -14,73 +11,56 @@ import dmt_logging
 ENTITY = "orders"
 
 
-def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+def write_project(project_dir):
+    project_dir = os.path.abspath(str(project_dir))
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: shop\n")
+        f.write("config-version: 1\n")
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write("shop:\n")
+        f.write("  target: dev\n")
+        f.write("  outputs:\n")
+        f.write("    dev:\n")
+        f.write("      type: duckdb\n")
+        f.write("      path: " + repr(os.path.join(project_dir, "dev.duckdb")) + "\n")
+        f.write("      schema: main\n")
+    models = os.path.join(project_dir, "models")
+    os.makedirs(models, exist_ok=True)
+    with open(os.path.join(models, "orders.yml"), "w") as f:
+        f.write("version: 1\n")
+        f.write("entities:\n")
+        f.write("  - name: " + ENTITY + "\n")
+        f.write("    columns:\n")
+        f.write("      - name: order_id\n")
+        f.write("        type: bigint\n")
+        f.write("      - name: amount\n")
+        f.write("        type: \"decimal(12,2)\"\n")
+    return project_dir
 
 
-def _make_project(project_dir):
-    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    db_path = str((project_dir / "dev.duckdb").resolve())
-    _write(
-        project_dir / "profiles.yml",
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
-    )
-    _write(
-        project_dir / "models" / "orders.yml",
-        "version: 1\n"
-        "entities:\n"
-        "  - name: " + ENTITY + "\n"
-        "    columns:\n"
-        "      - name: order_id\n"
-        "        type: bigint\n"
-        "      - name: amount\n"
-        "        type: \"decimal(12,2)\"\n",
-    )
+def test_cs_gov_001_lint_reports_missing_primary_key_and_description(tmp_path, capfd):
+    project_dir = write_project(tmp_path)
 
-
-def _reset_logging():
     try:
         dmt_logging.reset()
     except Exception:
         pass
 
+    code = compile_task.main(
+        ["lint", "--project-dir", project_dir, "--profiles-dir", project_dir]
+    )
 
-def test_cs_gov_001_lint_reports_missing_primary_key_and_description(tmp_path, capfd):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    _make_project(project_dir)
+    out, err = capfd.readouterr()
+    output = out + "\n" + err
 
-    _reset_logging()
-    try:
-        rc = compile_task.main(
-            [
-                "lint",
-                "--project-dir",
-                str(project_dir),
-                "--profiles-dir",
-                str(project_dir),
-            ]
-        )
-    finally:
-        captured = capfd.readouterr()
-        _reset_logging()
-
-    output = captured.out + "\n" + captured.err
-
-    assert rc == 1, "expected exit code 1, got " + repr(rc) + "; output:\n" + output
+    assert code == 1, "expected exit code 1, got %r; output:\n%s" % (code, output)
 
     lines = output.splitlines()
+
     for rule in ("require-primary-key", "require-description"):
-        assert rule in output, "rule " + repr(rule) + " not reported; output:\n" + output
+        assert rule in output, "rule %r not reported; output:\n%s" % (rule, output)
         matching = [line for line in lines if rule in line and ENTITY in line]
         assert matching, (
-            "rule " + repr(rule) + " not reported for entity " + repr(ENTITY)
-            + "; output:\n" + output
+            "no output line reports rule %r for entity %r; output:\n%s"
+            % (rule, ENTITY, output)
         )

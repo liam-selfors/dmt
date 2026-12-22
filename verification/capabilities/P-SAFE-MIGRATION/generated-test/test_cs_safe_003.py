@@ -1,135 +1,129 @@
-# hotdocs-criterion: sha256:b69ce8d4c04778873089e1ac15085dc06d5ad9666768b69150cd5059fbeeb0e5
-"""CS-SAFE-003: a changed entity check is planned so the reader sees the new
-expression and the old one, and no "-- [" line of the plan appears twice."""
-
+# hotdocs-criterion: sha256:a127a8f7dfa126f5e9440a319687c3c88d338286f05f951705af494779bf0b6a
 import json
 import os
 import uuid
 
 import pytest
 
-import catalog_introspector
-import conformance_task
-import connectors
-import dependency_graph
-import deploy_executor
 import deploy_task
-import dialect_bigquery
-import dialect_databricks
-import dialect_duckdb
-import dialect_oracle
-import dialect_postgres
-import dialect_redshift
-import dialect_snowflake
-import dialect_tsql
-import diff_engine
-import migration_planner
-import type_system
 
 
-def yaml_str(value):
-    # A JSON string is a valid YAML double-quoted scalar.
-    return json.dumps(value)
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def write_project(project_dir, output_lines, check_expression):
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n"
-    )
-    profiles = (
+MODEL_TEMPLATE_HEAD = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: time_entry\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: hours\n"
+    "        type: integer\n"
+    "    checks:\n"
+    "      - expression: "
+)
+
+
+def write_model(project_dir, expression):
+    models = os.path.join(project_dir, "models")
+    os.makedirs(models, exist_ok=True)
+    text = MODEL_TEMPLATE_HEAD + json.dumps(expression) + "\n"
+    with open(os.path.join(models, "time_entry.yml"), "w") as fh:
+        fh.write(text)
+
+
+def write_project(project_dir, output_lines):
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as fh:
+        fh.write("name: shop\nconfig-version: 1\n")
+    text = (
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "".join("      " + line + "\n" for line in output_lines)
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
     )
-    (project_dir / "profiles.yml").write_text(profiles)
-    write_model(project_dir, check_expression)
-
-
-def write_model(project_dir, check_expression):
-    models = project_dir / "models"
-    models.mkdir(exist_ok=True)
-    model = (
-        "version: 1\n"
-        + "entities:\n"
-        + "  - name: time_entry\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: hours\n"
-        + "        type: integer\n"
-        + "    checks:\n"
-        + "      - expression: " + yaml_str(check_expression) + "\n"
-    )
-    (models / "time_entry.yml").write_text(model)
+    for key, value in output_lines:
+        text = text + "      " + key + ": " + json.dumps(value) + "\n"
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as fh:
+        fh.write(text)
 
 
 def run(capfd, project_dir, verb, *args):
     capfd.readouterr()
     argv = [verb] + list(args) + [
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(project_dir),
+        "--project-dir", project_dir, "--profiles-dir", project_dir,
     ]
     code = deploy_task.main(argv)
     captured = capfd.readouterr()
-    return code, captured.out + captured.err
+    return code, (captured.out or "") + "\n" + (captured.err or "")
 
 
 @pytest.fixture(params=["duckdb", "postgres"])
-def project(request, tmp_path):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    if request.param == "duckdb":
-        output_lines = [
-            "type: duckdb",
-            "path: " + yaml_str(str((project_dir / "dev.duckdb").resolve())),
-            "schema: main",
-        ]
-        write_project(project_dir, output_lines, "hours > 0 and hours <= 24")
+def project(request, tmp_path, monkeypatch):
+    adapter = request.param
+    project_dir = str(tmp_path.resolve() / "proj")
+    os.makedirs(project_dir)
+    monkeypatch.chdir(project_dir)
+    if adapter == "duckdb":
+        write_project(project_dir, [
+            ("type", "duckdb"),
+            ("path", os.path.join(project_dir, "dev.duckdb")),
+            ("schema", "main"),
+        ])
+        write_model(project_dir, "hours > 0 and hours <= 24")
         yield project_dir
         return
-
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
     psycopg = pytest.importorskip("psycopg")
     schema = "dmt_cs_safe_003_" + uuid.uuid4().hex[:12]
-    output_lines = [
-        "type: postgres",
-        "dsn: " + yaml_str(dsn),
-        "schema: " + yaml_str(schema),
-    ]
-    write_project(project_dir, output_lines, "hours > 0 and hours <= 24")
+    write_project(project_dir, [
+        ("type", "postgres"),
+        ("dsn", dsn),
+        ("schema", schema),
+    ])
+    write_model(project_dir, "hours > 0 and hours <= 24")
     try:
         yield project_dir
     finally:
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+        try:
+            with psycopg.connect(dsn, autocommit=True) as conn:
+                conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+        except Exception:
+            pass
 
 
-def test_cs_safe_003_changed_check_shows_new_and_old(project, capfd):
-    code, out = run(capfd, project, "apply")
+def test_cs_safe_003_changed_check_shows_new_and_old_expression(project, capfd):
+    project_dir = project
+
+    code, out = run(capfd, project_dir, "apply")
     assert code == 0, out
     assert "Converged" in out, out
 
-    code, out = run(capfd, project, "plan", "--detailed-exitcode")
+    code, out = run(capfd, project_dir, "plan", "--detailed-exitcode")
     assert code == 0, out
 
-    write_model(project, "hours > 0 and hours <= 20")
+    write_model(project_dir, "hours > 0 and hours <= 20")
 
-    code, out = run(capfd, project, "plan", "--detailed-exitcode")
+    code, out = run(capfd, project_dir, "plan", "--detailed-exitcode")
     assert code == 2, out
 
-    step_lines = [line for line in out.splitlines() if line.startswith("-- [")]
+    step_lines = [
+        line.rstrip() for line in out.splitlines()
+        if line.lstrip().startswith("-- [")
+    ]
+    assert step_lines, out
     assert any("20" in line for line in step_lines), out
     assert any("24" in line for line in step_lines), out
 
     seen = set()
     duplicates = []
     for line in step_lines:
-        if line in seen:
-            duplicates.append(line)
-        seen.add(line)
-    assert not duplicates, "repeated plan lines: " + repr(duplicates) + "\n" + out
+        key = line.strip()
+        if key in seen:
+            duplicates.append(key)
+        seen.add(key)
+    assert not duplicates, "repeated step lines: " + repr(duplicates) + "\n" + out
