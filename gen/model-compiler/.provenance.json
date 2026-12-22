@@ -1,12 +1,13 @@
 {
-  "spec_bundle_hash": "sha256:7a24bfcd2a3f8615c1bf30fa9324f716a320665d7db5c74de51730bcfda871e4",
+  "spec_bundle_hash": "sha256:a7f00dde5ab515d86c94f624044641abed22a6b8821701a4baa3209fffcaac2c",
   "spec_bundle_parts": {
-    "spec": "sha256:9b1aea1a42556e1407c80f5ff1314076a725180c4398e6f2ac990676f4e3a200",
-    "dependency_code": "sha256:62daad1539812b94de5db020afc9cc29b485be7ccf2eab7f0246d03ac596af37"
+    "spec": "sha256:c171203d8fff3deecd8846fcf53766ec86c47a245b58b631e8b4bfde0d04b1ba",
+    "dependency_code": "sha256:89919ddc585002c213f11ccb45a684ec8efdc14920740953a56b5b62e628ac7a"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": [
+    "R-COMP-003",
     "R-COMP-021"
   ],
   "generation": {
@@ -25,6 +26,7 @@
       "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [
+        "R-COMP-003",
         "R-COMP-021"
       ],
       "transcript_sha256": null
@@ -33,6 +35,7 @@
       "number": 2,
       "outcome": "passed",
       "retry_feedback": [
+        "R-COMP-003",
         "R-COMP-021"
       ],
       "error_category": null,
@@ -50,7 +53,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T13:36:22Z",
+  "generated_at": "2026-12-22T18:12:17Z",
   "verification_run_id": "model-compiler-attempt-2",
   "verification_report": {
     "component_id": "comp-model-compiler",
@@ -210,6 +213,12 @@
         "covers": "R-COMP-021",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-COMP-027",
+        "covers": "R-COMP-022",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -233,38 +242,35 @@
       "R-COMP-018": "pass",
       "R-COMP-019": "pass",
       "R-COMP-020": "pass",
-      "R-COMP-021": "pass"
+      "R-COMP-021": "pass",
+      "R-COMP-022": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8662790697674418,
+    "mutation_score": 0.8741721854304636,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 172,
-    "mutation_killed": 149,
+    "mutation_mutants": 151,
+    "mutation_killed": 132,
     "mutation_survivors": [
-      "model_compiler.py:40: existing is not None -> existing is None",
-      "model_compiler.py:41: os.path.realpath(efile) == os.path.realpath(path) -> os.path.realpath(efile) != os.path.realpath(path)",
-      "model_compiler.py:62: True -> False",
-      "model_compiler.py:114: isinstance(path, str) and os.path.isabs(path) -> isinstance(path, str) or os.path.isabs(path)",
-      "model_compiler.py:424: False -> True",
-      "model_compiler.py:458: e.get('subject_area') is not None -> e.get('subject_area') is None",
-      "model_compiler.py:459: e.get('owner') is not None -> e.get('owner') is None",
-      "model_compiler.py:285: pick('description', '') or '' -> pick('description', '') and ''",
-      "model_compiler.py:463: e.get('description') or '' -> e.get('description') and ''",
-      "model_compiler.py:556: False -> True",
-      "model_compiler.py:286: pick('tags', []) or [] -> pick('tags', []) and []",
-      "model_compiler.py:288: raw.get('meta') or {} -> raw.get('meta') and {}",
-      "model_compiler.py:466: e.get('physical') or {} -> e.get('physical') and {}",
-      "model_compiler.py:535: False -> True",
-      "model_compiler.py:189: d.path is not None -> d.path is None",
-      "model_compiler.py:189: d.path or '' -> d.path and ''",
-      "model_compiler.py:190: d.line is not None -> d.line is None",
-      "model_compiler.py:190: d.line or 0 -> d.line and 0",
-      "model_compiler.py:284: True -> False",
-      "model_compiler.py:380: t.get('description') or '' -> t.get('description') and ''",
-      "model_compiler.py:280: n - 1 -> n + 1",
-      "model_compiler.py:467: g.get('to') or [] -> g.get('to') and []",
-      "model_compiler.py:446: False -> True"
+      "model_compiler.py:38: repo_root is not None -> repo_root is None",
+      "model_compiler.py:49: existing is not None -> existing is None",
+      "model_compiler.py:51: ef and os.path.realpath(ef) == os.path.realpath(path) -> ef or os.path.realpath(ef) == os.path.realpath(path)",
+      "model_compiler.py:99: True -> False",
+      "model_compiler.py:147: False -> True",
+      "model_compiler.py:423: subject_area is None -> subject_area is not None",
+      "model_compiler.py:426: owner is None -> owner is not None",
+      "model_compiler.py:51: os.path.realpath(ef) == os.path.realpath(path) -> os.path.realpath(ef) != os.path.realpath(path)",
+      "model_compiler.py:217: False -> True",
+      "model_compiler.py:451: True -> False",
+      "model_compiler.py:498: v or 'auto' -> v and 'auto'",
+      "model_compiler.py:769: path is not None and os.path.isabs(path) -> path is not None or os.path.isabs(path)",
+      "model_compiler.py:540: True -> False",
+      "model_compiler.py:283: False -> True",
+      "model_compiler.py:751: d.path or '' -> d.path and ''",
+      "model_compiler.py:460: False -> True",
+      "model_compiler.py:566: rr is not None -> rr is None",
+      "model_compiler.py:751: d.line is not None -> d.line is None",
+      "model_compiler.py:253: n - 1 -> n + 1"
     ],
     "assets": [
       {
@@ -275,20 +281,32 @@
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -308,7 +326,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -352,20 +370,32 @@
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
