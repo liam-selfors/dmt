@@ -1,0 +1,3 @@
+# R-XTASK-004
+
+**R-XTASK-004** — With `--check` the verb MUST write and delete nothing and compare each file with the current content of its path (missing counts as empty), in the order of `export`. For each that differs it MUST print to stdout the `difflib.unified_diff` of the two texts, from `<path>` to `<path> (expected)`, and to stderr `<path> is out of date`; for each file R-XTASK-003 would delete, `<path> is no longer generated` to stderr. With no such file it MUST print `the API package is up to date` and return 0; else print `run dmt export fastapi to regenerate` to stderr and return 1.

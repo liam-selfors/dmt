@@ -35,6 +35,7 @@ Changelog = "https://github.com/liam-selfors/dmt/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2"]
+fastapi = ["fastapi>=0.115", "SQLAlchemy>=2.0", "duckdb-engine>=0.17"]
 snowflake = ["snowflake-connector-python>=3.12"]
 bigquery = ["google-cloud-bigquery>=3.25"]
 redshift = ["redshift_connector>=2.1"]

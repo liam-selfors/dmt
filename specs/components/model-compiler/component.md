@@ -3,7 +3,7 @@ id: comp-model-compiler
 title: Model Compiler
 status: draft
 owners: [dmt-core]
-depends_on: [comp-model-file-loader, comp-model-schema, comp-type-system, comp-manifest-types, comp-project-config]
+depends_on: [comp-model-file-loader, comp-model-schema, comp-type-system, comp-manifest-types, comp-project-config, comp-api-compiler, comp-api-types]
 realizes: [P-MODEL-AS-CODE]
 sealed: false
 ---
@@ -56,3 +56,4 @@ None.
 - The manifest lists its nodes by unique id, as the committed code did and no criterion checked (R-COMP-020, AC-COMP-021).
 - An empty `+enabled` leaves entities enabled, and a repeated column of a source table is `E202`, as the committed code did and no criterion checked (R-COMP-003, R-COMP-005, AC-COMP-022, AC-COMP-025).
 - A diagnostic without a line or a path leaves it out of its text instead of printing `None` (R-COMP-021, AC-COMP-026; #47).
+- The `api` section becomes `Manifest.api` through `api-compiler` (D11, R-COMP-022, AC-COMP-027, liam-selfors/dmt#32).

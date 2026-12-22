@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:a76c3f5a1f02f4afc8d434982bf4d2c26f712fcfb7696035e0199f429940a04a
+# hotdocs-criterion: sha256:071097b476697d0bb2e90772324945fb0073be3ae9257b117caa51fef408da05
 import copy
 
 import pytest
@@ -8,22 +8,6 @@ import manifest_types
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _column(name, type_text, nullable):
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": nullable,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
 
 
 def _node():
@@ -41,12 +25,23 @@ def _node():
         "owner": None,
         "meta": {},
         "columns": [
-            _column("order_id", "bigint", False),
-            _column("amount", "decimal(12,2)", True),
+            {
+                "name": "customer_id",
+                "type": "bigint",
+                "nullable": False,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            }
         ],
         "primary_key": {
             "name": "pk_orders",
-            "columns": ["order_id"],
+            "columns": ["customer_id"],
             "enforcement": "auto",
         },
         "unique_keys": [],
@@ -60,7 +55,7 @@ def _node():
     }
 
 
-def _valid_manifest_dict():
+def _valid_dict():
     return {
         "metadata": {
             "dmt_schema_version": 1,
@@ -76,8 +71,8 @@ def _valid_manifest_dict():
     }
 
 
-def test_version_2_raises_naming_version():
-    d = _valid_manifest_dict()
+def test_schema_version_2_raises_naming_version():
+    d = _valid_dict()
     d["metadata"]["dmt_schema_version"] = 2
     with pytest.raises(manifest_types.ManifestFormatError) as excinfo:
         manifest_types.manifest_from_dict(d)
@@ -85,14 +80,14 @@ def test_version_2_raises_naming_version():
 
 
 def test_missing_metadata_raises():
-    d = _valid_manifest_dict()
+    d = _valid_dict()
     del d["metadata"]
     with pytest.raises(manifest_types.ManifestFormatError):
         manifest_types.manifest_from_dict(d)
 
 
 def test_node_missing_columns_raises():
-    d = _valid_manifest_dict()
+    d = _valid_dict()
     del d["nodes"]["entity.shop.orders"]["columns"]
     with pytest.raises(manifest_types.ManifestFormatError):
         manifest_types.manifest_from_dict(d)
@@ -103,22 +98,19 @@ def test_manifest_format_error_is_value_error():
 
 
 def test_unknown_node_key_is_ignored():
-    d = _valid_manifest_dict()
+    d = _valid_dict()
     d["nodes"]["entity.shop.orders"]["future_field"] = {"anything": [1, 2, 3]}
     original = copy.deepcopy(d)
-
     m = manifest_types.manifest_from_dict(d)
-
+    assert m is not None
     nodes = field(m, "nodes")
     assert "entity.shop.orders" in nodes
     node = nodes["entity.shop.orders"]
     assert field(node, "unique_id") == "entity.shop.orders"
-    assert field(node, "resource_type") == "entity"
     assert field(node, "name") == "orders"
-    columns = field(node, "columns")
-    assert [field(c, "name") for c in columns] == ["order_id", "amount"]
-    # The input dict is not expected to be needed again, but loading
-    # should not have failed on the extra key.
-    assert original["nodes"]["entity.shop.orders"]["future_field"] == {
-        "anything": [1, 2, 3]
-    }
+    assert field(node, "resource_type") == "entity"
+    cols = field(node, "columns")
+    assert len(cols) == 1
+    assert field(cols[0], "name") == "customer_id"
+    # sanity: the input was a well-formed dict apart from the extra key
+    assert original["nodes"]["entity.shop.orders"]["future_field"] == {"anything": [1, 2, 3]}

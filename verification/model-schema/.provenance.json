@@ -1,14 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:1691e356521254d5601ec98ce8e73c60b732f6ca72ea354d71883b86834cfc41",
+  "spec_bundle_hash": "sha256:1ad8d813877ff249218431fb3fdf522992420e5fc8825d7f35a838debee5bf5f",
   "spec_bundle_parts": {
-    "spec": "sha256:1691e356521254d5601ec98ce8e73c60b732f6ca72ea354d71883b86834cfc41",
+    "spec": "sha256:1ad8d813877ff249218431fb3fdf522992420e5fc8825d7f35a838debee5bf5f",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-SCH-003"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -17,24 +15,20 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
+      "outcome": "generation_failed",
       "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-SCH-003"
-      ],
+      "error_category": "empty_response",
+      "failed_requirements": [],
       "transcript_sha256": null
     },
     {
       "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-SCH-003"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -50,8 +44,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T01:30:46Z",
-  "verification_run_id": "model-schema-attempt-4",
+  "generated_at": "2026-12-22T14:49:30Z",
+  "verification_run_id": "model-schema-attempt-2",
   "verification_report": {
     "component_id": "comp-model-schema",
     "criteria": [
@@ -59,13 +53,7 @@
         "id": "AC-SCH-001",
         "covers": "R-SCH-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-SCH-002",
@@ -89,35 +77,50 @@
         "id": "AC-SCH-005",
         "covers": "R-SCH-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
+      },
+      {
+        "id": "AC-SCH-006",
+        "covers": "R-SCH-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-SCH-007",
+        "covers": "R-SCH-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-SCH-008",
+        "covers": "R-SCH-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-SCH-009",
+        "covers": "R-SCH-004",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
       "R-SCH-001": "pass",
       "R-SCH-002": "pass",
       "R-SCH-003": "pass",
-      "R-SCH-004": "pass"
+      "R-SCH-004": "pass",
+      "R-SCH-005": "pass",
+      "R-SCH-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8055555555555556,
+    "mutation_score": 0.9555555555555556,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 36,
-    "mutation_killed": 29,
+    "mutation_mutants": 45,
+    "mutation_killed": 43,
     "mutation_survivors": [
-      "model_schema.py:51: False -> True",
-      "model_schema.py:298: validator == 'maxLength' -> validator != 'maxLength'",
-      "model_schema.py:110: False -> True",
-      "model_schema.py:299: 'invalid name %s' % error.instance -> 'invalid name %s' // error.instance",
-      "model_schema.py:116: True -> False",
-      "model_schema.py:150: True -> False",
-      "model_schema.py:172: True -> False"
+      "model_schema.py:420: err.validator_value == CODE_PATTERN -> err.validator_value != CODE_PATTERN",
+      "model_schema.py:191: True -> False"
     ],
     "assets": [
       {
@@ -128,20 +131,32 @@
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -205,20 +220,32 @@
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null

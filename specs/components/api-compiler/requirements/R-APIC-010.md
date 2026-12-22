@@ -1,0 +1,3 @@
+# R-APIC-010
+
+**R-APIC-010** — Two endpoints with the same `method` and the same path once every `{<param>}` is replaced by `{}` MUST be `E405` at the later one's `path`, naming both endpoints; so MUST two routes with one name, or a route named like a table endpoint, at the route's `name`; and a filter named `limit` or `offset`, or like a param of its path, at the filter. `endpoints` MUST be sorted so that a path comes before another when, at the first segment where they differ, it has a literal and the other a param, or both have literals and its own is smaller, or it has no segment there; equal shapes keep the order declared, resources before routes. A server that takes the first match then never hides a literal path behind a param.

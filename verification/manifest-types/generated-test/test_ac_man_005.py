@@ -1,38 +1,33 @@
-# hotdocs-criterion: sha256:f98dd5aa75792705eeddfe2cdacdd315ac819e324d72ac970708638f2b6ed7be
-"""AC-MAN-005: relation_key lowercases schema.name, prefixed by database when set."""
-
+# hotdocs-criterion: sha256:f53fbe803d263a45eeefe29c238dd6583aae8067a9b03d6e1c730e3b42828cd6
 import manifest_types
 
 
-def make_node(name, schema, database=None):
-    return manifest_types.Node(
-        unique_id="entity.shop." + name.lower(),
-        resource_type="entity",
-        package="shop",
-        name=name,
-        database=database,
-        schema=schema,
-        source_name=None,
-        description="",
-        original_file_path="models/orders.yml",
-    )
+def _node(**kwargs):
+    base = {
+        "unique_id": "entity.shop.orders",
+        "resource_type": "entity",
+        "package": "shop",
+        "name": "orders",
+        "database": None,
+        "schema": "core",
+        "original_file_path": "models/orders.yml",
+    }
+    base.update(kwargs)
+    return manifest_types.Node(**base)
 
 
-def test_relation_key_without_database():
-    node = make_node("Orders", "Core")
-    assert manifest_types.relation_key(node) == "core.orders"
+def test_ac_man_005_relation_key_without_database():
+    n = _node(schema="Core", name="Orders", database=None)
+    assert manifest_types.relation_key(n) == "core.orders"
 
 
-def test_relation_key_with_database():
-    node = make_node("Orders", "Core", database="DW")
-    assert manifest_types.relation_key(node) == "dw.core.orders"
+def test_ac_man_005_relation_key_with_database():
+    n = _node(database="DW", schema="Core", name="Orders")
+    assert manifest_types.relation_key(n) == "dw.core.orders"
 
 
-def test_relation_key_both_results():
-    without_db = make_node("Orders", "Core")
-    with_db = make_node("Orders", "Core", database="DW")
-    results = [
-        manifest_types.relation_key(without_db),
-        manifest_types.relation_key(with_db),
-    ]
+def test_ac_man_005_both_results():
+    a = _node(schema="Core", name="Orders", database=None)
+    b = _node(database="DW", schema="Core", name="Orders")
+    results = [manifest_types.relation_key(a), manifest_types.relation_key(b)]
     assert results == ["core.orders", "dw.core.orders"]

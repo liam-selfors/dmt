@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:be4821184d74d046b20d3dcaf5b876034ae3f34a8bbada4960c248a68472e9e1",
+  "spec_bundle_hash": "sha256:fb18305f079d58efe3bb32c8c04220d40e9e87e0e63417b2f327e3cf86682e7e",
   "spec_bundle_parts": {
-    "spec": "sha256:ad5f5d366e659470426948599f02e51a8d6c61084e360a93b50844b32d026355",
+    "spec": "sha256:b16836b5d7bf7bae387528180b15e460220dee2f9d01456017819cde7b926805",
     "dependency_code": "sha256:43364536ab3cfc0922757cf8435035962b9ff72ad3304e39220c5c6920a91860"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T08:49:09Z",
+  "generated_at": "2026-12-22T18:17:09Z",
   "verification_run_id": "erd-viewer-interact-attempt-6",
   "verification_report": {
     "component_id": "comp-erd-viewer-interact",
@@ -94,7 +94,7 @@
         "covers": "R-VINT-005",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "`init(document)` matches the `init` paragraph of `interface/assets/explorer.js.md`.\n\n**Data.** It reads `JSON.parse(document.querySelector(\"#dmt-data\").textContent)` and uses `.graph`.\n\n**Events fed to `reduce`, from the stated sources:**\n- `load` with `location.hash`, fed once after the listeners are installed.\n- `search` from `input` on `#dmt-search`, passing its value.\n- `choose` from `click` listeners. The `results` handler first sets `#dmt-results`' innerHTML. It then attaches a listener to every rendered `.dmt-result`, passing `getAttribute(\"data-id\")`. This happens after every results effect, including any emitted by `load`.\n- `select` from `dmt:select` events' `detail`, passing `detail.id` and `detail.shift`.\n- `key` from `keydown`, passing `ev.key` and `ev.target.tagName`.\n- `filters` from `change` on `#dmt-filters`, as `filtersFrom` of the checked checkboxes mapped to `[data-filter, value]` pairs.\n- `columnMode` from `change` on `#dmt-column-mode`, passing its value.\n\n**Effects.** They are applied in order through the object table `apply`, keyed by effect type and invoked as `apply[e.type](e)`:\n- `viewer` dispatches `new CustomEvent(\"dmt:viewer\", {detail: e.event})` on `document`.\n- `detail` sets `#dmt-detail`'s innerHTML.\n- `results` sets `#dmt-results`' innerHTML.\n- `searchText` sets `#dmt-search`'s value.\n- `hash` calls `history.replaceState(null, \"\", e.value)`.\n- `focusSearch` calls `#dmt-search.focus()`.\n\n**No decisions.** The body of `init` and its nested closures contain no comparison, logical or arithmetic operator, and no boolean literal. They also contain no `if`, ternary, `??`, `?.`, `!` or conditional loop.\n- The `=` signs are assignments.\n- `=>` marks arrow functions.\n- The `=` inside `input[type=\"checkbox\"]:checked` is part of a string literal.\n- `forEach` and `Array.from` iterate over effects and elements without branching.\n\nEvery decision is left to `reduce`."
+        "rationale": "`init(document)` wires the page as the `init` paragraph of `interface/assets/explorer.js.md` states.\n\n**Data:** it reads `JSON.parse(document.querySelector(\"#dmt-data\").textContent)` and uses `.graph`.\n\n**Events fed to `reduce`, each from its stated source:**\n- `load`, with `location.hash`, fed once after all listeners are installed.\n- `search`, from `input` on `#dmt-search`, passing its value.\n- `choose`, from `click` listeners attached by the `results` handler. The handler sets `#dmt-results` innerHTML, then attaches a listener to every rendered `.dmt-result`, passing `getAttribute(\"data-id\")`. This runs after every results effect, including one emitted by `load`.\n- `select`, from `dmt:select` events' `detail`, passing `id` and `shift`.\n- `key`, from `keydown`, passing `ev.key` and `ev.target.tagName`.\n- `filters`, from `change` on `#dmt-filters`, passing `filtersFrom` of the checked checkboxes mapped to `[data-filter, value]`.\n- `columnMode`, from `change` on `#dmt-column-mode`, passing its value.\n\n**Effects:** they are applied in order via the object table `apply[e.type](e)`:\n- `viewer` dispatches `new CustomEvent(\"dmt:viewer\", {detail: e.event})` on `document`.\n- `detail` and `results` set the innerHTML of `#dmt-detail` and `#dmt-results`.\n- `searchText` sets `#dmt-search`.value.\n- `hash` calls `history.replaceState(null, \"\", e.value)`.\n- `focusSearch` calls `searchBox.focus()`.\n\n**No decisions:** the body of `init` and its nested closures contain no comparison, logical or arithmetic operator, no boolean literal, and no `if`, ternary, `??`, `?.`, `!` or conditional loop.\n- `=` is used only for assignment and `=>` only for arrow functions.\n- The `=` in `input[type=\"checkbox\"]:checked` sits inside a string literal.\n- `forEach` and `Array.from` iterate without branching.\n\nAll decisions are delegated to `reduce`."
       }
     ],
     "requirement_results": {
@@ -125,20 +125,32 @@
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -212,20 +224,32 @@
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
