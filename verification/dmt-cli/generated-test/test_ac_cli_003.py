@@ -1,36 +1,37 @@
-# hotdocs-criterion: sha256:4cc5aa23e57bfbdda8f1435b8dc5ac4defba8815f8614a3aea1b47ca69a081b3
+# hotdocs-criterion: sha256:2ba9fb09260c92b82074724c1f4921de465eab59d965d6c1957ec637f5f5fe5a
 import os
 from pathlib import Path
 
 import dmt_cli
 
 
-def _candidate_paths(root):
-    root_str = str(root)
-    candidates = {
-        os.path.join(root_str, "gen", "docs-task"),
-        str(Path(root_str) / "gen" / "docs-task"),
-    }
-    resolved = str(Path(root_str).resolve())
-    candidates.add(os.path.join(resolved, "gen", "docs-task"))
-    candidates.add(str(Path(resolved) / "gen" / "docs-task"))
-    return candidates
-
-
-def test_ac_cli_003_missing_component_returns_3_with_reason(tmp_path, monkeypatch, capsys):
-    root = tmp_path / "toolroot"
+def test_ac_cli_003_missing_component_reports_cannot_load(tmp_path, capsys, monkeypatch):
+    root = tmp_path.resolve() / "toolroot"
     (root / "gen").mkdir(parents=True)
     assert not (root / "gen" / "docs-task").exists()
 
-    # Run from a working directory with no gen/ so no repo-level copy is found.
-    cwd = tmp_path / "work"
-    cwd.mkdir()
-    monkeypatch.chdir(cwd)
+    # Keep any working-directory-based lookup away from the real repository.
+    monkeypatch.chdir(root)
 
-    rc = dmt_cli.main(["docs", "generate"], tool_root=str(root))
+    result = dmt_cli.main(["docs", "generate"], tool_root=str(root))
+
     captured = capsys.readouterr()
+    assert result == 3
 
-    assert rc == 3
     prefix = "dmt: cannot load docs-task: no module docs_task in "
-    assert prefix in captured.err, captured.err
-    assert any(prefix + p in captured.err for p in _candidate_paths(root)), captured.err
+    assert prefix in captured.err
+
+    candidates = {
+        str(root / "gen" / "docs-task"),
+        os.path.join(str(root), "gen", "docs-task"),
+        str(root) + "/gen/docs-task",
+    }
+    assert any(prefix + c in captured.err for c in candidates), captured.err
+
+    # The reported path must be the path itself, not a longer path beginning with it.
+    idx = captured.err.index(prefix) + len(prefix)
+    rest = captured.err[idx:]
+    matched = [c for c in candidates if rest.startswith(c)]
+    assert matched, captured.err
+    tail = rest[len(max(matched, key=len)):]
+    assert tail == "" or not (tail[0].isalnum() or tail[0] in "_-/\\"), captured.err

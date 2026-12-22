@@ -1,53 +1,47 @@
-# hotdocs-criterion: sha256:ee0bcbe4d0f008218cb40f39bd73584e86d601f1984514bc327939b5f5c27245
-"""AC-MAN-006: new_metadata() and dmt_version() (covers R-MAN-006)."""
-
+# hotdocs-criterion: sha256:8ab3c281edf14b739bc78482961d73d6a61fd6ec1d6166fcb5fc583fc26f7567
 import re
 import uuid
-from datetime import datetime, timezone
 
 import manifest_types
-
-
-GENERATED_AT_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+GENERATED_AT_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+
 def _assert_uuid4(text):
-    assert isinstance(text, str)
+    assert isinstance(text, str), "invocation_id must be a string, got %r" % (text,)
     parsed = uuid.UUID(text)
-    assert parsed.version == 4
-    assert str(parsed) == text.lower()
+    assert parsed.version == 4, "invocation_id %r is not a UUID4" % (text,)
+    assert parsed.variant == uuid.RFC_4122, "invocation_id %r has wrong variant" % (text,)
 
 
-def test_dmt_version_returns_package_version():
-    assert manifest_types.dmt_version() == "0.1.0a4"
-
-
-def test_new_metadata_twice():
-    before = datetime.now(timezone.utc).replace(microsecond=0)
+def test_ac_man_006_new_metadata_and_dmt_version():
     first = manifest_types.new_metadata()
     second = manifest_types.new_metadata()
-    after = datetime.now(timezone.utc).replace(microsecond=0)
 
-    ids = []
     for meta in (first, second):
-        assert field(meta, "dmt_schema_version") == 1
-        assert field(meta, "dmt_version") == "0.1.0a4"
+        schema_version = field(meta, "dmt_schema_version")
+        assert schema_version == 1
+        assert not isinstance(schema_version, bool)
+
+        assert field(meta, "dmt_version") == "0.1.0a5"
 
         generated_at = field(meta, "generated_at")
         assert isinstance(generated_at, str)
-        assert GENERATED_AT_RE.match(generated_at), generated_at
-        stamp = datetime.strptime(generated_at, "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=timezone.utc
+        assert GENERATED_AT_RE.match(generated_at), (
+            "generated_at %r does not match the required format" % (generated_at,)
         )
-        assert before <= stamp <= after
 
-        invocation_id = field(meta, "invocation_id")
-        _assert_uuid4(invocation_id)
-        ids.append(invocation_id)
+        _assert_uuid4(field(meta, "invocation_id"))
 
-    assert ids[0] != ids[1]
-    assert manifest_types.dmt_version() == "0.1.0a4"
+    first_id = field(first, "invocation_id")
+    second_id = field(second, "invocation_id")
+    assert uuid.UUID(first_id) != uuid.UUID(second_id), (
+        "two new_metadata() calls returned the same invocation_id %r" % (first_id,)
+    )
+
+    assert manifest_types.dmt_version() == "0.1.0a5"

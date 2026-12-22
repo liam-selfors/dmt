@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:d6369e658fe7b57278eae52b165074e5f95f1c4f6aa6d9f0928bf31bbac43000",
+  "spec_bundle_hash": "sha256:302acb2d80a28934fbcd0a15752d2248b24ad4fa001d80809c7ef261800f3a38",
   "spec_bundle_parts": {
-    "spec": "sha256:5f6f0b9db5955a5c0f966b7a7f5f26697361f2ef97d706e8bfacfb23a40e685c",
+    "spec": "sha256:88c3779532e9e712ac18adc98e14015843efe4a1eee11c0f97f1dda1fc5ad44c",
     "dependency_code": "sha256:9577bde585f259c99dcebb79713847fa3d8db12519e969be387b01952ce316fa"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T00:29:05Z",
+  "generated_at": "2026-12-22T00:50:50Z",
   "verification_run_id": "reverse-engineer-attempt-1",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
@@ -93,7 +93,13 @@
         "id": "AC-REV-009",
         "covers": "R-REV-008",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -160,7 +166,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

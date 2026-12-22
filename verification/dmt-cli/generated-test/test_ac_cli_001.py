@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:ee01e39d0b4881e98d69a78e78d3acc73ba002102462c86a63c9bae3fb9292c7
+# hotdocs-criterion: sha256:8653fb626c0df60a2c3a8ea9b25c6d6f567f033028735c789ad21bd21e846d77
 import json
 import os
 import sys
@@ -19,10 +19,8 @@ def test_ac_cli_001_dispatches_verb_to_component_main(tmp_path):
     compile_src = (
         "import json\n"
         "\n"
-        "LOG_PATH = " + repr(str(log_path)) + "\n"
-        "\n"
         "def main(argv, repo_root=None):\n"
-        "    with open(LOG_PATH, 'a', encoding='utf-8') as fh:\n"
+        "    with open(" + repr(str(log_path)) + ", 'a', encoding='utf-8') as fh:\n"
         "        fh.write(json.dumps([list(argv), str(repo_root)]) + '\\n')\n"
         "    return 7\n"
     )
@@ -35,9 +33,10 @@ def test_ac_cli_001_dispatches_verb_to_component_main(tmp_path):
     _write(root / "gen" / "dmt-init" / "dmt_init" / "__init__.py", init_src)
 
     saved = {name: sys.modules.get(name) for name in ("compile_task", "dmt_init")}
+    root_str = str(root)
     try:
-        rc_compile = dmt_cli.main(["compile", "--x"], tool_root=str(root))
-        rc_init = dmt_cli.main(["init", "a"], tool_root=str(root))
+        rc_compile = dmt_cli.main(["compile", "--x"], tool_root=root_str)
+        rc_init = dmt_cli.main(["init", "a"], tool_root=root_str)
     finally:
         for name, mod in saved.items():
             if mod is None:
@@ -46,11 +45,13 @@ def test_ac_cli_001_dispatches_verb_to_component_main(tmp_path):
                 sys.modules[name] = mod
 
     assert rc_compile == 7
+    assert isinstance(rc_compile, int)
     assert rc_init == 0
     assert isinstance(rc_init, int)
 
+    assert log_path.is_file(), "fake compile_task.main was never called"
     lines = [ln for ln in log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert len(lines) == 1
-    recorded_argv, recorded_root = json.loads(lines[0])
-    assert recorded_argv == ["compile", "--x"]
-    assert os.path.realpath(recorded_root) == os.path.realpath(str(root))
+    argv, repo_root = json.loads(lines[0])
+    assert argv == ["compile", "--x"]
+    assert os.path.realpath(repo_root) == os.path.realpath(root_str)

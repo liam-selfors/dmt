@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:6db2570768989d44ed37e56a69d1df7469482ce6b90e73c3ae4fc6c9f52543e9
+# hotdocs-criterion: sha256:83272d3b1db51fa3e0157713d22f50897be59d8b9fdfb0b42ca01b600b3c9e05
+"""AC-MAN-003: write_manifest is deterministic and round-trips via read_manifest."""
+
 import pytest
 
 import manifest_types
@@ -8,9 +10,9 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _node(unique_id, name):
+def _node(name):
     return manifest_types.Node(
-        unique_id=unique_id,
+        unique_id="entity.p." + name,
         resource_type="entity",
         package="p",
         name=name,
@@ -18,83 +20,73 @@ def _node(unique_id, name):
         schema="core",
         source_name=None,
         description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=[
-            manifest_types.Column(
-                name="id",
-                type="bigint",
-                nullable=False,
-            )
-        ],
-        primary_key=manifest_types.KeyConstraint(
-            name="pk_" + name, columns=["id"], enforcement="auto"
-        ),
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
         original_file_path="models/" + name + ".yml",
     )
 
 
 def _manifest():
-    nodes = {}
-    # Insert "b" before "a" deliberately so ordering must come from the writer.
-    nodes["entity.p.b"] = _node("entity.p.b", "b")
-    nodes["entity.p.a"] = _node("entity.p.a", "a")
     return manifest_types.Manifest(
         metadata=manifest_types.new_metadata(),
         project_name="p",
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes=nodes,
+        nodes={
+            "entity.p.b": _node("b"),
+            "entity.p.a": _node("a"),
+        },
     )
 
 
-def test_ac_man_003_write_read_roundtrip_deterministic(tmp_path):
-    m = _manifest()
-    path_x = tmp_path / "x" / "manifest.json"
-    path_y = tmp_path / "y" / "manifest.json"
-    assert not path_x.parent.exists()
-    assert not path_y.parent.exists()
+def test_ac_man_003_write_read_deterministic(tmp_path):
+    original = _manifest()
 
-    manifest_types.write_manifest(m, str(path_x))
-    manifest_types.write_manifest(m, str(path_y))
+    path1 = tmp_path / "x" / "manifest.json"
+    path2 = tmp_path / "y" / "manifest.json"
+    assert not path1.parent.exists()
+    assert not path2.parent.exists()
 
-    assert path_x.is_file()
-    assert path_y.is_file()
+    manifest_types.write_manifest(original, str(path1))
+    manifest_types.write_manifest(original, str(path2))
 
-    data_x = path_x.read_bytes()
-    data_y = path_y.read_bytes()
+    assert path1.is_file()
+    assert path2.is_file()
 
-    # Byte-identical
-    assert data_x == data_y
-    # Ends with a newline
-    assert data_x.endswith(b"\n")
+    data1 = path1.read_bytes()
+    data2 = path2.read_bytes()
 
-    # "entity.p.a" listed before "entity.p.b"
-    text = data_x.decode("utf-8")
-    pos_a = text.index('"entity.p.a"')
-    pos_b = text.index('"entity.p.b"')
-    assert pos_a < pos_b
+    # Byte-identical output.
+    assert data1 == data2
 
-    # Read back equals the original
-    read = manifest_types.read_manifest(str(path_x))
-    assert read == m
-    assert manifest_types.manifest_to_dict(read) == manifest_types.manifest_to_dict(m)
-    read_nodes = field(read, "nodes")
-    assert set(read_nodes.keys()) == {"entity.p.a", "entity.p.b"}
+    # Ends with a newline.
+    assert data1.endswith(b"\n")
+
+    # Node "entity.p.a" listed before "entity.p.b".
+    text = data1.decode("utf-8")
+    idx_a = text.find('"entity.p.a"')
+    idx_b = text.find('"entity.p.b"')
+    assert idx_a != -1
+    assert idx_b != -1
+    assert idx_a < idx_b
+
+    # Round trip: the read manifest equals the original.
+    read_back = manifest_types.read_manifest(str(path1))
+    assert read_back == _manifest_with_metadata(original)
+    assert read_back == original
+
+    nodes = field(read_back, "nodes")
+    assert set(nodes.keys()) == {"entity.p.a", "entity.p.b"}
+    assert field(nodes["entity.p.a"], "name") == "a"
+    assert field(nodes["entity.p.b"], "name") == "b"
+
+
+def _manifest_with_metadata(m):
+    # Identity helper kept explicit: the original object is the reference.
+    return m
 
 
 def test_ac_man_003_read_missing_path_raises(tmp_path):
-    missing = tmp_path / "nowhere" / "manifest.json"
+    missing = tmp_path / "nope" / "manifest.json"
     assert not missing.exists()
     with pytest.raises(manifest_types.ManifestFormatError) as excinfo:
         manifest_types.read_manifest(str(missing))
