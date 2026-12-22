@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:53727de13476b8e9c5eeca4e2eb57e8b016ab659aa81e5558b932f9ef5331802",
+  "spec_bundle_hash": "sha256:39a72254459b2a1b963b19f2dfeaef84ac2905f80802001e428c4f230fcd4a2b",
   "spec_bundle_parts": {
-    "spec": "sha256:e4fc3fd8262301253fb3684d3cfc8f78c176897e48f2ef0e65485d0e81d07754",
+    "spec": "sha256:a78d645528238d37b25c34a2aef81f942b8304eeda65fffdf7a3e0de9823adae",
     "dependency_code": "sha256:6d541781d021aa749cb767d9a10b7770f63b357ec491a35747dd1c0f10600ff5"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T08:15:43Z",
+  "generated_at": "2026-12-22T16:21:09Z",
   "verification_run_id": "erd-viewer-render-attempt-17",
   "verification_report": {
     "component_id": "comp-erd-viewer-render",
@@ -82,7 +82,7 @@
         "covers": "R-VREN-006",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "`init(document)` satisfies every clause of the criterion.\n\n**Data and hosts.** It parses `#dmt-data`'s `textContent` with `JSON.parse` as `data`. It adds `dmt-viewer-host` to `#dmt-erd` and appends `div.dmt-scene` and `div.dmt-minimap-host`.\n\n**Rendering.** `render` sets the scene host's `innerHTML` to `sceneSvg(data, state)` and the minimap host's to `minimapSvg(data, state)`. Every change goes through `dispatch`. It calls `reduce`, cancels any pending frame and schedules exactly one `win.requestAnimationFrame(render)`, so each change produces one frame. The only direct `render()` call is the initial paint, which is not a change.\n\n**Inputs fed to `reduce`.**\n- Wheel: registered on the scene host with inline `{ passive: false }`. It calls `ev.preventDefault()` and takes `x`/`y` from `pointerOffset(ev.clientX, ev.clientY, scene.getBoundingClientRect())`.\n- Drag: dispatches `ev.movementX`/`ev.movementY`, which are event fields, from a `mousemove` listener added on `mousedown` and removed on `mouseup`.\n- Size: a `ResizeObserver` on the scene host passes `contentRect.width`/`height`. The scene fills its host via `inset: 0`.\n- Minimap clicks: go through `pointerOffset` against the minimap host's rect.\n- `dmt:viewer`: `ev.detail` is passed straight to `reduce`.\n\n**Node clicks.** At the end of every `render`, each `.dmt-node` in the scene gets a `click` listener. It dispatches `CustomEvent(\"dmt:select\", {detail: {id: node.getAttribute(\"data-id\"), shift: ev.shiftKey}})` on `document` and tests nothing.\n\n**Export.** A `dmt:export` listener on `document` downloads `exportSvg(data, state)` as `erd.svg` via a Blob URL and an anchor click.\n\n**Initial viewport.** It is `pointerOffset(box.right, box.bottom, box)`, which yields width and height without local arithmetic, so the value comes from `pointerOffset`.\n\n**No decisions of its own.** The body of `init` and all its closures contain no `if`, ternary, `switch` or loop condition. They contain no comparison, logical (`&&`, `||`, `??`, `!`), arithmetic or unary operator. The only boolean literal is the permitted `{ passive: false }` wheel options object."
+        "rationale": "`init(document)` meets every clause of the criterion.\n\n**Data and hosts.** It reads `JSON.parse(document.querySelector(\"#dmt-data\").textContent)` as `data`. It adds `dmt-viewer-host` to `#dmt-erd` and appends `div.dmt-scene` and `div.dmt-minimap-host`.\n\n**Rendering.** `render` sets `scene.innerHTML = sceneSvg(data, state)` and `minimap.innerHTML = minimapSvg(data, state)`. Every change goes through `dispatch`, which calls `reduce`, cancels any pending frame and schedules one `win.requestAnimationFrame(render)`. So there is exactly one frame per change. The single direct `render()` call is the initial paint, which is not a change.\n\n**Inputs to `reduce`.**\n- Wheel: the listener is on the scene host with the inline options `{ passive: false }`. It calls `ev.preventDefault()` and takes `x`/`y` from `pointerOffset(ev.clientX, ev.clientY, scene.getBoundingClientRect())`.\n- Drag: a `mousemove` listener, added on `mousedown` and removed on `mouseup`, dispatches the event fields `movementX`/`movementY`.\n- Size: a `ResizeObserver` on the scene dispatches `resize` from `contentRect.width`/`height`, which are event fields.\n- Minimap clicks: offsets come from `pointerOffset` against the minimap host's rect.\n- `dmt:viewer`: `ev.detail` is passed straight to `reduce`.\n\n**Node clicks.** At the end of every `render`, each `.dmt-node` in the scene gets a `click` listener. It dispatches `CustomEvent(\"dmt:select\", {detail: {id: node.getAttribute(\"data-id\"), shift: ev.shiftKey}})` on `document`.\n\n**Export.** A `dmt:export` listener downloads `exportSvg(data, state)` as `erd.svg` through a Blob URL and an anchor click.\n\n**Initial viewport.** It comes from `pointerOffset(box.right, box.bottom, box)`. This yields width and height through the pure export rather than local arithmetic, so it stays within the rule that values come from an event field or `pointerOffset`.\n\n**No decisions.** `init` and its closures contain no `if`, ternary, `switch` or loop condition. They contain no comparison, logical, arithmetic or unary operator. Iteration is only `forEach` over DOM results and observer entries. The only boolean literal is the permitted wheel options object `{ passive: false }`."
       },
       {
         "id": "AC-VREN-008",
@@ -133,20 +133,32 @@
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -187,7 +199,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -231,20 +243,32 @@
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
