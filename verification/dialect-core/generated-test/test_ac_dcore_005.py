@@ -1,12 +1,7 @@
-# hotdocs-criterion: sha256:750f8f13f3c7ce0c0d3ca1866f2c88a12a84cc590a122404ffb1a437a9cc4bab
-"""AC-DCORE-005: BaseDialect quote_identifier and render_type behaviour."""
-
+# hotdocs-criterion: sha256:10de30af35b9c9eda436f512d78fef45e424defa5055947a9489823efcaeb579
 import pytest
 
 import dialect_core
-
-
-NAMES = ["customer", "order", "my col", 'a"b']
 
 
 def test_quote_identifier_without_quoting():
