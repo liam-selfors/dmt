@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:ab8eeec5220fb24942e8482ebcf5fc44182818a557537835828b87ac971e8091
-"""CS-REV-001: importing a duckdb warehouse yields model files that compile,
-and a subsequent plan against the same database contains no steps."""
+# hotdocs-criterion: sha256:cd1b0daf26a87b6687ba2e776499620c8ad49963fd049645dfc242bea6b5da66
+"""CS-REV-001: importing a live duckdb warehouse yields model files that
+compile, and a following plan against the same database has no steps."""
 
 import importlib.util
 import json
@@ -35,53 +35,71 @@ def _gen_dir():
     )
 
 
-def _load_component(slug):
-    module_name = slug.replace("-", "_")
+def _component_file(slug):
     base = _gen_dir() / slug
+    module_name = slug.replace("-", "_")
     flat = base / (module_name + ".py")
-    pkg = base / module_name / "__init__.py"
     if flat.is_file():
-        path = flat
-    elif pkg.is_file():
-        path = pkg
-    else:
+        return flat, module_name
+    pkg = base / module_name / "__init__.py"
+    if pkg.is_file():
+        return pkg, module_name
+    return None, module_name
+
+
+def _load_component(slug):
+    path, module_name = _component_file(slug)
+    if path is None:
         return None
     existing = sys.modules.get(module_name)
     if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
-            return existing
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), module_name)
 
 
-def _main_for(candidates):
+def _plan_owner():
+    candidates = ["plan-task", "migration-task", "deploy-task", "apply-task"]
+    gen = _gen_dir()
+    for entry in sorted(gen.iterdir()):
+        if entry.is_dir() and "plan" in entry.name and entry.name.endswith("-task"):
+            if entry.name not in candidates:
+                candidates.insert(0, entry.name)
     for slug in candidates:
-        module = _load_component(slug)
-        if module is not None and callable(getattr(module, "main", None)):
-            return module.main
-    pytest.fail("no component providing main found among " + repr(candidates))
+        path, _ = _component_file(slug)
+        if path is not None:
+            return _load_component(slug)
+    for slug in ["cli", "dmt-cli"]:
+        path, _ = _component_file(slug)
+        if path is not None:
+            return _load_component(slug)
+    return None
 
 
-def _write_project(project_dir):
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+def _write_project(project):
+    (project / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    db_path = str(project_dir / "dev.duckdb")
-    (project_dir / "profiles.yml").write_text(
+    db_path = str((project / "dev.duckdb").resolve())
+    (project / "profiles.yml").write_text(
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n",
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + json.dumps(db_path) + "\n"
+        + "      schema: main\n",
         encoding="utf-8",
     )
-    (project_dir / "models").mkdir()
     return db_path
 
 
-def _create_warehouse(db_path):
-    duckdb = pytest.importorskip("duckdb")
+def _create_database(db_path):
+    import duckdb
+
     con = duckdb.connect(database=db_path)
     try:
         con.execute(
@@ -92,74 +110,76 @@ def _create_warehouse(db_path):
         con.execute(
             "CREATE TABLE main.orders ("
             "id BIGINT PRIMARY KEY, "
-            "customer_id BIGINT NOT NULL REFERENCES main.customer (id), "
+            "customer_id BIGINT NOT NULL REFERENCES main.customer(id), "
             "amount DECIMAL(12,2))"
         )
     finally:
         con.close()
 
 
+def _run(main, verb_args, project, capsys):
+    argv = list(verb_args) + [
+        "--project-dir", str(project),
+        "--profiles-dir", str(project),
+    ]
+    rc = main(argv)
+    out = capsys.readouterr()
+    return rc, out.out + out.err
+
+
 def _plan_steps(plan):
     if isinstance(plan, list):
         return plan
-    assert isinstance(plan, dict), "plan.json is neither an object nor a list"
-    found = False
-    collected = []
-    for key in ("steps", "changes"):
-        if key in plan:
-            found = True
-            value = plan[key]
-            assert isinstance(value, list), key + " in plan.json is not a list"
-            collected.extend(value)
-    assert found, "plan.json has neither steps nor changes: " + repr(sorted(plan))
-    return collected
+    if isinstance(plan, dict):
+        for key in ("steps", "plan", "statements"):
+            if key in plan:
+                return plan[key]
+    return getattr(plan, "steps")
 
 
-def test_cs_rev_001_import_then_plan_is_empty(tmp_path, capsys):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    db_path = _write_project(project_dir)
-    _create_warehouse(db_path)
-
-    common = ["--project-dir", str(project_dir), "--profiles-dir", str(project_dir)]
+def test_cs_rev_001_warehouse_import_round_trips_to_empty_plan(tmp_path, capsys):
+    project = tmp_path / "project"
+    project.mkdir()
+    db_path = _write_project(project)
+    _create_database(db_path)
 
     # dmt import warehouse --schema main --out models/imported
-    rc = interop_task.main(
-        ["import", "warehouse", "--schema", "main", "--out", "models/imported"]
-        + common
+    rc, output = _run(
+        interop_task.main,
+        ["import", "warehouse", "--schema", "main", "--out", "models/imported"],
+        project,
+        capsys,
     )
-    out = capsys.readouterr()
-    assert rc == 0, "import failed: " + out.out + out.err
+    assert rc == 0, output
 
-    out_dir = project_dir / "models" / "imported"
-    written = sorted(p for p in out_dir.rglob("*.yml"))
+    out_dir = project / "models" / "imported"
+    written = sorted(p for p in out_dir.rglob("*.yml") if p.is_file())
     assert written, "import wrote no model files under models/imported"
-    stems = {p.stem.lower() for p in written}
-    texts = "\n".join(p.read_text(encoding="utf-8") for p in written)
-    assert "customer" in texts and "orders" in texts, texts
-    assert {"customer", "orders"} <= stems or (
-        "customer" in texts and "orders" in texts
-    )
+    all_text = "\n".join(p.read_text(encoding="utf-8") for p in written)
+    assert "customer" in all_text
+    assert "orders" in all_text
 
-    # The imported model files compile.
-    compile_main = _main_for(["compile-task", "dmt-cli"])
-    rc = compile_main(["compile"] + common)
-    out = capsys.readouterr()
-    assert rc == 0, "compile of imported models failed: " + out.out + out.err
-    manifest_path = project_dir / "target" / "manifest.json"
+    # The written model files compile.
+    compile_task = _load_component("compile-task")
+    assert compile_task is not None, "compile-task component not found under gen/"
+    rc, output = _run(compile_task.main, ["compile"], project, capsys)
+    assert rc == 0, output
+    manifest_path = project / "target" / "manifest.json"
     assert manifest_path.is_file(), "compile wrote no target/manifest.json"
     manifest_text = manifest_path.read_text(encoding="utf-8")
     assert "entity.shop.customer" in manifest_text
     assert "entity.shop.orders" in manifest_text
 
     # dmt plan against the same database contains no steps.
-    plan_main = _main_for(["plan-task", "dmt-cli"])
-    rc = plan_main(["plan"] + common)
-    out = capsys.readouterr()
-    assert rc == 0, "plan failed: " + out.out + out.err
+    plan_owner = _plan_owner()
+    assert plan_owner is not None, "no component owning the plan verb found under gen/"
+    rc, output = _run(plan_owner.main, ["plan"], project, capsys)
+    assert rc == 0, output
 
-    plan_path = project_dir / "target" / "plan.json"
+    plan_path = project / "target" / "plan.json"
     assert plan_path.is_file(), "plan wrote no target/plan.json"
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     steps = _plan_steps(plan)
-    assert steps == [], "plan is not empty: " + json.dumps(steps, indent=2, default=str)
+    assert list(steps) == [], "plan has steps: " + json.dumps(steps, default=str)
+    if isinstance(plan, dict) and "changes" in plan:
+        assert list(plan["changes"]) == [], json.dumps(plan["changes"], default=str)

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:ee0fd893e61fb56f14bdae2039b19e6189cbe4dadd0789a03fd866b9682b38dd",
+  "spec_bundle_hash": "sha256:20fb0a01b6a578a3737cea357e8662588f93588949cdba4ed936d30b952a1dce",
   "spec_bundle_parts": {
     "spec": "sha256:de154a9aaab3dde762e778b8baaf3e89e1c0865d85462c88ebc11ded2bc06bdf",
-    "dependency_code": "sha256:3f9b25b09ee0fdb75889161e9ce85136fed2b01caea2d98e5918ee681bb027ab"
+    "dependency_code": "sha256:6558c9d6328d4510d924f5e1d545798431ddf4a652fa4459e505f079ef54c201"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -50,7 +50,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T04:53:11Z",
+  "generated_at": "2026-12-22T05:59:36Z",
   "verification_run_id": "diff-engine-attempt-2",
   "verification_report": {
     "component_id": "comp-diff-engine",
