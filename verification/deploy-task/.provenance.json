@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:9a3a5c9626ab158f5c768e386f231e7e0fe4a639a2b4e41d68e90cfd26471221",
+  "spec_bundle_hash": "sha256:ea9f0490629485f61d51ddcf67a12e535cb1a0610f964694722fccf66ed55d75",
   "spec_bundle_parts": {
-    "spec": "sha256:6b3437eacf30a279e660772b53105f682bc681f3a4f5073c05d135b3a8103e3c",
-    "dependency_code": "sha256:7f99b14c1852626b50cbcf76dce3da601b8a8dc6872fd3624225d24054ddd7cb"
+    "spec": "sha256:7daf84b508bfbb20b0ed1187db28fb0fde4917fa0602e9ed6ee7a6694f87ac48",
+    "dependency_code": "sha256:e4557d39517381f5586f48aa4d5e1592dec1997c6946b14d964c5f4f0b531bab"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T06:13:51Z",
+  "generated_at": "2026-12-22T06:44:17Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -196,6 +196,18 @@
         "covers": "R-DTASK-005",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-027",
+        "covers": "R-DTASK-015",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-028",
+        "covers": "R-DTASK-015",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -212,35 +224,31 @@
       "R-DTASK-011": "pass",
       "R-DTASK-012": "pass",
       "R-DTASK-013": "pass",
-      "R-DTASK-014": "pass"
+      "R-DTASK-014": "pass",
+      "R-DTASK-015": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.855072463768116,
+    "mutation_score": 0.88,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 138,
-    "mutation_killed": 118,
+    "mutation_mutants": 125,
+    "mutation_killed": 110,
     "mutation_survivors": [
-      "deploy_task.py:322: lowered in _SECRET_KEYS or any((part in lowered for part in _SECRET_PARTS)) -> lowered in _SECRET_KEYS and any((part in lowered for part in _SECRET_PARTS))",
-      "deploy_task.py:543: _get(node, 'resource_type') == 'entity' and (select is None or uid in select) -> _get(node, 'resource_type') == 'entity' or (select is None or uid in select)",
-      "deploy_task.py:172: _get(outcome, 'diagnostics') or [] -> _get(outcome, 'diagnostics') and []",
-      "deploy_task.py:190: exc or None -> exc and None",
-      "deploy_task.py:309: status == 'error' -> status != 'error'",
-      "deploy_task.py:569: _get(summary, 'error') or 0 -> _get(summary, 'error') and 0",
-      "deploy_task.py:607: _get(summary, 'error') or 0 -> _get(summary, 'error') and 0",
-      "deploy_task.py:248: _get(summary, 'safe') or 0 -> _get(summary, 'safe') and 0",
-      "deploy_task.py:249: _get(summary, 'destructive') or 0 -> _get(summary, 'destructive') and 0",
-      "deploy_task.py:272: name and _get(modes, name) == 'native' -> name or _get(modes, name) == 'native'",
-      "deploy_task.py:278: kind == 'rebuild_table' -> kind != 'rebuild_table'",
-      "deploy_task.py:288: uid in nodes and mt.relation_key(nodes[uid]).lower() in tables -> uid in nodes or mt.relation_key(nodes[uid]).lower() in tables",
-      "deploy_task.py:455: _get(saved, 'steps') or [] -> _get(saved, 'steps') and []",
-      "deploy_task.py:543: uid in select -> uid not in select",
-      "deploy_task.py:667: False -> True",
-      "deploy_task.py:282: _get(nodes.get(uid), 'columns') or [] -> _get(nodes.get(uid), 'columns') and []",
-      "deploy_task.py:280: mode == 'native' -> mode != 'native'",
-      "deploy_task.py:544: False -> True",
-      "deploy_task.py:281: False -> True",
-      "deploy_task.py:284: True -> False"
+      "deploy_task.py:577: _get(node, 'resource_type') == 'entity' and (sel is None or uid in sel) -> _get(node, 'resource_type') == 'entity' or (sel is None or uid in sel)",
+      "deploy_task.py:345: status == 'error' -> status != 'error'",
+      "deploy_task.py:645: time.monotonic() - start -> time.monotonic() + start",
+      "deploy_task.py:476: time.monotonic() - start -> time.monotonic() + start",
+      "deploy_task.py:577: uid in sel -> uid not in sel",
+      "deploy_task.py:346: 'Preflight: could not check %s on %s: %s' % (_get(r, 'constraint'), rel, _get(r, 'message')) -> 'Preflight: could not check %s on %s: %s' // (_get(r, 'constraint'), rel, _get(r, 'message'))",
+      "deploy_task.py:438: sql + '\\n' -> sql - '\\n'",
+      "deploy_task.py:597: 'ERROR %s: %s' % (name, _get(r, 'message')) -> 'ERROR %s: %s' // (name, _get(r, 'message'))",
+      "deploy_task.py:637: 'ERROR %s: %s' % (name, message) -> 'ERROR %s: %s' // (name, message)",
+      "deploy_task.py:279: _get(c, 'name').lower() == name.lower() -> _get(c, 'name').lower() != name.lower()",
+      "deploy_task.py:321: mode == 'native' -> mode != 'native'",
+      "deploy_task.py:555: time.monotonic() - start -> time.monotonic() + start",
+      "deploy_task.py:578: False -> True",
+      "deploy_task.py:322: False -> True",
+      "deploy_task.py:325: True -> False"
     ],
     "assets": [
       {
@@ -284,7 +292,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
