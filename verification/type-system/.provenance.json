@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T17:07:17Z",
+  "generated_at": "2026-12-22T12:28:58Z",
   "verification_run_id": "type-system-attempt-1",
   "verification_report": {
     "component_id": "comp-type-system",
@@ -129,7 +129,9 @@
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
@@ -142,7 +144,8 @@
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlglot": "30.32.0",
+            "typing-extensions": "4.16.0"
           }
         },
         "lockfile_sha256": null
@@ -162,7 +165,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -183,12 +186,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],
@@ -206,7 +209,9 @@
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
@@ -219,7 +224,8 @@
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlglot": "30.32.0",
+          "typing-extensions": "4.16.0"
         }
       },
       "lockfile_sha256": null
