@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:e8793e802306068b4b4850f81d4462667f2196e9993abf9a6fba0a58c770177a",
+  "spec_bundle_hash": "sha256:551e633faf64411a34d5f6f41f3a2485fea18487dd956e6fbe191027c7d49f70",
   "spec_bundle_parts": {
-    "spec": "sha256:e8793e802306068b4b4850f81d4462667f2196e9993abf9a6fba0a58c770177a",
+    "spec": "sha256:551e633faf64411a34d5f6f41f3a2485fea18487dd956e6fbe191027c7d49f70",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T06:27:04Z",
+  "generated_at": "2026-12-22T13:15:14Z",
   "verification_run_id": "dmt-cli-attempt-1",
   "verification_report": {
     "component_id": "comp-dmt-cli",
@@ -75,8 +75,8 @@
     "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 18,
-    "mutation_killed": 18,
+    "mutation_mutants": 19,
+    "mutation_killed": 19,
     "mutation_survivors": [],
     "assets": [
       {
