@@ -13,6 +13,8 @@ below.
   that is `nullable: false` and has no `default` to a table that has
   rows, and say what to do. The plan used to show it as additive and the
   apply failed at that step (#42).
+- Some compile errors, the `fk-index` lint warning and `dmt debug` are
+  worded differently; codes, paths, lines and exit codes are unchanged.
 
 ### Fixed
 - A column added with a `description` gets its comment in the same plan,
@@ -26,6 +28,8 @@ below.
 - ERD layouts are large enough for every line, so a foreign key to its
   own table is no longer cut off in the last column, and a line that
   passes a column goes between its tables instead of through them (#39).
+- The manifest's `defaults` carry `constraint_validation`, as specified;
+  it was left out.
 
 ## 0.1.0a5 (2026-12-21)
 
