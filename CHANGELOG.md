@@ -17,6 +17,8 @@ below.
 ### Fixed
 - A column added with a `description` gets its comment in the same plan,
   so one apply converges (#42).
+- A model file that fails to render is reported as
+  `models/h.yml: error E101: ...` instead of `models/h.yml:None: ...` (#47).
 
 ## 0.1.0a5 (2026-12-21)
 
