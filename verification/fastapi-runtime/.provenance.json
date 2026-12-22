@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:26ddfc9873e4efe95d0cd8d6081583af3a33590390695f24880cde09302fed63",
+  "spec_bundle_hash": "sha256:2be195493aff5ffa5651d27ff542a0d454237e962a0bc808c6904492e4739cc6",
   "spec_bundle_parts": {
-    "spec": "sha256:26ddfc9873e4efe95d0cd8d6081583af3a33590390695f24880cde09302fed63",
+    "spec": "sha256:2be195493aff5ffa5651d27ff542a0d454237e962a0bc808c6904492e4739cc6",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T14:47:06Z",
+  "generated_at": "2026-12-22T22:14:25Z",
   "verification_run_id": "fastapi-runtime-attempt-1",
   "verification_report": {
     "component_id": "comp-fastapi-runtime",
@@ -45,145 +45,79 @@
         "id": "AC-FRT-001",
         "covers": "R-FRT-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-002",
         "covers": "R-FRT-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-003",
         "covers": "R-FRT-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-004",
         "covers": "R-FRT-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-005",
         "covers": "R-FRT-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-006",
         "covers": "R-FRT-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-007",
         "covers": "R-FRT-007",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-008",
         "covers": "R-FRT-008",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-009",
         "covers": "R-FRT-009",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-010",
         "covers": "R-FRT-010",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-011",
         "covers": "R-FRT-011",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-FRT-012",
         "covers": "R-FRT-012",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-013",
+        "covers": "R-FRT-013",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -198,14 +132,15 @@
       "R-FRT-009": "pass",
       "R-FRT-010": "pass",
       "R-FRT-011": "pass",
-      "R-FRT-012": "pass"
+      "R-FRT-012": "pass",
+      "R-FRT-013": "pass"
     },
     "interface_drift": false,
     "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 79,
-    "mutation_killed": 79,
+    "mutation_mutants": 69,
+    "mutation_killed": 69,
     "mutation_survivors": [],
     "assets": [
       {

@@ -1,6 +1,6 @@
 # R-PLAN-016
 
-**R-PLAN-016** — A `rebuild_table` change that replaces a table's changes (R-PLAN-005) MUST be classified `safe`, on the change and on every step it renders, when copying the rows can neither lose data nor be refused by an existing row: at least one replaced change is an `add_constraint` whose `detail` has `widens`, and every replaced change is one of
+**R-PLAN-016** — A `rebuild_table` change that replaces a table's changes (R-PLAN-005) MUST be classified `safe`, on the change and on every step it renders, when copying the rows can neither lose data nor be refused by an existing row: at least one replaced change is an `add_constraint` whose `detail` has `widens` or an `add_column` of a column with `identity: true` (whose rows the rebuild numbers from the column's sequence, liam-selfors/dmt#48), and every replaced change is one of
 - an `add_constraint` whose `detail` has `widens`;
 - a `drop_constraint` whose `detail.name` is the `widens` of one of those;
 - an `add_column` whose `detail.requires_empty_table` is false;

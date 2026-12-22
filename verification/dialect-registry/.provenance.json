@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:706c97e6903d1e7a09868c38a4482c9e39599024ced61745dce7da345c4196c2",
+  "spec_bundle_hash": "sha256:fd5302f6619852e50f568b331f2a5f366cc6e2457000e55753ebd42d08b3eb44",
   "spec_bundle_parts": {
     "spec": "sha256:bf36d9b269b757a15d00d3725096cbc138b5c045d3c625a0ec03340f8260239d",
-    "dependency_code": "sha256:b7e66e7215e4f2855ad9e0467887252d7d76cf0f7fa2a712865ba2b7d4679892"
+    "dependency_code": "sha256:80de6370c840b0806b2cd624a88be3ce8f0625da82ab8389be31578c53466d59"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T17:49:14Z",
+  "generated_at": "2026-12-22T23:30:07Z",
   "verification_run_id": "dialect-registry-attempt-7",
   "verification_report": {
     "component_id": "comp-dialect-registry",
@@ -125,7 +125,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

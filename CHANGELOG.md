@@ -6,6 +6,18 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Fixed
+- Adding an identity column to an existing DuckDB table no longer fails at
+  apply. A nullable one is added through its sequence. A required one is
+  added by rebuilding the table, which numbers the existing rows from the
+  sequence; that rebuild is classified safe, so it needs no
+  `--allow-destructive` (#48).
+- An exported app no longer runs a route when the client disconnects
+  partway through a chunked request body; the request ends without a
+  response (#54).
+
 ## 0.1.0a8 (2026-12-22)
 
 ### Added
