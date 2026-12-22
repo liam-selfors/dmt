@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:8cb1a5cfb7ea72f7a68d2ab90f81f561de6e55696df71b444d7e5b7ba3e07185",
+  "spec_bundle_hash": "sha256:72e2f26b2450486ee008b358d675eaf0af949f78de967982a50e01726851185e",
   "spec_bundle_parts": {
     "spec": "sha256:0530c7f844d8f179702b0bec758310ae33f686128b25fa1ba23df7d10420cff2",
-    "dependency_code": "sha256:af1fe5e46b02ef0346b3372d43cceeaed50c9678789ced6a44321081d7c26ddd"
+    "dependency_code": "sha256:907f90aca12f539644533970e2fda8ef0e7e2bfc0473ad6cb96f91a73961c362"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -56,7 +56,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T20:12:44Z",
+  "generated_at": "2026-12-22T21:31:24Z",
   "verification_run_id": "compile-task-attempt-2",
   "verification_report": {
     "component_id": "comp-compile-task",
@@ -230,31 +230,31 @@
     "matches": [],
     "allowed": [
       {
-        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7
+        "line": 7,
+        "rule_id": "Basic Auth Credentials"
       },
       {
-        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7
+        "line": 7,
+        "rule_id": "Basic Auth Credentials"
       },
       {
-        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 61
+        "line": 61,
+        "rule_id": "Basic Auth Credentials"
       },
       {
-        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 49
+        "line": 49,
+        "rule_id": "Basic Auth Credentials"
       }
     ],
     "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "assets": [
     {
