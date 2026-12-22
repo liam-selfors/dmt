@@ -15,6 +15,17 @@ below.
   signed-in user, guards, path rows, table locks, retries and declared
   refusals (#32).
 - A `fastapi` extra with the packages an exported app runs on.
+  It has no ASGI server; serve the app with one of your choice, such as
+  uvicorn.
+
+### Changed
+- `dmt --version` and the `dmt_version` in `manifest.json` come from
+  `pyproject.toml` in a source checkout, or else from the installed
+  distribution, instead of a version written into the code, so a
+  release changes no component (D14, #52).
+- Compile diagnostics are reworded. E216 is now one line,
+  `check <name> of <entity> is not valid SQL: <expression>`, without
+  the parser's own multi-line text.
 
 ## 0.1.0a7 (2026-12-22)
 
