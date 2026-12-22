@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:ea9f0490629485f61d51ddcf67a12e535cb1a0610f964694722fccf66ed55d75",
+  "spec_bundle_hash": "sha256:98b0e86c201144e3764322dcb011be5e22f5b50da575b3e37a2026383e43de60",
   "spec_bundle_parts": {
-    "spec": "sha256:7daf84b508bfbb20b0ed1187db28fb0fde4917fa0602e9ed6ee7a6694f87ac48",
-    "dependency_code": "sha256:e4557d39517381f5586f48aa4d5e1592dec1997c6946b14d964c5f4f0b531bab"
+    "spec": "sha256:f20b761cedd5afd5f387d149b0fb32a36668bca029497c689e38d2d8403a981e",
+    "dependency_code": "sha256:9deaf685feeb1f11d29d47a6f150ba9a943ef58f2e0acd003370dfb22f0c9bed"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T06:44:17Z",
+  "generated_at": "2026-12-22T09:03:54Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -228,13 +228,12 @@
       "R-DTASK-015": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.88,
+    "mutation_score": 0.888,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 125,
-    "mutation_killed": 110,
+    "mutation_killed": 111,
     "mutation_survivors": [
-      "deploy_task.py:577: _get(node, 'resource_type') == 'entity' and (sel is None or uid in sel) -> _get(node, 'resource_type') == 'entity' or (sel is None or uid in sel)",
       "deploy_task.py:345: status == 'error' -> status != 'error'",
       "deploy_task.py:645: time.monotonic() - start -> time.monotonic() + start",
       "deploy_task.py:476: time.monotonic() - start -> time.monotonic() + start",
@@ -292,7 +291,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

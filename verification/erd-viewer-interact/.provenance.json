@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:ab67d71bd0883d8b9feb7e9548d9b51a72ce0e7cc27035037d51971e445c4b94",
+  "spec_bundle_hash": "sha256:be4821184d74d046b20d3dcaf5b876034ae3f34a8bbada4960c248a68472e9e1",
   "spec_bundle_parts": {
-    "spec": "sha256:ba34be3a9403cb59459020507ca4bbd19d4fdeb011972b016c71d56d3f075a3d",
-    "dependency_code": "sha256:ed678b0aba315c6c2c4c7ac09b405adab270bdb4f9af8ea767acc3d934c957e2"
+    "spec": "sha256:ad5f5d366e659470426948599f02e51a8d6c61084e360a93b50844b32d026355",
+    "dependency_code": "sha256:43364536ab3cfc0922757cf8435035962b9ff72ad3304e39220c5c6920a91860"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:55:09Z",
+  "generated_at": "2026-12-22T08:49:09Z",
   "verification_run_id": "erd-viewer-interact-attempt-6",
   "verification_report": {
     "component_id": "comp-erd-viewer-interact",
@@ -94,7 +94,7 @@
         "covers": "R-VINT-005",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "`init(document)` wires the page as the `init` paragraph states.\n\nData: it parses `#dmt-data`'s `textContent` with `JSON.parse` and uses `.graph`.\n\nInputs fed to `reduce`:\n- `load` once, with `location.hash`, after the listeners are installed.\n- `search` on `input` events on `#dmt-search`, passing its value.\n- `choose` from a `click` listener on each element. The `results` handler sets `#dmt-results`' innerHTML and then attaches a listener to every `.dmt-result`, passing its `data-id`. So listeners are attached after every results effect, including the one from load.\n- `select` from `dmt:select` events on `document`, passing `detail.id` and `detail.shift`.\n- `key` from `keydown` on `document`, passing `ev.key` and `ev.target.tagName`.\n- `filters` on `change` of `#dmt-filters`, as `filtersFrom` of the checked checkboxes mapped to `[data-filter, value]` pairs.\n- `columnMode` on `change` of `#dmt-column-mode`, passing its value.\n\nEffects are applied through the object table `apply`, keyed by effect type and invoked as `apply[e.type](e)` for each effect in order:\n- `viewer` dispatches `new CustomEvent(\"dmt:viewer\", {detail: e.event})` on `document`.\n- `detail` sets `#dmt-detail`'s innerHTML.\n- `results` sets `#dmt-results`' innerHTML.\n- `searchText` sets `#dmt-search`'s value.\n- `hash` calls `history.replaceState(null, \"\", e.value)`.\n- `focusSearch` calls `#dmt-search`'s `focus()`.\n\nThe body of `init` and its nested functions contains:\n- no comparison, logical or arithmetic operator;\n- no boolean literal;\n- no `if`, ternary, `??`, `?.`, or loop with a condition.\n\nThe `=` signs are assignments and `=>` marks arrow functions. The `=` and quotes in `input[type=\"checkbox\"]:checked` are inside a string literal. Iterating over effects and elements with `forEach` and `Array.from` is not a decision. Every decision is left to `reduce`."
+        "rationale": "`init(document)` matches the `init` paragraph of `interface/assets/explorer.js.md`.\n\n**Data.** It reads `JSON.parse(document.querySelector(\"#dmt-data\").textContent)` and uses `.graph`.\n\n**Events fed to `reduce`, from the stated sources:**\n- `load` with `location.hash`, fed once after the listeners are installed.\n- `search` from `input` on `#dmt-search`, passing its value.\n- `choose` from `click` listeners. The `results` handler first sets `#dmt-results`' innerHTML. It then attaches a listener to every rendered `.dmt-result`, passing `getAttribute(\"data-id\")`. This happens after every results effect, including any emitted by `load`.\n- `select` from `dmt:select` events' `detail`, passing `detail.id` and `detail.shift`.\n- `key` from `keydown`, passing `ev.key` and `ev.target.tagName`.\n- `filters` from `change` on `#dmt-filters`, as `filtersFrom` of the checked checkboxes mapped to `[data-filter, value]` pairs.\n- `columnMode` from `change` on `#dmt-column-mode`, passing its value.\n\n**Effects.** They are applied in order through the object table `apply`, keyed by effect type and invoked as `apply[e.type](e)`:\n- `viewer` dispatches `new CustomEvent(\"dmt:viewer\", {detail: e.event})` on `document`.\n- `detail` sets `#dmt-detail`'s innerHTML.\n- `results` sets `#dmt-results`' innerHTML.\n- `searchText` sets `#dmt-search`'s value.\n- `hash` calls `history.replaceState(null, \"\", e.value)`.\n- `focusSearch` calls `#dmt-search.focus()`.\n\n**No decisions.** The body of `init` and its nested closures contain no comparison, logical or arithmetic operator, and no boolean literal. They also contain no `if`, ternary, `??`, `?.`, `!` or conditional loop.\n- The `=` signs are assignments.\n- `=>` marks arrow functions.\n- The `=` inside `input[type=\"checkbox\"]:checked` is part of a string literal.\n- `forEach` and `Array.from` iterate over effects and elements without branching.\n\nEvery decision is left to `reduce`."
       }
     ],
     "requirement_results": {
@@ -168,7 +168,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
