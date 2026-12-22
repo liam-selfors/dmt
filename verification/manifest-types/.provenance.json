@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:23f2640f3fd044e83890ebdfe6721097ddf3cad31c397e76d48fb470f6b758c3",
+  "spec_bundle_hash": "sha256:b6deaed29a856b7533239c23465922edd19310c74d780be42dff53ef535fa27d",
   "spec_bundle_parts": {
-    "spec": "sha256:23f2640f3fd044e83890ebdfe6721097ddf3cad31c397e76d48fb470f6b758c3",
+    "spec": "sha256:b6deaed29a856b7533239c23465922edd19310c74d780be42dff53ef535fa27d",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T14:51:27Z",
+  "generated_at": "2026-12-22T19:34:32Z",
   "verification_run_id": "manifest-types-attempt-1",
   "verification_report": {
     "component_id": "comp-manifest-types",
@@ -104,8 +104,8 @@
     "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 30,
-    "mutation_killed": 30,
+    "mutation_mutants": 32,
+    "mutation_killed": 32,
     "mutation_survivors": [],
     "assets": [
       {

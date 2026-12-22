@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:ae63b07588aaad773563cfcb88647c64fa260c1c8851801207d0e3d8f56da37e",
+  "spec_bundle_hash": "sha256:0d2a6f455e7c31c97e761a1f0d63b076d2a3844dc58d7dab3da28a7876d98c90",
   "spec_bundle_parts": {
-    "spec": "sha256:ae63b07588aaad773563cfcb88647c64fa260c1c8851801207d0e3d8f56da37e",
+    "spec": "sha256:0d2a6f455e7c31c97e761a1f0d63b076d2a3844dc58d7dab3da28a7876d98c90",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T18:40:31Z",
+  "generated_at": "2026-12-22T19:36:01Z",
   "verification_run_id": "dmt-cli-attempt-1",
   "verification_report": {
     "component_id": "comp-dmt-cli",
@@ -72,15 +72,12 @@
       "R-CLI-003": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9,
+    "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 20,
-    "mutation_killed": 18,
-    "mutation_survivors": [
-      "dmt_cli.py:45: 'no gen directory above ' + __file__ -> 'no gen directory above ' - __file__",
-      "dmt_cli.py:101: isinstance(exc, ImportError) and exc.args -> isinstance(exc, ImportError) or exc.args"
-    ],
+    "mutation_mutants": 22,
+    "mutation_killed": 22,
+    "mutation_survivors": [],
     "assets": [
       {
         "kind": "python",

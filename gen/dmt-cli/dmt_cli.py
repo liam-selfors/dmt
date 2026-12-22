@@ -1,11 +1,11 @@
 """dmt CLI: routes `dmt <verb>` to the task component implementing that verb."""
 
+import functools
+import importlib.metadata
 import importlib.util
 import os
 import sys
-
-VERSION = "0.1.0a7"
-USAGE = "usage: dmt <verb> [args]"
+import tomllib
 
 _VERBS = [
     ("init", "dmt-init", "Create a new dmt project"),
@@ -29,75 +29,93 @@ _VERBS = [
     ("schema", "compile-task", "Print the model file JSON Schema"),
 ]
 
+_USAGE = "usage: dmt <verb> [args]"
+
 
 def verbs():
-    """Return (verb, component slug, description) tuples in Verbs.md order."""
     return list(_VERBS)
 
 
-def _default_tool_root():
-    here = os.path.dirname(os.path.abspath(__file__))
+def _gen_parent():
+    d = os.path.dirname(os.path.abspath(__file__))
     while True:
-        if os.path.basename(here) == "gen":
-            return os.path.dirname(here)
-        parent = os.path.dirname(here)
-        if parent == here:
-            raise RuntimeError("no gen directory above " + __file__)
-        here = parent
+        if os.path.basename(d) == "gen":
+            return os.path.dirname(d)
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+@functools.lru_cache(maxsize=None)
+def _version():
+    root = _gen_parent()
+    if root is not None:
+        path = os.path.join(root, "pyproject.toml")
+        if os.path.isfile(path):
+            with open(path, "rb") as fh:
+                project = tomllib.load(fh).get("project", {})
+            if project.get("name") == "biform-dmt":
+                return str(project["version"])
+    try:
+        return importlib.metadata.version("biform-dmt")
+    except importlib.metadata.PackageNotFoundError:
+        return "0+unknown"
+
+
+def _print_usage():
+    print(_USAGE)
+    for verb, _slug, desc in _VERBS:
+        print("  " + verb.ljust(12) + " " + desc)
 
 
 def _load(slug, tool_root):
-    module_name = slug.replace("-", "_")
+    name = slug.replace("-", "_")
     base = os.path.join(tool_root, "gen", slug)
-    flat = os.path.join(base, module_name + ".py")
-    pkg = os.path.join(base, module_name, "__init__.py")
+    flat = os.path.join(base, name + ".py")
+    pkg_dir = os.path.join(base, name)
+    pkg_init = os.path.join(pkg_dir, "__init__.py")
     if os.path.isfile(flat):
-        path, search = flat, None
-    elif os.path.isfile(pkg):
-        path, search = pkg, [os.path.dirname(pkg)]
+        path, locations = flat, None
+    elif os.path.isfile(pkg_init):
+        path, locations = pkg_init, [pkg_dir]
     else:
-        raise ImportError("no module %s in %s" % (module_name, base))
-
-    existing = sys.modules.get(module_name)
-    existing_file = getattr(existing, "__file__", None) if existing is not None else None
+        raise ImportError("no module %s in %s" % (name, base))
+    existing = sys.modules.get(name)
+    existing_file = getattr(existing, "__file__", None)
     if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
         return existing
-
     spec = importlib.util.spec_from_file_location(
-        module_name, path, submodule_search_locations=search
+        name, path, submodule_search_locations=locations
     )
     module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
-def _print_help():
-    print(USAGE)
-    for verb, _slug, description in _VERBS:
-        print("  %s %s" % (verb.ljust(12), description))
-
-
 def main(argv, *, tool_root=None):
     argv = list(argv)
-    if not argv or argv[0] in ("help", "--help", "-h"):
-        _print_help()
-        return 0
-    first = argv[0]
-    if first in ("--version", "-V"):
-        print("dmt " + VERSION)
-        return 0
-    table = {verb: slug for verb, slug, _d in _VERBS}
-    if first not in table:
-        print("dmt: unknown verb %s" % first, file=sys.stderr)
-        print(USAGE, file=sys.stderr)
-        return 3
     if tool_root is None:
-        tool_root = _default_tool_root()
-    slug = table[first]
+        tool_root = _gen_parent()
+    if not argv or argv[0] in ("help", "--help", "-h"):
+        _print_usage()
+        return 0
+    if argv[0] in ("--version", "-V"):
+        print("dmt " + _version())
+        return 0
+    slug = None
+    for verb, comp, _desc in _VERBS:
+        if verb == argv[0]:
+            slug = comp
+            break
+    if slug is None:
+        print("dmt: unknown verb " + argv[0], file=sys.stderr)
+        print(_USAGE, file=sys.stderr)
+        return 3
     try:
         module = _load(slug, tool_root)
     except Exception as exc:
-        print("dmt: cannot load %s: %s" % (slug, exc.args[0] if isinstance(exc, ImportError) and exc.args else exc), file=sys.stderr)
+        print("dmt: cannot load %s: %s" % (slug, exc), file=sys.stderr)
         return 3
     return int(module.main(argv, repo_root=tool_root) or 0)
