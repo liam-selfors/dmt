@@ -53,3 +53,4 @@ None.
 - Initial draft.
 - `constraint_id` in the key and foreign key rows, so that constraints DuckDB gives one name stay apart (R-DUCK-006, AC-DUCK-011, liam-selfors/dmt#41).
 - `add_column` adds a nullable identity column through its sequence, and leaves a required one to a rebuild (R-DUCK-011, AC-DUCK-012, liam-selfors/dmt#48).
+- Identity sequences survive a rebuild under the table's name and go with their column (R-DUCK-012, AC-DUCK-013, liam-selfors/dmt#58).
