@@ -1,0 +1,3 @@
+# R-FRT-003
+
+**R-FRT-003** — An exception raised by the guard or `work` whose attribute `code` is a string that is a key of the route's `refusals` MUST be answered with that status and code, whatever its class, except SQLAlchemy's own exceptions, whose `code` means something else. A `Refusal` whose code is not listed, an `HTTPException` and every other exception MUST be answered 500 `internal_error` and logged with its traceback and the route's name through `logging.getLogger("dmt.api")` at error level. `run` MUST return every answer as a response and raise nothing but `BaseException`s that are not `Exception`s. An error answer's body is exactly `{"error": "<code>"}`, and never holds an exception's text.

@@ -1,0 +1,3 @@
+# R-FRT-007
+
+**R-FRT-007** — A constraint or data error of PostgreSQL that `work` or the commit lets through MUST be answered by its SQLSTATE: `23505` 409 `conflict`; `23503` 409 `in_use` when the server's message says that a row is still referenced (an update or delete on the referenced table), else 422 with the code `references` has for the diagnostic's schema, table and constraint name, or `unknown_reference` when it has none; `23001` 409 `in_use`; `23502` and `23514` 422 `check_failed`; class `22` 422 `invalid_field`, as is the driver's own refusal of a NUL character in text. A code the route's `refusals` do not list is answered all the same.

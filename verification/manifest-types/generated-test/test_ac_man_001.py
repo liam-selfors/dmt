@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:16718b9c237f0156d2266c3d6e649db1e9bdd318ca99836dae886834705d4872
+# hotdocs-criterion: sha256:35db2a9ff84acff8d305bde39e25bad71be5e0e9690b6ec3b1e99eba88e8b458
+"""AC-MAN-001: a manifest round-trips through manifest_to_dict / manifest_from_dict."""
+
 import json
 
 import manifest_types
@@ -8,9 +10,8 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _build_manifest():
-    mt = manifest_types
-    customer = mt.Node(
+def build_manifest():
+    customer = manifest_types.Node(
         unique_id="entity.shop.customer",
         resource_type="entity",
         package="shop",
@@ -18,13 +19,13 @@ def _build_manifest():
         database=None,
         schema="core",
         source_name=None,
-        description="",
+        description="Customers",
         subject_area=None,
         tags=[],
         owner=None,
         meta={},
         columns=[
-            mt.Column(
+            manifest_types.Column(
                 name="customer_id",
                 type="bigint",
                 nullable=False,
@@ -38,7 +39,7 @@ def _build_manifest():
                 renamed_from=None,
             ),
         ],
-        primary_key=mt.KeyConstraint(
+        primary_key=manifest_types.KeyConstraint(
             name="pk_customer", columns=["customer_id"], enforcement="auto"
         ),
         unique_keys=[],
@@ -50,7 +51,8 @@ def _build_manifest():
         renamed_from=None,
         original_file_path="models/customer.yml",
     )
-    orders = mt.Node(
+
+    orders = manifest_types.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
@@ -58,13 +60,13 @@ def _build_manifest():
         database=None,
         schema="core",
         source_name=None,
-        description="Orders",
+        description="",
         subject_area=None,
-        tags=["sales"],
+        tags=[],
         owner=None,
         meta={},
         columns=[
-            mt.Column(
+            manifest_types.Column(
                 name="order_id",
                 type="bigint",
                 nullable=False,
@@ -77,7 +79,7 @@ def _build_manifest():
                 meta={},
                 renamed_from=None,
             ),
-            mt.Column(
+            manifest_types.Column(
                 name="customer_id",
                 type="bigint",
                 nullable=False,
@@ -90,7 +92,7 @@ def _build_manifest():
                 meta={},
                 renamed_from=None,
             ),
-            mt.Column(
+            manifest_types.Column(
                 name="status",
                 type="text",
                 nullable=True,
@@ -103,7 +105,7 @@ def _build_manifest():
                 meta={"x": 1},
                 renamed_from=None,
             ),
-            mt.Column(
+            manifest_types.Column(
                 name="amount",
                 type="decimal(18,2)",
                 nullable=True,
@@ -117,12 +119,12 @@ def _build_manifest():
                 renamed_from=None,
             ),
         ],
-        primary_key=mt.KeyConstraint(
+        primary_key=manifest_types.KeyConstraint(
             name="pk_orders", columns=["order_id"], enforcement="auto"
         ),
         unique_keys=[],
         foreign_keys=[
-            mt.ForeignKey(
+            manifest_types.ForeignKey(
                 name="fk_orders_customer",
                 columns=["customer_id"],
                 ref_unique_id="entity.shop.customer",
@@ -132,23 +134,26 @@ def _build_manifest():
                 cardinality="many_to_one",
                 optional=False,
                 enforcement="auto",
-            )
+            ),
         ],
         checks=[
-            mt.Check(name="ck_orders_1", expression="amount >= 0", enforcement="auto")
+            manifest_types.Check(
+                name="ck_orders_1", expression="amount >= 0", enforcement="auto"
+            ),
         ],
         indexes=[
-            mt.Index(
+            manifest_types.Index(
                 name="ix_orders_customer_id", columns=["customer_id"], unique=False
-            )
+            ),
         ],
         physical={},
-        grants=[mt.Grant(privilege="select", to=["analyst"])],
+        grants=[manifest_types.Grant(privilege="select", to=["analyst"])],
         renamed_from=None,
         original_file_path="models/orders.yml",
     )
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
+
+    return manifest_types.Manifest(
+        metadata=manifest_types.new_metadata(),
         project_name="shop",
         target_name="dev",
         adapter_type="duckdb",
@@ -160,22 +165,29 @@ def _build_manifest():
     )
 
 
-def test_ac_man_001_manifest_round_trip():
-    m = _build_manifest()
+def test_ac_man_001_round_trip():
+    m = build_manifest()
 
     d = manifest_types.manifest_to_dict(m)
+    assert isinstance(d, dict)
+
     result = manifest_types.manifest_from_dict(d)
 
+    # The result equals m.
     assert result == m
 
+    # Its nodes are Node instances.
     nodes = field(result, "nodes")
-    assert len(nodes) == 2
+    assert set(nodes.keys()) == {"entity.shop.customer", "entity.shop.orders"}
     for node in nodes.values():
         assert isinstance(node, manifest_types.Node)
 
+    # Its foreign key is a ForeignKey instance.
     orders = nodes["entity.shop.orders"]
     fks = field(orders, "foreign_keys")
     assert len(fks) == 1
     assert isinstance(fks[0], manifest_types.ForeignKey)
 
-    json.dumps(manifest_types.manifest_to_dict(m))
+    # json.dumps(manifest_to_dict(m)) succeeds.
+    text = json.dumps(manifest_types.manifest_to_dict(m))
+    assert isinstance(text, str)

@@ -1,38 +1,51 @@
-# hotdocs-criterion: sha256:4cc5aa23e57bfbdda8f1435b8dc5ac4defba8815f8614a3aea1b47ca69a081b3
+# hotdocs-criterion: sha256:1cfddf5fa434706684b2428cfddbabc15d13148b87ac1c995bfd789c5f0e2cd2
 import os
 from pathlib import Path
 
 import dmt_cli
 
 
-def test_ac_cli_003_missing_docs_task_reports_cannot_load(tmp_path, monkeypatch, capsys):
-    # A tool root holding a gen directory but no gen/docs-task.
+PREFIX = "dmt: cannot load docs-task: no module docs_task in "
+
+
+def _candidate_paths(root):
+    raw = str(root)
+    resolved = str(Path(root).resolve())
+    candidates = []
+    for base in (raw, resolved):
+        for sep_path in (
+            os.path.join(base, "gen", "docs-task"),
+            base + "/gen/docs-task",
+        ):
+            if sep_path not in candidates:
+                candidates.append(sep_path)
+    return candidates
+
+
+def test_ac_cli_003_missing_component_reports_and_returns_3(tmp_path, monkeypatch, capsys):
     root = tmp_path / "toolroot"
-    (root / "gen").mkdir(parents=True)
+    root.mkdir()
+    (root / "gen").mkdir()
     assert not (root / "gen" / "docs-task").exists()
 
-    # Run from an empty working directory so no repo-level gen/docs-task
-    # can be found either.
+    # Run from an empty directory so no repo_root copy of docs-task can be found.
     workdir = tmp_path / "work"
     workdir.mkdir()
     monkeypatch.chdir(workdir)
 
     rc = dmt_cli.main(["docs", "generate"], tool_root=str(root))
 
-    assert rc == 3
-
     captured = capsys.readouterr()
-    stderr = captured.err
+    assert rc == 3, "expected exit code 3, got " + repr(rc) + "; stderr=" + repr(captured.err)
 
-    prefix = "dmt: cannot load docs-task: no module docs_task in "
-    assert prefix in stderr, stderr
+    err = captured.err
+    assert PREFIX in err, "stderr missing prefix: " + repr(err)
 
-    candidates = {
-        str(root / "gen" / "docs-task"),
-        os.path.join(str(root), "gen", "docs-task"),
-        str(Path(os.path.realpath(str(root))) / "gen" / "docs-task"),
-        str(root.resolve() / "gen" / "docs-task"),
-    }
-    assert any(prefix + c in stderr for c in candidates), (
-        "expected one of " + repr(sorted(candidates)) + " after prefix in stderr: " + repr(stderr)
+    after = err[err.index(PREFIX) + len(PREFIX):]
+    matched = any(after.startswith(candidate) for candidate in _candidate_paths(root))
+    assert matched, (
+        "stderr path does not match root/gen/docs-task: "
+        + repr(after)
+        + " expected one of "
+        + repr(_candidate_paths(root))
     )

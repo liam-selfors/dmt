@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:5ac5f57151a903c2c9fe449a116cd02ad11ffdeae66a320383b0cecdfd0121c2",
+  "spec_bundle_hash": "sha256:03ee865f7e21432af2c9796001b89e7cc88bfda41cb635ad61cb1835d9c30030",
   "spec_bundle_parts": {
-    "spec": "sha256:db78ca04d25ebe762469a81a196e89d06a0b1b8d6d5a74f3635b5075db29f301",
-    "dependency_code": "sha256:8e620562c8e847ffb71f35cd63ee1544f2d8392f9c79959c353e4adf5fa68783"
+    "spec": "sha256:bbb21460f3b6bdd5cf5baab8d12fc0ee22578bac7f9855b61c3a339e6939ca7b",
+    "dependency_code": "sha256:7667649d37410e75b3605a9ee94c4db7f6959896b8b77401697ca35832704eb9"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -38,7 +38,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T13:50:09Z",
+  "generated_at": "2026-12-22T20:18:20Z",
   "verification_run_id": "docs-site-attempt-11",
   "verification_report": {
     "component_id": "comp-docs-site",
@@ -84,7 +84,7 @@
         "covers": "R-DOCS-003",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "I read init(document) in static/page.js, including its nested applyTabs helper and every listener callback, against interface/assets/page.js.md.\n\n(1) Tabs: init gathers every `.dmt-tab-header` into `headers` and maps each one to its `data-tab` id (`ids`). Each header's click listener calls `applyTabs(tabState(ids, h.getAttribute(\"data-tab\")))`, so tabState receives the headers' data-tab ids and the clicked one. applyTabs sets each header's `active` class with `h.classList.toggle(\"active\", state.active[<its data-tab>])`. It also assigns `document.getElementById(id).hidden = state.hidden[id]` for every id, so each `#<id>` section's `hidden` comes from tabState.\n\n(2) Dictionary filter: an `input` listener on `#dmt-dictionary-filter` takes `Array.from(body.rows)` of `#dmt-dictionary-body` and maps each row to its cells' `textContent`. It calls `rowsHidden(texts, filter.value)` and assigns `r.hidden = flags[i]` for each row. Each row's `hidden` therefore comes straight from rowsHidden of the rows' cell texts.\n\n(3) Export: a click on `#dmt-export` calls `document.dispatchEvent(new CustomEvent(\"dmt:export\"))`, which dispatches `dmt:export` on `document`.\n\nNo decision of its own: init and its inner functions contain no comparison operator (`===`, `!==`, `<`, etc.). They have no logical operator (`!`, `&&`, `||`, `??`), no arithmetic, compound-assignment or increment/decrement operator, and no `true`/`false` literal. They have no `if`, ternary, `switch` or condition-driven loop. The only constructs are `const` declarations, plain `=` assignment, property and index access, function and method calls, callbacks and `new`. `flags[i]` and `state.hidden[id]` are indexing, not arithmetic, and `i` is supplied by forEach. Every boolean passed to `classList.toggle` or assigned to `hidden` comes directly from tabState or rowsHidden. The file's comparisons, negation, ternary and `if` all sit in rowsHidden and tabState, outside init."
+        "rationale": "I read init(document) in static/page.js, including its inner applyTabs helper and every listener callback, against interface/assets/page.js.md.\n\n(1) Tabs: init collects all `.dmt-tab-header` elements into `headers` and maps them to their `data-tab` attributes (`ids`). Each header's click listener calls `applyTabs(tabState(ids, h.getAttribute(\"data-tab\")))`, so tabState gets the headers' data-tab ids and the clicked id. applyTabs toggles each header's `active` class via `h.classList.toggle(\"active\", state.active[<its data-tab>])` and sets each `#<id>` section's `hidden` via `document.getElementById(id).hidden = state.hidden[id]`.\n\n(2) Dictionary filter: an `input` listener on `#dmt-dictionary-filter` takes `Array.from(body.rows)` of `#dmt-dictionary-body` and maps each row to its cells' `textContent`. It calls `rowsHidden(texts, filter.value)` and assigns `r.hidden = flags[i]` to each row, so every row's `hidden` comes from rowsHidden of the rows' cell texts.\n\n(3) Export: a click on `#dmt-export` calls `document.dispatchEvent(new CustomEvent(\"dmt:export\"))`, which dispatches `dmt:export` on `document`.\n\nNo decision of its own: init and its nested functions contain no comparison operator (`===`, `!==`, `==`, `<`, `>`, etc.). They contain no logical operator (`!`, `&&`, `||`, `??`, `?.`), no arithmetic, compound-assignment or increment/decrement operator, and no `true`/`false` literal. There is no `if`, ternary, `switch` or condition-driven loop. The only constructs are `const` declarations, plain `=` assignment, property and index access, function and method calls, function-expression callbacks and `new`. The forEach callbacks iterate without testing anything. Every boolean passed to `classList.toggle` or assigned to `hidden` comes directly from tabState or rowsHidden. The file's comparisons, negation, ternary and `if` all sit in rowsHidden and tabState, outside init."
       },
       {
         "id": "AC-DOCS-008",
@@ -127,7 +127,7 @@
         "covers": "R-DOCS-006",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "Screenshot 1 (no detail panel open): the customer, orders, payment and country boxes are all whole and inside the diagram area (x\u2248260\u2013640). The minimap sits in the area's bottom-right corner (\u2248490\u2013640 \u00d7 570\u2013690). The diagram is drawn small, but nothing is clipped or under a side panel. Screenshot 2: the four boxes are whole and inside the diagram area (\u2248260\u2013920), clear of both the left filter panel and the right detail panel. Country is dimmed because of the selection but still fully visible. The minimap is inside the bottom-right corner (\u2248750\u2013912 \u00d7 670\u2013790). The detail panel's column table (column, type, nullable, keys, classification) fits within the panel, and every header is on one line and readable. Screenshot 3 (plan page): all boxes are whole and inside the diagram area, and the minimap is in the bottom-right corner. The changed table, orders, has an orange border, fill and text, so it stands out clearly from the grey-bordered unchanged tables. The detail table fits with readable headers."
+        "rationale": "All three screenshots meet the criterion. Every table box (customer, orders, payment, country) is drawn whole inside the diagram area. None is clipped at an edge or covered by the filter sidebar or the detail panel. In screenshot 2, country is dimmed by the selection highlight but still whole and visible. In each screenshot the minimap sits inside the bottom-right corner of the diagram area, up against its right and bottom edges and not overlapping any box. In screenshots 2 and 3 the detail panel's column table (column, type, nullable, keys, classification) fits the panel with no horizontal overflow, and every header is on one line and readable. On the plan page (screenshot 3, with the Changes tab), the changed table 'orders' has an orange border and orange column text, so it stands out from the unchanged grey/blue boxes."
       }
     ],
     "requirement_results": {
@@ -159,20 +159,32 @@
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -257,20 +269,32 @@
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null

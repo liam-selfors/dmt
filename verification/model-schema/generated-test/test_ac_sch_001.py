@@ -1,14 +1,15 @@
-# hotdocs-criterion: sha256:754b1183b5764825c94b535015648f2f4130dd404e06ac9e07c95dba300df9cb
+# hotdocs-criterion: sha256:12428c6959ca51c3140215fccdf700a44ee8b8d3296380c0b0c0b0e3002d04c5
 """AC-SCH-001: json_schema() is a valid Draft 2020-12 schema with the stated
-$schema and $id, and validate() accepts a minimal valid model file whose
-`physical` and `meta` values hold arbitrary content."""
-
-import copy
+$schema and $id, and validate() accepts a document whose physical and meta
+values hold arbitrary keys."""
 
 import jsonschema
 
 import model_schema
 
+
+SCHEMA_URI = "https://json-schema.org/draft/2020-12/schema"
+SCHEMA_ID = "https://dmt.dev/schemas/model-file/v1.json"
 
 DOCUMENT = {
     "version": 1,
@@ -23,27 +24,18 @@ DOCUMENT = {
 }
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def test_ac_sch_001_json_schema_checks_and_document_validates():
     schema = model_schema.json_schema()
-
     assert isinstance(schema, dict)
 
     # check_schema raises nothing
     jsonschema.Draft202012Validator.check_schema(schema)
 
     # the schema has the stated $schema and $id
-    assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
-    assert schema["$id"] == "https://dmt.dev/schemas/model-file/v1.json"
+    assert schema.get("$schema") == SCHEMA_URI
+    assert schema.get("$id") == SCHEMA_ID
 
     # validate returns an empty list
-    document = copy.deepcopy(DOCUMENT)
-    issues = model_schema.validate(document)
+    issues = model_schema.validate(DOCUMENT)
     assert isinstance(issues, list)
-    described = [
-        (field(issue, "pointer"), field(issue, "message")) for issue in issues
-    ]
-    assert issues == [], "unexpected issues: " + repr(described)
+    assert issues == []
