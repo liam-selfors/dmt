@@ -6,6 +6,18 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Fixed
+- On DuckDB, rebuilding a table that has an identity column kept the old
+  rows' values but started a new sequence at 1, so the next insert failed
+  with a duplicate key. A rebuild now keeps the table's sequence, named
+  after the table, and advances a new one past the copied values.
+  Dropping an identity column drops its sequence, and sequences left with
+  a `__dmt_new` name by earlier rebuilds are removed (#58).
+- A convergence report on DuckDB labels a column drop `[1-2]`, because
+  the drop now has two statements.
+
 ## 0.1.0a9 (2026-12-22)
 
 ### Fixed
