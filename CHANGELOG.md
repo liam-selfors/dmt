@@ -15,6 +15,16 @@ below.
   plan time with `E502`, a `refusals` entry in `plan.json` and exit 2,
   instead of failing partway through `dmt apply`. The message names the
   key and the referencing table and says how to get past it (#63).
+- On DuckDB, a native foreign key whose enforcement is set to `test`, or
+  that is removed from the model, is now removed: the referencing table
+  is rebuilt without it, its rows copied, and the plan says so and names
+  the key. Before, the key silently stayed in the database, or the plan
+  failed with `drop_constraint is not supported on duckdb`. The rebuild
+  is classified `safe`, as dropping a foreign key is on PostgreSQL. A
+  check or unique key that DuckDB keeps for the same reason is now a plan
+  warning. E502's advice is now `dmt apply --select <entity>` instead of
+  rebuilding a table by hand, and a self-referencing key never triggers
+  it (#65, D15).
 
 ### Changed
 - Development now uses hotdocs 0.1.0a5. Every component was re-verified

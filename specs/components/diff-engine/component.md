@@ -61,3 +61,4 @@ None.
 - Checks and indexes match by the name the platform stores, so a name longer than its limit converges (R-DIFF-016, AC-DIFF-026, liam-selfors/dmt#38).
 - An added column that has a description also gets its `alter_column_comment`, so one apply adds both; the comment used to wait for the next plan (R-DIFF-003, AC-DIFF-027, liam-selfors/dmt#42).
 - An entity's node in `previous` is found by `unique_id`, so a renamed table whose physical options changed is rebuilt, as the committed code did (R-DIFF-011; migration-planner AC-PLAN-020).
+- A native foreign key that the model sets to `test` is dropped even where the dialect can't drop constraints, and a kept constraint is reported as a warning (R-DIFF-008, AC-DIFF-014, D15, liam-selfors/dmt#65).
