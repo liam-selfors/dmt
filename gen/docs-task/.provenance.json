@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:1788b8c6cd0936227f9846e4cce4241ff214ae1b211d7a085b2703c05973fc10",
+  "spec_bundle_hash": "sha256:864840b6bf7efdb33f749cd3580925373dcfd69912c8d90eb137ebdbdc150342",
   "spec_bundle_parts": {
-    "spec": "sha256:37c74949aa4cc98534bc26ae12c7a2a0cce1df854c52f60902c17aca0b661136",
+    "spec": "sha256:eb1fda804d707e073e97cce43ec3fc14afe63ef44ee5e512feb78359fba7ffef",
     "dependency_code": "sha256:2034c966a9fa47114fb888eca91d7935b46a9fa0d62e2a049c4b55f9384d9414"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T02:12:21Z",
+  "generated_at": "2026-12-23T07:35:54Z",
   "verification_run_id": "docs-task-attempt-22",
   "verification_report": {
     "component_id": "comp-docs-task",
@@ -117,6 +117,7 @@
       "R-DOCT-006": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8292682926829268,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -136,7 +137,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -225,7 +226,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -260,5 +261,19 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/docs-task/docs_task.py": "sha256:c042e752bfb85ab1a22303821b36d037e333e79b66861bf1943920cc59c3a4d4",
+    "verification/docs-task/generated-test/test_ac_doct_001.py": "sha256:7b67c083bbf43ede5191ea982be078c4cb1bd7b21baa0404e7db799f4d86f1e8",
+    "verification/docs-task/generated-test/test_ac_doct_002.py": "sha256:62bc35454bc49d0766777634eb5a40635321e0e609e0accae0d7a966e3e1088d",
+    "verification/docs-task/generated-test/test_ac_doct_003.py": "sha256:5e992728b77b8539c02bac94847426c6391b255f74fcd8422bb414449565b798",
+    "verification/docs-task/generated-test/test_ac_doct_004.py": "sha256:59ae261a5220e48cc7cc8faa12c9dd81cf359074a04cbdcebab1583ffac22dd6",
+    "verification/docs-task/generated-test/test_ac_doct_005.py": "sha256:a6b7e2dc9537cf33b01d0e3a784c7d0288828df4999cb19a82910c8952e18694",
+    "verification/docs-task/generated-test/test_ac_doct_006.py": "sha256:b376d54e06e1899da5fb836b5c6b4af736068af3507091581def61eddc16bd26",
+    "verification/docs-task/generated-test/test_ac_doct_007.py": "sha256:46c9e12afdec86c7ee3df16cd5fcc8de9f037e92546564b505e1635c173396dd",
+    "verification/docs-task/generated-test/test_ac_doct_008.py": "sha256:b6a8e317d97a0eef183e61078c8373d28fcbb02389a74e1b3219c7871e75f2d0",
+    "verification/docs-task/generated-test/test_ac_doct_009.py": "sha256:2e9191b7370b0b8a7f1975659b802aa1a3f53d096c5a0cc892fc83e5382c3e5a",
+    "verification/docs-task/generated-test/test_ac_doct_010.py": "sha256:6d040a116cace13e250d4cb02a1ff3d11a23577deb28047fcae36d20ef00ed48",
+    "verification/docs-task/generated-test/test_ac_doct_011.py": "sha256:48312c2ec8a6feaebffb6b9d5be26764cbc332845a6d2c1e5680d021c3336b01"
+  }
 }

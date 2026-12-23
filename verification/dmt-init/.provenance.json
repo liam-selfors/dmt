@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:4117339f5b4e5f366c341f0532bf2e35160edf8d28e868b9c15336e230e62cb1",
+  "spec_bundle_hash": "sha256:811c01f6ad664ef057abc878625ee39aa97e790bfc24c467c865f13dae93a270",
   "spec_bundle_parts": {
-    "spec": "sha256:3541f30de8522bdc6e761e77e18735ab063b9a5206664d4c7d9778c781ee0b1a",
+    "spec": "sha256:5bb006529c69697e7a8e0d00e3b56b6f5a3e2a0a4ce6c0c264c99f97ecf4466e",
     "dependency_code": "sha256:a704a83bfa9ebb31011526c6cf84b2f5640f841de66c27dd19716acb866b4cc9"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -60,7 +60,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T19:18:20Z",
+  "generated_at": "2026-12-23T07:32:13Z",
   "verification_run_id": "dmt-init-attempt-12",
   "verification_report": {
     "component_id": "comp-dmt-init",
@@ -109,6 +109,7 @@
       "R-INIT-004": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9545454545454546,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -122,7 +123,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -171,7 +172,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -211,7 +212,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -246,5 +247,14 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dmt-init/dmt_init.py": "sha256:88677ae89d5ba92940d5fd32d0d0fa5e1b345c848dbaf4dff271e6368f004704",
+    "verification/dmt-init/generated-test/test_ac_init_001.py": "sha256:b03935756ff31c5162dd1bafbce888373447abde938720662a11d8895ea7d9bc",
+    "verification/dmt-init/generated-test/test_ac_init_002.py": "sha256:63f14dafb9c563702aa556034b45d7e08d02b2479214c57f91fedcf256356b53",
+    "verification/dmt-init/generated-test/test_ac_init_003.py": "sha256:f6774bef5601514e54e4807dd8e0230bbd39d59d7440d917977ac113ea3b4759",
+    "verification/dmt-init/generated-test/test_ac_init_004.py": "sha256:f711a7f5c5df59e85e9230185aa02f0a823f1dc1359e3670184c3901b6418971",
+    "verification/dmt-init/generated-test/test_ac_init_005.py": "sha256:04053f5883935769a19a419963a334a2b112591d015244dc69c682df19173d03",
+    "verification/dmt-init/generated-test/test_ac_init_006.py": "sha256:24bc9f54d86e394c107ce8055c1b22df00657d86bff5a6cadd45c8d12cb1cd74"
+  }
 }

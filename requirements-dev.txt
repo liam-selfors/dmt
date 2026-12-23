@@ -9,4 +9,4 @@ duckdb-engine==0.17.0
 httpx2==2.18.1
 # hotdocs, pinned to a PyPI release: a plain install carries the tool's own
 # gen/ tree since 0.1.0a3 (hotdocs #47). Dependabot proposes later releases.
-hotdocs==0.1.0a3
+hotdocs==0.1.0a5

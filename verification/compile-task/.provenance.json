@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:72e2f26b2450486ee008b358d675eaf0af949f78de967982a50e01726851185e",
+  "spec_bundle_hash": "sha256:d571bb1ce534e94e57ce23600222aea8b0b31b5e771ad5df1fea69acd6e07060",
   "spec_bundle_parts": {
-    "spec": "sha256:0530c7f844d8f179702b0bec758310ae33f686128b25fa1ba23df7d10420cff2",
+    "spec": "sha256:b34eec4350f542b169e9cd85cdcd357f1bd87bd0eed7e2fdad2df165c4446ac6",
     "dependency_code": "sha256:907f90aca12f539644533970e2fda8ef0e7e2bfc0473ad6cb96f91a73961c362"
   },
   "model_pin": "claude-opus-5-5",
@@ -56,7 +56,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T21:31:24Z",
+  "generated_at": "2026-12-23T07:15:23Z",
   "verification_run_id": "compile-task-attempt-2",
   "verification_report": {
     "component_id": "comp-compile-task",
@@ -154,6 +154,7 @@
       "R-CTASK-011": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9032258064516129,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -172,7 +173,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -230,38 +231,38 @@
     "matches": [],
     "allowed": [
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 61,
-        "rule_id": "Basic Auth Credentials"
+        "line": 61
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 49,
-        "rule_id": "Basic Auth Credentials"
+        "line": 49
       }
     ],
     "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "assets": [
     {
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -296,5 +297,21 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/compile-task/compile_task.py": "sha256:09d4c1ca520504957e7852a0176650b781ab2f0aa011ae7d001020995d077daa",
+    "verification/compile-task/generated-test/test_ac_ctask_001.py": "sha256:ea0b262c0c53b97b3297deb44c93f84d1a519e7d037ffe46b4aea0cc4a41a187",
+    "verification/compile-task/generated-test/test_ac_ctask_002.py": "sha256:4ab36d52c8fef9f042f7e9aba1e35ee7a642717433020615bbda4cf2189fcf85",
+    "verification/compile-task/generated-test/test_ac_ctask_003.py": "sha256:11b41842b80526ae6b75e598bc816104cd901e3284f389f934dd9536c360387c",
+    "verification/compile-task/generated-test/test_ac_ctask_004.py": "sha256:518b65a3f5dc14422fc224337e2daf96cd2d8aac21103a6f00ac51f7df5ac1c2",
+    "verification/compile-task/generated-test/test_ac_ctask_005.py": "sha256:4b17eff9ba3d33a15911ecb65b1cf1056a903c4dbd8b17a1122979faf7a6e417",
+    "verification/compile-task/generated-test/test_ac_ctask_006.py": "sha256:19913aae966f0d7ab1e8dbd81b676d8b4b764a4c8d286e3f786ab69ae9c26be8",
+    "verification/compile-task/generated-test/test_ac_ctask_007.py": "sha256:f7cf7f604798c375238da2981492a4ada16d36e571661741bb21ee67ff1b989f",
+    "verification/compile-task/generated-test/test_ac_ctask_008.py": "sha256:abc923a888dd9c811187e0ac2f4e2e2adc6c45e17f81154d0de4164fd0251a91",
+    "verification/compile-task/generated-test/test_ac_ctask_009.py": "sha256:f9cc3562f607c2ebd4b19e0edb11521ed2aeb5cf7ee3e55c5de4d3aef0ea2bc4",
+    "verification/compile-task/generated-test/test_ac_ctask_010.py": "sha256:1fbc2939b031fb835d522ce49c221dc3692c5fb27a31902c4905594aba8e592a",
+    "verification/compile-task/generated-test/test_ac_ctask_011.py": "sha256:f2d8eebd4b7022e86811b1636811f6a37921f0659ba7a9e36729b585cf85c724",
+    "verification/compile-task/generated-test/test_ac_ctask_012.py": "sha256:b0c7fa9a4ad0eb1ac31bce0ccb51d44c08803fee4b96b3f43888f190e00d68b0",
+    "verification/compile-task/generated-test/test_ac_ctask_013.py": "sha256:f8efeb3c0c275c2a3f044959c104fe6a94cc7f882cbfc418df11710acac478df"
+  }
 }

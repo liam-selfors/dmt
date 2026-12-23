@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:091ff3f573fec9f0249e763ebcaf73f8c0d7695aad1461df929376acd35a0995",
+  "spec_bundle_hash": "sha256:9ebdebbc3f2e445efeec864b9360bed8dc234c3119418b331c53f82c83434d5d",
   "spec_bundle_parts": {
-    "spec": "sha256:324e45660af66c221c9e34ff97855dd066153ee1da4bf05b327d478168e15fea",
+    "spec": "sha256:645ed351489f313caf1a942e40ed5a694f21db75d32609b9d70b9966346234d8",
     "dependency_code": "sha256:89016c24f0b135dfdd7e694a4fd0c94b30b55f742b31d7deb1b45185ee459dd3"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T16:07:26Z",
+  "generated_at": "2026-12-23T06:42:14Z",
   "verification_run_id": "model-file-loader-attempt-4",
   "verification_report": {
     "component_id": "comp-model-file-loader",
@@ -87,6 +87,7 @@
       "R-LOAD-006": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -104,7 +105,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -153,7 +154,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -193,7 +194,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -228,5 +229,14 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/model-file-loader/model_file_loader.py": "sha256:14401498cebdde4a5e31321381a8d097c538bf37b0a4561e869c2ff99fd72d75",
+    "verification/model-file-loader/generated-test/test_ac_load_001.py": "sha256:f6e0f1231af7869c699a42794c83e2cff7423d90846f234468b96cd604e99627",
+    "verification/model-file-loader/generated-test/test_ac_load_002.py": "sha256:db7e4708e2fef10ae7b45bd7ee428a4fc9543e78e815215396d631d8ea03a35f",
+    "verification/model-file-loader/generated-test/test_ac_load_003.py": "sha256:e02cb8c2310758d121c6b12ed8baa42ea0998ee21ad0431f016c17c04f0e0753",
+    "verification/model-file-loader/generated-test/test_ac_load_004.py": "sha256:3dcf74d2ede8efaf563f900291e224c90a5aa4ade656a74006ac77905fde4ef2",
+    "verification/model-file-loader/generated-test/test_ac_load_005.py": "sha256:2b7c904db91d656a10eb1d47e305f2f9da55e7b1c6ca2d51842892198cb04975",
+    "verification/model-file-loader/generated-test/test_ac_load_006.py": "sha256:c9335a1c04ab808f02a93ccb3f4755506f08e29968216b0b17a4d137e9860480"
+  }
 }

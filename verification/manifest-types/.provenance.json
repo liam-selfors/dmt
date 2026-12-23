@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:b6deaed29a856b7533239c23465922edd19310c74d780be42dff53ef535fa27d",
+  "spec_bundle_hash": "sha256:edcddd6b90afd06bb24c504ab81046492bd123d3151a9f4104e926738414401e",
   "spec_bundle_parts": {
-    "spec": "sha256:b6deaed29a856b7533239c23465922edd19310c74d780be42dff53ef535fa27d",
+    "spec": "sha256:edcddd6b90afd06bb24c504ab81046492bd123d3151a9f4104e926738414401e",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T19:34:32Z",
+  "generated_at": "2026-12-23T06:00:50Z",
   "verification_run_id": "manifest-types-attempt-1",
   "verification_report": {
     "component_id": "comp-manifest-types",
@@ -101,6 +101,7 @@
       "R-MAN-008": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -112,7 +113,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -161,7 +162,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -201,7 +202,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -236,5 +237,16 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/manifest-types/manifest_types.py": "sha256:10acad931eb30d44a736cd67dda5a33f9ab6646cc8f5b9dc6cd8d9b1628ccaf4",
+    "verification/manifest-types/generated-test/test_ac_man_001.py": "sha256:1389a26d9ab1cbaf2c656c27bde8186e33a0290e1b56284c56d5cc9aabe687e6",
+    "verification/manifest-types/generated-test/test_ac_man_002.py": "sha256:726b92c4022f7bef68bf7b4c827d9425f1219736fcedd1d53208ec255f4cd781",
+    "verification/manifest-types/generated-test/test_ac_man_003.py": "sha256:e89a40affa7e66982cfd82a506d27fbca13bfaccb19ffedf02ccb453678ee77f",
+    "verification/manifest-types/generated-test/test_ac_man_004.py": "sha256:5bf969c41bc5d00ae98a094c205a263bb417e9cb88bf62a5be49be28ca39b820",
+    "verification/manifest-types/generated-test/test_ac_man_005.py": "sha256:7c977f30c3d00b6d44c0d0cb2b5c26ed128dc4a22096ec8f0b735390ce64a570",
+    "verification/manifest-types/generated-test/test_ac_man_006.py": "sha256:f243affe40a610a977f3b30850723ca795e9b464d8adf518bdbee92488ce1e7b",
+    "verification/manifest-types/generated-test/test_ac_man_007.py": "sha256:d66d0a70784b49e622e73185c958b92b17970de18909f16d85917641c12ca57b",
+    "verification/manifest-types/generated-test/test_ac_man_008.py": "sha256:e6307b6fcc2a9ca458469116a7b7f200a5d78d83dca07b12495d23fcd51a0555"
+  }
 }

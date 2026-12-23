@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:63bff1bf374303514f951409b24ac7547c22936ea1f5d1784067f8e99f57187a",
+  "spec_bundle_hash": "sha256:ee54a8a81e3cb7d2892c6ab5087fc1ec29867610eceebc9bf418830bdc5477a2",
   "spec_bundle_parts": {
-    "spec": "sha256:a7fa58663672b3c6f30505073d710e484a3eaf25efdbce6881a0703d1510b124",
+    "spec": "sha256:9df6c33193dd08c4cc6bc0f8717c95998af241b80981ce53e381e5fa5686707e",
     "dependency_code": "sha256:f6514e03e50f86aabe544ebf369e1c11339a6abf53d72ead6a7072c6cd459f42"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T20:11:32Z",
+  "generated_at": "2026-12-23T07:14:08Z",
   "verification_run_id": "ddl-importer-attempt-4",
   "verification_report": {
     "component_id": "comp-ddl-importer",
@@ -79,6 +79,7 @@
       "R-DDL-004": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8392857142857143,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -100,7 +101,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -189,7 +190,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -224,5 +225,13 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/ddl-importer/ddl_importer.py": "sha256:93aa4c3dcc1a8dc41c46b965c93fdfea84ecccf4af3e0a33f9d0029360794e1f",
+    "verification/ddl-importer/generated-test/test_ac_ddl_001.py": "sha256:7dca3f8e87ee583e44ef1677b000d9c51574f0b7b456fd6b1ad74671ff44fa42",
+    "verification/ddl-importer/generated-test/test_ac_ddl_002.py": "sha256:a8dbfcf829f3d7eec2b62729e2a584add8d5866b5cbc0f6404b89436eec7559b",
+    "verification/ddl-importer/generated-test/test_ac_ddl_003.py": "sha256:a10bf5f980deb3347178a8e263c168b71aafed587408817ce8f38385d68c207a",
+    "verification/ddl-importer/generated-test/test_ac_ddl_004.py": "sha256:318552d85badf65c6c1d97579bb025ffa16c8b6a2bceb00007f9a352e3a2b22c",
+    "verification/ddl-importer/generated-test/test_ac_ddl_005.py": "sha256:a4232758b0160aa493ffe2d51edd7490b09f51b5322d91081fd219928e8a4010"
+  }
 }

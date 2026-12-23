@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:03ee865f7e21432af2c9796001b89e7cc88bfda41cb635ad61cb1835d9c30030",
+  "spec_bundle_hash": "sha256:53247bbfaeb3629a04af3de41c449294de233a1ae6f12bab75ace867db1c50cd",
   "spec_bundle_parts": {
-    "spec": "sha256:bbb21460f3b6bdd5cf5baab8d12fc0ee22578bac7f9855b61c3a339e6939ca7b",
+    "spec": "sha256:55e555fce78f09427694504ccce9441fc136c9e92ffbc6e8e1342e96a6bf54b2",
     "dependency_code": "sha256:7667649d37410e75b3605a9ee94c4db7f6959896b8b77401697ca35832704eb9"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -38,7 +38,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T20:18:20Z",
+  "generated_at": "2026-12-23T07:21:16Z",
   "verification_run_id": "docs-site-attempt-11",
   "verification_report": {
     "component_id": "comp-docs-site",
@@ -84,7 +84,7 @@
         "covers": "R-DOCS-003",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "I read init(document) in static/page.js, including its inner applyTabs helper and every listener callback, against interface/assets/page.js.md.\n\n(1) Tabs: init collects all `.dmt-tab-header` elements into `headers` and maps them to their `data-tab` attributes (`ids`). Each header's click listener calls `applyTabs(tabState(ids, h.getAttribute(\"data-tab\")))`, so tabState gets the headers' data-tab ids and the clicked id. applyTabs toggles each header's `active` class via `h.classList.toggle(\"active\", state.active[<its data-tab>])` and sets each `#<id>` section's `hidden` via `document.getElementById(id).hidden = state.hidden[id]`.\n\n(2) Dictionary filter: an `input` listener on `#dmt-dictionary-filter` takes `Array.from(body.rows)` of `#dmt-dictionary-body` and maps each row to its cells' `textContent`. It calls `rowsHidden(texts, filter.value)` and assigns `r.hidden = flags[i]` to each row, so every row's `hidden` comes from rowsHidden of the rows' cell texts.\n\n(3) Export: a click on `#dmt-export` calls `document.dispatchEvent(new CustomEvent(\"dmt:export\"))`, which dispatches `dmt:export` on `document`.\n\nNo decision of its own: init and its nested functions contain no comparison operator (`===`, `!==`, `==`, `<`, `>`, etc.). They contain no logical operator (`!`, `&&`, `||`, `??`, `?.`), no arithmetic, compound-assignment or increment/decrement operator, and no `true`/`false` literal. There is no `if`, ternary, `switch` or condition-driven loop. The only constructs are `const` declarations, plain `=` assignment, property and index access, function and method calls, function-expression callbacks and `new`. The forEach callbacks iterate without testing anything. Every boolean passed to `classList.toggle` or assigned to `hidden` comes directly from tabState or rowsHidden. The file's comparisons, negation, ternary and `if` all sit in rowsHidden and tabState, outside init."
+        "rationale": "I read init(document) in static/page.js, including its nested applyTabs helper and every listener callback, against interface/assets/page.js.md.\n\n(1) Tabs: init collects every `.dmt-tab-header` into `headers` and maps them to their `data-tab` attributes (`ids`). Each header's click listener calls `applyTabs(tabState(ids, h.getAttribute(\"data-tab\")))`, so tabState gets the headers' data-tab ids and the clicked id. applyTabs toggles each header's `active` class with `classList.toggle(\"active\", state.active[<its data-tab>])`. It sets each `#<id>` section's `hidden` with `document.getElementById(id).hidden = state.hidden[id]`.\n\n(2) Dictionary filter: an `input` listener on `#dmt-dictionary-filter` takes `Array.from(body.rows)` of `#dmt-dictionary-body` and maps each row to its cells' `textContent`. It calls `rowsHidden(texts, filter.value)` and assigns `r.hidden = flags[i]` to each row. So each row's `hidden` comes from rowsHidden of the rows' cell texts.\n\n(3) Export: a click on `#dmt-export` calls `document.dispatchEvent(new CustomEvent(\"dmt:export\"))`.\n\nNo decision of its own: init and its nested functions have no comparison operator and no logical operator (`!`, `&&`, `||`, `??`, `?.`). They have no arithmetic, compound-assignment or increment/decrement operator and no `true`/`false` literal. There is no `if`, ternary, `switch` or condition-driven loop. The only constructs are `const` declarations, plain `=` assignment, property and index access (`flags[i]` uses the forEach index parameter, with no arithmetic), function and method calls, function-expression callbacks and `new`. Every boolean passed to `classList.toggle` or assigned to `hidden` comes straight from tabState or rowsHidden. The file's `===`, `!==`, `!`, ternary and `if` all sit in rowsHidden and tabState, outside init."
       },
       {
         "id": "AC-DOCS-008",
@@ -127,7 +127,7 @@
         "covers": "R-DOCS-006",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "All three screenshots meet the criterion. Every table box (customer, orders, payment, country) is drawn whole inside the diagram area. None is clipped at an edge or covered by the filter sidebar or the detail panel. In screenshot 2, country is dimmed by the selection highlight but still whole and visible. In each screenshot the minimap sits inside the bottom-right corner of the diagram area, up against its right and bottom edges and not overlapping any box. In screenshots 2 and 3 the detail panel's column table (column, type, nullable, keys, classification) fits the panel with no horizontal overflow, and every header is on one line and readable. On the plan page (screenshot 3, with the Changes tab), the changed table 'orders' has an orange border and orange column text, so it stands out from the unchanged grey/blue boxes."
+        "rationale": "In all three screenshots every table box is whole and inside the diagram area. None is clipped at an edge or covered by the left filter panel or the right detail panel. In screenshot 1 the boxes are small but fully drawn within the narrower diagram area. In screenshots 2 and 3, customer, orders, payment and country all sit well inside the bounds. The minimap is in the diagram area's bottom-right corner in each screenshot: flush to the area's right edge in screenshot 1, and inset at the bottom right in screenshots 2 and 3. Where the detail panel shows a column table (screenshots 2 and 3), the columns column, type, nullable, keys and classification fit within the panel width with no horizontal overflow. Each header is on one line and readable. Screenshot 1 has no detail table open, so it has nothing to check there. On the plan page (screenshot 3, with the Changes tab and 'changed only' filter) the changed table 'orders' has an orange border and orange-highlighted column text. That clearly sets it apart from the unchanged grey-bordered tables."
       }
     ],
     "requirement_results": {
@@ -139,6 +139,7 @@
       "R-DOCS-006": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9322033898305084,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -155,7 +156,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -204,7 +205,7 @@
       {
         "name": "browser",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:1fe7ac1bf71a3e5dbe1bd9ba479dffa5711806501a4d906899b3dc0b1afd9c75",
+        "adapter_sha256": "sha256:7f5b25c9d50e8fb7c13089cf24801fdca2a32efa2072fa42797e7e6e8d612a37",
         "versions": {
           "playwright": "1.64.1",
           "chromium": "156.0.8078.4"
@@ -265,7 +266,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -314,12 +315,28 @@
     {
       "name": "browser",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:1fe7ac1bf71a3e5dbe1bd9ba479dffa5711806501a4d906899b3dc0b1afd9c75",
+      "adapter_sha256": "sha256:7f5b25c9d50e8fb7c13089cf24801fdca2a32efa2072fa42797e7e6e8d612a37",
       "versions": {
         "playwright": "1.64.1",
         "chromium": "156.0.8078.4"
       },
       "lockfile_sha256": null
     }
-  ]
+  ],
+  "code_files": {
+    "gen/docs-site/docs_site.py": "sha256:14b0aa801390620e86d2a654e16cb33e13a8756977ac16d89e378079306efb85",
+    "gen/docs-site/static/page.js": "sha256:1860bf7b6cf081513092e5288b1a953b965ec5a011a4a9132cb1dd06a9dd438f",
+    "verification/docs-site/generated-test/test_ac_docs_001.py": "sha256:d566e40f70048701e9e7dc807583847fef04801b0f786e427d6cae8c33bbef80",
+    "verification/docs-site/generated-test/test_ac_docs_002.py": "sha256:c20eba11c02bc2fbea86df65110b15ad6e8761bf758f7b087103abc07cda02a9",
+    "verification/docs-site/generated-test/test_ac_docs_003.py": "sha256:797be0958d54d1c232f1d5f64cb85b9b39cad4203ec9cc858302f2dcd32f2c30",
+    "verification/docs-site/generated-test/test_ac_docs_004.py": "sha256:1049e6b0f0a5ed6cd251ff2362dd08f67f608eafa096638d7c4a30a51a2a91dc",
+    "verification/docs-site/generated-test/test_ac_docs_005.py": "sha256:6380bede2c11d2e4f65996cb4be26685e0eb51bd24243094a95ceef8da65ac56",
+    "verification/docs-site/generated-test/test_ac_docs_006.py": "sha256:08f04eb416d6db8b804ad6bf96cf13afbb4ad6a162afccfdcee50b307c81616c",
+    "verification/docs-site/generated-test/test_ac_docs_008.py": "sha256:4059f222f03179d037b32749fa1fa775d50566bd23459c6dcc5dfbeabd3d66ee",
+    "verification/docs-site/generated-test/test_ac_docs_009.py": "sha256:3c6f707c04874fac71bfe022e0bbb05744f1f02b4d828723511241424c851014",
+    "verification/docs-site/generated-test/test_ac_docs_010.py": "sha256:74ab9c2a3ecadbe5fa548432f16fee795aedb6e137d8bbaf4e1169ce8b899aa6",
+    "verification/docs-site/generated-test/test_ac_docs_011.py": "sha256:d10ac6b39cb782c13e06030058b2bac55018264fafec115ff444e7bdc2bfd531",
+    "verification/docs-site/generated-test/test_ac_docs_012.py": "sha256:19cc34d8fd7be5eb5bad42235e20ab254050f14a1631e439dc2019a7fc069d09",
+    "verification/docs-site/generated-test/test_ac_docs_013.py": "sha256:5dfcab862deeaddad954101b8d83f14cfbe8e2c12e8da939173b91c64546a1d7"
+  }
 }

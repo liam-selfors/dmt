@@ -16,6 +16,11 @@ below.
   instead of failing partway through `dmt apply`. The message names the
   key and the referencing table and says how to get past it (#63).
 
+### Changed
+- Development now uses hotdocs 0.1.0a5. Every component was re-verified
+  under it with no change to generated code or tests; only the provenance
+  records moved to its hash formula.
+
 ## 0.1.0a11 (2026-12-23)
 
 ### Fixed

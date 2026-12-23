@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:015a9246917120a90086eb304bd79767220f3d8d76c0551edb084d972553c5ca",
+  "spec_bundle_hash": "sha256:13395dfbb6f1738a8e1d80e7bd0d3d9adeee9f49d24c401e27bcc1ebe834c4d5",
   "spec_bundle_parts": {
-    "spec": "sha256:4b409513e26e111b7a8d7ce67722ef448df3f13084a68a748b37b055ced9889b",
+    "spec": "sha256:885a5a1804351cc0d53676b082f7e2c9bb574e62b255bfd4c46e58821b87d161",
     "dependency_code": "sha256:844ba521ff1677a7c9976234d1ce4de507196fdc8ef581792a873dbdb0d71077"
   },
   "model_pin": "claude-opus-5-5",
@@ -44,7 +44,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T19:09:43Z",
+  "generated_at": "2026-12-23T07:23:38Z",
   "verification_run_id": "export-task-attempt-2",
   "verification_report": {
     "component_id": "comp-export-task",
@@ -53,49 +53,25 @@
         "id": "AC-XTASK-001",
         "covers": "R-XTASK-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-XTASK-002",
         "covers": "R-XTASK-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-XTASK-003",
         "covers": "R-XTASK-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-XTASK-004",
         "covers": "R-XTASK-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -105,6 +81,7 @@
       "R-XTASK-004": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8292682926829268,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -124,7 +101,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -173,7 +150,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -213,7 +190,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -248,5 +225,12 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/export-task/export_task.py": "sha256:7744a71663f61271899799912c6937586e46288931223d4d0b359e448864790d",
+    "verification/export-task/generated-test/test_ac_xtask_001.py": "sha256:0736d031276fde49e75f8ebb391171116e225686881a7895625e9c7d4a482aa2",
+    "verification/export-task/generated-test/test_ac_xtask_002.py": "sha256:f597960731dcfaca89d23af1f7930b03b73ea4d67451f57e4c0b2d50018a73f4",
+    "verification/export-task/generated-test/test_ac_xtask_003.py": "sha256:635c8d02707b9d618573e95e8f4419a5f05b0dbb5651b0ecaa6ae79f2026ebae",
+    "verification/export-task/generated-test/test_ac_xtask_004.py": "sha256:bba076224965298f5295c79671236f54e6bbe7ce700114661c917f515605c215"
+  }
 }

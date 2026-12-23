@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:41de72525d738ee3196bf16151ade7424c7e397d449604bead047577a2163156",
+  "spec_bundle_hash": "sha256:754835cee631a51219bf5c45c0329e54259fa931d6a0229da246505a4fe4fc78",
   "spec_bundle_parts": {
-    "spec": "sha256:b7f9b2578aac04c941fbf44e95bf452b1717f13943a4884f218194fd2c65361f",
+    "spec": "sha256:4202fda6842b6f339070c968bd375e9d1232f48ef755ad750dddb9abeeac4f0a",
     "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T20:00:10Z",
+  "generated_at": "2026-12-23T06:37:18Z",
   "verification_run_id": "dialect-databricks-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-databricks",
@@ -99,6 +99,7 @@
       "R-DBX-006": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8396946564885496,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -132,7 +133,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -221,7 +222,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -256,5 +257,16 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dialect-databricks/dialect_databricks.py": "sha256:7373285faa189e76c221db25ba81d6e74e8b13d89b6dd35094af2bbdb72413c2",
+    "verification/dialect-databricks/generated-test/test_ac_dbx_001.py": "sha256:dd71bbe7d224c50ce59d7e7124fc20deedbf2243ceae09688b4a85ce95763b87",
+    "verification/dialect-databricks/generated-test/test_ac_dbx_002.py": "sha256:e5d1162ce41314582e9f53bcad7810924ab94e09063a963d5f7aec4f5fe76d13",
+    "verification/dialect-databricks/generated-test/test_ac_dbx_003.py": "sha256:33567c8f742cef3f08a328e56f8f4a57f79c4b6312f3423d840a8ad8d010765d",
+    "verification/dialect-databricks/generated-test/test_ac_dbx_004.py": "sha256:458bcf335d9ea32b98f70e5f899cc3f7386c4ef65a85a12e8bda3335fa62116d",
+    "verification/dialect-databricks/generated-test/test_ac_dbx_005.py": "sha256:ddf36b76c48d36d4e9610ea1d12905301ac07199e1108de7153890d783d0f0ce",
+    "verification/dialect-databricks/generated-test/test_ac_dbx_006.py": "sha256:6a76e07ebbe21437394a0ca498670997c589d0905ceb56628e4e065069631aae",
+    "verification/dialect-databricks/generated-test/test_ac_dbx_007.py": "sha256:14acec0453e259f8c6396d848cb20b37c535152101e7638ff6a8d21ebb4ae5e4",
+    "verification/dialect-databricks/generated-test/test_ac_dbx_008.py": "sha256:51d8757c16be901b41fd1daf4ff8c118c692824d8bff4fba0ab2be7a6ddf0a44"
+  }
 }

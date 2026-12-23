@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:39a72254459b2a1b963b19f2dfeaef84ac2905f80802001e428c4f230fcd4a2b",
+  "spec_bundle_hash": "sha256:ce55cb79401719492b8ce7e2a0437fd24ade51506bb32ab09c04b6816471bb1d",
   "spec_bundle_parts": {
-    "spec": "sha256:a78d645528238d37b25c34a2aef81f942b8304eeda65fffdf7a3e0de9823adae",
+    "spec": "sha256:9058f57605119965dc4a8f148ad70f23ea41c528445363f92256648941e6683d",
     "dependency_code": "sha256:6d541781d021aa749cb767d9a10b7770f63b357ec491a35747dd1c0f10600ff5"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T16:21:09Z",
+  "generated_at": "2026-12-23T06:56:16Z",
   "verification_run_id": "erd-viewer-render-attempt-17",
   "verification_report": {
     "component_id": "comp-erd-viewer-render",
@@ -82,7 +82,7 @@
         "covers": "R-VREN-006",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "`init(document)` meets every clause of the criterion.\n\n**Data and hosts.** It reads `JSON.parse(document.querySelector(\"#dmt-data\").textContent)` as `data`. It adds `dmt-viewer-host` to `#dmt-erd` and appends `div.dmt-scene` and `div.dmt-minimap-host`.\n\n**Rendering.** `render` sets `scene.innerHTML = sceneSvg(data, state)` and `minimap.innerHTML = minimapSvg(data, state)`. Every change goes through `dispatch`, which calls `reduce`, cancels any pending frame and schedules one `win.requestAnimationFrame(render)`. So there is exactly one frame per change. The single direct `render()` call is the initial paint, which is not a change.\n\n**Inputs to `reduce`.**\n- Wheel: the listener is on the scene host with the inline options `{ passive: false }`. It calls `ev.preventDefault()` and takes `x`/`y` from `pointerOffset(ev.clientX, ev.clientY, scene.getBoundingClientRect())`.\n- Drag: a `mousemove` listener, added on `mousedown` and removed on `mouseup`, dispatches the event fields `movementX`/`movementY`.\n- Size: a `ResizeObserver` on the scene dispatches `resize` from `contentRect.width`/`height`, which are event fields.\n- Minimap clicks: offsets come from `pointerOffset` against the minimap host's rect.\n- `dmt:viewer`: `ev.detail` is passed straight to `reduce`.\n\n**Node clicks.** At the end of every `render`, each `.dmt-node` in the scene gets a `click` listener. It dispatches `CustomEvent(\"dmt:select\", {detail: {id: node.getAttribute(\"data-id\"), shift: ev.shiftKey}})` on `document`.\n\n**Export.** A `dmt:export` listener downloads `exportSvg(data, state)` as `erd.svg` through a Blob URL and an anchor click.\n\n**Initial viewport.** It comes from `pointerOffset(box.right, box.bottom, box)`. This yields width and height through the pure export rather than local arithmetic, so it stays within the rule that values come from an event field or `pointerOffset`.\n\n**No decisions.** `init` and its closures contain no `if`, ternary, `switch` or loop condition. They contain no comparison, logical, arithmetic or unary operator. Iteration is only `forEach` over DOM results and observer entries. The only boolean literal is the permitted wheel options object `{ passive: false }`."
+        "rationale": "`init(document)` meets every clause of the criterion.\n\n**Data and hosts.** It reads `JSON.parse(document.querySelector(\"#dmt-data\").textContent)` as `data`. It adds `dmt-viewer-host` to `#dmt-erd` and appends `div.dmt-scene` and `div.dmt-minimap-host`.\n\n**Rendering.** `render` sets the scene host's `innerHTML` to `sceneSvg(data, state)` and the minimap host's to `minimapSvg(data, state)`. Every change goes through `dispatch`, which calls `reduce`, cancels any pending frame and schedules exactly one `requestAnimationFrame(render)`. The single direct `render()` call is the initial paint, not a change.\n\n**Inputs to `reduce`.**\n- Wheel: the listener is on the scene host, registered with the inline `{ passive: false }`. It calls `ev.preventDefault()` and takes `x`/`y` from `pointerOffset(ev.clientX, ev.clientY, scene.getBoundingClientRect())`.\n- Drag: `mousedown` adds a document `mousemove` listener and `mouseup` removes it. It dispatches `drag` from the event fields `movementX`/`movementY`.\n- Size: a `ResizeObserver` on the scene dispatches `resize` from `contentRect.width`/`height`.\n- Minimap clicks: they go through `pointerOffset` against the minimap host's rect.\n- `dmt:viewer`: `ev.detail` is passed straight to `reduce`.\n\n**Node clicks.** At the end of every `render`, including the first, each `.dmt-node` gets a `click` listener. It dispatches `CustomEvent(\"dmt:select\", {detail: {id: <data-id>, shift: ev.shiftKey}})` on `document`.\n\n**Export.** `dmt:export` downloads `exportSvg(data, state)` as `erd.svg` through a Blob URL and an anchor.\n\n**Initial viewport.** It comes from `pointerOffset(box.right, box.bottom, box)`, so no local arithmetic is needed.\n\n**No decisions.** `init` and its closures contain no `if`, ternary, `switch`, loop condition, or comparison, logical, arithmetic or unary operator. Iteration is only `forEach` over DOM results and observer entries. The only boolean literal is the permitted `{ passive: false }`. The extra `preventDefault` on `mousedown` and the cancel-then-schedule coalescing add no decisions."
       },
       {
         "id": "AC-VREN-008",
@@ -107,6 +107,7 @@
       "R-VREN-007": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9431818181818182,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -129,7 +130,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -178,7 +179,7 @@
       {
         "name": "browser",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:1fe7ac1bf71a3e5dbe1bd9ba479dffa5711806501a4d906899b3dc0b1afd9c75",
+        "adapter_sha256": "sha256:7f5b25c9d50e8fb7c13089cf24801fdca2a32efa2072fa42797e7e6e8d612a37",
         "versions": {
           "playwright": "1.64.1",
           "chromium": "156.0.8078.4"
@@ -199,7 +200,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -239,7 +240,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -288,12 +289,24 @@
     {
       "name": "browser",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:1fe7ac1bf71a3e5dbe1bd9ba479dffa5711806501a4d906899b3dc0b1afd9c75",
+      "adapter_sha256": "sha256:7f5b25c9d50e8fb7c13089cf24801fdca2a32efa2072fa42797e7e6e8d612a37",
       "versions": {
         "playwright": "1.64.1",
         "chromium": "156.0.8078.4"
       },
       "lockfile_sha256": null
     }
-  ]
+  ],
+  "code_files": {
+    "gen/erd-viewer-render/erd_viewer_render.py": "sha256:6fb33ec1a2fbea0c1842530ab74d3d8baf66a226780c0cbc18799aa83a0004f6",
+    "gen/erd-viewer-render/static/viewer.js": "sha256:8e20a37c054c361dc7bf85e2293fcd8a9fec7eb67841467fe7f084fa4c2800c8",
+    "verification/erd-viewer-render/generated-test/test_ac_vren_001.py": "sha256:b3c8e77fc2cdd77632b643b2c61508e536e52977835885722a6611396f718bfb",
+    "verification/erd-viewer-render/generated-test/test_ac_vren_002.py": "sha256:9145b17fb4660299b6e10a97aa725a4be2e953246760d9146dfd5b815288f092",
+    "verification/erd-viewer-render/generated-test/test_ac_vren_003.py": "sha256:798ab3e2f3256a28d0ef15aab84314c25c591d20d6d42ca34bc00e4ede55f1ac",
+    "verification/erd-viewer-render/generated-test/test_ac_vren_004.py": "sha256:7836f3a141937ccb0e3064aa19a349815edd2503aefa62a82894e8aac3324929",
+    "verification/erd-viewer-render/generated-test/test_ac_vren_005.py": "sha256:9d2126004915228721f1e457296cf3dad7147cf0abe2145035351bdff2ef428b",
+    "verification/erd-viewer-render/generated-test/test_ac_vren_006.py": "sha256:bbae4bc69e5c54708cde6d053a399c9d44a8a94723c9490e9be728556aff5315",
+    "verification/erd-viewer-render/generated-test/test_ac_vren_008.py": "sha256:9220b730a6e779247d08b8eebaf644a66b6fc9509a8be8e93daaa0149235a3ad",
+    "verification/erd-viewer-render/generated-test/test_ac_vren_009.py": "sha256:6e5efa6235ef737a8986d53ba31a43bdcf0ee0941cd9e0c014785ac465526252"
+  }
 }

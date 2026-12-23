@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:2be195493aff5ffa5651d27ff542a0d454237e962a0bc808c6904492e4739cc6",
+  "spec_bundle_hash": "sha256:fabbec5aff38a4f0f758ed41570c3d8519b630dbfd4787315123391ec9145c8e",
   "spec_bundle_parts": {
-    "spec": "sha256:2be195493aff5ffa5651d27ff542a0d454237e962a0bc808c6904492e4739cc6",
+    "spec": "sha256:fabbec5aff38a4f0f758ed41570c3d8519b630dbfd4787315123391ec9145c8e",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T22:14:25Z",
+  "generated_at": "2026-12-23T06:09:38Z",
   "verification_run_id": "fastapi-runtime-attempt-1",
   "verification_report": {
     "component_id": "comp-fastapi-runtime",
@@ -136,6 +136,7 @@
       "R-FRT-013": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -147,7 +148,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -236,7 +237,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -271,5 +272,22 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/fastapi-runtime/fastapi_runtime/__init__.py": "sha256:e75d9e5c7ee2b1923b4a08d097394a49bf0cad959ea91f88e06f0ec497cbdc7e",
+    "gen/fastapi-runtime/fastapi_runtime/runtime.py": "sha256:895838f5950d67bba30f60558369cfdcc36a812910bc6547f6bfd76d6ee2e000",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_001.py": "sha256:70cf176ce2c7754bd6faabe73ac657bd6ce45c0d6912547000083e4994e2defc",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_002.py": "sha256:a1bf4d7e6061349c454f1859454875d0cf4494d5034619152519dc1b591e50c2",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_003.py": "sha256:430bc53c49dc8b33e073df65d15d398eb6852e56db15618067d725ee92d90173",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_004.py": "sha256:e9d74ed40855add1a1da6ac5f49a4a0c179b6f4a6e91c05cf87af3e58b2df15f",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_005.py": "sha256:1d3f1202bd0c14bf6fb15903018259652cdbbc7897a9b149f228d2ccdc8e45e1",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_006.py": "sha256:6ea842f3bb56a25567199e669513e6171ae884bb55de348ab65d40fb0fdc913b",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_007.py": "sha256:a4e4c6cb6ccc2be26bf51d934432bb93078ad66d6fa6d68b9f2d087b41e0ce7d",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_008.py": "sha256:58e37e9e349b79a2159262b3803a36181d1a32ca3b7927f5c0bffa70078f2d1f",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_009.py": "sha256:3a0199dd4e36c14586a65d9084b196484578fbd2d8bcc83925c4337072f81ce3",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_010.py": "sha256:c2dab57dd57b475256e97815c2b859766332e7dda62b7b6861dd9475cfeee859",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_011.py": "sha256:523f419518d6ad6bae53af6d038315d067971fdd0dc2ae91a4ee840ccb496ba6",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_012.py": "sha256:32e16f186ffa19902bdad18759805d07dfc2acbc1739e5a768b6d19965884d28",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_013.py": "sha256:f6b5e8a689bbe5cf0a08dd2356a37998777289a006a74f1e849938171fdf31e4"
+  }
 }
