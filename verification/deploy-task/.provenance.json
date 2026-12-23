@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:7d71188c45a6428197ec96bb20792f7e4fe39f0e04552967a4d2737c137b4ab3",
+  "spec_bundle_hash": "sha256:c67298ce70cc84779baa958a33c4429ef8d29288ae96145446f6a3c026b7c173",
   "spec_bundle_parts": {
-    "spec": "sha256:0fc2bab869af9499806cde770453b0db8d13b35d696dd8d18905c9e09ec2f69c",
+    "spec": "sha256:51f2ebf87cbad9f08b7237d14fe73624bffa26b9e819e6219f9993154b76dcb8",
     "dependency_code": "sha256:6d02a7594684baf5e2e1670df2a5ad7e108ab40b544eb5f6303e562157d86db9"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T16:40:40Z",
+  "generated_at": "2026-12-23T18:27:50Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -213,7 +213,13 @@
         "id": "AC-DTASK-030",
         "covers": "R-DTASK-016",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DTASK-031",
@@ -329,7 +335,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -435,7 +441,7 @@
     "verification/deploy-task/generated-test/test_ac_dtask_026.py": "sha256:41cc8cab29843b6e4b57db4c67e6c81cbd6ccdd9c2988600baebe63a3969f54b",
     "verification/deploy-task/generated-test/test_ac_dtask_027.py": "sha256:251badc6d274f53ba55ac6713d1655990a90c0fd169883e8cd76d20774ae3df2",
     "verification/deploy-task/generated-test/test_ac_dtask_028.py": "sha256:8a96dc79c950d6d85cab46286c08220f19c819169543a438269c640f00d5e93c",
-    "verification/deploy-task/generated-test/test_ac_dtask_030.py": "sha256:52856b211e66d7c4eaf3dafabcfda04a20b58d9a016bcf17e090f3a50c6c0e6e",
+    "verification/deploy-task/generated-test/test_ac_dtask_030.py": "sha256:f81eedd8f0451dbd55c48fe0b02e0c794c4f2aac599dda802f2f4a073dfb2a09",
     "verification/deploy-task/generated-test/test_ac_dtask_031.py": "sha256:db0ebdfb4a7dd89b719f6890b3ca354228e0f5fe57dc1536a5d963ffc73712dd"
   }
 }
