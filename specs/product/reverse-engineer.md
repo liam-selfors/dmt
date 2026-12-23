@@ -108,3 +108,23 @@ When "dmt import ddl --dialect postgres <file> --out models/imported"
 Then both exit 0, and the compiled manifest has the description
   "Total {{ 7 * 7 }}" and the default "'{{x}}'" exactly
 ```
+
+### CS-REV-005
+Covers: P-REVERSE-ENGINEER
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target (a postgres
+  output is `{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>, schema: <a
+  fresh schema>}`), a project whose model declares subject (id bigint
+  primary key), owner (id bigint primary key) and stake (id bigint
+  identity primary key, sid bigint, oid bigint, q integer; a unique key
+  on sid and oid; the check q >= 0; the index ix_q on q; native foreign
+  keys on sid to subject and on oid to owner), applied with "dmt apply"
+  so that the schema also holds dmt's own dmt_audit and dmt_deploy_lock
+When a second project with the same profile runs "dmt import warehouse
+  --schema <schema> --out models", then "dmt plan --detailed-exitcode"
+Then the import exits 0 and writes exactly subject.yml, owner.yml and
+  stake.yml, stake.yml names its index ix_q, and the plan exits 0 with
+  no changes (liam-selfors/dmt#73)
+```
