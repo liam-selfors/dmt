@@ -1,12 +1,13 @@
-# hotdocs-criterion: sha256:fd52b78109d9f54b961d23b2f411cf18b0c8ad073a9bf117618f6e330419bbf2
-import os
+# hotdocs-criterion: sha256:6e5e19b99c4b178989d3e02a9e5a9bd29b6a56e44ba50c90f3b9c23e1a3944ac
 import re
 from pathlib import Path
 
 import deploy_task
 
 
-MODEL_BASE = (
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
+
+MODEL_OK = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -14,8 +15,6 @@ MODEL_BASE = (
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
-    "      - name: name\n"
-    "        type: string\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: order_id\n"
@@ -23,23 +22,22 @@ MODEL_BASE = (
     "        primary_key: true\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
-    "        references: \"ref('customer')\"\n"
+    "        references: ref('customer')\n"
 )
 
-MISSING_COLUMN = (
-    "      - name: other_id\n"
+MODEL_BROKEN = MODEL_OK + (
+    "      - name: missing_id\n"
     "        type: bigint\n"
-    "        references: \"ref('missing_entity')\"\n"
+    "        references: ref('missing_entity')\n"
 )
 
 
-def _make_project(tmp_path):
-    project = tmp_path / "shop"
-    project.mkdir()
-    (project / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
-    )
-    db_path = str((tmp_path / "dev.duckdb").resolve())
+def _write_project(root, model_text):
+    project = root / "shop"
+    (project / "models").mkdir(parents=True, exist_ok=True)
+    (project / "dmt_project.yml").write_text(PROJECT_YML)
+    (project / "models" / "shop.yml").write_text(model_text)
+    db_path = str(root / "dev.duckdb")
     profiles = (
         "shop:\n"
         "  target: dev\n"
@@ -49,48 +47,59 @@ def _make_project(tmp_path):
         "      path: " + repr(db_path) + "\n"
         "      schema: main\n"
     )
-    (project / "profiles.yml").write_text(profiles, encoding="utf-8")
-    models = project / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(MODEL_BASE, encoding="utf-8")
+    (project / "profiles.yml").write_text(profiles)
     return project
 
 
-def _create_table_index(out, name):
-    pattern = re.compile(r"CREATE TABLE\s+\S*\b" + re.escape(name) + r"\b")
-    m = pattern.search(out)
-    return m.start() if m else -1
+def _created_tables(stdout):
+    names = []
+    for match in re.finditer(r"CREATE TABLE\s+(\S+)", stdout):
+        rel = match.group(1).rstrip("(").strip()
+        last = rel.split(".")[-1].strip('"`[]').lower()
+        names.append(last)
+    return names
 
 
-def test_ac_dtask_003_plan_writes_artifacts_and_orders_tables(tmp_path, monkeypatch, capsys):
-    project = _make_project(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("DMT_PROFILES_DIR", str(project))
+def test_ac_dtask_003_plan_minimal_project(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    rc = deploy_task.main(["plan", "--project-dir", str(project)])
+    project = _write_project(tmp_path, MODEL_OK)
+    argv = ["plan", "--project-dir", str(project), "--profiles-dir", str(project)]
+
+    capsys.readouterr()
+    rc = deploy_task.main(argv)
     captured = capsys.readouterr()
+
+    assert rc == 0, captured.out + captured.err
+    assert captured.err == ""
+
+    target_dir = project / "target"
+    assert (target_dir / "plan.json").is_file()
+    assert (target_dir / "plan.sql").is_file()
+
     out = captured.out
-
-    assert rc == 0, "stdout:\n" + out + "\nstderr:\n" + captured.err
-    assert (project / "target" / "plan.json").is_file()
-    assert (project / "target" / "plan.sql").is_file()
-
     assert "CREATE TABLE" in out
-    i_customer = _create_table_index(out, "customer")
-    i_orders = _create_table_index(out, "orders")
-    assert i_customer >= 0, out
-    assert i_orders >= 0, out
-    assert i_customer < i_orders, out
+    tables = _created_tables(out)
+    assert "customer" in tables, out
+    assert "orders" in tables, out
+    assert tables.index("customer") < tables.index("orders"), out
+    assert "Plan: " in out
+    assert "to add" in out
 
-    plan_lines = [line for line in out.splitlines() if "Plan: " in line]
-    assert plan_lines, out
-    assert any("to add" in line for line in plan_lines), out
 
-    # Add a reference to a missing entity: compile fails, plan returns 1.
-    (project / "models" / "shop.yml").write_text(
-        MODEL_BASE + MISSING_COLUMN, encoding="utf-8"
-    )
-    rc2 = deploy_task.main(["plan", "--project-dir", str(project)])
-    captured2 = capsys.readouterr()
-    assert rc2 == 1, "stdout:\n" + captured2.out + "\nstderr:\n" + captured2.err
+def test_ac_dtask_003_plan_missing_ref_returns_1(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+
+    project = _write_project(tmp_path, MODEL_OK)
+    argv = ["plan", "--project-dir", str(project), "--profiles-dir", str(project)]
+
+    rc = deploy_task.main(argv)
+    capsys.readouterr()
+    assert rc == 0
+
+    (project / "models" / "shop.yml").write_text(MODEL_BROKEN)
+    rc = deploy_task.main(argv)
+    capsys.readouterr()
+    assert rc == 1

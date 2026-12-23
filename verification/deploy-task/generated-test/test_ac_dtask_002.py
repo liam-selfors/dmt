@@ -1,67 +1,75 @@
-# hotdocs-criterion: sha256:a445bbe3a0255e3475e8aedf46c48f0f1c97ee5436370ce7690e8bb4c429a901
-"""AC-DTASK-002: dmt debug masks secret credentials and reports the connection test."""
+# hotdocs-criterion: sha256:67aa5d2313f3c2cb5f6a6f2fe5b72b23ca5cc5522b7a405bb9a5bcac1492a874
+"""AC-DTASK-002: `dmt debug` prints the project, profile and target, masks
+secret credential values (including a DSN), and reports the connection test."""
+
+import os
 
 import deploy_task
 
 SECRET = "s3cr3t-Value-91"
+DSN = "postgresql://u:" + SECRET + "@127.0.0.1:1/d"
 
 
-def _write_project(project_dir, profiles_text):
+def _write_project(project_dir, output_lines):
     project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    (project_dir / "profiles.yml").write_text(profiles_text, encoding="utf-8")
-
-
-def _postgres_profiles():
-    return (
+    text = (
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: postgres\n"
-        "      host: " + repr("127.0.0.1") + "\n"
-        "      port: 1\n"
-        "      user: u\n"
-        "      password: " + repr(SECRET) + "\n"
-        "      dbname: d\n"
-        "      schema: public\n"
-        "      connect_retries: 0\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
     )
+    for key, value in output_lines:
+        text = text + "      " + key + ": " + value + "\n"
+    (project_dir / "profiles.yml").write_text(text, encoding="utf-8")
 
 
-def _duckdb_profiles(db_path):
-    return (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(str(db_path)) + "\n"
-        "      schema: main\n"
-        "      connect_retries: 0\n"
-    )
+def _postgres_lines(with_dsn):
+    lines = [
+        ("type", "postgres"),
+        ("host", repr("127.0.0.1")),
+        ("port", repr(1)),
+        ("user", repr("u")),
+        ("password", repr(SECRET)),
+        ("dbname", repr("d")),
+        ("schema", repr("public")),
+        ("connect_retries", repr(0)),
+        ("connect_timeout", repr(2)),
+    ]
+    if with_dsn:
+        lines.append(("dsn", repr(DSN)))
+    return lines
 
 
-def _clean_env(monkeypatch, tmp_path):
+def _isolate(monkeypatch, tmp_path):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(str(tmp_path))
 
 
-def test_debug_postgres_unreachable_masks_password_and_fails(tmp_path, monkeypatch, capfd):
-    _clean_env(monkeypatch, tmp_path)
-    project_dir = tmp_path / "shop"
-    _write_project(project_dir, _postgres_profiles())
+def _run(project_dir, capfd):
     capfd.readouterr()
-
-    rc = deploy_task.main(
+    code = deploy_task.main(
         ["debug", "--project-dir", str(project_dir), "--log-format", "json"]
     )
     out, err = capfd.readouterr()
+    return code, out, err
 
-    assert rc == 4, "expected exit 4, got %r\nstdout:\n%s\nstderr:\n%s" % (rc, out, err)
+
+def test_debug_postgres_masks_password_and_fails_connection(tmp_path, monkeypatch, capfd):
+    base = tmp_path.resolve()
+    _isolate(monkeypatch, base)
+    project_dir = base / "pg"
+    _write_project(project_dir, _postgres_lines(False))
+
+    code, out, err = _run(project_dir, capfd)
+
+    assert code == 4
     assert "Connection test: FAILED" in out
     assert "password: ***" in out
     assert "user: u" in out
@@ -69,16 +77,44 @@ def test_debug_postgres_unreachable_masks_password_and_fails(tmp_path, monkeypat
     assert SECRET not in err
 
 
-def test_debug_duckdb_connection_ok(tmp_path, monkeypatch, capfd):
-    _clean_env(monkeypatch, tmp_path)
-    project_dir = tmp_path / "shop"
-    _write_project(project_dir, _duckdb_profiles(tmp_path / "dev.duckdb"))
-    capfd.readouterr()
+def test_debug_postgres_masks_dsn(tmp_path, monkeypatch, capfd):
+    base = tmp_path.resolve()
+    _isolate(monkeypatch, base)
+    project_dir = base / "pgdsn"
+    _write_project(project_dir, _postgres_lines(True))
 
-    rc = deploy_task.main(
-        ["debug", "--project-dir", str(project_dir), "--log-format", "json"]
+    code, out, err = _run(project_dir, capfd)
+
+    assert "dsn: ***" in out
+    assert SECRET not in out
+    assert SECRET not in err
+
+
+def test_debug_duckdb_connects_and_prints_header_lines(tmp_path, monkeypatch, capfd):
+    base = tmp_path.resolve()
+    _isolate(monkeypatch, base)
+    project_dir = base / "duck"
+    _write_project(
+        project_dir,
+        [
+            ("type", "duckdb"),
+            ("path", repr(":memory:")),
+            ("schema", repr("main")),
+        ],
     )
-    out, err = capfd.readouterr()
 
-    assert rc == 0, "expected exit 0, got %r\nstdout:\n%s\nstderr:\n%s" % (rc, out, err)
+    code, out, err = _run(project_dir, capfd)
+
+    assert code == 0
     assert "Connection test: OK" in out
+    lines = out.splitlines()
+    expected = [
+        "project: shop",
+        "project directory: " + str(project_dir),
+        "profiles directory: " + str(project_dir),
+        "profile: shop",
+        "target: dev",
+        "  type: duckdb",
+    ]
+    assert lines[1:1 + len(expected)] == expected, out
+    assert os.path.isabs(str(project_dir))

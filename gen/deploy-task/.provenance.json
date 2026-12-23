@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:5427746cbf5786ad6338551d325f2ea48fc70c994b177395c834270592b3c44a",
+  "spec_bundle_hash": "sha256:e9523567c0e1f6f99fb5de02111467395a4c7bd6dce0a86c2994f4f349dee7a8",
   "spec_bundle_parts": {
-    "spec": "sha256:db958c902df8922839a476431b38c8c02954021f2f59208ee2ddd2488c8a88ed",
+    "spec": "sha256:fe05e159263d383817044f63299fe8ce344a39d7e4ca8c156b011f9a58321f5a",
     "dependency_code": "sha256:963209dc330331238047b8eed2bfdd768d1257449881def8601fd6f4f135e74f"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T05:03:51Z",
+  "generated_at": "2026-12-23T05:29:41Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -51,25 +51,13 @@
         "id": "AC-DTASK-002",
         "covers": "R-DTASK-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DTASK-003",
         "covers": "R-DTASK-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DTASK-004",
@@ -117,13 +105,7 @@
         "id": "AC-DTASK-011",
         "covers": "R-DTASK-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DTASK-012",
@@ -165,13 +147,7 @@
         "id": "AC-DTASK-018",
         "covers": "R-DTASK-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DTASK-019",
@@ -259,28 +235,24 @@
       "R-DTASK-016": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8961038961038961,
+    "mutation_score": 0.9178082191780822,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 154,
-    "mutation_killed": 138,
+    "mutation_mutants": 146,
+    "mutation_killed": 134,
     "mutation_survivors": [
-      "deploy_task.py:263: 'error %s: %s' % (_get(r, 'code'), _get(r, 'message')) -> 'error %s: %s' // (_get(r, 'code'), _get(r, 'message'))",
-      "deploy_task.py:326: _get(s, 'kind') == 'drop_table' -> _get(s, 'kind') != 'drop_table'",
-      "deploy_task.py:333: dcols == cols and 'table.' + key(catalog_named(_get(dfk, 'ref_unique_id'))) == ref -> dcols == cols or 'table.' + key(catalog_named(_get(dfk, 'ref_unique_id'))) == ref",
-      "deploy_task.py:350: desired is not None -> desired is None",
-      "deploy_task.py:470: status == 'error' -> status != 'error'",
-      "deploy_task.py:722: _get(node, 'resource_type') == 'entity' and (chosen is None or uid in chosen) -> _get(node, 'resource_type') == 'entity' or (chosen is None or uid in chosen)",
-      "deploy_task.py:364: other_key == table_key or other_key in dropped -> other_key == table_key and other_key in dropped",
-      "deploy_task.py:444: kind == 'rebuild_table' -> kind != 'rebuild_table'",
-      "deploy_task.py:471: 'Preflight: could not check %s on %s: %s' % (_get(r, 'constraint'), rk, _get(r, 'message')) -> 'Preflight: could not check %s on %s: %s' // (_get(r, 'constraint'), rk, _get(r, 'message'))",
-      "deploy_task.py:720: False -> True",
-      "deploy_task.py:722: uid in chosen -> uid not in chosen",
-      "deploy_task.py:742: 'ERROR %s: %s' % (_get(r, 'name'), _get(r, 'message')) -> 'ERROR %s: %s' // (_get(r, 'name'), _get(r, 'message'))",
-      "deploy_task.py:778: 'ERROR %s: %s' % (_get(r, 'name'), _get(r, 'message')) -> 'ERROR %s: %s' // (_get(r, 'name'), _get(r, 'message'))",
-      "deploy_task.py:446: mode == 'native' -> mode != 'native'",
-      "deploy_task.py:447: False -> True",
-      "deploy_task.py:450: True -> False"
+      "deploy_task.py:356: [str(c).lower() for c in _g(dfk, 'columns') or []] == cols and _g(dfk, 'ref_unique_id') == _g(ref_desired, 'unique_id') -> [str(c).lower() for c in _g(dfk, 'columns') or []] == cols or _g(dfk, 'ref_unique_id') == _g(ref_desired, 'unique_id')",
+      "deploy_task.py:775: _g(node, 'resource_type') == 'entity' and (select is None or uid in select) -> _g(node, 'resource_type') == 'entity' or (select is None or uid in select)",
+      "deploy_task.py:238: _g(outcome, 'diagnostics') or [] -> _g(outcome, 'diagnostics') and []",
+      "deploy_task.py:374: _g(s, 'kind') == 'drop_table' -> _g(s, 'kind') != 'drop_table'",
+      "deploy_task.py:392: desired is not None -> desired is None",
+      "deploy_task.py:515: status == 'error' -> status != 'error'",
+      "deploy_task.py:399: desired is not None -> desired is None",
+      "deploy_task.py:403: _g(table, 'unique_id') == cat_uid or rrk.lower() in dropped -> _g(table, 'unique_id') == cat_uid and rrk.lower() in dropped",
+      "deploy_task.py:775: uid in select -> uid not in select",
+      "deploy_task.py:495: _g(nodes[uid], 'columns') or [] -> _g(nodes[uid], 'columns') and []",
+      "deploy_task.py:493: mode == 'native' -> mode != 'native'",
+      "deploy_task.py:776: False -> True"
     ],
     "assets": [
       {
@@ -336,13 +308,20 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": false,
-    "matches": [],
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "risk_tier": "high",
+        "file": "specs/components/deploy-task/acceptance/AC-DTASK-002.md",
+        "line": 9
+      }
+    ],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
