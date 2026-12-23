@@ -1,14 +1,8 @@
-# hotdocs-criterion: sha256:ddaec01fdff5ce68405a2b5104608d6d8394193684b6c0cfeae68b064f10eec3
-"""AC-DCORE-014: string_literal is the single hook for string values in
-comment_table and accepted_value_checks (R-DCORE-003)."""
-
+# hotdocs-criterion: sha256:ed00e2ab64b5031e595230a2992f8b6fb0b27e27ad00775eb694946001f4cb7d
 import importlib.util
 import os
 import sys
-import types
 from pathlib import Path
-
-import dialect_core
 
 
 def field(value, name):
@@ -23,60 +17,39 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types():
-    # Prefer the very module dialect_core itself loaded, so classes are shared.
-    for value in list(vars(dialect_core).values()):
-        if (
-            isinstance(value, types.ModuleType)
-            and hasattr(value, "Node")
-            and hasattr(value, "Column")
-            and hasattr(value, "Check")
-        ):
-            return value
+def _manifest_types(dialect_core):
     candidates = []
-    try:
-        here = Path(dialect_core.__file__).resolve()
-        for p in here.parents:
-            if p.name == "gen":
-                candidates.append(p)
-                break
-    except Exception:
-        pass
-    candidates.append(Path(os.getcwd()) / "gen")
-    for gen in candidates:
-        base = gen / "manifest-types"
-        flat = base / "manifest_types.py"
-        path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-        if not path.is_file():
-            continue
-        existing = sys.modules.get("manifest_types")
-        if existing is not None:
-            existing_file = getattr(existing, "__file__", None)
-            if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-                str(path)
-            ):
-                return existing
-        return load_module(str(path), "manifest_types")
+    for p in Path(dialect_core.__file__).resolve().parents:
+        if p.name == "gen":
+            base = p / "manifest-types"
+            candidates.append(base / "manifest_types.py")
+            candidates.append(base / "manifest_types" / "__init__.py")
+    path = None
+    for c in candidates:
+        if c.is_file():
+            path = c
+            break
+    assert path is not None, "manifest-types module not found"
     existing = sys.modules.get("manifest_types")
-    if existing is not None and hasattr(existing, "Node"):
-        return existing
-    raise RuntimeError("manifest-types module not found")
+    if existing is not None and getattr(existing, "__file__", None):
+        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+            return existing
+    return load_module(str(path), "manifest_types")
 
 
-def _angle_class():
-    class Angle(dialect_core.BaseDialect):
-        def string_literal(self, v):
-            return "<" + v + ">"
-
-    return Angle
-
-
-def _node():
-    mt = _manifest_types()
-    column = mt.Column(
+def _node(mt):
+    col = mt.Column(
         name="status",
         type="string",
+        nullable=True,
+        default=None,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
         accepted_values=["new", "it's"],
+        meta={},
+        renamed_from=None,
     )
     return mt.Node(
         unique_id="entity.shop.orders",
@@ -87,46 +60,56 @@ def _node():
         schema="core",
         source_name=None,
         description="Orders",
-        columns=[column],
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=[col],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
         original_file_path="models/orders.yml",
     )
 
 
-def _assert_single_check(checks, expression):
-    checks = list(checks)
-    assert len(checks) == 1, checks
-    check = checks[0]
-    assert field(check, "name") == "ck_orders_status_values"
-    assert field(check, "expression") == expression
-    assert field(check, "enforcement") == "auto"
-    return check
+def _check_summary(checks):
+    return [
+        (field(c, "name"), field(c, "expression"), field(c, "enforcement"))
+        for c in list(checks)
+    ]
 
 
-def test_base_dialect_uses_sql_string():
-    o = _node()
-    d = dialect_core.BaseDialect()
-    assert d.string_literal("it's") == "'it''s'"
-    assert list(d.comment_table(o)) == ["COMMENT ON TABLE core.orders IS 'Orders'"]
-    _assert_single_check(d.accepted_value_checks(o), "status IN ('new', 'it''s')")
+def test_ac_dcore_014_string_literal_hook_used_everywhere():
+    import dialect_core
 
+    class Angle(dialect_core.BaseDialect):
+        def string_literal(self, v):
+            return "<" + v + ">"
 
-def test_angle_override_reaches_every_renderer():
-    o = _node()
-    a = _angle_class()()
-    assert a.string_literal("it's") == "<it's>"
-    assert list(a.comment_table(o)) == ["COMMENT ON TABLE core.orders IS <Orders>"]
-    _assert_single_check(a.accepted_value_checks(o), "status IN (<new>, <it's>)")
+    mt = _manifest_types(dialect_core)
+    o = _node(mt)
+    base = dialect_core.BaseDialect()
+    angle = Angle()
 
+    assert base.string_literal("it's") == "'it''s'"
+    assert list(base.comment_table(o)) == ["COMMENT ON TABLE core.orders IS 'Orders'"]
+    assert _check_summary(base.accepted_value_checks(o)) == [
+        ("ck_orders_status_values", "status IN ('new', 'it''s')", "auto")
+    ]
 
-def test_module_function_with_angle_literal_matches_angle():
-    o = _node()
-    Angle = _angle_class()
-    angle_check = _assert_single_check(
-        Angle().accepted_value_checks(o), "status IN (<new>, <it's>)"
+    assert angle.string_literal("it's") == "<it's>"
+    assert list(angle.comment_table(o)) == ["COMMENT ON TABLE core.orders IS <Orders>"]
+    angle_checks = _check_summary(angle.accepted_value_checks(o))
+    assert angle_checks == [
+        ("ck_orders_status_values", "status IN (<new>, <it's>)", "auto")
+    ]
+
+    module_checks = _check_summary(
+        dialect_core.accepted_value_checks(o, literal=Angle().string_literal)
     )
-    module_checks = dialect_core.accepted_value_checks(
-        o, literal=Angle().string_literal
-    )
-    module_check = _assert_single_check(module_checks, "status IN (<new>, <it's>)")
-    for name in ("name", "expression", "enforcement"):
-        assert field(module_check, name) == field(angle_check, name)
+    assert module_checks == angle_checks

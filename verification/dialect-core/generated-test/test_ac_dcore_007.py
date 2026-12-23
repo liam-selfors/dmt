@@ -1,20 +1,12 @@
-# hotdocs-criterion: sha256:c7b4caa627a56b751b2797f03f1ba64b7c618bfcd44b52394d2869d01d3c45dd
+# hotdocs-criterion: sha256:a081963d29d1871a997d81af9ac0f1b34e9a55a408f420cddac774cf59f92eff
 import dataclasses
 import importlib.util
-import os
 import sys
-import types
-from dataclasses import dataclass, field as dc_field
 from pathlib import Path
-from typing import Any, Optional
 
 import pytest
 
 import dialect_core
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -25,139 +17,35 @@ def load_module(path, module_name):
     return module
 
 
-# Fallback stand-ins with the documented manifest-types field shapes, used
-# only when the real manifest-types module cannot be found.
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-@dataclass
-class _Column:
-    name: str = None
-    type: str = None
-    nullable: bool = True
-    default: Any = None
-    identity: bool = False
-    description: str = ""
-    classification: Any = None
-    tags: list = dc_field(default_factory=list)
-    accepted_values: Any = None
-    meta: dict = dc_field(default_factory=dict)
-    renamed_from: Any = None
-
-
-@dataclass
-class _KeyConstraint:
-    name: str = None
-    columns: list = dc_field(default_factory=list)
-    enforcement: str = "auto"
-
-
-@dataclass
-class _ForeignKey:
-    name: str = None
-    columns: list = dc_field(default_factory=list)
-    ref_unique_id: str = None
-    referenced_columns: list = dc_field(default_factory=list)
-    on_delete: str = "no_action"
-    on_update: str = "no_action"
-    cardinality: str = "many_to_one"
-    optional: bool = False
-    enforcement: str = "auto"
-
-
-@dataclass
-class _Index:
-    name: str = None
-    columns: list = dc_field(default_factory=list)
-    unique: bool = False
-
-
-@dataclass
-class _Node:
-    unique_id: str = None
-    resource_type: str = None
-    package: str = None
-    name: str = None
-    database: Optional[str] = None
-    schema: str = None
-    source_name: Optional[str] = None
-    description: str = ""
-    subject_area: Any = None
-    tags: list = dc_field(default_factory=list)
-    owner: Any = None
-    meta: dict = dc_field(default_factory=dict)
-    columns: list = dc_field(default_factory=list)
-    primary_key: Any = None
-    unique_keys: list = dc_field(default_factory=list)
-    foreign_keys: list = dc_field(default_factory=list)
-    checks: list = dc_field(default_factory=list)
-    indexes: list = dc_field(default_factory=list)
-    physical: dict = dc_field(default_factory=dict)
-    grants: list = dc_field(default_factory=list)
-    renamed_from: Any = None
-    original_file_path: Optional[str] = None
-
-
-@dataclass
-class _Manifest:
-    metadata: dict = dc_field(default_factory=dict)
-    project_name: Any = None
-    target_name: Any = None
-    adapter_type: Any = None
-    defaults: dict = dc_field(default_factory=dict)
-    nodes: dict = dc_field(default_factory=dict)
-
-
-def _fallback_new_metadata():
-    return {"dmt_schema_version": 1, "dmt_version": "0.0.0",
-            "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "test"}
-
-
-def _has_types(obj):
-    return all(hasattr(obj, n) for n in
-               ("Node", "Column", "KeyConstraint", "ForeignKey", "Index", "Manifest"))
-
-
-def _find_manifest_types():
-    mod = sys.modules.get("manifest_types")
-    if mod is not None and _has_types(mod):
-        return mod
-    for value in list(vars(dialect_core).values()):
-        if isinstance(value, types.ModuleType) and _has_types(value):
-            return value
-    if _has_types(dialect_core):
-        return dialect_core
-    here = Path(dialect_core.__file__).resolve()
-    for parent in here.parents:
-        base = parent / "gen" / "manifest-types"
-        flat = base / "manifest_types.py"
-        pkg = base / "manifest_types" / "__init__.py"
-        for path in (flat, pkg):
-            if path.is_file():
-                existing = sys.modules.get("manifest_types")
-                if existing is not None and getattr(existing, "__file__", None) and \
-                        os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
-                    return existing
-                try:
-                    return load_module(str(path), "manifest_types")
-                except Exception:
-                    break
-    return types.SimpleNamespace(
-        Node=_Node, Column=_Column, KeyConstraint=_KeyConstraint,
-        ForeignKey=_ForeignKey, Index=_Index, Manifest=_Manifest,
-        new_metadata=_fallback_new_metadata,
-    )
+def _load_manifest_types():
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(path, "manifest_types")
 
 
 def _restricted_capabilities():
-    base = dialect_core.BaseDialect().capabilities
-    alter_add = field(base, "alter_add")
+    base_caps = dialect_core.BaseDialect().capabilities
+    alter_add = field(base_caps, "alter_add")
     if isinstance(alter_add, dict):
         new_alter_add = dict(alter_add)
         new_alter_add["foreign_key"] = False
     else:
         new_alter_add = dataclasses.replace(alter_add, foreign_key=False)
     return dataclasses.replace(
-        base,
+        base_caps,
         indexes=False,
         comments=False,
         rename_column=False,
@@ -171,54 +59,97 @@ def _make_dialect():
     class RestrictedDialect(dialect_core.BaseDialect):
         capabilities = caps
 
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self.capabilities = caps
+    d = RestrictedDialect()
+    if d.capabilities is not caps:
+        try:
+            d.capabilities = caps
+        except AttributeError:
+            pass
+    assert field(d.capabilities, "indexes") is False
+    assert field(d.capabilities, "comments") is False
+    assert field(d.capabilities, "rename_column") is False
+    assert field(field(d.capabilities, "alter_add"), "foreign_key") is False
+    return d
 
-    dialect = RestrictedDialect()
-    got = dialect.capabilities
-    assert field(got, "indexes") is False
-    assert field(got, "comments") is False
-    assert field(got, "rename_column") is False
-    assert field(field(got, "alter_add"), "foreign_key") is False
-    return dialect
+
+def _column(mt, name, type_text, nullable=True):
+    return mt.Column(
+        name=name,
+        type=type_text,
+        nullable=nullable,
+        default=None,
+        identity=False,
+        description="A column",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta={},
+        renamed_from=None,
+    )
 
 
-def _build(mt):
-    customer = mt.Node(
-        unique_id="entity.shop.customer",
+def _node(mt, name, columns, primary_key=None, foreign_keys=None, indexes=None):
+    return mt.Node(
+        unique_id="entity.shop." + name,
         resource_type="entity",
         package="shop",
-        name="customer",
+        name=name,
+        database=None,
         schema="core",
-        description="Customers",
-        columns=[mt.Column(name="customer_id", type="bigint", nullable=False)],
-        primary_key=mt.KeyConstraint(name="pk_customer", columns=["customer_id"]),
-        original_file_path="models/customer.yml",
+        source_name=None,
+        description="The " + name + " table",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=columns,
+        primary_key=primary_key,
+        unique_keys=[],
+        foreign_keys=foreign_keys or [],
+        checks=[],
+        indexes=indexes or [],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path="models/" + name + ".yml",
+    )
+
+
+def test_ac_dcore_007_unsupported_renderers():
+    mt = _load_manifest_types()
+
+    customer = _node(
+        mt,
+        "customer",
+        [_column(mt, "customer_id", "bigint", nullable=False)],
+        primary_key=mt.KeyConstraint(
+            name="pk_customer", columns=["customer_id"], enforcement="auto"
+        ),
     )
     fk = mt.ForeignKey(
         name="fk_orders_customer",
         columns=["customer_id"],
         ref_unique_id="entity.shop.customer",
         referenced_columns=["customer_id"],
+        on_delete="no_action",
+        on_update="no_action",
+        cardinality="many_to_one",
+        optional=False,
+        enforcement="auto",
     )
-    index = mt.Index(name="ix_orders_customer_id", columns=["customer_id"])
-    orders = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        schema="core",
-        description="Orders placed by customers",
-        columns=[
-            mt.Column(name="order_id", type="bigint", nullable=False,
-                      description="Order identifier"),
-            mt.Column(name="customer_id", type="bigint", nullable=False),
+    index = mt.Index(name="ix_orders_customer_id", columns=["customer_id"], unique=False)
+    orders = _node(
+        mt,
+        "orders",
+        [
+            _column(mt, "order_id", "bigint", nullable=False),
+            _column(mt, "customer_id", "bigint", nullable=False),
         ],
-        primary_key=mt.KeyConstraint(name="pk_orders", columns=["order_id"]),
+        primary_key=mt.KeyConstraint(
+            name="pk_orders", columns=["order_id"], enforcement="auto"
+        ),
         foreign_keys=[fk],
         indexes=[index],
-        original_file_path="models/orders.yml",
     )
     manifest = mt.Manifest(
         metadata=mt.new_metadata(),
@@ -228,22 +159,17 @@ def _build(mt):
         defaults={"enforcement": "auto", "strict_constraints": False},
         nodes={customer.unique_id: customer, orders.unique_id: orders},
     )
-    return manifest, orders, fk, index
 
-
-def test_unsupported_renderers_return_empty_or_raise():
-    mt = _find_manifest_types()
-    manifest, orders, fk, index = _build(mt)
-    dialect = _make_dialect()
-    bound = dialect.bind(manifest)
+    d = _make_dialect()
+    bound = d.bind(manifest)
     if bound is not None:
-        dialect = bound
+        d = bound
 
-    assert dialect.create_index(orders, index) == []
-    assert dialect.comment_table(orders) == []
-
-    with pytest.raises(dialect_core.UnsupportedOperation):
-        dialect.rename_column(orders, "customer_id", "client_id")
+    assert d.create_index(orders, index) == []
+    assert d.comment_table(orders) == []
 
     with pytest.raises(dialect_core.UnsupportedOperation):
-        dialect.add_constraint(orders, "foreign_key", fk, "native")
+        d.rename_column(orders, "customer_id", "client_id")
+
+    with pytest.raises(dialect_core.UnsupportedOperation):
+        d.add_constraint(orders, "foreign_key", fk, "native")

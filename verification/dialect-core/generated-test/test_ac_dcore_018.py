@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:bb8216368ad9dc7a2297043bdb26e4cf472ff95be3c2125bf1a88587dc8f6c68
+# hotdocs-criterion: sha256:c474d937aa82578e469fe14f601eca11e878efa372e9710dc436388b2c8335e9
+import copy
+
 import dialect_core
 
 
@@ -6,16 +8,12 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _table_row(schema, name):
-    return {"table_schema": schema, "table_name": name, "comment": None}
-
-
-def _column_row(schema, table, name, position):
+def _column(table, name, pos):
     return {
-        "table_schema": schema,
+        "table_schema": "main",
         "table_name": table,
         "column_name": name,
-        "ordinal_position": position,
+        "ordinal_position": pos,
         "data_type": "INTEGER",
         "is_nullable": "YES",
         "column_default": None,
@@ -24,44 +22,21 @@ def _column_row(schema, table, name, position):
     }
 
 
-def _base_rows():
-    tables = [
-        _table_row("main", "t"),
-        _table_row("main", "p"),
-        _table_row("main", "q"),
-    ]
-    columns = []
-    for i, name in enumerate(["a_b", "c", "a", "b_c", "r"], start=1):
-        columns.append(_column_row("main", "t", name, i))
-    columns.append(_column_row("main", "p", "id", 1))
-    columns.append(_column_row("main", "q", "id", 1))
-    return {"tables": tables, "columns": columns}
-
-
-def _check_row(expr):
-    return {
-        "table_schema": "main",
-        "table_name": "t",
-        "constraint_name": "t_a_check",
-        "check_clause": expr,
-    }
-
-
-def _key_row(column, position, constraint_id=None, with_id=True):
+def _key(column, pos, constraint_id=None, with_id=True):
     row = {
         "table_schema": "main",
         "table_name": "t",
         "constraint_name": "t_a_b_c_key",
         "constraint_type": "UNIQUE",
         "column_name": column,
-        "ordinal_position": position,
+        "ordinal_position": pos,
     }
     if with_id:
         row["constraint_id"] = constraint_id
     return row
 
 
-def _fk_row(constraint_id, ref_table):
+def _fk(constraint_id, ref_table):
     return {
         "table_schema": "main",
         "table_name": "t",
@@ -77,62 +52,88 @@ def _fk_row(constraint_id, ref_table):
     }
 
 
-def _get_node(manifest, unique_id):
+def _check(expr):
+    return {
+        "table_schema": "main",
+        "table_name": "t",
+        "constraint_name": "t_a_check",
+        "check_clause": expr,
+    }
+
+
+def _base_rows():
+    return {
+        "tables": [
+            {"table_schema": "main", "table_name": "t", "comment": None},
+            {"table_schema": "main", "table_name": "p", "comment": None},
+            {"table_schema": "main", "table_name": "q", "comment": None},
+        ],
+        "columns": [
+            _column("t", "a_b", 1),
+            _column("t", "c", 2),
+            _column("t", "a", 3),
+            _column("t", "b_c", 4),
+            _column("t", "r", 5),
+            _column("p", "id", 1),
+            _column("q", "id", 1),
+        ],
+    }
+
+
+def _table_t(manifest):
     nodes = field(manifest, "nodes")
-    assert unique_id in nodes, sorted(nodes)
-    return nodes[unique_id]
+    assert "table.main.t" in nodes
+    return nodes["table.main.t"]
 
 
 def test_constraints_with_shared_names_are_kept_apart():
     rows = _base_rows()
-    rows["checks"] = [
-        _check_row("a > 0"),
-        _check_row("a < 9"),
-        _check_row("a <> 5"),
-    ]
+    rows["checks"] = [_check("a > 0"), _check("a < 9"), _check("a <> 5")]
     rows["key_constraints"] = [
-        _key_row("a_b", 1, 6),
-        _key_row("a", 1, 7),
-        _key_row("c", 2, 6),
-        _key_row("b_c", 2, 7),
+        _key("a_b", 1, 6),
+        _key("a", 1, 7),
+        _key("c", 2, 6),
+        _key("b_c", 2, 7),
     ]
-    rows["foreign_keys"] = [
-        _fk_row(10, "p"),
-        _fk_row(11, "q"),
-    ]
+    rows["foreign_keys"] = [_fk(10, "p"), _fk(11, "q")]
 
     manifest = dialect_core.BaseDialect().build_catalog(rows)
-    node = _get_node(manifest, "table.main.t")
+    t = _table_t(manifest)
 
-    checks = list(field(node, "checks"))
+    checks = list(field(t, "checks"))
     assert len(checks) == 3
     assert [field(c, "name") for c in checks] == ["t_a_check"] * 3
     assert [field(c, "expression") for c in checks] == ["a > 0", "a < 9", "a <> 5"]
 
-    uniques = list(field(node, "unique_keys"))
-    assert len(uniques) == 2
-    assert [field(u, "name") for u in uniques] == ["t_a_b_c_key"] * 2
-    cols = sorted(tuple(field(u, "columns")) for u in uniques)
-    assert cols == sorted([("a_b", "c"), ("a", "b_c")])
+    uks = list(field(t, "unique_keys"))
+    assert len(uks) == 2
+    assert all(field(k, "name") == "t_a_b_c_key" for k in uks)
+    cols = sorted(list(field(k, "columns")) for k in uks)
+    assert cols == sorted([["a_b", "c"], ["a", "b_c"]])
 
-    fks = list(field(node, "foreign_keys"))
+    fks = list(field(t, "foreign_keys"))
     assert len(fks) == 2
-    assert [field(f, "name") for f in fks] == ["t_r_id_fkey"] * 2
-    refs = sorted(field(f, "ref_unique_id") for f in fks)
-    assert refs == ["table.main.p", "table.main.q"]
+    assert all(field(f, "name") == "t_r_id_fkey" for f in fks)
+    assert sorted(field(f, "ref_unique_id") for f in fks) == [
+        "table.main.p",
+        "table.main.q",
+    ]
+    for f in fks:
+        assert list(field(f, "columns")) == ["r"]
+        assert list(field(f, "referenced_columns")) == ["id"]
 
 
-def test_missing_constraint_id_groups_rows_as_one_key():
+def test_unique_key_rows_without_constraint_id_form_one_key():
     rows = _base_rows()
     rows["key_constraints"] = [
-        _key_row("a_b", 1, with_id=False),
-        _key_row("c", 2, with_id=False),
+        _key("a_b", 1, with_id=False),
+        _key("c", 2, with_id=False),
     ]
 
-    manifest = dialect_core.BaseDialect().build_catalog(rows)
-    node = _get_node(manifest, "table.main.t")
+    manifest = dialect_core.BaseDialect().build_catalog(copy.deepcopy(rows))
+    t = _table_t(manifest)
 
-    uniques = list(field(node, "unique_keys"))
-    assert len(uniques) == 1
-    assert field(uniques[0], "name") == "t_a_b_c_key"
-    assert list(field(uniques[0], "columns")) == ["a_b", "c"]
+    uks = list(field(t, "unique_keys"))
+    assert len(uks) == 1
+    assert field(uks[0], "name") == "t_a_b_c_key"
+    assert list(field(uks[0], "columns")) == ["a_b", "c"]

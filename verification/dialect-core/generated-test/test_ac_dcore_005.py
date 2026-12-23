@@ -1,39 +1,72 @@
-# hotdocs-criterion: sha256:10de30af35b9c9eda436f512d78fef45e424defa5055947a9489823efcaeb579
+# hotdocs-criterion: sha256:a17a102c66e1e62f21c33f8062d8a5cda8f6fff32dca8ecf9e9ed9fb3e888d64
+"""AC-DCORE-005: BaseDialect quote_identifier and render_type (R-DCORE-005)."""
+
 import pytest
 
 import dialect_core
 
 
-def test_quote_identifier_without_quoting():
-    d = dialect_core.BaseDialect(quoting=False)
-    assert d.quote_identifier("customer") == "customer"
-    assert d.quote_identifier("order") == '"order"'
-    assert d.quote_identifier("my col") == '"my col"'
-    assert d.quote_identifier('a"b') == '"a""b"'
+NAMES = ["customer", "order", "my col", 'a"b']
+
+EXPECTED_UNQUOTED = {
+    "customer": "customer",
+    "order": '"order"',
+    "my col": '"my col"',
+    'a"b': '"a""b"',
+}
+
+EXPECTED_QUOTED = {
+    "customer": '"customer"',
+    "order": '"order"',
+    "my col": '"my col"',
+    'a"b': '"a""b"',
+}
+
+TYPES = {
+    "string(20)": "VARCHAR(20)",
+    "decimal(10,2)": "DECIMAL(10,2)",
+    "timestamp_tz": "TIMESTAMP WITH TIME ZONE",
+    "float64": "DOUBLE PRECISION",
+}
 
 
-def test_quote_identifier_with_quoting():
-    d = dialect_core.BaseDialect(quoting=True)
-    assert d.quote_identifier("customer") == '"customer"'
-    assert d.quote_identifier("order") == '"order"'
-    assert d.quote_identifier("my col") == '"my col"'
-    assert d.quote_identifier('a"b') == '"a""b"'
+@pytest.fixture
+def unquoted():
+    return dialect_core.BaseDialect(quoting=False)
+
+
+@pytest.fixture
+def quoted():
+    return dialect_core.BaseDialect(quoting=True)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_quote_identifier_without_quoting(unquoted, name):
+    assert unquoted.quote_identifier(name) == EXPECTED_UNQUOTED[name]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_quote_identifier_with_quoting(quoted, name):
+    assert quoted.quote_identifier(name) == EXPECTED_QUOTED[name]
+
+
+def test_customer_quoted_only_with_quoting(unquoted, quoted):
+    assert unquoted.quote_identifier("customer") == "customer"
+    assert quoted.quote_identifier("customer") == '"customer"'
 
 
 @pytest.mark.parametrize("quoting", [False, True])
-def test_render_type(quoting):
-    d = dialect_core.BaseDialect(quoting=quoting)
-    assert d.render_type("string(20)") == "VARCHAR(20)"
-    assert d.render_type("decimal(10,2)") == "DECIMAL(10,2)"
-    assert d.render_type("timestamp_tz") == "TIMESTAMP WITH TIME ZONE"
-    assert d.render_type("float64") == "DOUBLE PRECISION"
+@pytest.mark.parametrize("type_text", sorted(TYPES))
+def test_render_type(quoting, type_text):
+    dialect = dialect_core.BaseDialect(quoting=quoting)
+    assert dialect.render_type(type_text) == TYPES[type_text]
 
 
 @pytest.mark.parametrize("quoting", [False, True])
 def test_render_type_geography_unsupported(quoting):
-    d = dialect_core.BaseDialect(quoting=quoting)
+    dialect = dialect_core.BaseDialect(quoting=quoting)
     with pytest.raises(dialect_core.UnsupportedOperation):
-        d.render_type("geography")
+        dialect.render_type("geography")
 
 
 def test_unsupported_operation_is_value_error():

@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:c63aa8c707e09502d4f5e8b06560dc7c4a1192e652cf0cdd19aef9fe40038ae4
+# hotdocs-criterion: sha256:ce69f485ec8d50eef99f52cecac1717fe1d7dc53dc328f47490dca7254e660e2
+import copy
 import importlib.util
 import os
 import sys
@@ -15,21 +16,30 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
+            str(path)
+        ):
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _old_node(mt):
-    return mt.Node(
+def _nodes():
+    mt = _manifest_types()
+    o = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
@@ -37,12 +47,10 @@ def _old_node(mt):
         database=None,
         schema="core",
         columns=[mt.Column(name="id", type="integer", nullable=False)],
+        primary_key=None,
         original_file_path="models/orders.yml",
     )
-
-
-def _new_node(mt):
-    return mt.Node(
+    nw = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
@@ -58,17 +66,21 @@ def _new_node(mt):
                 accepted_values=["new", "done"],
             ),
         ],
+        primary_key=None,
         original_file_path="models/orders.yml",
     )
+    return o, nw
 
 
 def test_ac_dcore_017():
-    mt = _manifest_types()
     d = dialect_core.BaseDialect()
+    o, nw = _nodes()
 
-    o = _old_node(mt)
-    nw = _new_node(mt)
-    stmts = list(d.rebuild_table(o, nw, {"ck_orders_status_values": "native"}))
+    # rebuild_table with native check
+    stmts = d.rebuild_table(
+        copy.deepcopy(o), copy.deepcopy(nw), {"ck_orders_status_values": "native"}
+    )
+    assert isinstance(stmts, list)
     assert stmts[0] == (
         "CREATE TABLE core.orders__dmt_new (\n"
         "  id INTEGER NOT NULL,\n"
@@ -77,13 +89,16 @@ def test_ac_dcore_017():
         ")"
     )
 
-    o = _old_node(mt)
-    nw = _new_node(mt)
-    stmts = list(d.rebuild_table(o, nw, {"ck_orders_status_values": "test"}))
+    # rebuild_table with test-mode check
+    stmts = d.rebuild_table(
+        copy.deepcopy(o), copy.deepcopy(nw), {"ck_orders_status_values": "test"}
+    )
+    assert isinstance(stmts, list)
     assert stmts
     for s in stmts:
-        assert "CHECK" not in s, s
+        assert "CHECK" not in s
 
+    # normalize_default
     inputs = [
         "nextval('s'::regclass)",
         "f(1, '1,1'::text)",
@@ -102,16 +117,18 @@ def test_ac_dcore_017():
     ]
     assert [d.normalize_default(x) for x in inputs] == expected
 
+    # logical_type
     assert d.logical_type("DOUBLE PRECISION") == "float64"
     assert d.logical_type("TIMESTAMP WITH TIME ZONE") == "timestamp_tz"
 
-    nw = _new_node(mt)
-    nw.unique_keys = None
-    nw.foreign_keys = None
-    nw.checks = None
-    nw.indexes = None
-    nw.grants = None
-    stmts = list(d.create_table(nw, {}))
+    # None list fields read as empty
+    node = copy.deepcopy(nw)
+    node.unique_keys = None
+    node.foreign_keys = None
+    node.checks = None
+    node.indexes = None
+    node.grants = None
+    stmts = d.create_table(node, {})
     assert stmts == [
         "CREATE TABLE core.orders (\n"
         "  id INTEGER NOT NULL,\n"

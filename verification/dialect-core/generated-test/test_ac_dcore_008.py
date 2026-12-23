@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:c74a35477e77bf1cb6588ab287d4b20fae17ac78c91289801aab62a7ddd275a7
-"""AC-DCORE-008: build_catalog builds a table node from catalog rows (R-DCORE-008)."""
-
+# hotdocs-criterion: sha256:57e38d67ac09df8d69d5390986fffb7e9379f3624d951d66ad41e8c295fd06e5
 import dialect_core
 
 
@@ -64,37 +62,40 @@ def _rows():
     }
 
 
-def test_ac_dcore_008_build_catalog_table_node():
-    dialect = dialect_core.BaseDialect()
-    catalog = dialect.build_catalog(_rows())
-
+def _node():
+    catalog = dialect_core.BaseDialect().build_catalog(_rows())
     nodes = field(catalog, "nodes")
     assert "table.core.orders" in nodes
-    node = nodes["table.core.orders"]
+    return nodes["table.core.orders"]
 
-    columns = list(field(node, "columns"))
-    names = [field(c, "name") for c in columns]
-    assert names == ["id", "note"]
-    by_name = {field(c, "name"): c for c in columns}
 
-    col_id = by_name["id"]
-    assert field(col_id, "type") == "bigint"
-    assert field(col_id, "nullable") is False
-    assert field(col_id, "identity") is True
+def test_columns():
+    node = _node()
+    columns = field(node, "columns")
+    assert [field(c, "name") for c in columns] == ["id", "note"]
 
-    col_note = by_name["note"]
-    assert field(col_note, "type") == "string(20)"
-    meta = field(col_note, "meta")
-    assert field(meta, "physical_type") == "VARCHAR(20)"
-    assert field(col_note, "default") == "'x'"
-    assert field(col_note, "description") == "a note"
+    id_col, note_col = columns
+    assert field(id_col, "type") == "bigint"
+    assert field(id_col, "nullable") is False
+    assert field(id_col, "identity") is True
 
+    assert field(note_col, "type") == "string(20)"
+    assert field(note_col, "meta")["physical_type"] == "VARCHAR(20)"
+    assert field(note_col, "default") == "'x'"
+    assert field(note_col, "description") == "a note"
+
+
+def test_primary_key():
+    node = _node()
     pk = field(node, "primary_key")
     assert pk is not None
     assert field(pk, "name") == "pk_orders"
     assert list(field(pk, "columns")) == ["id"]
 
-    fks = list(field(node, "foreign_keys"))
+
+def test_foreign_key():
+    node = _node()
+    fks = field(node, "foreign_keys")
     assert len(fks) == 1
     fk = fks[0]
     assert field(fk, "name") == "fk_orders_c"
