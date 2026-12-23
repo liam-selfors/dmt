@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:f08900df1562522601120ba5c5d606cb8579212474c5b2524801a2ca40976a8b",
+  "spec_bundle_hash": "sha256:8ff27114d40f2f60e7586495b55c8fee67aff0a17afbb031b5ac73f9bd1b0b13",
   "spec_bundle_parts": {
-    "spec": "sha256:4f2c7fec288d162f4c04ccee4a8d748bcfd2c918c8ec17b58df04786485002a3",
-    "dependency_code": "sha256:9d577e47fd26bcd150bdc6b41676270305028cc8d807fec84ff9b631a81198ed"
+    "spec": "sha256:13b6ccbccb9993107cebc52903d85d1c0b6aa22bb037648a6bad0122162bc5d5",
+    "dependency_code": "sha256:584a6e18ea8a0f4045d124ce506ffe893f4999aacfd93755b2a6ec9f6863190d"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T07:02:37Z",
+  "generated_at": "2026-12-23T18:04:25Z",
   "verification_run_id": "migration-planner-attempt-1",
   "verification_report": {
     "component_id": "comp-migration-planner",
@@ -232,6 +232,24 @@
         "covers": "R-PLAN-010",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-PLAN-033",
+        "covers": "R-PLAN-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-PLAN-034",
+        "covers": "R-PLAN-005",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -255,23 +273,33 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9140625,
+    "mutation_score": 0.864516129032258,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 128,
-    "mutation_killed": 117,
+    "mutation_mutants": 155,
+    "mutation_killed": 134,
     "mutation_survivors": [
-      "migration_planner.py:552: len(entries) + len(PHASES) -> len(entries) - len(PHASES)",
-      "migration_planner.py:314: node is None -> node is not None",
-      "migration_planner.py:328: False -> True",
-      "migration_planner.py:440: False -> True",
-      "migration_planner.py:560: e['phase'] == 'add_constraint' -> e['phase'] != 'add_constraint'",
-      "migration_planner.py:338: k == 'validate_constraint' -> k != 'validate_constraint'",
-      "migration_planner.py:203: c['kind'] == 'add_column' and identity(c) -> c['kind'] == 'add_column' or identity(c)",
-      "migration_planner.py:236: False -> True",
-      "migration_planner.py:316: _get(node, 'schema') or '' -> _get(node, 'schema') and ''",
-      "migration_planner.py:331: c['constraint_kind'] == 'foreign_key' -> c['constraint_kind'] != 'foreign_key'",
-      "migration_planner.py:459: False -> True"
+      "migration_planner.py:178: _get(item, 'unique_id') or _get(item, 'child') -> _get(item, 'unique_id') and _get(item, 'child')",
+      "migration_planner.py:146: mod is not None -> mod is None",
+      "migration_planner.py:146: os.path.realpath(mod.__file__) == path -> os.path.realpath(mod.__file__) != path",
+      "migration_planner.py:257: _get(cs, 'warnings') or [] -> _get(cs, 'warnings') and []",
+      "migration_planner.py:258: _get(cs, 'unmanaged') or [] -> _get(cs, 'unmanaged') and []",
+      "migration_planner.py:310: mnodes.get(uid) or cnodes.get(uid) -> mnodes.get(uid) and cnodes.get(uid)",
+      "migration_planner.py:604: e['phase'] == 'add_constraint' -> e['phase'] != 'add_constraint'",
+      "migration_planner.py:122: k.__name__ == 'UnsupportedOperation' -> k.__name__ != 'UnsupportedOperation'",
+      "migration_planner.py:189: c['kind'] == 'add_constraint' and c['detail'].get('widens') -> c['kind'] == 'add_constraint' or c['detail'].get('widens')",
+      "migration_planner.py:198: k == 'add_constraint' and bool(c['detail'].get('widens')) -> k == 'add_constraint' or bool(c['detail'].get('widens'))",
+      "migration_planner.py:199: k == 'add_column' and identity(c) -> k == 'add_column' or identity(c)",
+      "migration_planner.py:200: k == 'drop_constraint' and c['constraint_kind'] == 'foreign_key' -> k == 'drop_constraint' or c['constraint_kind'] == 'foreign_key'",
+      "migration_planner.py:304: u not in created and u not in dropped -> u not in created or u not in dropped",
+      "migration_planner.py:391: renamed_from and any((x['kind'] == 'rename_column' and str(x['detail'].get('to')).lower() == str(target).lower() for x in chs)) -> renamed_from or any((x['kind'] == 'rename_column' and str(x['detail'].get('to')).lower() == str(target).lower() for x in chs))",
+      "migration_planner.py:459: target is not None and [str(x).lower() for x in _get(dfk, 'columns') or []] == [str(x).lower() for x in cols] and (rk(target).lower() == ref_rk.lower()) -> target is not None or [str(x).lower() for x in _get(dfk, 'columns') or []] == [str(x).lower() for x in cols] or rk(target).lower() == ref_rk.lower()",
+      "migration_planner.py:230: False -> True",
+      "migration_planner.py:412: c['constraint_kind'] == 'foreign_key' -> c['constraint_kind'] != 'foreign_key'",
+      "migration_planner.py:473: c['kind'] == 'drop_constraint' and c['constraint_kind'] == 'foreign_key' -> c['kind'] == 'drop_constraint' or c['constraint_kind'] == 'foreign_key'",
+      "migration_planner.py:392: x['kind'] == 'rename_column' and str(x['detail'].get('to')).lower() == str(target).lower() -> x['kind'] == 'rename_column' or str(x['detail'].get('to')).lower() == str(target).lower()",
+      "migration_planner.py:505: False -> True",
+      "migration_planner.py:541: False -> True"
     ],
     "assets": [
       {
@@ -327,7 +355,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -404,12 +432,12 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/migration-planner/migration_planner.py": "sha256:8bd7bde5728e3855510465ba61238c0e2f20556306718c24ea8d8d36945de474",
+    "gen/migration-planner/migration_planner.py": "sha256:75aacb4d5c490e5ccc30eae564cb038763f19a196c5cd8ab2c056955b02ca471",
     "verification/migration-planner/generated-test/test_ac_plan_001.py": "sha256:c2198cadaffcabf2b200c3ee98cbc87c13f344bb0a4faa34a163578f61dade7b",
     "verification/migration-planner/generated-test/test_ac_plan_002.py": "sha256:6e72d57777bf76a12844866ffb9172cf7d4dae49c6a7ad7600c030724ae67549",
     "verification/migration-planner/generated-test/test_ac_plan_003.py": "sha256:aa84e964b4d9e0725e67ac81060d986dc539541b43efba8211da0d9474ecb53d",
     "verification/migration-planner/generated-test/test_ac_plan_004.py": "sha256:a63748fef720d22e2035ba4c3626dd6b53f4026b0328bf895c4e31301dccc835",
-    "verification/migration-planner/generated-test/test_ac_plan_005.py": "sha256:3b27f7d93353dc00576839ed03274bc783e4907318b8db360d68def58a51c4f0",
+    "verification/migration-planner/generated-test/test_ac_plan_005.py": "sha256:74e04a25c9b2b45d513b2235d010aa6a9caf14c8189e90a05050d81ea591704d",
     "verification/migration-planner/generated-test/test_ac_plan_006.py": "sha256:7a0f3b8b3b58bfee2bf8af2e10918971547be4fb7803ceddafe3462e840ffc80",
     "verification/migration-planner/generated-test/test_ac_plan_007.py": "sha256:0cbf668aa863b74bd5ec2aecac52348389633c4b9a794e5c2680a1829e531a07",
     "verification/migration-planner/generated-test/test_ac_plan_008.py": "sha256:f746bdd681f67f29951f8584c79c0c51486e055e48305ba02220a3ade5507ced",
@@ -418,7 +446,7 @@
     "verification/migration-planner/generated-test/test_ac_plan_011.py": "sha256:be512273ac54657fd36b2f1156bc4fb6b4bb60fbb22f398905be72938d8e7a19",
     "verification/migration-planner/generated-test/test_ac_plan_012.py": "sha256:88338ad42520c44d91eaaa315ddb75c9be7c88b398b8f64271bd68c50608594e",
     "verification/migration-planner/generated-test/test_ac_plan_013.py": "sha256:e5186e0c53c992353fcc532c31e319ec3319125075c1930402ce9553100d7bf1",
-    "verification/migration-planner/generated-test/test_ac_plan_014.py": "sha256:84e9901c0d8948110d2f524fbe20df9bc7972683db97225d0ddbd0dd35322d64",
+    "verification/migration-planner/generated-test/test_ac_plan_014.py": "sha256:aa0c6d7fed7343324de932d51209e557fcad9d7b3778b1dba5113a09ce7aedce",
     "verification/migration-planner/generated-test/test_ac_plan_015.py": "sha256:467cc12232ec555a6e1e2918958cf5114a296fc34fc5d6556f46d391995775cb",
     "verification/migration-planner/generated-test/test_ac_plan_016.py": "sha256:38f78900f67a5d9d45ddb51cdb2b03b28eaea9e87f4c1d29bb6272d310f4f033",
     "verification/migration-planner/generated-test/test_ac_plan_017.py": "sha256:03707438d5baa54cd97335977edeaf18bf6758c36f47a5af40bb9d29659a2162",
@@ -427,15 +455,17 @@
     "verification/migration-planner/generated-test/test_ac_plan_020.py": "sha256:6655000272b60dba9fc95e9700320ee731a926e978076601b2d9c50553a649f1",
     "verification/migration-planner/generated-test/test_ac_plan_021.py": "sha256:f6e45d24065270e64cf0fc016743a5942f8e7b23d13fa3db830372c1e6131ff9",
     "verification/migration-planner/generated-test/test_ac_plan_022.py": "sha256:a444d26b6c3ae692a057dfe1e4b40176d312b376b6371ec45c49a96b6bcaedad",
-    "verification/migration-planner/generated-test/test_ac_plan_023.py": "sha256:4128caf2a16e993fc202688a8d2e10c884e262b063eb544bf3bfa316cd662d08",
-    "verification/migration-planner/generated-test/test_ac_plan_024.py": "sha256:918d50b9d8198dff11e8d14b17d3b760027f6e4007209d7ccabb3d62a4036143",
+    "verification/migration-planner/generated-test/test_ac_plan_023.py": "sha256:2c5f6fd24ef6c783c545e3efe22837446fdcc7e9a9e4b2a563d070ad973eed70",
+    "verification/migration-planner/generated-test/test_ac_plan_024.py": "sha256:0e998246a6cb70c3ea9ff167433b552b4dd18940abcb4b0d857b5ff4149c8b4c",
     "verification/migration-planner/generated-test/test_ac_plan_025.py": "sha256:4a9356e9d8a17420b774b097e9c858746f994322000d5e969912c218f9acf580",
     "verification/migration-planner/generated-test/test_ac_plan_026.py": "sha256:ac7df1d0c26785570430377599ea784d2b61db09241f1850767ecd5417dc5c38",
     "verification/migration-planner/generated-test/test_ac_plan_027.py": "sha256:a556965a7247401bf398165b90bd5460e983e5a26704d6b12358ad5d1aa60c3d",
     "verification/migration-planner/generated-test/test_ac_plan_028.py": "sha256:eecb4b4f38711e46d059a2ef60610364af4fee40177a36363b564bf6eeaffff3",
     "verification/migration-planner/generated-test/test_ac_plan_029.py": "sha256:d6b6c6111d8870844e4aa8580ff004da6f9955bda3cce08b6ced788d57dd5a96",
     "verification/migration-planner/generated-test/test_ac_plan_030.py": "sha256:c0e1f039f2fb2abf3475f4cbaadcc034f24e49d2f8cec156f1275c446bff6997",
-    "verification/migration-planner/generated-test/test_ac_plan_031.py": "sha256:472f4d6e3457322a016bd3edfdb7f4592977d9f22c7e0b11b3181ba94300c194",
-    "verification/migration-planner/generated-test/test_ac_plan_032.py": "sha256:606e0a1c6ebc253d14e2cdc302c48bd7159db206616e842b64d27a85f5c06ec9"
+    "verification/migration-planner/generated-test/test_ac_plan_031.py": "sha256:8a2c76e2e7d72d485b123a8cc6661a57d654f5e3ac08e739aa6ca767054481a8",
+    "verification/migration-planner/generated-test/test_ac_plan_032.py": "sha256:606e0a1c6ebc253d14e2cdc302c48bd7159db206616e842b64d27a85f5c06ec9",
+    "verification/migration-planner/generated-test/test_ac_plan_033.py": "sha256:c72df2f5c15e8ba98ba057c64dd684e5b6dc82a3ba969fa37eafce54c34d9881",
+    "verification/migration-planner/generated-test/test_ac_plan_034.py": "sha256:e87347b1b0348892047ebb261d159be56ba1e59f0f104f15f8960b624f13a387"
   }
 }

@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:5b96541a509e5f03680989f573a731a5bc524831028b534b993a530ad0ccff77
-"""AC-REV-009: produced model files are template-escaped (R-REV-008)."""
-
+# hotdocs-criterion: sha256:a805f06d225641ae79ee67a0c7a9df618b336e345216971eb80543c9405520dd
 import importlib.util
 import sys
 from pathlib import Path
@@ -9,8 +7,9 @@ import pytest
 
 import reverse_engineer
 
-yaml = pytest.importorskip("yaml")
-jinja2_sandbox = pytest.importorskip("jinja2.sandbox")
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -21,10 +20,6 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _manifest_types():
     gen = next(
         p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
@@ -32,11 +27,10 @@ def _manifest_types():
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    path = path.resolve()
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path:
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), "manifest_types")
 
@@ -107,54 +101,43 @@ def _catalog(table_description, id_description, note_default, check_expression):
     return mt.manifest_from_dict(d)
 
 
-def _single_text(files):
+def _only_text(files):
     assert isinstance(files, dict)
     assert len(files) == 1, sorted(files)
-    key = next(iter(files))
-    assert key.replace("\\", "/") == "main/t.yml", key
-    text = files[key]
-    assert isinstance(text, str)
-    return text
+    return next(iter(files.values()))
 
 
 def _render(text):
-    env = jinja2_sandbox.ImmutableSandboxedEnvironment(keep_trailing_newline=True)
+    sandbox = pytest.importorskip("jinja2.sandbox")
+    env = sandbox.ImmutableSandboxedEnvironment(keep_trailing_newline=True)
     return env.from_string(text).render()
 
 
-def _walk(value):
-    yield value
-    if isinstance(value, dict):
-        for v in value.values():
-            yield from _walk(v)
-    elif isinstance(value, list):
-        for v in value:
-            yield from _walk(v)
+def _entity(data):
+    assert isinstance(data, dict)
+    entities = data.get("entities") or []
+    for e in entities:
+        if e.get("name") == "t":
+            return e
+    raise AssertionError("entity t not found in " + repr(data))
 
 
-def _find_table(data):
-    for v in _walk(data):
-        if isinstance(v, dict) and v.get("name") == "t" and isinstance(v.get("columns"), list):
-            return v
-    raise AssertionError("no table mapping named t in parsed model file: %r" % (data,))
-
-
-def _find_column(table, name):
-    for c in table["columns"]:
-        if isinstance(c, dict) and c.get("name") == name:
+def _column(entity, name):
+    for c in entity.get("columns") or []:
+        if c.get("name") == name:
             return c
-    raise AssertionError("no column " + repr(name))
+    raise AssertionError("column " + repr(name) + " not found")
 
 
-def _all_check_expressions(data):
-    out = []
-    for v in _walk(data):
-        if isinstance(v, dict) and "expression" in v:
-            out.append(v["expression"])
-    return out
+def _check(entity, name):
+    for c in entity.get("checks") or []:
+        if c.get("name") == name:
+            return c
+    raise AssertionError("check " + repr(name) + " not found")
 
 
 def test_ac_rev_009_template_text_is_escaped_and_round_trips():
+    yaml = pytest.importorskip("yaml")
     catalog = _catalog(
         "Total {{ 7 * 7 }}",
         "a {% b %} c {# d #}",
@@ -162,7 +145,7 @@ def test_ac_rev_009_template_text_is_escaped_and_round_trips():
         "note <> '{%'",
     )
     files = reverse_engineer.to_model_files(catalog, keep_constraint_names=True)
-    text = _single_text(files)
+    text = _only_text(files)
 
     assert "Total {{ '{{' }} 7 * 7 }}" in text, text
     assert "a {{ '{%' }} b %} c {{ '{#' }} d #}" in text, text
@@ -172,42 +155,33 @@ def test_ac_rev_009_template_text_is_escaped_and_round_trips():
 
     rendered = _render(text)
     data = yaml.safe_load(rendered)
-    table = _find_table(data)
-    assert table.get("description") == "Total {{ 7 * 7 }}"
-    id_col = _find_column(table, "id")
-    assert id_col.get("description") == "a {% b %} c {# d #}"
-    note_col = _find_column(table, "note")
-    assert note_col.get("default") == "'{{x}}'"
-    assert "note <> '{%'" in _all_check_expressions(data)
+    entity = _entity(data)
+    assert entity.get("description") == "Total {{ 7 * 7 }}"
+    assert _column(entity, "id").get("description") == "a {% b %} c {# d #}"
+    assert _column(entity, "note").get("default") == "'{{x}}'"
+    assert _check(entity, "ck_note").get("expression") == "note <> '{%'"
 
 
 def test_ac_rev_009_text_without_template_markers_is_unchanged():
+    yaml = pytest.importorskip("yaml")
     catalog = _catalog(
-        "Total of orders",
-        "a b c d",
+        "Total of 7 * 7 } { %",
+        "a b c # d",
         "'x'",
         "note <> 'y'",
     )
     files = reverse_engineer.to_model_files(catalog, keep_constraint_names=True)
-    text = _single_text(files)
+    text = _only_text(files)
 
-    # No escape is introduced: the text is exactly what serialization alone gives.
-    assert "{{" not in text, text
-    assert "{%" not in text, text
-    assert "{#" not in text, text
-
-    # Rendering is then the identity, so the text is the same as without escaping.
+    # No escape was introduced: the text has no template markers at all,
+    # so it reads the same before and after Jinja rendering.
+    for marker in ("{{", "{%", "{#"):
+        assert marker not in text, text
     assert _render(text) == text
 
     data = yaml.safe_load(text)
-    table = _find_table(data)
-    assert table.get("description") == "Total of orders"
-    assert _find_column(table, "id").get("description") == "a b c d"
-    assert _find_column(table, "note").get("default") == "'x'"
-    assert "note <> 'y'" in _all_check_expressions(data)
-
-    # Deterministic: producing again gives the same text.
-    again = _single_text(
-        reverse_engineer.to_model_files(catalog, keep_constraint_names=True)
-    )
-    assert again == text
+    entity = _entity(data)
+    assert entity.get("description") == "Total of 7 * 7 } { %"
+    assert _column(entity, "id").get("description") == "a b c # d"
+    assert _column(entity, "note").get("default") == "'x'"
+    assert _check(entity, "ck_note").get("expression") == "note <> 'y'"

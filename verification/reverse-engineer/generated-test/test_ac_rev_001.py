@@ -1,20 +1,19 @@
-# hotdocs-criterion: sha256:3bb35c4fdc75aec7b24b643db29c5fb01a011411b5c5ba3ceab30705d6e7a0a3
-"""AC-REV-001: a catalog table becomes one model file with keys in order,
-each written only when non-default."""
+# hotdocs-criterion: sha256:f078d57a32a3118d3254f0a61609412e00b4b92a4c221b402bf11eda83adab63
+"""AC-REV-001: to_model_files writes one model file per catalog table, with
+keys in documented order and only non-default values, and dumps YAML with no
+line wrapping so a long check expression stays on one line."""
 
 import importlib.util
 import json
-import os
-import re
 import sys
 from pathlib import Path
 
 import reverse_engineer
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
+# ---------------------------------------------------------------------------
+# Dependency loading (manifest-types), sharing the module the component uses
+# ---------------------------------------------------------------------------
 
 def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
@@ -26,133 +25,27 @@ def load_module(path, module_name):
 
 def _manifest_types():
     gen = next(
-        p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
+        p for p in Path(reverse_engineer.__file__).resolve().parents
+        if p.name == "gen"
     )
     base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    if (base / "manifest_types.py").is_file():
+        path = base / "manifest_types.py"
+    else:
+        path = base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), "manifest_types")
 
 
 # ---------------------------------------------------------------------------
-# Minimal YAML subset reader (block mappings/sequences, plain and quoted
-# scalars, simple flow collections). No third-party packages are imported.
+# Minimal YAML (block subset) reader, so the test never imports yaml
 # ---------------------------------------------------------------------------
 
-_INT_RE = re.compile(r"^[-+]?[0-9]+$")
-_FLOAT_RE = re.compile(r"^[-+]?([0-9]+\.[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$")
-
-
-def _split_flow(text):
-    items = []
-    depth = 0
-    quote = None
-    cur = ""
-    i = 0
-    while i < len(text):
-        ch = text[i]
-        if quote:
-            cur += ch
-            if ch == quote:
-                if quote == "'" and i + 1 < len(text) and text[i + 1] == "'":
-                    cur += "'"
-                    i += 1
-                else:
-                    quote = None
-            elif ch == "\\" and quote == '"' and i + 1 < len(text):
-                cur += text[i + 1]
-                i += 1
-        elif ch in "'\"":
-            quote = ch
-            cur += ch
-        elif ch in "[{":
-            depth += 1
-            cur += ch
-        elif ch in "]}":
-            depth -= 1
-            cur += ch
-        elif ch == "," and depth == 0:
-            items.append(cur.strip())
-            cur = ""
-        else:
-            cur += ch
-        i += 1
-    if cur.strip():
-        items.append(cur.strip())
-    return items
-
-
-def _find_colon(text):
-    """Index of the mapping ':' separator outside quotes/brackets, or -1."""
-    quote = None
-    depth = 0
-    i = 0
-    while i < len(text):
-        ch = text[i]
-        if quote:
-            if ch == quote:
-                if quote == "'" and i + 1 < len(text) and text[i + 1] == "'":
-                    i += 1
-                else:
-                    quote = None
-            elif ch == "\\" and quote == '"':
-                i += 1
-        elif ch in "'\"" and (i == 0 or text[i - 1] in " ,[{"):
-            quote = ch
-        elif ch in "[{":
-            depth += 1
-        elif ch in "]}":
-            depth -= 1
-        elif ch == ":" and depth == 0 and (i + 1 == len(text) or text[i + 1] == " "):
-            return i
-        i += 1
-    return -1
-
-
-def _scalar(text):
-    text = text.strip()
-    if text.startswith('"'):
-        end = text.rfind('"')
-        return json.loads(text[: end + 1])
-    if text.startswith("'"):
-        end = text.rfind("'")
-        return text[1:end].replace("''", "'")
-    if text.startswith("["):
-        inner = text[1 : text.rfind("]")]
-        return [_scalar(x) for x in _split_flow(inner)]
-    if text.startswith("{"):
-        inner = text[1 : text.rfind("}")]
-        out = {}
-        for item in _split_flow(inner):
-            idx = _find_colon(item)
-            out[_scalar(item[:idx])] = _scalar(item[idx + 1 :])
-        return out
-    hash_at = text.find(" #")
-    if hash_at >= 0:
-        text = text[:hash_at].rstrip()
-    if text in ("", "~", "null", "Null", "NULL"):
-        return None
-    if text in ("true", "True", "TRUE"):
-        return True
-    if text in ("false", "False", "FALSE"):
-        return False
-    if _INT_RE.match(text):
-        return int(text)
-    if _FLOAT_RE.match(text):
-        return float(text)
-    return text
-
-
-def _is_seq_item(content):
-    return content == "-" or content.startswith("- ")
-
-
-def yaml_load(text):
+def _prepare_lines(text):
     lines = []
     for raw in text.splitlines():
         stripped = raw.strip()
@@ -160,75 +53,170 @@ def yaml_load(text):
             continue
         if stripped in ("---", "..."):
             continue
-        if stripped.startswith("--- "):
-            raw = stripped[4:]
-            stripped = raw.strip()
         indent = len(raw) - len(raw.lstrip(" "))
         lines.append([indent, raw.strip()])
+    return lines
 
-    def parse_node(i, indent):
-        if _is_seq_item(lines[i][1]):
-            return parse_seq(i, indent)
-        if _find_colon(lines[i][1]) >= 0:
-            return parse_map(i, indent)
-        return _scalar(lines[i][1]), i + 1
 
-    def parse_seq(i, indent):
-        out = []
-        while i < len(lines) and lines[i][0] == indent and _is_seq_item(lines[i][1]):
-            content = lines[i][1]
-            rest = content[1:].lstrip(" ")
-            if rest == "":
-                if i + 1 < len(lines) and lines[i + 1][0] > indent:
-                    value, i = parse_node(i + 1, lines[i + 1][0])
-                else:
-                    value, i = None, i + 1
-                out.append(value)
+def _is_seq_item(content):
+    return content == "-" or content.startswith("- ")
+
+
+def _find_key_colon(content):
+    in_single = False
+    in_double = False
+    i = 0
+    while i < len(content):
+        ch = content[i]
+        if in_single:
+            if ch == "'":
+                if i + 1 < len(content) and content[i + 1] == "'":
+                    i += 2
+                    continue
+                in_single = False
+        elif in_double:
+            if ch == "\\":
+                i += 2
                 continue
-            offset = len(content) - len(rest)
-            if _is_seq_item(rest) or (
-                _find_colon(rest) >= 0 and not rest.startswith(("[", "{", '"', "'"))
-            ) or (
-                rest.startswith(('"', "'")) and _find_colon(rest) >= 0
-            ):
-                lines[i] = [indent + offset, rest]
-                value, i = parse_node(i, indent + offset)
-                out.append(value)
-            else:
-                out.append(_scalar(rest))
-                i += 1
-        return out, i
+            if ch == '"':
+                in_double = False
+        else:
+            if ch == "'" and i == 0:
+                in_single = True
+            elif ch == '"' and i == 0:
+                in_double = True
+            elif ch == ":" and (i + 1 == len(content) or content[i + 1] == " "):
+                return i
+        i += 1
+    return -1
 
-    def parse_map(i, indent):
-        out = {}
-        while i < len(lines) and lines[i][0] == indent and not _is_seq_item(lines[i][1]):
-            content = lines[i][1]
-            idx = _find_colon(content)
-            assert idx >= 0, "unparseable YAML line: " + repr(content)
-            key = _scalar(content[:idx])
-            rest = content[idx + 1 :].strip()
-            if rest == "":
-                nxt = i + 1
-                if nxt < len(lines) and (
-                    lines[nxt][0] > indent
-                    or (lines[nxt][0] == indent and _is_seq_item(lines[nxt][1]))
-                ):
-                    value, i = parse_node(nxt, lines[nxt][0])
-                else:
-                    value, i = None, i + 1
-            else:
-                value, i = _scalar(rest), i + 1
-            out[key] = value
-        return out, i
 
+def _split_flow(inner):
+    parts = []
+    depth = 0
+    cur = ""
+    in_single = False
+    in_double = False
+    for ch in inner:
+        if in_single:
+            cur += ch
+            if ch == "'":
+                in_single = False
+            continue
+        if in_double:
+            cur += ch
+            if ch == '"':
+                in_double = False
+            continue
+        if ch == "'":
+            in_single = True
+        elif ch == '"':
+            in_double = True
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(cur.strip())
+            cur = ""
+            continue
+        cur += ch
+    if cur.strip():
+        parts.append(cur.strip())
+    return parts
+
+
+def _scalar(text):
+    text = text.strip()
+    if text.startswith("'") and text.endswith("'") and len(text) >= 2:
+        return text[1:-1].replace("''", "'")
+    if text.startswith('"') and text.endswith('"') and len(text) >= 2:
+        return json.loads(text)
+    if text.startswith("[") and text.endswith("]"):
+        return [_scalar(p) for p in _split_flow(text[1:-1])]
+    if text.startswith("{") and text.endswith("}"):
+        result = {}
+        for part in _split_flow(text[1:-1]):
+            idx = _find_key_colon(part)
+            result[_scalar(part[:idx])] = _scalar(part[idx + 1:])
+        return result
+    if text in ("null", "Null", "NULL", "~", ""):
+        return None
+    if text in ("true", "True", "TRUE"):
+        return True
+    if text in ("false", "False", "FALSE"):
+        return False
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    return text
+
+
+def _parse_block(lines, i, indent):
+    if _is_seq_item(lines[i][1]):
+        return _parse_seq(lines, i, indent)
+    return _parse_map(lines, i, indent)
+
+
+def _parse_seq(lines, i, indent):
+    items = []
+    while i < len(lines) and lines[i][0] == indent and _is_seq_item(lines[i][1]):
+        content = lines[i][1]
+        rest = content[1:].lstrip(" ")
+        if not rest:
+            i += 1
+            if i < len(lines) and lines[i][0] > indent:
+                value, i = _parse_block(lines, i, lines[i][0])
+            else:
+                value = None
+            items.append(value)
+            continue
+        new_indent = indent + (len(content) - len(rest))
+        if _is_seq_item(rest) or _find_key_colon(rest) >= 0 and not rest.startswith(("[", "{")):
+            lines[i] = [new_indent, rest]
+            value, i = _parse_block(lines, i, new_indent)
+        else:
+            value = _scalar(rest)
+            i += 1
+        items.append(value)
+    return items, i
+
+
+def _parse_map(lines, i, indent):
+    result = {}
+    while i < len(lines) and lines[i][0] == indent and not _is_seq_item(lines[i][1]):
+        content = lines[i][1]
+        idx = _find_key_colon(content)
+        assert idx >= 0, "unparseable YAML line: " + repr(content)
+        key = _scalar(content[:idx])
+        rest = content[idx + 1:].strip()
+        i += 1
+        if rest:
+            result[key] = _scalar(rest)
+            continue
+        if i < len(lines) and lines[i][0] > indent:
+            value, i = _parse_block(lines, i, lines[i][0])
+        elif i < len(lines) and lines[i][0] == indent and _is_seq_item(lines[i][1]):
+            value, i = _parse_seq(lines, i, indent)
+        else:
+            value = None
+        result[key] = value
+    return result, i
+
+
+def yaml_load(text):
+    lines = _prepare_lines(text)
     if not lines:
         return None
-    value, _ = parse_node(0, lines[0][0])
+    value, i = _parse_block(lines, 0, lines[0][0])
+    assert i == len(lines), "trailing unparsed YAML from line " + repr(lines[i:])
     return value
 
 
 # ---------------------------------------------------------------------------
-
+# Catalog fixture
+# ---------------------------------------------------------------------------
 
 def _column(name, type_, nullable=True, default=None, identity=False, description=""):
     return {
@@ -246,7 +234,8 @@ def _column(name, type_, nullable=True, default=None, identity=False, descriptio
     }
 
 
-def _catalog(mt):
+def _catalog(checks=None):
+    mt = _manifest_types()
     node = {
         "unique_id": "table.core.customer",
         "resource_type": "table",
@@ -268,7 +257,7 @@ def _catalog(mt):
         "primary_key": {"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
         "unique_keys": [],
         "foreign_keys": [],
-        "checks": [],
+        "checks": list(checks or []),
         "indexes": [],
         "physical": {},
         "grants": [],
@@ -286,32 +275,37 @@ def _catalog(mt):
     return mt.manifest_from_dict(data)
 
 
-def test_ac_rev_001_table_becomes_model_file():
-    mt = _manifest_types()
-    catalog = _catalog(mt)
+EXPECTED = {
+    "version": 1,
+    "entities": [
+        {
+            "name": "customer",
+            "schema": "core",
+            "description": "Customers",
+            "columns": [
+                {"name": "id", "type": "bigint", "identity": True},
+                {"name": "email", "type": "string(320)", "nullable": False},
+                {"name": "note", "type": "string", "default": "'x'", "description": "n"},
+            ],
+            "primary_key": {"columns": ["id"], "name": "pk_customer"},
+        }
+    ],
+}
 
-    result = reverse_engineer.to_model_files(catalog)
 
-    assert isinstance(result, dict)
-    assert "core/customer.yml" in result, sorted(result)
-    text = result["core/customer.yml"]
+def test_ac_rev_001_model_file_content():
+    files = reverse_engineer.to_model_files(_catalog())
+    assert "core/customer.yml" in files
+    text = files["core/customer.yml"]
     assert isinstance(text, str)
+    assert yaml_load(text) == EXPECTED
 
-    loaded = yaml_load(text)
-    expected = {
-        "version": 1,
-        "entities": [
-            {
-                "name": "customer",
-                "schema": "core",
-                "description": "Customers",
-                "columns": [
-                    {"name": "id", "type": "bigint", "identity": True},
-                    {"name": "email", "type": "string(320)", "nullable": False},
-                    {"name": "note", "type": "string", "default": "'x'", "description": "n"},
-                ],
-                "primary_key": {"columns": ["id"], "name": "pk_customer"},
-            }
-        ],
-    }
-    assert loaded == expected, text
+
+def test_ac_rev_001_long_check_expression_on_one_line():
+    expression = "id IN (" + ", ".join(str(n) for n in range(1000, 1030)) + ")"
+    assert len(expression) > 150
+    check = {"name": "ck_long", "expression": expression, "enforcement": "auto"}
+    files = reverse_engineer.to_model_files(_catalog(checks=[check]))
+    assert "core/customer.yml" in files
+    text = files["core/customer.yml"]
+    assert any(expression in line for line in text.splitlines()), text

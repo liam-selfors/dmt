@@ -1,17 +1,12 @@
-# hotdocs-criterion: sha256:265f13d5bb95ab41ae6537c04431b1c01c6933aad1aeef04edfab6a6342d9ce4
+# hotdocs-criterion: sha256:94425ff3e1382f311c565889f9c6fc16429458821708cfda7da2bfff349ef5fd
 import importlib.util
 import json
-import os
 import re
 import sys
 from pathlib import Path
 
 import reverse_engineer
 
-
-# ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
@@ -25,325 +20,259 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types():
+def _load_manifest_types():
     gen = next(p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    if (base / "manifest_types.py").is_file():
-        path = base / "manifest_types.py"
-    else:
-        path = base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f is not None and Path(f).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), "manifest_types")
+    candidates = []
+    for slug in ("manifest-types", "comp-manifest-types"):
+        base = gen / slug
+        candidates.append(base / "manifest_types.py")
+        candidates.append(base / "manifest_types" / "__init__.py")
+        mod_name = slug.replace("-", "_")
+        candidates.append(base / (mod_name + ".py"))
+        candidates.append(base / mod_name / "__init__.py")
+    for path in candidates:
+        if path.is_file():
+            existing = sys.modules.get("manifest_types")
+            if existing is not None and getattr(existing, "__file__", None):
+                try:
+                    if Path(existing.__file__).resolve() == path.resolve():
+                        return existing
+                except OSError:
+                    pass
+            return load_module(str(path), "manifest_types")
+    raise AssertionError("manifest-types dependency not found under " + str(gen))
 
 
 # ---------------------------------------------------------------------------
-# a minimal YAML reader (no third-party packages)
+# Minimal YAML reader for the block/flow subset a YAML dumper emits.
 # ---------------------------------------------------------------------------
 
-_INT_RE = re.compile(r"^[-+]?[0-9]+$")
-_FLOAT_RE = re.compile(r"^[-+]?([0-9]+\.[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$")
+def _lines(text):
+    out = []
+    for raw in text.splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#") or s in ("---", "..."):
+            continue
+        ind = len(raw) - len(raw.lstrip(" "))
+        out.append([ind, raw.rstrip().lstrip(" ")])
+    return out
 
 
-def _plain(s):
+def _is_seq(c):
+    return c == "-" or c.startswith("- ")
+
+
+def _split_key(c):
+    quote = None
+    depth = 0
+    k = 0
+    while k < len(c):
+        ch = c[k]
+        if quote:
+            if ch == quote:
+                if quote == "'" and k + 1 < len(c) and c[k + 1] == "'":
+                    k += 2
+                    continue
+                quote = None
+            elif ch == "\\" and quote == '"':
+                k += 2
+                continue
+        else:
+            if ch in ("'", '"'):
+                quote = ch
+            elif ch in "[{":
+                depth += 1
+            elif ch in "]}":
+                depth -= 1
+            elif ch == ":" and depth == 0 and (k + 1 == len(c) or c[k + 1] == " "):
+                return c[:k].strip(), c[k + 1:].strip()
+        k += 1
+    return None
+
+
+def _split_top(s):
+    parts = []
+    quote = None
+    depth = 0
+    cur = ""
+    k = 0
+    while k < len(s):
+        ch = s[k]
+        if quote:
+            cur += ch
+            if ch == quote:
+                if quote == "'" and k + 1 < len(s) and s[k + 1] == "'":
+                    cur += "'"
+                    k += 2
+                    continue
+                quote = None
+            elif ch == "\\" and quote == '"' and k + 1 < len(s):
+                cur += s[k + 1]
+                k += 2
+                continue
+        else:
+            if ch in ("'", '"'):
+                quote = ch
+                cur += ch
+            elif ch in "[{":
+                depth += 1
+                cur += ch
+            elif ch in "]}":
+                depth -= 1
+                cur += ch
+            elif ch == "," and depth == 0:
+                parts.append(cur.strip())
+                cur = ""
+            else:
+                cur += ch
+        k += 1
+    if cur.strip():
+        parts.append(cur.strip())
+    return parts
+
+
+def _scalar(s):
     s = s.strip()
+    if s.startswith("!!"):
+        sp = s.find(" ")
+        s = s[sp + 1:].strip() if sp != -1 else ""
+    if s.startswith("[") and s.endswith("]"):
+        return [_scalar(p) for p in _split_top(s[1:-1])]
+    if s.startswith("{") and s.endswith("}"):
+        out = {}
+        for p in _split_top(s[1:-1]):
+            kv = _split_key(p)
+            if kv is None:
+                out[_scalar(p)] = None
+            else:
+                out[_scalar(kv[0])] = _scalar(kv[1])
+        return out
+    if len(s) >= 2 and s[0] == "'" and s[-1] == "'":
+        return s[1:-1].replace("''", "'")
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        try:
+            return json.loads(s)
+        except ValueError:
+            return s[1:-1]
     if s in ("", "~", "null", "Null", "NULL"):
         return None
     if s in ("true", "True", "TRUE"):
         return True
     if s in ("false", "False", "FALSE"):
         return False
-    if _INT_RE.match(s):
+    if re.fullmatch(r"[-+]?[0-9]+", s):
         return int(s)
-    if _FLOAT_RE.match(s):
-        return float(s)
     return s
 
 
-def _unquote(s):
-    s = s.strip()
-    if s.startswith("'") and s.endswith("'") and len(s) >= 2:
-        return s[1:-1].replace("''", "'")
-    if s.startswith('"') and s.endswith('"') and len(s) >= 2:
-        try:
-            return json.loads(s)
-        except ValueError:
-            return s[1:-1]
-    return s
+def _block(lines, i, ind):
+    c = lines[i][1]
+    if _is_seq(c):
+        return _seq(lines, i, ind)
+    if _split_key(c) is not None:
+        return _map(lines, i, ind)
+    return _scalar(c), i + 1
 
 
-def _strip_comment(text):
-    quote = None
-    i = 0
-    while i < len(text):
-        c = text[i]
-        if quote:
-            if quote == "'" and c == "'":
-                if i + 1 < len(text) and text[i + 1] == "'":
-                    i += 2
-                    continue
-                quote = None
-            elif quote == '"' and c == "\\":
-                i += 2
-                continue
-            elif quote == '"' and c == '"':
-                quote = None
+def _seq(lines, i, ind):
+    out = []
+    while i < len(lines) and lines[i][0] == ind and _is_seq(lines[i][1]):
+        c = lines[i][1]
+        rest = c[1:].lstrip(" ")
+        if rest == "":
+            if i + 1 < len(lines) and lines[i + 1][0] > ind:
+                val, i = _block(lines, i + 1, lines[i + 1][0])
+            else:
+                val, i = None, i + 1
         else:
-            if c in ("'", '"') and (i == 0 or text[i - 1] in " \t[{,:-"):
-                quote = c
-            elif c == "#" and (i == 0 or text[i - 1] in " \t"):
-                return text[:i].rstrip()
-        i += 1
-    return text.rstrip()
+            newind = ind + (len(c) - len(rest))
+            lines[i] = [newind, rest]
+            val, i = _block(lines, i, newind)
+        out.append(val)
+    return out, i
 
 
-def _split_key(text):
-    """Return (key, rest) if text is 'key: rest', else None."""
-    quote = None
-    i = 0
-    while i < len(text):
-        c = text[i]
-        if quote:
-            if quote == "'" and c == "'":
-                if i + 1 < len(text) and text[i + 1] == "'":
-                    i += 2
-                    continue
-                quote = None
-            elif quote == '"' and c == "\\":
-                i += 2
-                continue
-            elif quote == '"' and c == '"':
-                quote = None
+def _map(lines, i, ind):
+    out = {}
+    while i < len(lines) and lines[i][0] == ind and not _is_seq(lines[i][1]):
+        kv = _split_key(lines[i][1])
+        if kv is None:
+            break
+        key, rest = _scalar(kv[0]), kv[1]
+        if rest == "":
+            if i + 1 < len(lines) and (
+                lines[i + 1][0] > ind
+                or (lines[i + 1][0] == ind and _is_seq(lines[i + 1][1]))
+            ):
+                val, i = _block(lines, i + 1, lines[i + 1][0])
+            else:
+                val, i = None, i + 1
+        elif rest[0] in "|>":
+            parts = []
+            i += 1
+            while i < len(lines) and lines[i][0] > ind:
+                parts.append(lines[i][1])
+                i += 1
+            val = "\n".join(parts)
         else:
-            if c in ("'", '"') and i == 0:
-                quote = c
-            elif c in "[{" and i == 0:
-                return None
-            elif c == ":" and (i + 1 == len(text) or text[i + 1] in " \t"):
-                return text[:i].strip(), text[i + 1:].strip()
-        i += 1
-    return None
-
-
-class _Flow:
-    def __init__(self, s):
-        self.s = s
-        self.i = 0
-
-    def ws(self):
-        while self.i < len(self.s) and self.s[self.i] in " \t\r\n":
-            self.i += 1
-
-    def value(self, in_map=False):
-        self.ws()
-        c = self.s[self.i]
-        if c == "[":
-            self.i += 1
-            out = []
-            self.ws()
-            if self.s[self.i] == "]":
-                self.i += 1
-                return out
-            while True:
-                out.append(self.value())
-                self.ws()
-                if self.s[self.i] == ",":
-                    self.i += 1
-                    self.ws()
-                    if self.s[self.i] == "]":
-                        self.i += 1
-                        return out
-                    continue
-                if self.s[self.i] == "]":
-                    self.i += 1
-                    return out
-                raise ValueError("bad flow sequence: " + self.s)
-        if c == "{":
-            self.i += 1
-            out = {}
-            self.ws()
-            if self.s[self.i] == "}":
-                self.i += 1
-                return out
-            while True:
-                k = self.value(in_map=True)
-                self.ws()
-                if self.s[self.i] != ":":
-                    raise ValueError("bad flow mapping: " + self.s)
-                self.i += 1
-                v = self.value()
-                out[k] = v
-                self.ws()
-                if self.s[self.i] == ",":
-                    self.i += 1
-                    self.ws()
-                    if self.s[self.i] == "}":
-                        self.i += 1
-                        return out
-                    continue
-                if self.s[self.i] == "}":
-                    self.i += 1
-                    return out
-                raise ValueError("bad flow mapping: " + self.s)
-        if c == "'":
-            j = self.i + 1
-            while True:
-                if self.s[j] == "'":
-                    if j + 1 < len(self.s) and self.s[j + 1] == "'":
-                        j += 2
-                        continue
-                    break
-                j += 1
-            raw = self.s[self.i:j + 1]
-            self.i = j + 1
-            return _unquote(raw)
-        if c == '"':
-            j = self.i + 1
-            while self.s[j] != '"':
-                if self.s[j] == "\\":
-                    j += 1
-                j += 1
-            raw = self.s[self.i:j + 1]
-            self.i = j + 1
-            return _unquote(raw)
-        j = self.i
-        depth = 0
-        while j < len(self.s):
-            ch = self.s[j]
-            if ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth -= 1
-            elif depth <= 0 and ch in ",]}":
-                break
-            elif depth <= 0 and in_map and ch == ":" and (j + 1 == len(self.s) or self.s[j + 1] in " \t"):
-                break
-            j += 1
-        raw = self.s[self.i:j]
-        self.i = j
-        return _plain(raw)
-
-
-def _inline(s):
-    s = s.strip()
-    if s.startswith("[") or s.startswith("{"):
-        return _Flow(s).value()
-    if (s.startswith("'") or s.startswith('"')):
-        return _unquote(s)
-    return _plain(s)
+            val, i = _scalar(rest), i + 1
+        out[key] = val
+    return out, i
 
 
 def parse_yaml(text):
-    raw_lines = text.splitlines()
-    lines = []
-    for raw in raw_lines:
-        stripped = _strip_comment(raw)
-        if not stripped.strip():
-            continue
-        if stripped.strip() in ("---", "..."):
-            continue
-        indent = len(stripped) - len(stripped.lstrip(" "))
-        lines.append([indent, stripped.strip()])
-
-    def block(i, indent):
-        if lines[i][1] == "-" or lines[i][1].startswith("- "):
-            return seq(i, indent)
-        if _split_key(lines[i][1]) is None:
-            return _inline(lines[i][1]), i + 1
-        return mapping(i, indent)
-
-    def seq(i, indent):
-        out = []
-        while i < len(lines) and lines[i][0] == indent and (lines[i][1] == "-" or lines[i][1].startswith("- ")):
-            text = lines[i][1]
-            rest = text[1:].lstrip(" ")
-            if rest == "":
-                i += 1
-                if i < len(lines) and lines[i][0] > indent:
-                    v, i = block(i, lines[i][0])
-                else:
-                    v = None
-                out.append(v)
-            else:
-                new_indent = indent + (len(text) - len(rest))
-                lines[i] = [new_indent, rest]
-                v, i = block(i, new_indent)
-                out.append(v)
-        return out, i
-
-    def mapping(i, indent):
-        out = {}
-        while i < len(lines) and lines[i][0] == indent and not (lines[i][1] == "-" or lines[i][1].startswith("- ")):
-            kv = _split_key(lines[i][1])
-            if kv is None:
-                raise ValueError("cannot parse line: " + lines[i][1])
-            key = _inline(kv[0])
-            rest = kv[1]
-            i += 1
-            if rest in ("|", "|-", "|+", ">", ">-", ">+"):
-                parts = []
-                while i < len(lines) and lines[i][0] > indent:
-                    parts.append(lines[i][1])
-                    i += 1
-                joiner = "\n" if rest.startswith("|") else " "
-                out[key] = joiner.join(parts)
-            elif rest != "":
-                out[key] = _inline(rest)
-            else:
-                if i < len(lines) and (
-                    lines[i][0] > indent
-                    or (lines[i][0] == indent and (lines[i][1] == "-" or lines[i][1].startswith("- ")))
-                ):
-                    out[key], i = block(i, lines[i][0])
-                else:
-                    out[key] = None
-        return out, i
-
+    lines = _lines(text)
     if not lines:
         return None
-    value, _ = block(0, lines[0][0])
-    return value
+    val, _ = _block(lines, 0, lines[0][0])
+    return val
 
 
 # ---------------------------------------------------------------------------
-# fixture
+# Catalog fixture
 # ---------------------------------------------------------------------------
 
-def _column(name, nullable):
-    return {"name": name, "type": "bigint", "nullable": nullable, "default": None,
-            "identity": False, "description": "", "classification": None, "tags": [],
-            "accepted_values": None, "meta": {}, "renamed_from": None}
+def _column(name, type_, nullable):
+    return {
+        "name": name, "type": type_, "nullable": nullable, "default": None,
+        "identity": False, "description": "", "classification": None, "tags": [],
+        "accepted_values": None, "meta": {}, "renamed_from": None,
+    }
 
 
-def _node(schema, name, columns, primary_key, foreign_keys):
-    return {"unique_id": "table." + schema + "." + name, "resource_type": "table",
-            "package": schema, "name": name, "database": None, "schema": schema,
-            "source_name": None, "description": "", "subject_area": None, "tags": [],
-            "owner": None, "meta": {}, "columns": columns, "primary_key": primary_key,
-            "unique_keys": [], "foreign_keys": foreign_keys, "checks": [], "indexes": [],
-            "physical": {}, "grants": [], "renamed_from": None, "original_file_path": None}
+def _node(unique_id, schema, name, columns, primary_key, foreign_keys):
+    return {
+        "unique_id": unique_id, "resource_type": "table", "package": None,
+        "name": name, "database": None, "schema": schema, "source_name": None,
+        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
+        "columns": columns, "primary_key": primary_key, "unique_keys": [],
+        "foreign_keys": foreign_keys, "checks": [], "indexes": [], "physical": {},
+        "grants": [], "renamed_from": None, "original_file_path": None,
+    }
 
 
-def _catalog(mt):
+def _build_catalog():
+    mt = _load_manifest_types()
     customer = _node(
-        "core", "customer",
-        [_column("id", False)],
+        "table.core.customer", "core", "customer",
+        [_column("id", "bigint", False)],
         {"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
         [],
     )
     orders = _node(
-        "core", "orders",
-        [_column("id", False), _column("customer_id", False), _column("missing_id", True)],
+        "table.core.orders", "core", "orders",
+        [
+            _column("id", "bigint", False),
+            _column("customer_id", "bigint", False),
+            _column("other_id", "bigint", True),
+        ],
         {"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
         [
             {"name": "fk_o", "columns": ["customer_id"],
              "ref_unique_id": "table.core.customer", "referenced_columns": ["id"],
              "on_delete": "cascade", "on_update": "no_action",
              "cardinality": "many_to_one", "optional": False, "enforcement": "auto"},
-            {"name": "fk_m", "columns": ["missing_id"],
+            {"name": "fk_missing", "columns": ["other_id"],
              "ref_unique_id": "table.other.missing", "referenced_columns": ["id"],
              "on_delete": "no_action", "on_update": "no_action",
              "cardinality": "many_to_one", "optional": True, "enforcement": "auto"},
@@ -351,9 +280,7 @@ def _catalog(mt):
     )
     d = {
         "metadata": mt.new_metadata(),
-        "project_name": None,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
+        "project_name": None, "target_name": "dev", "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
             "table.core.customer": customer,
@@ -363,33 +290,66 @@ def _catalog(mt):
     return mt.manifest_from_dict(d)
 
 
-# ---------------------------------------------------------------------------
-# test
-# ---------------------------------------------------------------------------
-
-def test_ac_rev_002_foreign_keys_written_with_ref_and_actions():
-    mt = _manifest_types()
-    catalog = _catalog(mt)
-
-    files = reverse_engineer.to_model_files(catalog)
+def _orders_foreign_keys(files):
     assert isinstance(files, dict)
+    found = None
+    for path, text in files.items():
+        doc = parse_yaml(text)
+        if not isinstance(doc, dict):
+            continue
+        for ent in doc.get("entities") or []:
+            if isinstance(ent, dict) and ent.get("name") == "orders":
+                assert found is None, "orders entity written more than once"
+                found = ent
+    assert found is not None, "no orders entity in " + repr(sorted(files))
+    fks = found.get("foreign_keys")
+    assert isinstance(fks, list), repr(found)
+    return fks
 
-    normalized = {str(k).replace(os.sep, "/").replace("\\", "/"): v for k, v in files.items()}
-    assert "core/orders.yml" in normalized, sorted(normalized)
-    doc = parse_yaml(normalized["core/orders.yml"])
-    assert isinstance(doc, dict), doc
 
-    entities = doc.get("entities") or []
-    orders = [e for e in entities if isinstance(e, dict) and e.get("name") == "orders"]
-    assert len(orders) == 1, entities
-    fks = orders[0].get("foreign_keys")
-    assert isinstance(fks, list), orders[0]
-    assert len(fks) == 2, fks
+EXPECTED_FK_O = {
+    "name": "fk_o",
+    "columns": ["customer_id"],
+    "references": "ref('customer')",
+    "referenced_columns": ["id"],
+    "on_delete": "cascade",
+}
 
-    expected = {"name": "fk_o", "columns": ["customer_id"], "references": "ref('customer')",
-                "referenced_columns": ["id"], "on_delete": "cascade"}
-    assert expected in fks, fks
 
-    others = [fk for fk in fks if fk != expected]
-    assert len(others) == 1, fks
-    assert others[0].get("references") == "ref('missing')", others[0]
+def _split_fks(fks):
+    assert len(fks) == 2, repr(fks)
+    fk_o = [fk for fk in fks if fk.get("references") == "ref('customer')"]
+    missing = [fk for fk in fks if fk.get("references") == "ref('missing')"]
+    assert len(fk_o) == 1, repr(fks)
+    assert len(missing) == 1, repr(fks)
+    return fk_o[0], missing[0]
+
+
+def test_ac_rev_002_foreign_keys_without_enforcement():
+    catalog = _build_catalog()
+    files = reverse_engineer.to_model_files(catalog)
+    fks = _orders_foreign_keys(files)
+    fk_o, missing = _split_fks(fks)
+
+    assert fk_o == EXPECTED_FK_O
+    assert missing["references"] == "ref('missing')"
+    assert missing["columns"] == ["other_id"]
+    assert "enforcement" not in fk_o
+    assert "enforcement" not in missing
+
+
+def test_ac_rev_002_foreign_keys_with_native_enforcement():
+    catalog = _build_catalog()
+    files = reverse_engineer.to_model_files(catalog, foreign_key_enforcement="native")
+    fks = _orders_foreign_keys(files)
+    fk_o, missing = _split_fks(fks)
+
+    expected = dict(EXPECTED_FK_O)
+    expected["enforcement"] = "native"
+    assert fk_o == expected
+    assert list(fk_o.keys())[-1] == "enforcement"
+
+    assert missing["references"] == "ref('missing')"
+    assert missing["columns"] == ["other_id"]
+    assert missing.get("enforcement") == "native"
+    assert list(missing.keys())[-1] == "enforcement"

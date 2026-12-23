@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:bfd161568c27abd83b7cca56565c59c0395c33e958345cbfcd103d5b55fc13a0",
+  "spec_bundle_hash": "sha256:a93d6335a922e0fb350d2c7233fc509fb2c8895412712e996e9d7261bf97cc51",
   "spec_bundle_parts": {
-    "spec": "sha256:d056bd142d5a5ed40eb5dc0d52008f72dba78d08255bd1bff80c0fc422e5dab6",
+    "spec": "sha256:d530f98691b709a4c24c7d46922c4c2be2d2b17f281a767b89df13deaf7e8de1",
     "dependency_code": "sha256:5462be4cc447b4c7153305c9ba4572248386e89c2dee051f57de9b3fe4dd4601"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T06:12:54Z",
+  "generated_at": "2026-12-23T17:29:13Z",
   "verification_run_id": "reverse-engineer-attempt-1",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
@@ -108,16 +108,17 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8918918918918919,
+    "mutation_score": 0.8936170212765957,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 37,
-    "mutation_killed": 33,
+    "mutation_mutants": 47,
+    "mutation_killed": 42,
     "mutation_survivors": [
-      "reverse_engineer.py:102: False -> True",
-      "reverse_engineer.py:150: False -> True",
-      "reverse_engineer.py:159: True -> False",
-      "reverse_engineer.py:97: True -> False"
+      "reverse_engineer.py:39: False -> True",
+      "reverse_engineer.py:91: keep_names and _get(fk, 'name') -> keep_names or _get(fk, 'name')",
+      "reverse_engineer.py:127: False -> True",
+      "reverse_engineer.py:34: True -> False",
+      "reverse_engineer.py:165: True -> False"
     ],
     "assets": [
       {
@@ -173,7 +174,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -250,15 +251,15 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/reverse-engineer/reverse_engineer.py": "sha256:a9c956cc16e7e12a76b268e25b1019a1f58f62456397116dd0db7944b375841a",
-    "verification/reverse-engineer/generated-test/test_ac_rev_001.py": "sha256:318920b18d94dc42c1289a4c9bc12a9286f8c6a68bafda4817623488034fb54e",
-    "verification/reverse-engineer/generated-test/test_ac_rev_002.py": "sha256:09f8dc460b2a21e07bc683a8e5859fa50eaf45491417ed1ee201f30f0e9752ef",
-    "verification/reverse-engineer/generated-test/test_ac_rev_003.py": "sha256:ce5bb6c5a222d8d12607476c5ea3888d1b386070e0e0a091519a5b7130807974",
-    "verification/reverse-engineer/generated-test/test_ac_rev_004.py": "sha256:b6ad4346e39b73bb884b6bea7dfd11f1df137ff2b8a0b97907b0cbc6afc044aa",
-    "verification/reverse-engineer/generated-test/test_ac_rev_005.py": "sha256:156eb6110621bf322f314d210e0d2a743bb4860d8a9bc671bab23bd6dacc7bd0",
-    "verification/reverse-engineer/generated-test/test_ac_rev_006.py": "sha256:0d19116019ed99703b2bfea90c7ad7fbd24c0c5158cf183679b82f96e752e8f0",
-    "verification/reverse-engineer/generated-test/test_ac_rev_007.py": "sha256:ecb240cf37c6e1b8e5b3207f6475fc40772f3ef89719345d5c0c145b21acbcb6",
-    "verification/reverse-engineer/generated-test/test_ac_rev_008.py": "sha256:0667bf1dda8fba27f1515d0778c278ba272428742be7b793381397088bf4c9c2",
-    "verification/reverse-engineer/generated-test/test_ac_rev_009.py": "sha256:d41ce37b6554bd31bfcf7b3e84aabbdc928a92fbb152155be456fdd0deed94e7"
+    "gen/reverse-engineer/reverse_engineer.py": "sha256:7c95f703af4018dc5e74fb9cac9df27326cfddba07c119927dfd22184ecea954",
+    "verification/reverse-engineer/generated-test/test_ac_rev_001.py": "sha256:f730f06fc31eb04debd2434b04bc4310ab4b77f3bc66409c32dc01c753a9a830",
+    "verification/reverse-engineer/generated-test/test_ac_rev_002.py": "sha256:3b5b2b0d4e625eae85ffd6da96dadf9b3ca2a9dad0e86a1176a834753e0001ae",
+    "verification/reverse-engineer/generated-test/test_ac_rev_003.py": "sha256:c1cbf2a329d8040262fe40c98dd2164629b6a42e96b7bc563586d0d2bc5cd952",
+    "verification/reverse-engineer/generated-test/test_ac_rev_004.py": "sha256:528e88a3628beecbd6f1171575b033f629b23879757cb640f783d69bbbd6fc49",
+    "verification/reverse-engineer/generated-test/test_ac_rev_005.py": "sha256:f84fd4b7965c78823a9f5cccef5ba8fde4c8cc680a8b8dbd571213ccb7e05a8d",
+    "verification/reverse-engineer/generated-test/test_ac_rev_006.py": "sha256:df56fa46ead5249c7ddb555b9d251ee804a57121630779d2dfc97d0a3314bc5d",
+    "verification/reverse-engineer/generated-test/test_ac_rev_007.py": "sha256:c9e597e79ceac95ea4fdceb0e060e99fd2b45452333911f9c801da4b0cec549b",
+    "verification/reverse-engineer/generated-test/test_ac_rev_008.py": "sha256:3eda20c35cff833aae437f2064ff1714b08326b99cc105e089954a3c60fd6011",
+    "verification/reverse-engineer/generated-test/test_ac_rev_009.py": "sha256:35cd7b5b2f8abfef858294fa4ebc95f1e747d3cedc151a261948a5d07a812ac3"
   }
 }
