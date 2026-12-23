@@ -1,22 +1,19 @@
-# hotdocs-criterion: sha256:a08f9cd7c2acae52fab2799deb38470339e7f1f4486198e1fa342f066b322e64
-"""AC-DTASK-006: `dmt apply --plan FILE` refuses a stale saved plan.
+# hotdocs-criterion: sha256:60627224ab16e825d0ac879afcf4490585b448dd3114954d4fe4891b7078e66d
+"""AC-DTASK-006: applying a saved plan that a later model change made stale is refused.
 
-Given an applied project, a plan saved by ``main(["plan", ...])`` and then a
-new column added to the model, ``main(["apply", "--project-dir", dir,
-"--plan", "target/plan.json"])`` returns 2, prints
-"plan is stale: re-run dmt plan", and run_results.json has command apply,
-status refused and no results.
+Given an applied project, a plan saved by `dmt plan`, and then a new column
+added to the model, `dmt apply --plan target/plan.json` returns 2, prints
+`plan is stale: re-run dmt plan`, and writes run_results.json with command
+`apply`, status `refused` and no results.
 """
 
 import json
 import os
 
-import pytest
-
 import deploy_task
 
 
-STALE_MESSAGE = "plan is stale: re-run dmt plan"
+PROJECT_NAME = "shop"
 
 
 def field(value, name):
@@ -25,98 +22,92 @@ def field(value, name):
 
 def _write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
 
 
-def _model_yaml(with_extra_column):
-    lines = [
-        "version: 1",
-        "entities:",
-        "  - name: customer",
-        "    columns:",
-        "      - name: id",
-        "        type: integer",
-        "        primary_key: true",
-        "      - name: name",
-        "        type: string(100)",
-    ]
-    if with_extra_column:
-        lines += [
-            "      - name: email",
-            "        type: string(200)",
-        ]
-    return "\n".join(lines) + "\n"
+def _model_text(with_email):
+    text = (
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: customer_id\n"
+        "        type: integer\n"
+        "        primary_key: true\n"
+        "      - name: name\n"
+        "        type: string\n"
+    )
+    if with_email:
+        text = text + (
+            "      - name: email\n"
+            "        type: string\n"
+        )
+    return text
 
 
-def _build_project(project_dir):
+def _build_project(root):
+    project_dir = os.path.join(root, "proj")
+    os.makedirs(project_dir, exist_ok=True)
     _write(
         os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
+        "name: " + PROJECT_NAME + "\n" + "config-version: 1\n",
     )
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    profiles = (
-        "shop:\n"
+    db_path = os.path.join(root, "warehouse.duckdb")
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
+        PROJECT_NAME + ":\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      schema: main\n"
         + "      path: " + json.dumps(db_path) + "\n"
+        + "      schema: main\n",
     )
-    _write(os.path.join(project_dir, "profiles.yml"), profiles)
-    _write(os.path.join(project_dir, "models", "customer.yml"), _model_yaml(False))
+    _write(os.path.join(project_dir, "models", "shop.yml"), _model_text(False))
+    return project_dir
 
 
-def _read_run_results(project_dir):
-    path = os.path.join(project_dir, "target", "run_results.json")
-    assert os.path.isfile(path), "run_results.json was not written"
-    with open(path, encoding="utf-8") as fh:
-        return json.load(fh)
-
-
-def test_apply_refuses_stale_saved_plan(tmp_path, monkeypatch, capsys):
-    pytest.importorskip("duckdb")
+def test_ac_dtask_006_stale_saved_plan_is_refused(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    project_dir = str(tmp_path / "proj")
-    os.makedirs(project_dir)
-    _build_project(project_dir)
-    # Make the relative --plan path resolve the same way whether the
-    # component reads it against the cwd or the project directory.
+    project_dir = _build_project(str(tmp_path))
     monkeypatch.chdir(project_dir)
-
     common = ["--project-dir", project_dir, "--profiles-dir", project_dir]
 
-    # Given: the project has been applied.
-    rc = deploy_task.main(["apply"] + common)
-    capsys.readouterr()
-    assert rc == 0, "initial apply did not succeed"
-    first = _read_run_results(project_dir)
-    assert first["command"] == "apply"
+    # Given: that applied project.
+    first = deploy_task.main(["apply"] + common)
+    first_out = capsys.readouterr()
+    assert first == 0, "initial apply failed: " + first_out.out + first_out.err
 
-    # And: a plan saved by dmt plan.
-    rc = deploy_task.main(["plan"] + common)
-    capsys.readouterr()
-    assert rc == 0, "dmt plan did not succeed"
+    # And a plan saved by `dmt plan`.
+    planned = deploy_task.main(["plan"] + common)
+    plan_out = capsys.readouterr()
+    assert planned == 0, "plan failed: " + plan_out.out + plan_out.err
     plan_path = os.path.join(project_dir, "target", "plan.json")
-    assert os.path.isfile(plan_path), "dmt plan did not save target/plan.json"
+    assert os.path.isfile(plan_path)
 
-    # And then: a new column added to the model.
-    _write(os.path.join(project_dir, "models", "customer.yml"), _model_yaml(True))
+    # And then a new column added to the model.
+    _write(os.path.join(project_dir, "models", "shop.yml"), _model_text(True))
 
-    # When
-    rc = deploy_task.main(
-        ["apply"] + common + ["--plan", "target/plan.json"]
-    )
+    run_results_path = os.path.join(project_dir, "target", "run_results.json")
+
+    # When: apply with the saved (now stale) plan.
+    code = deploy_task.main(["apply"] + common + ["--plan", "target/plan.json"])
     captured = capsys.readouterr()
 
-    # Then
-    assert rc == 2
-    assert STALE_MESSAGE in captured.out + captured.err
+    # Then: it returns 2 and prints the staleness line.
+    assert code == 2, "expected 2, got " + repr(code) + ": " + captured.out + captured.err
+    lines = (captured.out + "\n" + captured.err).splitlines()
+    assert "plan is stale: re-run dmt plan" in [line.strip() for line in lines], (
+        "staleness message missing; stdout=" + repr(captured.out) + " stderr=" + repr(captured.err)
+    )
 
-    results = _read_run_results(project_dir)
-    assert results["command"] == "apply"
-    assert results["status"] == "refused"
-    assert results["results"] == []
+    # And run_results.json records a refused apply with no results.
+    assert os.path.isfile(run_results_path)
+    with open(run_results_path, encoding="utf-8") as handle:
+        results = json.load(handle)
+    assert field(results, "command") == "apply"
+    assert field(results, "status") == "refused"
+    assert field(results, "results") == []

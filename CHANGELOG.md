@@ -6,6 +6,16 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Fixed
+- On DuckDB, a plan that changes a table a native foreign key depends on
+  (such as adding a NOT NULL column to, or rebuilding, the referenced
+  table, or dropping a column of the referencing one) is now refused at
+  plan time with `E502`, a `refusals` entry in `plan.json` and exit 2,
+  instead of failing partway through `dmt apply`. The message names the
+  key and the referencing table and says how to get past it (#63).
+
 ## 0.1.0a11 (2026-12-23)
 
 ### Fixed
