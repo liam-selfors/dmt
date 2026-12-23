@@ -1,12 +1,18 @@
 {
-  "spec_bundle_hash": "sha256:33ebdab9b430c9c0094a2e7dbf4d0cc3317c00d453370e292980f6c57e74c3d9",
+  "spec_bundle_hash": "sha256:90bdec31f4bd68f75fec6b76cdbc037e22ef975f37c0c51a2d23dde25712ac44",
   "spec_bundle_parts": {
-    "spec": "sha256:c9c16b59e019763bd3c23e85e7712edb5019bdf3b8ca74b995107107a28e48c7",
+    "spec": "sha256:4c69b6cc2dc6cea3c98e60d1419272292b4acc7522d39085d581981405608c3b",
     "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-DUCK-005",
+    "R-DUCK-006",
+    "R-DUCK-009",
+    "R-DUCK-011",
+    "R-DUCK-012"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +21,32 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-DUCK-005",
+        "R-DUCK-006",
+        "R-DUCK-009",
+        "R-DUCK-011",
+        "R-DUCK-012"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-DUCK-005",
+        "R-DUCK-006",
+        "R-DUCK-009",
+        "R-DUCK-011",
+        "R-DUCK-012"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +62,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T23:02:15Z",
-  "verification_run_id": "dialect-duckdb-attempt-1",
+  "generated_at": "2026-12-23T00:10:50Z",
+  "verification_run_id": "dialect-duckdb-attempt-2",
   "verification_report": {
     "component_id": "comp-dialect-duckdb",
     "criteria": [
@@ -112,6 +138,12 @@
         "covers": "R-DUCK-011",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DUCK-013",
+        "covers": "R-DUCK-012",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -125,26 +157,27 @@
       "R-DUCK-008": "pass",
       "R-DUCK-009": "pass",
       "R-DUCK-010": "pass",
-      "R-DUCK-011": "pass"
+      "R-DUCK-011": "pass",
+      "R-DUCK-012": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9090909090909091,
+    "mutation_score": 0.8829787234042553,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 121,
-    "mutation_killed": 110,
+    "mutation_mutants": 94,
+    "mutation_killed": 83,
     "mutation_survivors": [
-      "dialect_duckdb.py:388: name == 'DuckDBDialect' -> name != 'DuckDBDialect'",
-      "dialect_duckdb.py:74: repo_root and os.path.isdir(d) -> repo_root or os.path.isdir(d)",
-      "dialect_duckdb.py:87: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
-      "dialect_duckdb.py:166: False -> True",
-      "dialect_duckdb.py:212: False -> True",
-      "dialect_duckdb.py:283: True -> False",
-      "dialect_duckdb.py:396: 'duckdb has no variant %r' % (variant,) -> 'duckdb has no variant %r' // (variant,)",
-      "dialect_duckdb.py:149: text[i + 1:i + 2] == ':' -> text[i + 1:i + 2] != ':'",
-      "dialect_duckdb.py:221: False -> True",
-      "dialect_duckdb.py:223: bool(items) and items[-1][:2] == ('word', 'STRUCT') -> bool(items) or items[-1][:2] == ('word', 'STRUCT')",
-      "dialect_duckdb.py:229: False -> True"
+      "dialect_duckdb.py:415: core not in _classes -> core in _classes",
+      "dialect_duckdb.py:26: os.path.realpath(existing) == path -> os.path.realpath(existing) != path",
+      "dialect_duckdb.py:120: False -> True",
+      "dialect_duckdb.py:126: ch == \"'\" -> ch != \"'\"",
+      "dialect_duckdb.py:107: True -> False",
+      "dialect_duckdb.py:128: ch == '(' -> ch != '('",
+      "dialect_duckdb.py:155: False -> True",
+      "dialect_duckdb.py:238: low in ('current_date', 'true', 'false') -> low not in ('current_date', 'true', 'false')",
+      "dialect_duckdb.py:124: False -> True",
+      "dialect_duckdb.py:51: True -> False",
+      "dialect_duckdb.py:133: False -> True"
     ],
     "assets": [
       {
