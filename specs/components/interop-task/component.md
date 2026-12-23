@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- `dmt import warehouse` writes `enforcement: native` on foreign keys where the dialect's default isn't native, so a fresh import plans nothing on DuckDB (R-ITASK-002, D15, liam-selfors/dmt#65).

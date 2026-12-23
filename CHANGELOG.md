@@ -24,7 +24,9 @@ below.
   check or unique key that DuckDB keeps for the same reason is now a plan
   warning. E502's advice is now `dmt apply --select <entity>` instead of
   rebuilding a table by hand, and a self-referencing key never triggers
-  it (#65, D15).
+  it. `dmt import warehouse` on DuckDB now writes `enforcement: native`
+  on the foreign keys it finds, so a fresh import plans no change (#65,
+  D15).
 
 ### Changed
 - Development now uses hotdocs 0.1.0a5. Every component was re-verified
