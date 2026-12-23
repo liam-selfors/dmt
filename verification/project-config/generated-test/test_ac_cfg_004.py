@@ -1,8 +1,13 @@
-# hotdocs-criterion: sha256:54a9dc0e008e471c2b51cbd96ebc426232c702b199d78386f353c47282fa1f65
-"""AC-CFG-004: find_profiles_dir search order for the home directories and
-the explicit profiles_dir that has no profiles.yml (covers R-CFG-004)."""
+# hotdocs-criterion: sha256:9ba9564c0df2145f084ed305d22c792cd98395b6e02b25d2d7c450f2c65b25af
+"""AC-CFG-004: find_profiles_dir search order and explicit profiles_dir failure.
 
-import os
+Given HOME pointing at a temp dir whose .dbt/ holds profiles.yml, an empty
+project dir, and DMT_PROFILES_DIR unset.
+When find_profiles_dir is called with no profiles_dir, then after creating
+<HOME>/.dmt/profiles.yml, then with profiles_dir=<empty dir>.
+Then it returns <HOME>/.dbt, then <HOME>/.dmt, then raises ConfigError.
+"""
+
 from pathlib import Path
 
 import pytest
@@ -22,16 +27,16 @@ PROFILES_TEXT = (
 
 
 def _same_dir(actual, expected):
-    return os.path.realpath(str(actual)) == os.path.realpath(str(expected))
+    assert actual is not None
+    return Path(str(actual)).resolve() == Path(str(expected)).resolve()
 
 
-def test_ac_cfg_004_home_dbt_then_home_dmt_then_config_error(tmp_path, monkeypatch):
-    # Given: HOME pointing at a temp dir whose .dbt/ holds profiles.yml,
-    # an empty project dir, and DMT_PROFILES_DIR unset.
+def test_ac_cfg_004_find_profiles_dir_order_and_explicit_dir(tmp_path, monkeypatch):
     home = tmp_path / "home"
+    home.mkdir()
     dbt_dir = home / ".dbt"
-    dbt_dir.mkdir(parents=True)
-    (dbt_dir / "profiles.yml").write_text(PROFILES_TEXT, encoding="utf-8")
+    dbt_dir.mkdir()
+    (dbt_dir / "profiles.yml").write_text(PROFILES_TEXT)
 
     project_dir = tmp_path / "project"
     project_dir.mkdir()
@@ -41,29 +46,22 @@ def test_ac_cfg_004_home_dbt_then_home_dmt_then_config_error(tmp_path, monkeypat
 
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    monkeypatch.delenv("HOMEDRIVE", raising=False)
-    monkeypatch.delenv("HOMEPATH", raising=False)
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
 
-    assert _same_dir(Path.home(), home), "precondition: Path.home() follows HOME"
-    assert not (home / ".dmt").exists()
-    assert not (project_dir / "profiles.yml").exists()
+    assert Path.home().resolve() == home.resolve()
 
-    # When called with no profiles_dir: Then it returns <HOME>/.dbt.
+    # 1. No profiles_dir: falls through project dir and ~/.dmt to ~/.dbt.
     first = project_config.find_profiles_dir(str(project_dir))
-    assert first is not None
-    assert _same_dir(first, dbt_dir)
+    assert _same_dir(first, dbt_dir), first
 
-    # When <HOME>/.dmt/profiles.yml is created: Then it returns <HOME>/.dmt.
+    # 2. After creating ~/.dmt/profiles.yml, ~/.dmt wins over ~/.dbt.
     dmt_dir = home / ".dmt"
     dmt_dir.mkdir()
-    (dmt_dir / "profiles.yml").write_text(PROFILES_TEXT, encoding="utf-8")
+    (dmt_dir / "profiles.yml").write_text(PROFILES_TEXT)
 
     second = project_config.find_profiles_dir(str(project_dir))
-    assert second is not None
-    assert _same_dir(second, dmt_dir)
+    assert _same_dir(second, dmt_dir), second
 
-    # When called with profiles_dir=<empty dir>: Then it raises ConfigError
-    # rather than falling through to the home directories.
+    # 3. Explicit profiles_dir without profiles.yml raises, no fall-through.
     with pytest.raises(project_config.ConfigError):
         project_config.find_profiles_dir(str(project_dir), profiles_dir=str(empty_dir))

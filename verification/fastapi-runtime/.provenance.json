@@ -1,0 +1,293 @@
+{
+  "spec_bundle_hash": "sha256:fabbec5aff38a4f0f758ed41570c3d8519b630dbfd4787315123391ec9145c8e",
+  "spec_bundle_parts": {
+    "spec": "sha256:fabbec5aff38a4f0f758ed41570c3d8519b630dbfd4787315123391ec9145c8e",
+    "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
+  },
+  "model_pin": "claude-opus-5-5",
+  "prompt_version": "v12",
+  "retry_feedback": null,
+  "generation": {
+    "mode": "single",
+    "generator_version": "generator@3.2.0+v12",
+    "transcript_sha256": null,
+    "turns": 1,
+    "tool_calls": 0,
+    "isolation": null
+  },
+  "attempts": 1,
+  "attempt_history": [
+    {
+      "number": 1,
+      "outcome": "passed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    }
+  ],
+  "pipeline_version": "v1",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@3.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "generator": "generator@3.2.0+v12"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-12-23T06:09:38Z",
+  "verification_run_id": "fastapi-runtime-attempt-1",
+  "verification_report": {
+    "component_id": "comp-fastapi-runtime",
+    "criteria": [
+      {
+        "id": "AC-FRT-001",
+        "covers": "R-FRT-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-002",
+        "covers": "R-FRT-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-003",
+        "covers": "R-FRT-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-004",
+        "covers": "R-FRT-004",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-005",
+        "covers": "R-FRT-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-006",
+        "covers": "R-FRT-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-007",
+        "covers": "R-FRT-007",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-008",
+        "covers": "R-FRT-008",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-009",
+        "covers": "R-FRT-009",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-010",
+        "covers": "R-FRT-010",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-011",
+        "covers": "R-FRT-011",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-012",
+        "covers": "R-FRT-012",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRT-013",
+        "covers": "R-FRT-013",
+        "kind": "generated-test",
+        "result": "pass"
+      }
+    ],
+    "requirement_results": {
+      "R-FRT-001": "pass",
+      "R-FRT-002": "pass",
+      "R-FRT-003": "pass",
+      "R-FRT-004": "pass",
+      "R-FRT-005": "pass",
+      "R-FRT-006": "pass",
+      "R-FRT-007": "pass",
+      "R-FRT-008": "pass",
+      "R-FRT-009": "pass",
+      "R-FRT-010": "pass",
+      "R-FRT-011": "pass",
+      "R-FRT-012": "pass",
+      "R-FRT-013": "pass"
+    },
+    "interface_drift": false,
+    "interface_drift_findings": [],
+    "mutation_score": 1.0,
+    "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 69,
+    "mutation_killed": 69,
+    "mutation_survivors": [],
+    "assets": [
+      {
+        "kind": "python",
+        "path": ".",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
+        "versions": {
+          "python": "3.14.10",
+          "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
+          }
+        },
+        "lockfile_sha256": null
+      }
+    ],
+    "drivers": [],
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-fastapi-runtime",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "flagged": false,
+    "matches": [],
+    "allowed": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
+        "line": 61
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 49
+      }
+    ],
+    "digests": [],
+    "unused_allowlist_entries": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "assets": [
+    {
+      "kind": "python",
+      "path": ".",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
+      "versions": {
+        "python": "3.14.10",
+        "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
+          "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
+        }
+      },
+      "lockfile_sha256": null
+    }
+  ],
+  "drivers": [],
+  "code_files": {
+    "gen/fastapi-runtime/fastapi_runtime/__init__.py": "sha256:e75d9e5c7ee2b1923b4a08d097394a49bf0cad959ea91f88e06f0ec497cbdc7e",
+    "gen/fastapi-runtime/fastapi_runtime/runtime.py": "sha256:895838f5950d67bba30f60558369cfdcc36a812910bc6547f6bfd76d6ee2e000",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_001.py": "sha256:70cf176ce2c7754bd6faabe73ac657bd6ce45c0d6912547000083e4994e2defc",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_002.py": "sha256:a1bf4d7e6061349c454f1859454875d0cf4494d5034619152519dc1b591e50c2",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_003.py": "sha256:430bc53c49dc8b33e073df65d15d398eb6852e56db15618067d725ee92d90173",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_004.py": "sha256:e9d74ed40855add1a1da6ac5f49a4a0c179b6f4a6e91c05cf87af3e58b2df15f",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_005.py": "sha256:1d3f1202bd0c14bf6fb15903018259652cdbbc7897a9b149f228d2ccdc8e45e1",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_006.py": "sha256:6ea842f3bb56a25567199e669513e6171ae884bb55de348ab65d40fb0fdc913b",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_007.py": "sha256:a4e4c6cb6ccc2be26bf51d934432bb93078ad66d6fa6d68b9f2d087b41e0ce7d",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_008.py": "sha256:58e37e9e349b79a2159262b3803a36181d1a32ca3b7927f5c0bffa70078f2d1f",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_009.py": "sha256:3a0199dd4e36c14586a65d9084b196484578fbd2d8bcc83925c4337072f81ce3",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_010.py": "sha256:c2dab57dd57b475256e97815c2b859766332e7dda62b7b6861dd9475cfeee859",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_011.py": "sha256:523f419518d6ad6bae53af6d038315d067971fdd0dc2ae91a4ee840ccb496ba6",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_012.py": "sha256:32e16f186ffa19902bdad18759805d07dfc2acbc1739e5a768b6d19965884d28",
+    "verification/fastapi-runtime/generated-test/test_ac_frt_013.py": "sha256:f6b5e8a689bbe5cf0a08dd2356a37998777289a006a74f1e849938171fdf31e4"
+  }
+}

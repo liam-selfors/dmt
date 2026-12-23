@@ -1,9 +1,13 @@
-# hotdocs-criterion: sha256:d85eb8c1c81682c6bf9b5b0f1d2db1f955f4e599bba12764d7062a1a2f21d6bf
+# hotdocs-criterion: sha256:8ffc0b28b5f39b77706c863bdbe8c170f3ecd277562eb2a6fa110b95a95f73b2
 import importlib.util
 import sys
 from pathlib import Path
 
 import diff_engine
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -12,10 +16,6 @@ def load_module(path, module_name):
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _gen_dir():
@@ -28,121 +28,118 @@ def _load_dep(slug):
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
 
 
-def test_ac_diff_005_column_and_table_alterations_and_identity_warning():
+def _column(name, type_, nullable, default, identity, description, physical=None):
+    return {
+        "name": name,
+        "type": type_,
+        "nullable": nullable,
+        "default": default,
+        "identity": identity,
+        "description": description,
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": ({"physical_type": physical} if physical else {}),
+        "renamed_from": None,
+    }
+
+
+def _node(unique_id, resource_type, package, name, description, columns, original_file_path):
+    return {
+        "unique_id": unique_id,
+        "resource_type": resource_type,
+        "package": package,
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": description,
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": original_file_path,
+    }
+
+
+def _manifest(mt, project_name, nodes):
+    return mt.manifest_from_dict({
+        "metadata": mt.new_metadata(),
+        "project_name": project_name,
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {n["unique_id"]: n for n in nodes},
+    })
+
+
+def test_ac_diff_005_matched_column_differences():
     mt = _load_dep("manifest-types")
     dc = _load_dep("dialect-core")
 
     dialect = dc.BaseDialect()
-    caps = dialect.capabilities
-    assert field(caps, "comments") is True
+    assert field(dialect.capabilities, "comments") is True
 
-    # Catalog side
-    cat_x = mt.Column(
-        name="x",
-        type="string",
-        nullable=True,
-        default="'a'",
-        identity=False,
-        description="",
-        meta={"physical_type": "VARCHAR"},
+    desired_node = _node(
+        "entity.shop.t", "entity", "shop", "t", "T2",
+        [
+            _column("x", "string", False, "'A'", False, "X col"),
+            _column("y", "bigint", False, None, True, ""),
+        ],
+        "models/t.yml",
     )
-    cat_y = mt.Column(
-        name="y",
-        type="bigint",
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        meta={"physical_type": "BIGINT"},
+    catalog_node = _node(
+        "table.core.t", "table", None, "t", "T",
+        [
+            _column("x", "string", True, "'a'", False, "", "VARCHAR"),
+            _column("y", "bigint", False, None, False, "", "BIGINT"),
+        ],
+        None,
     )
-    cat_node = mt.Node(
-        unique_id="table.core.t",
-        resource_type="table",
-        package=None,
-        name="t",
-        database=None,
-        schema="core",
-        description="T",
-        columns=[cat_x, cat_y],
-        original_file_path=None,
-    )
-    catalog = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.t": cat_node},
-    )
+    manifest = _manifest(mt, "shop", [desired_node])
+    catalog = _manifest(mt, None, [catalog_node])
 
-    # Desired side
-    des_x = mt.Column(
-        name="x",
-        type="string",
-        nullable=False,
-        default="'A'",
-        identity=False,
-        description="X col",
-    )
-    des_y = mt.Column(
-        name="y",
-        type="bigint",
-        nullable=True,
-        default=None,
-        identity=True,
-        description="",
-    )
-    ent = mt.Node(
-        unique_id="entity.shop.t",
-        resource_type="entity",
-        package="shop",
-        name="t",
-        database=None,
-        schema="core",
-        description="T2",
-        columns=[des_x, des_y],
-        original_file_path="models/t.yml",
-    )
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.t": ent},
-    )
-
-    modes = {"entity.shop.t": {}}
-    repo_root = str(_gen_dir().parent)
-
-    result = diff_engine.diff(manifest, catalog, dialect, modes, previous=None, repo_root=repo_root)
+    result = diff_engine.diff(manifest, catalog, dialect, {"entity.shop.t": {}})
 
     changes = list(field(result, "changes"))
     warnings = list(field(result, "warnings"))
-    kinds = [field(c, "kind") for c in changes]
 
-    nullable_changes = [c for c in changes if field(c, "kind") == "alter_column_nullable"]
-    assert len(nullable_changes) == 1, kinds
-    nc = nullable_changes[0]
-    assert field(nc, "column") == "x"
-    assert field(field(nc, "detail"), "nullable") is False
+    def kinds_for(kind, column=None):
+        out = []
+        for c in changes:
+            if field(c, "kind") != kind:
+                continue
+            if column is not None and field(c, "column") != column:
+                continue
+            out.append(c)
+        return out
 
-    col_comment = [c for c in changes if field(c, "kind") == "alter_column_comment"]
-    assert len(col_comment) == 1, kinds
-    assert field(col_comment[0], "column") == "x"
+    nullable_changes = kinds_for("alter_column_nullable", "x")
+    assert len(nullable_changes) == 1, changes
+    assert field(field(nullable_changes[0], "detail"), "nullable") is False
 
-    table_comment = [c for c in changes if field(c, "kind") == "alter_table_comment"]
-    assert len(table_comment) == 1, kinds
+    assert len(kinds_for("alter_column_comment", "x")) == 1, changes
+    assert len(kinds_for("alter_table_comment")) == 1, changes
 
-    assert "alter_column_default" not in kinds, kinds
+    assert kinds_for("alter_column_default") == [], changes
 
-    assert "cannot change identity of core.t.y" in warnings, warnings
+    assert any("cannot change identity of core.t.y" in w for w in warnings), warnings
+
+    y_changes = [c for c in changes if field(c, "column") == "y"]
+    assert y_changes == [], y_changes

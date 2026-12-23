@@ -1,0 +1,236 @@
+{
+  "spec_bundle_hash": "sha256:13395dfbb6f1738a8e1d80e7bd0d3d9adeee9f49d24c401e27bcc1ebe834c4d5",
+  "spec_bundle_parts": {
+    "spec": "sha256:885a5a1804351cc0d53676b082f7e2c9bb574e62b255bfd4c46e58821b87d161",
+    "dependency_code": "sha256:844ba521ff1677a7c9976234d1ce4de507196fdc8ef581792a873dbdb0d71077"
+  },
+  "model_pin": "claude-opus-5-5",
+  "prompt_version": "v12",
+  "retry_feedback": null,
+  "generation": {
+    "mode": "single",
+    "generator_version": "generator@3.2.0+v12",
+    "transcript_sha256": null,
+    "turns": 1,
+    "tool_calls": 0,
+    "isolation": null
+  },
+  "attempts": 2,
+  "attempt_history": [
+    {
+      "number": 1,
+      "outcome": "generation_failed",
+      "retry_feedback": [],
+      "error_category": "empty_response",
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    }
+  ],
+  "pipeline_version": "v1",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@3.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "generator": "generator@3.2.0+v12"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-12-23T07:23:38Z",
+  "verification_run_id": "export-task-attempt-2",
+  "verification_report": {
+    "component_id": "comp-export-task",
+    "criteria": [
+      {
+        "id": "AC-XTASK-001",
+        "covers": "R-XTASK-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-XTASK-002",
+        "covers": "R-XTASK-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-XTASK-003",
+        "covers": "R-XTASK-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-XTASK-004",
+        "covers": "R-XTASK-004",
+        "kind": "generated-test",
+        "result": "pass"
+      }
+    ],
+    "requirement_results": {
+      "R-XTASK-001": "pass",
+      "R-XTASK-002": "pass",
+      "R-XTASK-003": "pass",
+      "R-XTASK-004": "pass"
+    },
+    "interface_drift": false,
+    "interface_drift_findings": [],
+    "mutation_score": 0.8292682926829268,
+    "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 41,
+    "mutation_killed": 34,
+    "mutation_survivors": [
+      "export_task.py:37: repo_root is not None -> repo_root is None",
+      "export_task.py:216: not changed and (not stale) -> not changed or not stale",
+      "export_task.py:32: True -> False",
+      "export_task.py:47: os.path.realpath(existing_file) == real -> os.path.realpath(existing_file) != real",
+      "export_task.py:31: False -> True",
+      "export_task.py:125: 'error: %s' % exc -> 'error: %s' // exc",
+      "export_task.py:172: True -> False"
+    ],
+    "assets": [
+      {
+        "kind": "python",
+        "path": ".",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
+        "versions": {
+          "python": "3.14.10",
+          "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
+          }
+        },
+        "lockfile_sha256": null
+      }
+    ],
+    "drivers": [],
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-export-task",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": true
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "flagged": false,
+    "matches": [],
+    "allowed": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
+        "line": 61
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 49
+      }
+    ],
+    "digests": [],
+    "unused_allowlist_entries": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "assets": [
+    {
+      "kind": "python",
+      "path": ".",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
+      "versions": {
+        "python": "3.14.10",
+        "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
+          "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
+        }
+      },
+      "lockfile_sha256": null
+    }
+  ],
+  "drivers": [],
+  "code_files": {
+    "gen/export-task/export_task.py": "sha256:7744a71663f61271899799912c6937586e46288931223d4d0b359e448864790d",
+    "verification/export-task/generated-test/test_ac_xtask_001.py": "sha256:0736d031276fde49e75f8ebb391171116e225686881a7895625e9c7d4a482aa2",
+    "verification/export-task/generated-test/test_ac_xtask_002.py": "sha256:f597960731dcfaca89d23af1f7930b03b73ea4d67451f57e4c0b2d50018a73f4",
+    "verification/export-task/generated-test/test_ac_xtask_003.py": "sha256:635c8d02707b9d618573e95e8f4419a5f05b0dbb5651b0ecaa6ae79f2026ebae",
+    "verification/export-task/generated-test/test_ac_xtask_004.py": "sha256:bba076224965298f5295c79671236f54e6bbe7ce700114661c917f515605c215"
+  }
+}

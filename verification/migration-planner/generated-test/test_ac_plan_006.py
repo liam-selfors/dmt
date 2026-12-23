@@ -1,9 +1,13 @@
-# hotdocs-criterion: sha256:d229d4e6325a3184a4cedc460f9aa52fa615f519cfa573fb6d33b9a7fe25fe6a
+# hotdocs-criterion: sha256:cf433240abdc4a1f0fe0e5c8b7ee87411902315a04d0153ce15b9a0b0a3a54fb
 import importlib.util
 import sys
 from pathlib import Path
 
 import migration_planner
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,12 +18,10 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
-    return next(p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen")
+    return next(
+        p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen"
+    )
 
 
 def _load_dep(slug):
@@ -35,10 +37,7 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _column(name, type_, nullable, physical=None):
-    meta = {}
-    if physical is not None:
-        meta = {"physical_type": physical}
+def _column(name, type_, nullable):
     return {
         "name": name,
         "type": type_,
@@ -49,7 +48,7 @@ def _column(name, type_, nullable, physical=None):
         "classification": None,
         "tags": [],
         "accepted_values": None,
-        "meta": meta,
+        "meta": {},
         "renamed_from": None,
     }
 
@@ -81,77 +80,97 @@ def _entity(name, columns):
     }
 
 
-def _table(name, columns):
+def _manifest_dict(mt, nodes):
     return {
-        "unique_id": "table.core." + name,
-        "resource_type": "table",
-        "package": None,
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": None,
-    }
-
-
-def _manifest(mt, project_name, nodes):
-    return mt.manifest_from_dict({
         "metadata": mt.new_metadata(),
-        "project_name": project_name,
+        "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {field(n, "unique_id"): n for n in nodes},
-    })
+        "nodes": {n["unique_id"]: n for n in nodes},
+    }
 
 
-def test_ac_plan_006_select_skips_drop_table_and_plans_only_selected():
+def test_ac_plan_006_select_skips_drop_table_with_warning():
     mt = _load_dep("manifest-types")
     dc = _load_dep("dialect-core")
 
-    x_cols = [_column("id", "bigint", False)]
-    y_old_cols = [_column("id", "bigint", False)]
-    y_new_cols = [_column("id", "bigint", False), _column("note", "string", True)]
+    id_col = lambda: _column("id", "bigint", False)
 
-    manifest = _manifest(mt, "shop", [_entity("y", y_new_cols)])
-    previous = _manifest(mt, "shop", [_entity("x", x_cols), _entity("y", y_old_cols)])
-    catalog = _manifest(mt, None, [
-        _table("x", [_column("id", "bigint", False, "BIGINT")]),
-        _table("y", [_column("id", "bigint", False, "BIGINT")]),
-    ])
+    previous = mt.manifest_from_dict(
+        _manifest_dict(
+            mt,
+            [
+                _entity("x", [id_col()]),
+                _entity("y", [id_col()]),
+            ],
+        )
+    )
+    manifest = mt.manifest_from_dict(
+        _manifest_dict(
+            mt,
+            [
+                _entity("y", [id_col(), _column("name", "string", True)]),
+            ],
+        )
+    )
+
+    catalog_dialect = dc.BaseDialect()
+    rows = {
+        "tables": [
+            {"table_schema": "core", "table_name": "x", "comment": None},
+            {"table_schema": "core", "table_name": "y", "comment": None},
+        ],
+        "columns": [
+            {
+                "table_schema": "core",
+                "table_name": "x",
+                "column_name": "id",
+                "ordinal_position": 1,
+                "data_type": "BIGINT",
+                "is_nullable": "NO",
+                "column_default": None,
+                "comment": None,
+                "is_identity": "NO",
+            },
+            {
+                "table_schema": "core",
+                "table_name": "y",
+                "column_name": "id",
+                "ordinal_position": 1,
+                "data_type": "BIGINT",
+                "is_nullable": "NO",
+                "column_default": None,
+                "comment": None,
+                "is_identity": "NO",
+            },
+        ],
+    }
+    catalog = catalog_dialect.build_catalog(rows)
 
     dialect = dc.BaseDialect()
-
     p = migration_planner.plan(
-        manifest, catalog, dialect, previous=previous, select=["entity.shop.y"]
+        manifest,
+        catalog,
+        dialect,
+        previous=previous,
+        select=["entity.shop.y"],
+        repo_root=str(_gen_dir().parent),
     )
 
     steps = list(field(p, "steps"))
-    assert steps, "expected at least one step for the add_column change"
-    for s in steps:
-        assert field(s, "kind") == "add_column", field(s, "kind")
-        assert field(s, "unique_id") == "entity.shop.y"
-        assert field(s, "relation_key") == "core.y"
-        assert field(s, "kind") != "drop_table"
+    assert steps, "expected the add_column change on core.y to be planned"
+    for step in steps:
+        assert field(step, "kind") == "add_column", field(step, "kind")
+        assert field(step, "relation_key") == "core.y"
+        assert field(step, "unique_id") == "entity.shop.y"
 
     groups = migration_planner.group_steps(steps)
     assert len(groups) == 1
     assert field(groups[0], "kind") == "add_column"
-    assert field(groups[0], "unique_id") == "entity.shop.y"
+
+    assert not any(field(s, "kind") == "drop_table" for s in steps)
 
     warnings = list(field(p, "warnings"))
-    assert any("drop_table changes are skipped when selecting" in w for w in warnings), warnings
+    expected = "drop_table changes are skipped when selecting"
+    assert any(expected in w for w in warnings), warnings

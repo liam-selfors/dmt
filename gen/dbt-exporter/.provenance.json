@@ -1,14 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:7d0227b7977c38c44a28254d2cd247753b489b3eed6c3523b2497e1028ee748c",
+  "spec_bundle_hash": "sha256:ea241907b1e99eaa1f0705e431408f31f87e1adf4e48e06c8ec7a588837e4a6a",
   "spec_bundle_parts": {
-    "spec": "sha256:e35493367ae3aa53d5d46c8aeacf05e989a0e37546325196e71be5e10dcd9365",
-    "dependency_code": "sha256:e9cf8d732f2bf946bd87e0052b34dc68ea11fb906073e847b938138abaeabc6e"
+    "spec": "sha256:fbd79dddeaa2e606a1b89ad1ee7bf83e59f85794b49e35ed18ee32d0329c61bf",
+    "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-DBTX-001"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -17,24 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 9,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-DBTX-001"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-DBTX-001"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -50,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:28:56Z",
-  "verification_run_id": "dbt-exporter-attempt-9",
+  "generated_at": "2026-12-23T06:38:03Z",
+  "verification_run_id": "dbt-exporter-attempt-1",
   "verification_report": {
     "component_id": "comp-dbt-exporter",
     "criteria": [
@@ -84,47 +70,66 @@
         "covers": "R-DBTX-001",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DBTX-006",
+        "covers": "R-DBTX-005",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
       "R-DBTX-001": "pass",
       "R-DBTX-002": "pass",
       "R-DBTX-003": "pass",
-      "R-DBTX-004": "pass"
+      "R-DBTX-004": "pass",
+      "R-DBTX-005": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.9565217391304348,
+    "interface_drift_findings": [],
+    "mutation_score": 0.9818181818181818,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 46,
-    "mutation_killed": 44,
+    "mutation_mutants": 55,
+    "mutation_killed": 54,
     "mutation_survivors": [
-      "dbt_exporter.py:115: _g(column, 'description') or '' -> _g(column, 'description') and ''",
-      "dbt_exporter.py:148: True -> False"
+      "dbt_exporter.py:149: True -> False"
     ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -184,28 +189,49 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dbt-exporter/dbt_exporter.py": "sha256:e73f3768ff7080d077fd974e36fc19fff5d65687e6c59a2ce91af122ad8bff4e",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_001.py": "sha256:8426819ad79aed484ca2c3710a44889456ed9800299bd8443ce05ce5a05559a9",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_002.py": "sha256:df4e4d0302f3e6554ab30959bf9cbd6f85a7131ccba589e5f41e9a1dcffcf6fc",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_003.py": "sha256:ff5f1739663800aab55b907bde5a3fcfa9257bc75ce351f485817b587b9b5733",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_004.py": "sha256:9c1fe731149c6b1e361310bc14be612ca57ed73d75e3f76f5d18bdeeb48e5895",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_005.py": "sha256:65bf6e98b91ff8f60794a8ad892c1b2587bdd6b29293e8918bcee1d1b30f01e6",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_006.py": "sha256:a0851774d076bab529b7f48a4897d973aa12d684226e9e8bf81f1d7e318304cb"
+  }
 }

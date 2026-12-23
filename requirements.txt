@@ -1,10 +1,10 @@
-# dmt runtime dependencies (exact pins). Cloud warehouse drivers are
-# optional extras in pyproject.toml and imported lazily by `connectors`.
+# dmt runtime dependencies (exact pins). The PostgreSQL driver and the
+# cloud warehouse drivers are optional extras in pyproject.toml, imported
+# lazily by `connectors`.
 duckdb==2.0.0
 Jinja2==3.1.6
 jsonschema==4.26.0
 MarkupSafe==3.0.4
-psycopg[binary]==3.3.9
 PyYAML==6.0.3
 # duckdb imports pytz to return TIMESTAMP WITH TIME ZONE values to Python
 pytz==2026.6

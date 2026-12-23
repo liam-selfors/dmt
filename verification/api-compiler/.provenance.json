@@ -1,0 +1,307 @@
+{
+  "spec_bundle_hash": "sha256:d8c14c3b79260b26770401d535777ffc82bbf92a81cb00df13aa2ceb5fca2827",
+  "spec_bundle_parts": {
+    "spec": "sha256:558ee17398b78981deef1be9d448a0b1165547390438d970f1a7b1bd4a7470cc",
+    "dependency_code": "sha256:418a55deb8cd4affbbc9d103e4215ad053c93525a907df3ba817d2e8672bb5d7"
+  },
+  "model_pin": "claude-opus-5-5",
+  "prompt_version": "v12",
+  "retry_feedback": null,
+  "generation": {
+    "mode": "single",
+    "generator_version": "generator@3.2.0+v12",
+    "transcript_sha256": null,
+    "turns": 1,
+    "tool_calls": 0,
+    "isolation": null
+  },
+  "attempts": 1,
+  "attempt_history": [
+    {
+      "number": 1,
+      "outcome": "passed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    }
+  ],
+  "pipeline_version": "v1",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@3.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "generator": "generator@3.2.0+v12"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-12-23T06:15:01Z",
+  "verification_run_id": "api-compiler-attempt-1",
+  "verification_report": {
+    "component_id": "comp-api-compiler",
+    "criteria": [
+      {
+        "id": "AC-APIC-001",
+        "covers": "R-APIC-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-002",
+        "covers": "R-APIC-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-003",
+        "covers": "R-APIC-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-004",
+        "covers": "R-APIC-004",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-005",
+        "covers": "R-APIC-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-006",
+        "covers": "R-APIC-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-007",
+        "covers": "R-APIC-007",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-008",
+        "covers": "R-APIC-008",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-009",
+        "covers": "R-APIC-009",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-010",
+        "covers": "R-APIC-010",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-011",
+        "covers": "R-APIC-011",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-APIC-012",
+        "covers": "R-APIC-012",
+        "kind": "generated-test",
+        "result": "pass"
+      }
+    ],
+    "requirement_results": {
+      "R-APIC-001": "pass",
+      "R-APIC-002": "pass",
+      "R-APIC-003": "pass",
+      "R-APIC-004": "pass",
+      "R-APIC-005": "pass",
+      "R-APIC-006": "pass",
+      "R-APIC-007": "pass",
+      "R-APIC-008": "pass",
+      "R-APIC-009": "pass",
+      "R-APIC-010": "pass",
+      "R-APIC-011": "pass",
+      "R-APIC-012": "pass"
+    },
+    "interface_drift": false,
+    "interface_drift_findings": [],
+    "mutation_score": 0.8728323699421965,
+    "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 173,
+    "mutation_killed": 151,
+    "mutation_survivors": [
+      "api_compiler.py:100: mod is not None and os.path.realpath(getattr(mod, '__file__', None) or '') == real -> mod is not None or os.path.realpath(getattr(mod, '__file__', None) or '') == real",
+      "api_compiler.py:18: True -> False",
+      "api_compiler.py:100: mod is not None -> mod is None",
+      "api_compiler.py:100: os.path.realpath(getattr(mod, '__file__', None) or '') == real -> os.path.realpath(getattr(mod, '__file__', None) or '') != real",
+      "api_compiler.py:154: pk is not None -> pk is None",
+      "api_compiler.py:272: True -> False",
+      "api_compiler.py:100: getattr(mod, '__file__', None) or '' -> getattr(mod, '__file__', None) and ''",
+      "api_compiler.py:167: False -> True",
+      "api_compiler.py:172: False -> True",
+      "api_compiler.py:250: False -> True",
+      "api_compiler.py:275: True -> False",
+      "api_compiler.py:371: False -> True",
+      "api_compiler.py:375: False -> True",
+      "api_compiler.py:381: False -> True",
+      "api_compiler.py:490: 'guard' in ospec -> 'guard' not in ospec",
+      "api_compiler.py:490: optr + '/guard' -> optr - '/guard'",
+      "api_compiler.py:255: False -> True",
+      "api_compiler.py:308: tname == 'decimal' and _g(lt, 'scale') == 0 -> tname == 'decimal' or _g(lt, 'scale') == 0",
+      "api_compiler.py:426: optr + '/access' -> optr - '/access'",
+      "api_compiler.py:568: rp + '/lock' -> rp - '/lock'",
+      "api_compiler.py:583: rp + '/response' -> rp - '/response'",
+      "api_compiler.py:316: f['type'] or f['shape'] -> f['type'] and f['shape']"
+    ],
+    "assets": [
+      {
+        "kind": "python",
+        "path": ".",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
+        "versions": {
+          "python": "3.14.10",
+          "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
+          }
+        },
+        "lockfile_sha256": null
+      }
+    ],
+    "drivers": [],
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-api-compiler",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": true
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "flagged": false,
+    "matches": [],
+    "allowed": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
+        "line": 61
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 49
+      }
+    ],
+    "digests": [],
+    "unused_allowlist_entries": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "assets": [
+    {
+      "kind": "python",
+      "path": ".",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
+      "versions": {
+        "python": "3.14.10",
+        "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
+          "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
+        }
+      },
+      "lockfile_sha256": null
+    }
+  ],
+  "drivers": [],
+  "code_files": {
+    "gen/api-compiler/api_compiler.py": "sha256:b9bb8adc9f58379391aadea34829c86e1a743009c799342ec9431e474ffb65a8",
+    "verification/api-compiler/generated-test/test_ac_apic_001.py": "sha256:714e1288f732696d493cab1d781ead003bd2691bf365f8b194b813775c834bcb",
+    "verification/api-compiler/generated-test/test_ac_apic_002.py": "sha256:01029c253bfec97d1708cf9fbabe9e0632876c57c650d9c1cc2effa9adfcedc5",
+    "verification/api-compiler/generated-test/test_ac_apic_003.py": "sha256:88a2dc12395085ec5d3299ca9c887c4a3f5ab46c545d8b0d3bdda3ab669d9c00",
+    "verification/api-compiler/generated-test/test_ac_apic_004.py": "sha256:f6bf08a88e3394b5fe447eb0ac11d9460e454144d85ee70244e7d374604d7d68",
+    "verification/api-compiler/generated-test/test_ac_apic_005.py": "sha256:04a7f9f33833b6f5ac10b992b03e16cf2937f094ee627778a8ddafe1b6134237",
+    "verification/api-compiler/generated-test/test_ac_apic_006.py": "sha256:f9ce447a3e4e0be5dc98c0ac430b0de26e623dc853cdb74c18230df77ed1c02d",
+    "verification/api-compiler/generated-test/test_ac_apic_007.py": "sha256:3e164d2edaf7e44eadd1714888b41aa3e9c05f80d6c0767e4cf03e1c75516f6f",
+    "verification/api-compiler/generated-test/test_ac_apic_008.py": "sha256:b2be5a0bc1a41b6ae0da0032ac1f85dedf0259562fa76fcbaeb24ea76eaa9fdf",
+    "verification/api-compiler/generated-test/test_ac_apic_009.py": "sha256:8a0e7caa9f889716eb64ee3850307c65bec1a42174815c2b360c62564d5b9601",
+    "verification/api-compiler/generated-test/test_ac_apic_010.py": "sha256:546eb2f37db58c8fd26678a92457cb3be5a6b1f0c2570fbee782caba6cd9be25",
+    "verification/api-compiler/generated-test/test_ac_apic_011.py": "sha256:9c750b949eb7bb6846ea04f9fd572184d1c861b6d4e0bcc6b931db0e8bd12239",
+    "verification/api-compiler/generated-test/test_ac_apic_012.py": "sha256:e6698ef44ec62bfbf81cfc8ac864fd17df3b7c807d02ea04051feee550b62b4e"
+  }
+}

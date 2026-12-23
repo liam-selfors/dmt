@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8cec983eaad00b291d70bc79e3d60798ceb4951965394e6bf926fcbd2e6e3e12
+# hotdocs-criterion: sha256:44ed2c499218584158109699a199c2f10b495bd805663defa55e241f3e7b38e1
 import copy
 import dataclasses
 import importlib.util
@@ -6,11 +6,9 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 import diff_engine
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -21,97 +19,105 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_candidates():
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _candidate_gen_dirs():
     seen = []
     starts = []
     try:
         starts.append(Path(diff_engine.__file__).resolve())
     except Exception:
         pass
-    starts.append(Path(__file__).resolve())
     starts.append(Path(os.getcwd()).resolve())
     for start in starts:
-        chain = [start] + list(start.parents)
-        for p in chain:
-            if p.name == "gen" and p.is_dir() and p not in seen:
+        for p in [start] + list(start.parents):
+            if p.name == "gen" and p not in seen:
                 seen.append(p)
-        for p in chain:
             g = p / "gen"
             if g.is_dir() and g not in seen:
                 seen.append(g)
     return seen
 
 
-def _dep_path(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
-    for gen in _gen_candidates():
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        return existing
+    for gen in _candidate_gen_dirs():
         base = gen / slug
         flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
         pkg = base / module_name / "__init__.py"
+        if flat.is_file():
+            return load_module(str(flat), module_name)
         if pkg.is_file():
-            return pkg
-    return None
+            return load_module(str(pkg), module_name)
+    pytest.fail("cannot locate dependency " + slug)
 
 
-def _load_dep(slug):
-    module_name = slug.replace("-", "_")
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if os.path.isfile(existing.__file__):
-            return existing
-    path = _dep_path(slug)
-    assert path is not None, "cannot locate dependency " + slug
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), module_name)
+_CACHE = {}
 
 
-UID = "entity.shop.t"
-CK = "ck_t_status_values"
-MODES = {UID: {CK: "native"}}
+def mt():
+    if "mt" not in _CACHE:
+        _CACHE["mt"] = _dep("manifest-types")
+    return _CACHE["mt"]
 
 
-def _entity(mt, accepted):
-    return mt.Node(
-        unique_id=UID,
+def dc():
+    if "dc" not in _CACHE:
+        _CACHE["dc"] = _dep("dialect-core")
+    return _CACHE["dc"]
+
+
+ENTITY_ID = "entity.shop.t"
+CHECK_NAME = "ck_t_status_values"
+MODES = {ENTITY_ID: {CHECK_NAME: "native"}}
+
+
+def _column(accepted):
+    return mt().Column(name="status", type="string", nullable=True, accepted_values=list(accepted))
+
+
+def _entity(accepted):
+    return mt().Node(
+        unique_id=ENTITY_ID,
         resource_type="entity",
         package="shop",
         name="t",
         schema="core",
-        columns=[mt.Column(name="status", type="string", accepted_values=list(accepted))],
+        columns=[_column(accepted)],
         checks=[],
         original_file_path="models/t.yml",
     )
 
 
-def _manifest(mt, accepted):
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
+def _manifest(accepted):
+    return mt().Manifest(
+        metadata=mt().new_metadata(),
         project_name="shop",
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={UID: _entity(mt, accepted)},
+        nodes={ENTITY_ID: _entity(accepted)},
     )
 
 
-def _catalog(mt, checks):
-    node = mt.Node(
+def _catalog(checks):
+    node = mt().Node(
         unique_id="table.core.t",
         resource_type="table",
         package=None,
         name="t",
         schema="core",
-        columns=[mt.Column(name="status", type="string")],
-        checks=[mt.Check(name=n, expression=e) for n, e in checks],
+        columns=[mt().Column(name="status", type="string", nullable=True)],
+        checks=[mt().Check(name=n, expression=e) for n, e in checks],
         original_file_path=None,
     )
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
+    return mt().Manifest(
+        metadata=mt().new_metadata(),
         project_name=None,
         target_name="dev",
         adapter_type="duckdb",
@@ -120,74 +126,81 @@ def _catalog(mt, checks):
     )
 
 
-def _dialect(dc, constraint_names):
-    d = dc.BaseDialect()
-    d.capabilities = dataclasses.replace(d.capabilities, constraint_names=constraint_names)
-    return d
+def _dialect(constraint_names):
+    base_cls = dc().BaseDialect
+
+    class FakeDialect(base_cls):
+        def __init__(self):
+            super().__init__()
+            self.capabilities = dataclasses.replace(
+                self.capabilities, constraint_names=constraint_names
+            )
+
+    return FakeDialect()
 
 
-def _check_changes(cs):
+def _check_changes(change_set):
     out = []
-    for c in field(cs, "changes"):
+    for c in field(change_set, "changes"):
         kind = field(c, "kind")
-        if kind in ("add_constraint", "drop_constraint"):
-            ck = field(c, "constraint_kind")
-            if ck not in (None, "check"):
-                continue
-            name = field(c, "constraint")
-            if not name:
-                detail = field(c, "detail") or {}
-                name = detail.get("name")
-            out.append((kind, name))
+        if kind in ("add_constraint", "drop_constraint") or field(c, "constraint_kind") == "check":
+            out.append(c)
     return out
 
 
-def test_ac_diff_013_check_matching():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
+def _name(change):
+    name = field(change, "constraint")
+    if name is None:
+        detail = field(change, "detail") or {}
+        name = detail.get("name")
+    return name
 
-    manifest = _manifest(mt, ["a", "b"])
 
-    rendered = _dialect(dc, True).accepted_value_checks(manifest.nodes[UID])
-    assert [(field(c, "name"), field(c, "expression")) for c in rendered] == [
-        (CK, "status IN ('a', 'b')")
+def test_precondition_accepted_value_checks_rendering():
+    checks = _dialect(True).accepted_value_checks(_entity(["a", "b"]))
+    assert len(checks) == 1
+    assert field(checks[0], "name") == CHECK_NAME
+    assert field(checks[0], "expression") == "status IN ('a', 'b')"
+
+
+def test_named_equivalent_check_gives_no_change():
+    manifest = _manifest(["a", "b"])
+    catalog = _catalog([(CHECK_NAME, "(status IN ('a', 'b'))")])
+    result = diff_engine.diff(
+        manifest, catalog, _dialect(True), MODES, previous=copy.deepcopy(manifest)
+    )
+    assert _check_changes(result) == []
+
+
+def test_unnamed_equivalent_check_gives_no_change():
+    manifest = _manifest(["a", "b"])
+    catalog = _catalog([("t_status_check", "(status IN ('a', 'b'))")])
+    result = diff_engine.diff(
+        manifest, catalog, _dialect(False), MODES, previous=copy.deepcopy(manifest)
+    )
+    assert _check_changes(result) == []
+
+
+def test_changed_expression_gives_drop_then_add():
+    manifest = _manifest(["a", "b"])
+    previous = _manifest(["a"])
+    catalog = _catalog([(CHECK_NAME, "(status IN ('a'))")])
+    result = diff_engine.diff(manifest, catalog, _dialect(True), MODES, previous=previous)
+    changes = _check_changes(result)
+    summary = [(field(c, "kind"), _name(c)) for c in changes]
+    assert summary == [
+        ("drop_constraint", CHECK_NAME),
+        ("add_constraint", CHECK_NAME),
     ]
 
-    first = diff_engine.diff(
-        manifest,
-        _catalog(mt, [(CK, "(status IN ('a', 'b'))")]),
-        _dialect(dc, True),
-        MODES,
-        previous=copy.deepcopy(manifest),
-    )
-    assert _check_changes(first) == []
 
-    second = diff_engine.diff(
-        manifest,
-        _catalog(mt, [("t_status_check", "(status IN ('a', 'b'))")]),
-        _dialect(dc, False),
-        MODES,
-        previous=copy.deepcopy(manifest),
+def test_empty_catalog_checks_gives_one_add():
+    manifest = _manifest(["a", "b"])
+    catalog = _catalog([])
+    result = diff_engine.diff(
+        manifest, catalog, _dialect(True), MODES, previous=copy.deepcopy(manifest)
     )
-    assert _check_changes(second) == []
-
-    third = diff_engine.diff(
-        manifest,
-        _catalog(mt, [(CK, "(status IN ('a'))")]),
-        _dialect(dc, True),
-        MODES,
-        previous=_manifest(mt, ["a"]),
-    )
-    assert _check_changes(third) == [
-        ("drop_constraint", CK),
-        ("add_constraint", CK),
-    ]
-
-    empty = diff_engine.diff(
-        manifest,
-        _catalog(mt, []),
-        _dialect(dc, True),
-        MODES,
-        previous=copy.deepcopy(manifest),
-    )
-    assert _check_changes(empty) == [("add_constraint", CK)]
+    changes = _check_changes(result)
+    assert len(changes) == 1
+    assert field(changes[0], "kind") == "add_constraint"
+    assert _name(changes[0]) == CHECK_NAME

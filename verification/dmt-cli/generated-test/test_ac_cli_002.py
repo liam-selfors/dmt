@@ -1,62 +1,107 @@
-# hotdocs-criterion: sha256:844f120fae4fd7647375c3717f65c267a9ed2651294d14a160e98d773d0a4696
-import pytest
+# hotdocs-criterion: sha256:9393f257832bc4da3b68fc0279fde88df0fde9501d213c06c0877d3e9abfd658
+import importlib.util
+import re
+import shutil
+import sys
+from pathlib import Path
 
 import dmt_cli
 
 
-USAGE = "usage: dmt <verb> [args]"
+COPY_MODULE_NAME = "dmt_cli_ac_cli_002_copy"
 
 
-def _verb_rows():
-    rows = list(dmt_cli.verbs())
-    assert rows, "verbs() returned no verbs"
-    out = []
-    for row in rows:
-        row = tuple(row)
-        assert len(row) == 3, row
-        out.append((row[0], row[1], row[2]))
-    return out
+def load_module(path, module_name):
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
-@pytest.mark.parametrize("argv", [["--version"], ["-V"]])
-def test_version_prints_version_and_returns_0(argv, tmp_path, capsys):
-    rc = dmt_cli.main(list(argv), tool_root=str(tmp_path))
-    captured = capsys.readouterr()
-    assert rc == 0
-    lines = [line.strip() for line in captured.out.splitlines() if line.strip()]
-    assert "dmt 0.1.0a2" in lines, captured.out
+def _verb_parts(entry):
+    if isinstance(entry, dict):
+        return entry["verb"], entry["description"]
+    if isinstance(entry, (tuple, list)):
+        return entry[0], entry[2]
+    return getattr(entry, "verb"), getattr(entry, "description")
 
 
-@pytest.mark.parametrize("argv", [[], ["help"], ["--help"], ["-h"]])
-def test_help_prints_usage_and_every_verb_and_returns_0(argv, tmp_path, capsys):
-    rc = dmt_cli.main(list(argv), tool_root=str(tmp_path))
-    captured = capsys.readouterr()
-    assert rc == 0
-    out_lines = captured.out.splitlines()
-    assert any(line.strip() == USAGE for line in out_lines), captured.out
-
-    for verb, _slug, description in _verb_rows():
-        matching = [
-            line
-            for line in out_lines
-            if line.startswith("  ")
-            and line.split()
-            and line.split()[0] == verb
-            and line.rstrip().endswith(description)
-        ]
-        assert matching, "no help line for verb " + repr(verb) + " in " + repr(captured.out)
-        expected = "  " + verb.ljust(12) + " " + description
-        assert any(line.rstrip() == expected for line in matching), (
-            "help line for " + repr(verb) + " not formatted as " + repr(expected)
-            + ": " + repr(matching)
-        )
+def _make_copy(tmp_path):
+    src = Path(dmt_cli.__file__).resolve()
+    dest_dir = tmp_path / "gen" / "dmt-cli"
+    dest_dir.mkdir(parents=True)
+    dest = dest_dir / "dmt_cli.py"
+    shutil.copyfile(str(src), str(dest))
+    pyproject = (
+        "[project]\n"
+        + "name = " + '"' + "biform-dmt" + '"' + "\n"
+        + "version = " + '"' + "9.9.9a1" + '"' + "\n"
+    )
+    (tmp_path / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+    return dest
 
 
-@pytest.mark.parametrize("bad", ["frobnicate", "--nope"])
-def test_unknown_verb_or_option_returns_3(bad, tmp_path, capsys):
-    rc = dmt_cli.main([bad], tool_root=str(tmp_path))
-    captured = capsys.readouterr()
-    assert rc == 3
-    assert "dmt: unknown verb" in captured.err, captured.err
-    assert ("dmt: unknown verb " + bad) in captured.err, captured.err
-    assert any(line.strip() == USAGE for line in captured.err.splitlines()), captured.err
+def test_ac_cli_002_version_help_and_unknown_verb(tmp_path, capsys):
+    dest = _make_copy(tmp_path)
+    previous = sys.modules.get(COPY_MODULE_NAME)
+    try:
+        copy = load_module(str(dest), COPY_MODULE_NAME)
+        tool_root = str(tmp_path)
+
+        verb_entries = [_verb_parts(v) for v in copy.verbs()]
+        assert verb_entries, "verbs() returned no verbs"
+
+        # --version and -V
+        for argv in (["--version"], ["-V"]):
+            capsys.readouterr()
+            rc = copy.main(list(argv), tool_root=tool_root)
+            out, err = capsys.readouterr()
+            assert rc == 0, (argv, rc, out, err)
+            lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+            assert "dmt 9.9.9a1" in lines, (argv, out, err)
+
+        # help forms
+        for argv in ([], ["help"], ["--help"], ["-h"]):
+            capsys.readouterr()
+            rc = copy.main(list(argv), tool_root=tool_root)
+            out, err = capsys.readouterr()
+            assert rc == 0, (argv, rc, out, err)
+            lines = out.splitlines()
+            assert any(
+                ln.strip() == "usage: dmt <verb> [args]" for ln in lines
+            ), (argv, out)
+            for verb, description in verb_entries:
+                matching = [
+                    ln
+                    for ln in lines
+                    if ln.startswith("  ")
+                    and ln.split(None, 1) == [verb, description]
+                ]
+                assert matching, (argv, verb, description, out)
+                line = matching[0]
+                assert line[2:].startswith(verb.ljust(12)), (argv, line)
+
+        # unknown verb / option
+        for argv, bad in ((["frobnicate"], "frobnicate"), (["--nope"], "--nope")):
+            capsys.readouterr()
+            rc = copy.main(list(argv), tool_root=tool_root)
+            out, err = capsys.readouterr()
+            assert rc == 3, (argv, rc, out, err)
+            assert "dmt: unknown verb" in err, (argv, out, err)
+            assert ("dmt: unknown verb " + bad) in err, (argv, err)
+            assert "usage: dmt <verb> [args]" in err, (argv, err)
+    finally:
+        if previous is None:
+            sys.modules.pop(COPY_MODULE_NAME, None)
+        else:
+            sys.modules[COPY_MODULE_NAME] = previous
+
+
+def test_ac_cli_002_release_version_not_in_code():
+    text = Path(dmt_cli.__file__).resolve().read_text(encoding="utf-8")
+    pattern = re.compile(r"\d+\.\d+\.\d+(a|b|rc)\d+")
+    match = pattern.search(text)
+    assert match is None, "release version literal found: " + repr(
+        match.group(0) if match else None
+    )

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:6e83dd05ac3ef1e1a0e11f5bad561ed1966e47fa8fd96fc8d149919871a48ba9",
+  "spec_bundle_hash": "sha256:9ebdebbc3f2e445efeec864b9360bed8dc234c3119418b331c53f82c83434d5d",
   "spec_bundle_parts": {
-    "spec": "sha256:fece5465b3adced66ce6c81c9da904f0c6a2aea10f99a640e259d4c217cca1b2",
-    "dependency_code": "sha256:8387da7d93bfcbb82f11ddb928187fac3fa6fbe32a98dbba8e879465e4b6f939"
+    "spec": "sha256:645ed351489f313caf1a942e40ed5a694f21db75d32609b9d70b9966346234d8",
+    "dependency_code": "sha256:89016c24f0b135dfdd7e694a4fd0c94b30b55f742b31d7deb1b45185ee459dd3"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T17:24:07Z",
+  "generated_at": "2026-12-23T06:42:14Z",
   "verification_run_id": "model-file-loader-attempt-4",
   "verification_report": {
     "component_id": "comp-model-file-loader",
@@ -45,73 +45,37 @@
         "id": "AC-LOAD-001",
         "covers": "R-LOAD-001",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-LOAD-002",
         "covers": "R-LOAD-002",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-LOAD-003",
         "covers": "R-LOAD-003",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-LOAD-004",
         "covers": "R-LOAD-004",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-LOAD-005",
         "covers": "R-LOAD-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-LOAD-006",
         "covers": "R-LOAD-006",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-fable-5-2",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -123,6 +87,7 @@
       "R-LOAD-006": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -140,24 +105,36 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -177,7 +154,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -198,12 +175,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],
@@ -217,28 +194,49 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/model-file-loader/model_file_loader.py": "sha256:14401498cebdde4a5e31321381a8d097c538bf37b0a4561e869c2ff99fd72d75",
+    "verification/model-file-loader/generated-test/test_ac_load_001.py": "sha256:f6e0f1231af7869c699a42794c83e2cff7423d90846f234468b96cd604e99627",
+    "verification/model-file-loader/generated-test/test_ac_load_002.py": "sha256:db7e4708e2fef10ae7b45bd7ee428a4fc9543e78e815215396d631d8ea03a35f",
+    "verification/model-file-loader/generated-test/test_ac_load_003.py": "sha256:e02cb8c2310758d121c6b12ed8baa42ea0998ee21ad0431f016c17c04f0e0753",
+    "verification/model-file-loader/generated-test/test_ac_load_004.py": "sha256:3dcf74d2ede8efaf563f900291e224c90a5aa4ade656a74006ac77905fde4ef2",
+    "verification/model-file-loader/generated-test/test_ac_load_005.py": "sha256:2b7c904db91d656a10eb1d47e305f2f9da55e7b1c6ca2d51842892198cb04975",
+    "verification/model-file-loader/generated-test/test_ac_load_006.py": "sha256:c9335a1c04ab808f02a93ccb3f4755506f08e29968216b0b17a4d137e9860480"
+  }
 }

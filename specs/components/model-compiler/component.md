@@ -3,7 +3,7 @@ id: comp-model-compiler
 title: Model Compiler
 status: draft
 owners: [dmt-core]
-depends_on: [comp-model-file-loader, comp-model-schema, comp-type-system, comp-manifest-types, comp-project-config]
+depends_on: [comp-model-file-loader, comp-model-schema, comp-type-system, comp-manifest-types, comp-project-config, comp-api-compiler, comp-api-types]
 realizes: [P-MODEL-AS-CODE]
 sealed: false
 ---
@@ -51,3 +51,9 @@ None.
 ## Change log
 
 - Initial draft.
+- The manifest's `defaults` carry `constraint_validation` (R-COMP-019, liam-selfors/dmt#7).
+- What the committed code did and no criterion checked: a source key naming an undeclared column is `E211`, `+enabled: 0` disables, a repeated column is still checked, and default names use the declared spelling. New: the keys of a source table with no columns are kept as written (R-COMP-003, R-COMP-006, R-COMP-008, R-COMP-018, AC-COMP-020, AC-COMP-022, AC-COMP-023, AC-COMP-024).
+- The manifest lists its nodes by unique id, as the committed code did and no criterion checked (R-COMP-020, AC-COMP-021).
+- An empty `+enabled` leaves entities enabled, and a repeated column of a source table is `E202`, as the committed code did and no criterion checked (R-COMP-003, R-COMP-005, AC-COMP-022, AC-COMP-025).
+- A diagnostic without a line or a path leaves it out of its text instead of printing `None` (R-COMP-021, AC-COMP-026; #47).
+- The `api` section becomes `Manifest.api` through `api-compiler` (D11, R-COMP-022, AC-COMP-027, liam-selfors/dmt#32).

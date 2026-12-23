@@ -1,25 +1,13 @@
-# hotdocs-criterion: sha256:76a34ed6d80ba0123878b6183c62c75d9653aef710b0371af92403c87152b62c
-"""AC-COMP-005: template columns are appended after an entity's own columns,
-and a template column colliding with an existing column is E218.
-
-`manifest` is null whenever any error diagnostic exists, so the Then clause is
-checked in two compiles: the first entity alone (column order, read from the
-manifest) and both entities together (E218 on the second, none on the first).
-"""
+# hotdocs-criterion: sha256:6170937713a03ab03e83fa05ad088acd46703458d2c3cb5c47a61993d636adbb
+import dataclasses
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
+import pytest
+
 import model_compiler
-
-
-FIRST_UID = "entity.shop.customer"
-SECOND_UID = "entity.shop.orders"
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -30,25 +18,157 @@ def load_module(path, module_name):
     return module
 
 
-def _dependency(slug):
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+# Local stand-ins with the documented fields, in the documented order.
+
+@dataclasses.dataclass
+class ProjectConfig:
+    name: str = None
+    version: str = "0.1.0"
+    project_dir: str = None
+    profile: str = None
+    model_paths: list = dataclasses.field(default_factory=lambda: ["models"])
+    fixture_paths: list = dataclasses.field(default_factory=lambda: ["fixtures"])
+    target_path: str = "target"
+    packages_install_path: str = "dmt_packages"
+    vars: dict = dataclasses.field(default_factory=dict)
+    cli_vars: dict = dataclasses.field(default_factory=dict)
+    defaults: dict = dataclasses.field(default_factory=dict)
+    models: dict = dataclasses.field(default_factory=dict)
+    lint: dict = dataclasses.field(default_factory=dict)
+    quoting: dict = dataclasses.field(default_factory=lambda: {"identifier": False})
+    on_apply_start: list = dataclasses.field(default_factory=list)
+    on_apply_end: list = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class TargetConfig:
+    profile_name: str = None
+    target_name: str = None
+    type: str = None
+    schema: str = None
+    database: str = None
+    threads: int = 4
+    credentials: dict = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(frozen=True)
+class ModelFileRef:
+    package: str = None
+    path: str = None
+    rel_path: str = None
+    model_path: str = None
+    rel_dir: str = None
+
+
+@dataclasses.dataclass
+class RawDocument:
+    ref: object = None
+    data: object = None
+    positions: dict = dataclasses.field(default_factory=dict)
+
+
+def _find_gen():
+    try:
+        for p in Path(model_compiler.__file__).resolve().parents:
+            if p.name == "gen" and p.is_dir():
+                return p
+    except Exception:
+        pass
+    cand = Path.cwd() / "gen"
+    if cand.is_dir():
+        return cand
+    return None
+
+
+def _dep(gen, slug):
     module_name = slug.replace("-", "_")
-    gen = next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
     base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
+    if not path.is_file():
+        return None
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-TEMPLATE_YAML = (
+def _classes():
+    classes = {
+        "ProjectConfig": ProjectConfig,
+        "TargetConfig": TargetConfig,
+        "ModelFileRef": ModelFileRef,
+        "RawDocument": RawDocument,
+    }
+    gen = _find_gen()
+    if gen is None:
+        return classes
+    try:
+        pc = _dep(gen, "project-config")
+        mfl = _dep(gen, "model-file-loader")
+    except Exception:
+        return classes
+    if pc is not None:
+        for n in ("ProjectConfig", "TargetConfig"):
+            if hasattr(pc, n):
+                classes[n] = getattr(pc, n)
+    if mfl is not None:
+        for n in ("ModelFileRef", "RawDocument"):
+            if hasattr(mfl, n):
+                classes[n] = getattr(mfl, n)
+    return classes
+
+
+def _positions(data):
+    positions = {}
+    counter = [1]
+
+    def esc(seg):
+        return str(seg).replace("~", "~0").replace("/", "~1")
+
+    def walk(value, pointer):
+        positions[pointer] = counter[0]
+        if isinstance(value, dict):
+            for k, v in value.items():
+                counter[0] += 1
+                walk(v, pointer + "/" + esc(k))
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                counter[0] += 1
+                walk(v, pointer + "/" + str(i))
+
+    walk(data, "")
+    return positions
+
+
+TEMPLATE = {
+    "name": "audit",
+    "columns": [
+        {"name": "created_at", "type": "timestamp"},
+        {"name": "updated_at", "type": "timestamp"},
+    ],
+}
+
+FIRST_ENTITY = {
+    "name": "orders",
+    "templates": ["audit"],
+    "columns": [{"name": "id", "type": "bigint"}],
+}
+
+SECOND_ENTITY = {
+    "name": "events",
+    "templates": ["audit"],
+    "columns": [{"name": "created_at", "type": "timestamp"}],
+}
+
+MODEL_YAML_HEAD = (
+    "version: 1\n"
     "templates:\n"
     "  - name: audit\n"
     "    columns:\n"
@@ -56,18 +176,16 @@ TEMPLATE_YAML = (
     "        type: timestamp\n"
     "      - name: updated_at\n"
     "        type: timestamp\n"
-)
-
-FIRST_ENTITY_YAML = (
-    "  - name: customer\n"
+    "entities:\n"
+    "  - name: orders\n"
     "    templates: [audit]\n"
     "    columns:\n"
     "      - name: id\n"
     "        type: bigint\n"
 )
 
-SECOND_ENTITY_YAML = (
-    "  - name: orders\n"
+MODEL_YAML_SECOND = (
+    "  - name: events\n"
     "    templates: [audit]\n"
     "    columns:\n"
     "      - name: created_at\n"
@@ -75,23 +193,40 @@ SECOND_ENTITY_YAML = (
 )
 
 
-def _compile(tmp_path, entities_yaml):
-    project_config = _dependency("project-config")
-    model_file_loader = _dependency("model-file-loader")
+def _compile(tmp_path, entities):
+    cls = _classes()
+    proj_dir = tmp_path / "proj"
+    (proj_dir / "models").mkdir(parents=True)
+    (proj_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    text = MODEL_YAML_HEAD + (MODEL_YAML_SECOND if len(entities) > 1 else "")
+    model_file = proj_dir / "models" / "m.yml"
+    model_file.write_text(text)
 
-    project_dir = tmp_path / "proj"
-    models_dir = project_dir / "models"
-    models_dir.mkdir(parents=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    project = cls["ProjectConfig"](
+        name="shop",
+        version="0.1.0",
+        project_dir=str(proj_dir.resolve()),
+        profile="shop",
+        model_paths=["models"],
+        fixture_paths=["fixtures"],
+        target_path="target",
+        packages_install_path="dmt_packages",
+        vars={},
+        cli_vars={},
+        defaults={
+            "schema": "main",
+            "enforcement": "auto",
+            "strict_constraints": False,
+            "audit_schema": "main",
+            "constraint_validation": "immediate",
+        },
+        models={},
+        lint={},
+        quoting={"identifier": False},
+        on_apply_start=[],
+        on_apply_end=[],
     )
-    (models_dir / "model.yml").write_text(
-        "version: 1\n" + TEMPLATE_YAML + "entities:\n" + entities_yaml,
-        encoding="utf-8",
-    )
-
-    project = project_config.load_project(str(project_dir))
-    target = project_config.TargetConfig(
+    target = cls["TargetConfig"](
         profile_name="shop",
         target_name="dev",
         type="duckdb",
@@ -100,53 +235,43 @@ def _compile(tmp_path, entities_yaml):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
-    docs = model_file_loader.load_all(project, target=target)
-    assert len(docs) == 1
-    return model_compiler.compile_documents(docs, project, target)
+    ref = cls["ModelFileRef"](
+        package="shop",
+        path=str(model_file.resolve()),
+        rel_path="models/m.yml",
+        model_path="models",
+        rel_dir="",
+    )
+    data = {
+        "version": 1,
+        "templates": [TEMPLATE],
+        "entities": list(entities),
+    }
+    doc = cls["RawDocument"](ref=ref, data=data, positions=_positions(data))
+    return model_compiler.compile_documents([doc], project, target)
 
 
-def _diagnostics(result):
-    return list(field(result, "diagnostics"))
-
-
-def _errors(result):
-    return [d for d in _diagnostics(result) if field(d, "severity") == "error"]
-
-
-def test_template_columns_appended_after_own_columns_in_order(tmp_path):
-    result = _compile(tmp_path, FIRST_ENTITY_YAML)
-
-    assert _errors(result) == [], [str(d) for d in _errors(result)]
-    assert "E218" not in [field(d, "code") for d in _diagnostics(result)]
-
+def test_template_columns_appended_in_order(tmp_path):
+    result = _compile(tmp_path, [FIRST_ENTITY])
+    diags = field(result, "diagnostics")
+    assert field(result, "ok") is True, [str(d) for d in diags]
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
-    assert FIRST_UID in nodes
-    columns = field(nodes[FIRST_UID], "columns")
-    names = [field(c, "name") for c in columns]
+    node = nodes["entity.shop.orders"]
+    names = [field(c, "name") for c in field(node, "columns")]
     assert names == ["id", "created_at", "updated_at"]
-    assert field(columns[1], "type") == "timestamp"
-    assert field(columns[2], "type") == "timestamp"
 
 
 def test_template_column_colliding_with_own_column_is_e218(tmp_path):
-    result = _compile(tmp_path, FIRST_ENTITY_YAML + SECOND_ENTITY_YAML)
-
-    diagnostics = _diagnostics(result)
-    e218 = [d for d in diagnostics if field(d, "code") == "E218"]
-    assert e218, [str(d) for d in diagnostics]
+    result = _compile(tmp_path, [FIRST_ENTITY, SECOND_ENTITY])
+    diags = field(result, "diagnostics")
+    e218 = [d for d in diags if field(d, "code") == "E218"]
+    assert e218, [str(d) for d in diags]
     for d in e218:
         assert field(d, "severity") == "error"
-
-    # the second entity gets E218
-    assert any(field(d, "node") == SECOND_UID for d in e218), [
-        str(d) for d in diagnostics
-    ]
-
-    # the first entity is unaffected: no error is attributed to it
-    first_errors = [d for d in _errors(result) if field(d, "node") == FIRST_UID]
-    assert first_errors == [], [str(d) for d in first_errors]
-
-    # an error diagnostic means no manifest
+    nodes_hit = {field(d, "node") for d in e218}
+    assert "entity.shop.events" in nodes_hit, [str(d) for d in e218]
+    assert "entity.shop.orders" not in nodes_hit, [str(d) for d in e218]
+    assert field(result, "ok") is False
     assert field(result, "manifest") is None

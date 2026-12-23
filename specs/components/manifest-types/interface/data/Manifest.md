@@ -8,5 +8,9 @@
  "nodes": {"entity.shop.orders": {"…": "a Node"}}}
 ```
 
+`Manifest` has one more field, last: `api`, a mapping of plain JSON
+values (`api-types`' `api_to_dict`) or `null`, the default. The key
+`api` is in the JSON only when it is not `null`, after `nodes`.
+
 `nodes` maps unique id to `Node`. A catalog uses the same shape with
 `project_name` `null`.

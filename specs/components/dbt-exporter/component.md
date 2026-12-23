@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- Exported YAML is written with template escaping, so dbt reads the model's text literally (R-DBTX-005, AC-DBTX-006, D12).

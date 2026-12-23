@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:6dc4ce409ca87f19339508926d34c583fe501e44a71adc1a56bf41c62aba6e5f
+# hotdocs-criterion: sha256:0224ca8c072fb50748d7a4f8e01baf61d3333bbcb8770c74b51f1c337176c3b1
 import os
 
 import pytest
@@ -7,13 +7,13 @@ import deploy_task
 
 
 def _make_project(tmp_path):
-    project_dir = tmp_path / "shop"
-    project_dir.mkdir()
-    (project_dir / "dmt_project.yml").write_text(
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text(
         "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    (project_dir / "models").mkdir()
-    db_path = str(tmp_path / "shop.duckdb")
+    (project / "models").mkdir()
+    db_path = str(tmp_path / "shop_dev.duckdb")
     profiles = (
         "shop:\n"
         + "  target: dev\n"
@@ -23,39 +23,60 @@ def _make_project(tmp_path):
         + "      path: " + repr(db_path) + "\n"
         + "      schema: main\n"
     )
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
-    return str(project_dir)
+    (project / "profiles.yml").write_text(profiles, encoding="utf-8")
+    return str(project)
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch):
+def project_dir(tmp_path, monkeypatch):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-    project_dir = _make_project(tmp_path)
-    monkeypatch.chdir(project_dir)
-    return project_dir
+    d = _make_project(tmp_path)
+    monkeypatch.chdir(d)
+    return d
 
 
-def test_ac_dtask_001_argument_parsing_exit_codes(project):
-    d = project
+def test_plan_offline_space_form_returns_0(project_dir):
+    rc = deploy_task.main(["plan", "--project-dir", project_dir, "--offline"])
+    assert rc == 0
 
-    rc1 = deploy_task.main(["plan", "--project-dir", d, "--offline"])
-    assert rc1 == 0
 
-    rc2 = deploy_task.main(["plan", "--project-dir=" + d, "--offline"])
-    assert rc2 == 0
+def test_plan_offline_equals_form_returns_0(project_dir):
+    rc = deploy_task.main(["plan", "--project-dir=" + project_dir, "--offline"])
+    assert rc == 0
 
-    rc3 = deploy_task.main(["plan", "--target"])
-    assert rc3 == 3
 
-    rc4 = deploy_task.main(["plan", "--nope"])
-    assert rc4 == 3
+def test_value_flag_without_value_returns_3(project_dir):
+    rc = deploy_task.main(["plan", "--target"])
+    assert rc == 3
 
-    rc5 = deploy_task.main(["launch"])
-    assert rc5 == 3
 
-    rc6 = deploy_task.main(["test", "--project-dir", d, "--sample-size", "0"])
-    assert rc6 == 3
+def test_unknown_flag_returns_3(project_dir):
+    rc = deploy_task.main(["plan", "--nope"])
+    assert rc == 3
+
+
+def test_unknown_verb_returns_3(project_dir):
+    rc = deploy_task.main(["launch"])
+    assert rc == 3
+
+
+def test_sample_size_zero_returns_3(project_dir):
+    rc = deploy_task.main(
+        ["test", "--project-dir", project_dir, "--sample-size", "0"]
+    )
+    assert rc == 3
+
+
+def test_all_cases_in_sequence(project_dir):
+    cases = [
+        (["plan", "--project-dir", project_dir, "--offline"], 0),
+        (["plan", "--project-dir=" + project_dir, "--offline"], 0),
+        (["plan", "--target"], 3),
+        (["plan", "--nope"], 3),
+        (["launch"], 3),
+        (["test", "--project-dir", project_dir, "--sample-size", "0"], 3),
+    ]
+    for argv, expected in cases:
+        rc = deploy_task.main(list(argv))
+        assert rc == expected, (argv, rc)

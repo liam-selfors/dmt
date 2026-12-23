@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:ec22877f34a8eca0a821b7fe183b4af05054b95d6e30768bf0a713f345254d81",
+  "spec_bundle_hash": "sha256:f6e653af9632411f73de130f09bf4ec1cc821fe93dbf502f302dc06492754773",
   "spec_bundle_parts": {
-    "spec": "sha256:a4b33a2f255a10f98838fdc1e06350d55752ff030c47a24e2604a5df4ba0f80e",
-    "dependency_code": "sha256:6710ae03c625dd21f7b812628b7ef21377e18c35ab21e1758e9f5e98c5eca2b4"
+    "spec": "sha256:9632cee253d65039eaa99a5f4bedff0f061bbc024dbc07055d8b11032eac1fa3",
+    "dependency_code": "sha256:31ae93a5829914db3f00e40cdd7db1c66c6433d0910ae8675b0fceaa6073b901"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:28:26Z",
+  "generated_at": "2026-12-23T06:58:26Z",
   "verification_run_id": "constraint-fixtures-attempt-1",
   "verification_report": {
     "component_id": "comp-constraint-fixtures",
@@ -115,6 +115,7 @@
       "R-FIX-010": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8904109589041096,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -135,24 +136,36 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -212,28 +225,53 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/constraint-fixtures/constraint_fixtures.py": "sha256:27284a63451b7a8c8c4252b6111cf607766293ac7de5fa79bdc08d6531ee38f9",
+    "verification/constraint-fixtures/generated-test/test_ac_fix_001.py": "sha256:adaf9b97d28d2a7fa0c7160a105d6a517080951052a83f6ca823df69c01a88d2",
+    "verification/constraint-fixtures/generated-test/test_ac_fix_002.py": "sha256:9c8999762ed657da6bf94fd60e06afef71541901dce6020bf1fc49d628ce3f77",
+    "verification/constraint-fixtures/generated-test/test_ac_fix_003.py": "sha256:cbd2286d3b21c05f86aed61be7cfceefe923fed118e559b648ed14e76a81fa1b",
+    "verification/constraint-fixtures/generated-test/test_ac_fix_004.py": "sha256:ab4c330a3e5e72716a9200a39740f6ad7fdb78442fbe710300075f3435008fae",
+    "verification/constraint-fixtures/generated-test/test_ac_fix_005.py": "sha256:93df3a059f89efc670e28dd3fe5ae49f772ddd17be01e1cf5d01646443dd7919",
+    "verification/constraint-fixtures/generated-test/test_ac_fix_006.py": "sha256:276add772386b1f52ef78fef66b32fc35499b9975dcbf0bc9b8cb523b4bb97af",
+    "verification/constraint-fixtures/generated-test/test_ac_fix_007.py": "sha256:b82740322c44525578b5cc928645944b9ce20d323a48cb1f578b491934d17c40",
+    "verification/constraint-fixtures/generated-test/test_ac_fix_008.py": "sha256:ff1ddc4f83c3e69d607898737daf684a2c71bab440cfb7e76a0e144499025c33",
+    "verification/constraint-fixtures/generated-test/test_ac_fix_009.py": "sha256:2b29d83565796f993588704c98946a08b8e96308b2227f9c10949eb08547cd58",
+    "verification/constraint-fixtures/generated-test/test_ac_fix_010.py": "sha256:c2fdce3265070dd96236cdcc0b94595b1ee5fd4c1c68707ae8e06f19694375f8"
+  }
 }

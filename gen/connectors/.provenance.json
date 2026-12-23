@@ -1,12 +1,14 @@
 {
-  "spec_bundle_hash": "sha256:38ca1d3e01411b3d043ad567d4d9183e05f6a05581e33584b344060ca94b59b4",
+  "spec_bundle_hash": "sha256:cc7d54659ea205a7cd5f66dd9c856ee415b49ef6e396d7af658f39773e3ad3f1",
   "spec_bundle_parts": {
-    "spec": "sha256:e1b11812885f71ed096b842b8f40186f3837bf4a426616495f370ee1a0044165",
-    "dependency_code": "sha256:97d2278739f05a9f8c6545d33edc0d48d38827acb8b2bd5eaf13822b6635ae64"
+    "spec": "sha256:9deb552736e4702804dcddead10dba9b970e261f4f1de861f4fcc80c7cac5f29",
+    "dependency_code": "sha256:c591ca0383b18cd4e09979ccd31ab56ae373fab078d74e4294058fe68cef8299"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-CONN-009"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +17,24 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-CONN-009"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-CONN-009"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +50,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T17:06:02Z",
-  "verification_run_id": "connectors-attempt-1",
+  "generated_at": "2026-12-23T06:40:41Z",
+  "verification_run_id": "connectors-attempt-2",
   "verification_report": {
     "component_id": "comp-connectors",
     "criteria": [
@@ -120,39 +134,64 @@
       "R-CONN-009": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.97,
+    "interface_drift_findings": [],
+    "mutation_score": 0.8837209302325582,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 100,
-    "mutation_killed": 97,
+    "mutation_mutants": 129,
+    "mutation_killed": 114,
     "mutation_survivors": [
-      "connectors.py:148: False -> True",
-      "connectors.py:272: t == 'bigquery' -> t != 'bigquery'",
-      "connectors.py:491: True -> False"
+      "connectors.py:31: True -> False",
+      "connectors.py:31: True -> False",
+      "connectors.py:33: False -> True",
+      "connectors.py:33: True -> False",
+      "connectors.py:34: False -> True",
+      "connectors.py:34: True -> False",
+      "connectors.py:36: False -> True",
+      "connectors.py:37: False -> True",
+      "connectors.py:37: False -> True",
+      "connectors.py:38: False -> True",
+      "connectors.py:38: False -> True",
+      "connectors.py:170: False -> True",
+      "connectors.py:215: (after - before) * 1000 -> (after - before) / 1000",
+      "connectors.py:363: creds.get('method') or 'oauth' -> creds.get('method') and 'oauth'",
+      "connectors.py:215: after - before -> after + before"
     ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -172,7 +211,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -193,12 +232,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],
@@ -212,28 +251,54 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/connectors/connectors.py": "sha256:4fffcd0c6a88d4b66e95f903cf8f442e5dba48558f0f25b9bc503d89770e26bc",
+    "verification/connectors/generated-test/test_ac_conn_001.py": "sha256:dd7de12981607007f5a97cf5b7595be39165c31bd502665afddf428b9188b865",
+    "verification/connectors/generated-test/test_ac_conn_002.py": "sha256:fb735d494b03bd9de92ff36bc5a1b062d7f5cc7bde55195e6826872717915bb9",
+    "verification/connectors/generated-test/test_ac_conn_003.py": "sha256:ff376601d205bf55ace110a978a7c1479f2fd0dbcc040d3f07bc957b5a8c8c3d",
+    "verification/connectors/generated-test/test_ac_conn_004.py": "sha256:3adb98ce8ec3c293a691d7b3a648d6784fa3136d872b2be9a661448fdc7b68af",
+    "verification/connectors/generated-test/test_ac_conn_005.py": "sha256:b452eb6173c1e258141df6c7f4e5975e5a69efb1684c128612b6c1c6faf1506d",
+    "verification/connectors/generated-test/test_ac_conn_006.py": "sha256:4c8e9f76a54c79db31f71831ae0204365d6b94a0e418dc0cd67bed55319b4b2d",
+    "verification/connectors/generated-test/test_ac_conn_007.py": "sha256:ccc6963a277af848bd1707e6ce787f6eefbf039f124c3dbda5192177171f7f76",
+    "verification/connectors/generated-test/test_ac_conn_008.py": "sha256:d94df777d796701a501df8c479c7c2a861e12672e5edecfa40e6e6f67e404803",
+    "verification/connectors/generated-test/test_ac_conn_009.py": "sha256:82dd9d3b010942b6d466f34e04fb5f246e8a447347150668f06ddaeafa872eee",
+    "verification/connectors/generated-test/test_ac_conn_010.py": "sha256:242045cc8d17ebe95b32a909ceb87c703f84e9c278f3c5fa7cac583904496498",
+    "verification/connectors/generated-test/test_ac_conn_011.py": "sha256:706bca3a85183f1e64ef133b6e4b43bb66c3babe99e4495aa7ef4a25216b065c"
+  }
 }

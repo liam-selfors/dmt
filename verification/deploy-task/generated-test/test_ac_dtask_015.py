@@ -1,5 +1,4 @@
-# hotdocs-criterion: sha256:53cd6b3b5cc5a28c84ac0c0cc8eae39ddc5c7a8b8edd7f374ed048e268b22180
-"""AC-DTASK-015: apply honours defaults.audit_schema, and unlock uses it too."""
+# hotdocs-criterion: sha256:ff70456d3ecd6adb3e0c8086779c514717f953e1069ae0884b0076f301f1fb99
 import json
 import os
 
@@ -18,18 +17,14 @@ def _write(path, text):
         fh.write(text)
 
 
-def _make_project(root):
+def _build_project(root):
     project_dir = os.path.join(root, "proj")
     os.makedirs(project_dir)
-    db_path = os.path.join(root, "dev.duckdb")
+    db_path = os.path.join(project_dir, "dev.duckdb")
 
-    # The project of AC-DTASK-003: a minimal project "shop" on a DuckDB
-    # target with one entity, plus the appended audit_schema default.
     _write(
         os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n"
-        + "config-version: 1\n"
-        + "defaults:\n  audit_schema: ops\n",
+        "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
     )
     _write(
         os.path.join(project_dir, "profiles.yml"),
@@ -47,40 +42,44 @@ def _make_project(root):
         + "entities:\n"
         + "  - name: customer\n"
         + "    columns:\n"
-        + "      - name: customer_id\n"
-        + "        type: bigint\n"
+        + "      - name: id\n"
+        + "        type: integer\n"
         + "        primary_key: true\n"
         + "      - name: name\n"
-        + "        type: string(100)\n",
+        + "        type: string\n",
     )
+    # The criterion's addition to the project of AC-DTASK-003.
+    with open(os.path.join(project_dir, "dmt_project.yml"), "a", encoding="utf-8") as fh:
+        fh.write("defaults:\n  audit_schema: ops\n")
     return project_dir, db_path
 
 
-def test_ac_dtask_015_audit_schema_from_project_defaults(tmp_path, capsys, monkeypatch):
+def test_ac_dtask_015_audit_schema_from_project_defaults(tmp_path, monkeypatch, capsys):
     duckdb = pytest.importorskip("duckdb")
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(str(tmp_path))
 
-    project_dir, db_path = _make_project(str(tmp_path))
+    project_dir, db_path = _build_project(str(tmp_path))
 
-    apply_rc = deploy_task.main(["apply", "--project-dir", project_dir])
+    rc_apply = deploy_task.main(["apply", "--project-dir", project_dir])
     apply_out = capsys.readouterr()
-    assert apply_rc == 0, apply_out.out + apply_out.err
-
-    unlock_rc = deploy_task.main(["unlock", "--project-dir", project_dir])
-    unlock_out = capsys.readouterr()
-    assert unlock_rc == 0, unlock_out.out + unlock_out.err
-    assert "Released 0 lock(s)" in unlock_out.out
+    assert rc_apply == 0, apply_out.out + apply_out.err
 
     con = duckdb.connect(database=db_path, read_only=True)
     try:
         rows = con.execute(
-            "SELECT lower(table_schema), lower(table_name) FROM information_schema.tables"
+            "SELECT table_schema, table_name FROM information_schema.tables"
         ).fetchall()
     finally:
         con.close()
-    tables = {(s, t) for s, t in rows}
+    tables = {(str(s).lower(), str(n).lower()) for s, n in rows}
 
-    assert ("ops", "dmt_audit") in tables, sorted(tables)
-    assert ("ops", "dmt_deploy_lock") in tables, sorted(tables)
-    assert ("main", "dmt_audit") not in tables, sorted(tables)
+    assert ("ops", "dmt_audit") in tables, tables
+    assert ("ops", "dmt_deploy_lock") in tables, tables
+    assert ("main", "dmt_audit") not in tables, tables
+
+    rc_unlock = deploy_task.main(["unlock", "--project-dir", project_dir])
+    unlock_out = capsys.readouterr()
+    assert rc_unlock == 0, unlock_out.out + unlock_out.err
+    assert "Released 0 lock(s)" in unlock_out.out

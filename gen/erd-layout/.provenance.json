@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:87acc4e9e0d7bb01eb67b1b0433f6244d16d83986698c1cc2784f15d80078144",
+  "spec_bundle_hash": "sha256:da4ed0b296d50160867fcfe0bfb2ded4bc55d8c723e22a9b28b42f9fb8d3b41c",
   "spec_bundle_parts": {
-    "spec": "sha256:0e2162cb718d19788ee969e971ab04b5da42a7613659968f7ce03ee953de747e",
+    "spec": "sha256:94e4e9175430d5004ed6fd792ae38b182c9e612447e27e31b3761d45da970efd",
     "dependency_code": "sha256:af1a57fa01ee92e169c9d771059f9786f6a37f15f2b72923de794910219590a9"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -15,7 +15,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 9,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
@@ -36,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:37:49Z",
-  "verification_run_id": "erd-layout-attempt-9",
+  "generated_at": "2026-12-23T06:20:08Z",
+  "verification_run_id": "erd-layout-attempt-1",
   "verification_report": {
     "component_id": "comp-erd-layout",
     "criteria": [
@@ -94,6 +94,24 @@
         "covers": "R-LAY-006",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-LAY-010",
+        "covers": "R-LAY-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-LAY-011",
+        "covers": "R-LAY-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-LAY-012",
+        "covers": "R-LAY-006",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -105,44 +123,65 @@
       "R-LAY-006": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.926605504587156,
+    "interface_drift_findings": [],
+    "mutation_score": 0.8823529411764706,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 109,
-    "mutation_killed": 101,
+    "mutation_mutants": 136,
+    "mutation_killed": 120,
     "mutation_survivors": [
-      "erd_layout.py:181: s['y'] + s['h'] + 20 -> s['y'] + s['h'] - 20",
-      "erd_layout.py:107: sweep % 2 -> sweep // 2",
-      "erd_layout.py:181: s['y'] + s['h'] -> s['y'] - s['h']",
-      "erd_layout.py:184: s['y'] + t['y'] -> s['y'] - t['y']",
-      "erd_layout.py:178: s['x'] + t['x'] -> s['x'] - t['x']",
-      "erd_layout.py:182: s['y'] + s['h'] -> s['y'] - s['h']",
-      "erd_layout.py:183: t['y'] + t['h'] -> t['y'] - t['h']",
-      "erd_layout.py:110: i + 1 -> i - 1"
+      "erd_layout.py:107: lo - 20 -> lo + 20",
+      "erd_layout.py:187: NODE_W * L + LAYER_GAP * (L - 1) -> NODE_W * L - LAYER_GAP * (L - 1)",
+      "erd_layout.py:203: y - LAYER_GAP -> y + LAYER_GAP",
+      "erd_layout.py:162: sweep % 2 -> sweep // 2",
+      "erd_layout.py:187: NODE_W * L -> NODE_W / L",
+      "erd_layout.py:116: abs(c - s_c) + abs(c - t_c) -> abs(c - s_c) - abs(c - t_c)",
+      "erd_layout.py:187: L - 1 -> L + 1",
+      "erd_layout.py:246: far(layers[ls]) + 20 -> far(layers[ls]) - 20",
+      "erd_layout.py:248: ls - lt -> ls + lt",
+      "erd_layout.py:165: i + 1 -> i - 1",
+      "erd_layout.py:190: len(lay) - 1 -> len(lay) + 1",
+      "erd_layout.py:116: c - s_c -> c + s_c",
+      "erd_layout.py:116: c - t_c -> c + t_c",
+      "erd_layout.py:247: sy + sh -> sy - sh",
+      "erd_layout.py:247: ty + th -> ty - th",
+      "erd_layout.py:256: lt + 1 -> lt - 1"
     ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -202,28 +241,55 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/erd-layout/erd_layout.py": "sha256:3a47e9e8013572e6fa097a104281662d9f90fefd1f77646e1990c3fd0021ee1a",
+    "verification/erd-layout/generated-test/test_ac_lay_001.py": "sha256:90f1a3808c67cf217a9186142637e0c62d0a6cb507751a2501fc7c2e8c2d7c31",
+    "verification/erd-layout/generated-test/test_ac_lay_002.py": "sha256:fe1fd0bbdecdbf1db35de76ee60bef26dcce415d387c5e192e99c3f249161f2f",
+    "verification/erd-layout/generated-test/test_ac_lay_003.py": "sha256:f86394bba948a0c638a90d66e5204f6f0b8f7e5a4a8e869b2781c7bbdff10919",
+    "verification/erd-layout/generated-test/test_ac_lay_004.py": "sha256:8cc346fca8f7f003c5d54b544e1f90a7a68715ce0d958f96028bb15bb450d7bf",
+    "verification/erd-layout/generated-test/test_ac_lay_005.py": "sha256:6e25d7f5102ac354536557b8ed6b7de9760f317c440436dfc371bfc18917fd50",
+    "verification/erd-layout/generated-test/test_ac_lay_006.py": "sha256:63821d57b3aa0c91cc7e95c78ba671406a4f489f3d32ccbc4df51128e3d7cfb2",
+    "verification/erd-layout/generated-test/test_ac_lay_007.py": "sha256:3d8deb84eaf2c908e708729fda35c0a5b5c576eca7d2eaa5f10fc4837e4fb2f5",
+    "verification/erd-layout/generated-test/test_ac_lay_008.py": "sha256:13152c5fad2f4d0e2e79ff4193ddf1328aa9c6a00357e512b2f3558338b9861d",
+    "verification/erd-layout/generated-test/test_ac_lay_009.py": "sha256:dd80772d799cc2751d5e9a7190b49aaf1aa4c03f3c83244e5139140e815ee896",
+    "verification/erd-layout/generated-test/test_ac_lay_010.py": "sha256:3244ac963e6dcc45248a0382ea15befa1dbab242d74a7de9b690d6e70c3bf26e",
+    "verification/erd-layout/generated-test/test_ac_lay_011.py": "sha256:19e969c6255b161301145561ffec9d9d69ec058ffdc56c1eb72adafe62edc90b",
+    "verification/erd-layout/generated-test/test_ac_lay_012.py": "sha256:9e2235438b87d6bac56672e41cdca5d7cb63be22a7e08b5258a0510d47f7f023"
+  }
 }

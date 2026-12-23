@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- `width` and `height` cover the routes as well as the nodes, so a self-edge or a cycle in the last layer is not cut off, and an edge that skips a layer passes between its nodes instead of through them (R-LAY-005, R-LAY-006, AC-LAY-010, AC-LAY-011, AC-LAY-012, liam-selfors/dmt#39).

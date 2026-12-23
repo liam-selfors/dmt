@@ -5,7 +5,9 @@
 `defaults` primary_key/unique/foreign_key `informational`, check
 `test`; `inline.check` false; `alter_add.check` false; `fk_actions`
 false; `transactional_ddl` false; `indexes` false;
-`max_identifier_length` 127.
+`max_identifier_length` 127. `not_valid` stays false: Redshift
+enforces neither foreign keys nor checks, so there is nothing to
+validate later.
 
 **Types**: string VARCHAR(65535); string(n) VARCHAR(n) (n > 65535
 raises `UnsupportedOperation`); char(n) CHAR(n); smallint SMALLINT;

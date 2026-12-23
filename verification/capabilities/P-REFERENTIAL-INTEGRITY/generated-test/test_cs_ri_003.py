@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:07ffebb2a82a3d67c807ec0292d08e87cc7365ade933be58e689abdb15b4d535
-"""CS-RI-003: constraint fixtures pass on duckdb (caught) and postgres (rejected),
-and leave both tables empty afterwards."""
+# hotdocs-criterion: sha256:6cf3b6f0cb17654d814dfa6a6fdf2f6ded8a4eb86c6f543c8127c46c2d018399
+"""CS-RI-003: constraint fixtures pass on duckdb and postgres; orphan_order is
+rejected on postgres and caught on duckdb; both tables end up empty."""
 
 import json
 import os
@@ -10,9 +10,6 @@ from pathlib import Path
 import pytest
 
 import deploy_task
-
-
-SUMMARY_LINE = "Fixtures: 3 passed, 0 failed, 0 errored"
 
 
 def field(value, name):
@@ -27,18 +24,11 @@ MODEL_YML = (
     "      - {name: id, type: bigint, primary_key: true}\n"
     "  - name: orders\n"
     "    checks:\n"
-    "      - {expression: " + repr("amount >= 0") + "}\n"
+    "      - {expression: \"amount >= 0\"}\n"
     "    columns:\n"
     "      - {name: id, type: bigint, primary_key: true}\n"
-    "      - {name: customer_id, type: bigint, references: " + repr("ref('customer')").replace("\"", "'") + "}\n"
-    "      - {name: amount, type: " + repr("decimal(12,2)") + "}\n"
-)
-
-# repr("ref('customer')") is "ref('customer')" (double-quoted), which is valid YAML as-is;
-# rebuild it explicitly in a YAML-safe form to avoid any quoting ambiguity.
-MODEL_YML = MODEL_YML.replace(
-    "references: " + repr("ref('customer')").replace("\"", "'"),
-    "references: \"ref('customer')\"",
+    "      - {name: customer_id, type: bigint, references: \"ref('customer')\"}\n"
+    "      - {name: amount, type: \"decimal(12,2)\"}\n"
 )
 
 FIXTURES_YML = (
@@ -64,15 +54,17 @@ FIXTURES_YML = (
 )
 
 
-def write_project(project_dir, output_yml):
-    project_dir.mkdir(parents=True, exist_ok=True)
+def write_project(project_dir, output_lines):
+    project_dir = Path(project_dir)
     (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    (project_dir / "profiles.yml").write_text(
+    profiles = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
-        "    dev: " + output_yml + "\n"
+        "    dev:\n"
+        + "".join("      " + line + "\n" for line in output_lines)
     )
+    (project_dir / "profiles.yml").write_text(profiles)
     (project_dir / "models").mkdir()
     (project_dir / "models" / "shop.yml").write_text(MODEL_YML)
     (project_dir / "fixtures").mkdir()
@@ -80,83 +72,124 @@ def write_project(project_dir, output_yml):
 
 
 def run(verb_args, project_dir):
-    d = str(project_dir)
-    return deploy_task.main(list(verb_args) + ["--project-dir", d, "--profiles-dir", d])
+    argv = list(verb_args) + [
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
+    ]
+    return deploy_task.main(argv)
 
 
-def fixture_results(project_dir):
-    path = project_dir / "target" / "run_results.json"
-    assert path.is_file(), "dmt test --fixtures did not write target/run_results.json"
-    data = json.loads(path.read_text())
-    return {field(r, "name"): r for r in field(data, "results")}
+def duckdb_counts(db_path, schema):
+    import duckdb
+
+    con = duckdb.connect(database=str(db_path), read_only=True)
+    try:
+        counts = {}
+        for table in ("customer", "orders"):
+            counts[table] = con.execute(
+                "SELECT COUNT(*) FROM " + schema + "." + table
+            ).fetchall()[0][0]
+        return counts
+    finally:
+        con.close()
 
 
-def apply_and_run_fixtures(project_dir, capfd):
-    rc = run(["apply"], project_dir)
-    out = capfd.readouterr()
-    assert rc == 0, "dmt apply failed:\n" + out.out + out.err
+def postgres_counts(dsn, schema):
+    psycopg = pytest.importorskip("psycopg")
+    with psycopg.connect(dsn, autocommit=True) as con:
+        counts = {}
+        for table in ("customer", "orders"):
+            cur = con.execute('SELECT COUNT(*) FROM "' + schema + '"."' + table + '"')
+            counts[table] = cur.fetchone()[0]
+        return counts
 
-    rc = run(["test", "--fixtures"], project_dir)
-    out = capfd.readouterr()
-    text = out.out + out.err
-    assert rc == 0, "dmt test --fixtures exited " + repr(rc) + ":\n" + text
-    assert SUMMARY_LINE in text, text
-    return text
+
+def postgres_drop_schema(dsn, schema):
+    try:
+        import psycopg
+    except ImportError:
+        return
+    try:
+        with psycopg.connect(dsn, autocommit=True) as con:
+            con.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+    except Exception:
+        pass
+
+
+def check_fixture_run(project_dir, capfd, expected_orphan_outcome):
+    capfd.readouterr()
+    code = run(["test", "--fixtures"], project_dir)
+    out, err = capfd.readouterr()
+    output = out + err
+    assert code == 0, output
+    assert "Fixtures: 3 passed, 0 failed, 0 errored" in output, output
+
+    results_path = Path(project_dir) / "target" / "run_results.json"
+    assert results_path.is_file(), output
+    data = json.loads(results_path.read_text())
+    by_name = {field(r, "name"): r for r in field(data, "results")}
+    assert set(by_name) == {"one_customer", "orphan_order", "negative_amount"}
+    for name, r in by_name.items():
+        assert field(r, "status") == "pass", (name, r)
+    assert field(by_name["one_customer"], "outcome") == "accepted"
+    assert field(by_name["orphan_order"], "outcome") == expected_orphan_outcome, by_name[
+        "orphan_order"
+    ]
+    assert field(by_name["negative_amount"], "outcome") in ("rejected", "caught")
+    return output
 
 
 def test_cs_ri_003_duckdb(tmp_path, capfd):
-    duckdb = pytest.importorskip("duckdb")
-    project_dir = tmp_path / "proj"
-    db_path = str(project_dir / "dev.duckdb")
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    db_path = project_dir / "dev.duckdb"
     write_project(
         project_dir,
-        "{type: duckdb, path: " + repr(db_path) + ", schema: main}",
+        [
+            "type: duckdb",
+            "path: " + repr(str(db_path)),
+            "schema: main",
+        ],
     )
 
-    apply_and_run_fixtures(project_dir, capfd)
+    code = run(["apply"], project_dir)
+    out, err = capfd.readouterr()
+    assert code == 0, out + err
 
-    results = fixture_results(project_dir)
-    assert set(results) >= {"one_customer", "orphan_order", "negative_amount"}
-    for name in ("one_customer", "orphan_order", "negative_amount"):
-        assert field(results[name], "status") == "pass", results[name]
-    assert field(results["orphan_order"], "outcome") == "caught", results["orphan_order"]
+    check_fixture_run(project_dir, capfd, "caught")
 
-    con = duckdb.connect(db_path)
-    try:
-        for table in ("orders", "customer"):
-            count = con.execute("SELECT COUNT(*) FROM main." + table).fetchone()[0]
-            assert count == 0, table + " has " + repr(count) + " rows after the fixture run"
-    finally:
-        con.close()
+    counts = duckdb_counts(db_path, "main")
+    assert counts == {"customer": 0, "orders": 0}, counts
 
 
 def test_cs_ri_003_postgres(tmp_path, capfd):
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-    psycopg = pytest.importorskip("psycopg")
+    pytest.importorskip("psycopg")
 
-    schema = "dmt_cs_ri_003_" + uuid.uuid4().hex[:10]
-    project_dir = tmp_path / "proj"
+    schema = "dmt_cs_ri_003_" + uuid.uuid4().hex[:12]
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
     write_project(
         project_dir,
-        "{type: postgres, dsn: " + repr(dsn) + ", schema: " + repr(schema) + "}",
+        [
+            "type: postgres",
+            "dsn: " + repr(dsn),
+            "schema: " + schema,
+        ],
     )
 
     try:
-        apply_and_run_fixtures(project_dir, capfd)
+        code = run(["apply"], project_dir)
+        out, err = capfd.readouterr()
+        assert code == 0, out + err
 
-        results = fixture_results(project_dir)
-        assert set(results) >= {"one_customer", "orphan_order", "negative_amount"}
-        for name in ("one_customer", "orphan_order", "negative_amount"):
-            assert field(results[name], "status") == "pass", results[name]
-        assert field(results["orphan_order"], "outcome") == "rejected", results["orphan_order"]
+        check_fixture_run(project_dir, capfd, "rejected")
 
-        with psycopg.connect(dsn, autocommit=True) as con:
-            for table in ("orders", "customer"):
-                cur = con.execute('SELECT COUNT(*) FROM "' + schema + '"."' + table + '"')
-                count = cur.fetchone()[0]
-                assert count == 0, table + " has " + repr(count) + " rows after the fixture run"
+        counts = postgres_counts(dsn, schema)
+        assert counts == {"customer": 0, "orders": 0}, counts
     finally:
-        with psycopg.connect(dsn, autocommit=True) as con:
-            con.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+        postgres_drop_schema(dsn, schema)

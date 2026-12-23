@@ -1,10 +1,5 @@
-# hotdocs-criterion: sha256:3cd17ae5f96c625f6cb34ddc5d48b03c8ba934a39084b684efc094619864bf7a
-"""AC-COMP-003: folder config defaults, schema fallback and disabled entities.
-
-Covers: R-COMP-003
-"""
+# hotdocs-criterion: sha256:0c3b6e0537105495aeb1d0bea691e14ddda451470fe46d3ea8c0a1575319006b
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -23,153 +18,115 @@ def load_module(path, module_name):
     return module
 
 
+def _gen_dir():
+    for p in Path(model_compiler.__file__).resolve().parents:
+        if p.name == "gen":
+            return p
+    return Path.cwd() / "gen"
+
+
 def _load_project_config():
-    gen = next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
-    base = gen / "project-config"
+    base = _gen_dir() / "project-config"
     flat = base / "project_config.py"
     path = flat if flat.is_file() else base / "project_config" / "__init__.py"
     existing = sys.modules.get("project_config")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
     return load_module(str(path), "project_config")
 
 
-def _write(path, lines):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+PROJECT_YML = (
+    "name: shop\n"
+    "config-version: 1\n"
+    "models:\n"
+    "  shop:\n"
+    "    finance:\n"
+    "      +schema: fin\n"
+    "      +tags: [\"finance\"]\n"
+    "      +enforcement: test\n"
+)
+
+ACCOUNT_YML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: account\n"
+    "    columns:\n"
+    "      - name: account_id\n"
+    "        type: bigint\n"
+    "      - name: label\n"
+    "        type: string\n"
+    "    primary_key: [account_id]\n"
+)
+
+OLD_YML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: old_stuff\n"
+    "    enabled: false\n"
+    "    columns:\n"
+    "      - name: old_id\n"
+    "        type: bigint\n"
+    "    primary_key: [old_id]\n"
+)
+
+LEDGER_YML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: ledger\n"
+    "    tags: [\"gl\"]\n"
+    "    columns:\n"
+    "      - name: ledger_id\n"
+    "        type: bigint\n"
+    "      - name: account_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "    primary_key: [ledger_id]\n"
+    "    foreign_keys:\n"
+    "      - columns: [account_id]\n"
+    "        references: ref('account')\n"
+)
 
 
-def _build_project(project_dir):
-    _write(
-        project_dir / "dmt_project.yml",
-        [
-            "name: shop",
-            "config-version: 1",
-            "models:",
-            "  shop:",
-            "    finance:",
-            '      "+schema": fin',
-            '      "+tags": [finance]',
-            '      "+enforcement": test',
-        ],
-    )
-    _write(
-        project_dir / "models" / "finance" / "ledger.yml",
-        [
-            "version: 1",
-            "entities:",
-            "  - name: ledger",
-            "    tags: [gl]",
-            "    columns:",
-            "      - name: ledger_id",
-            "        type: bigint",
-            "      - name: account_id",
-            "        type: bigint",
-            "        nullable: false",
-            "    primary_key: [ledger_id]",
-            "    foreign_keys:",
-            "      - columns: [account_id]",
-            "        references: \"ref('account')\"",
-        ],
-    )
-    _write(
-        project_dir / "models" / "account.yml",
-        [
-            "version: 1",
-            "entities:",
-            "  - name: account",
-            "    columns:",
-            "      - name: account_id",
-            "        type: bigint",
-            "    primary_key: [account_id]",
-        ],
-    )
-    _write(
-        project_dir / "models" / "retired.yml",
-        [
-            "version: 1",
-            "entities:",
-            "  - name: retired",
-            "    enabled: false",
-            "    columns:",
-            "      - name: retired_id",
-            "        type: bigint",
-            "    primary_key: [retired_id]",
-        ],
-    )
-
-
-def _make_target(project_config, project, project_dir):
-    target_cls = getattr(project_config, "TargetConfig", None)
-    if target_cls is not None:
-        return target_cls(
-            profile_name="shop",
-            target_name="dev",
-            type="duckdb",
-            schema="main",
-            database=None,
-            threads=4,
-            credentials={"path": "dev.duckdb"},
-        )
-    _write(
-        project_dir / "profiles.yml",
-        [
-            "shop:",
-            "  target: dev",
-            "  outputs:",
-            "    dev:",
-            "      type: duckdb",
-            "      schema: main",
-            "      path: dev.duckdb",
-        ],
-    )
-    return project_config.load_target(
-        project, profiles_dir=str(project_dir), target="dev"
-    )
-
-
-def test_ac_comp_003_folder_config_schema_fallback_and_disabled(tmp_path):
-    project_dir = tmp_path / "shop"
-    project_dir.mkdir()
-    _build_project(project_dir)
+def test_ac_comp_003_folder_config_defaults(tmp_path):
+    proj = tmp_path / "shop"
+    (proj / "models" / "finance").mkdir(parents=True)
+    (proj / "dmt_project.yml").write_text(PROJECT_YML)
+    (proj / "models" / "account.yml").write_text(ACCOUNT_YML)
+    (proj / "models" / "old_stuff.yml").write_text(OLD_YML)
+    (proj / "models" / "finance" / "ledger.yml").write_text(LEDGER_YML)
 
     project_config = _load_project_config()
-    project = project_config.load_project(str(project_dir))
-    target = _make_target(project_config, project, project_dir)
-    assert field(target, "schema") == "main"
+    project = project_config.load_project(str(proj))
+    target = project_config.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=4,
+        credentials={"path": "dev.duckdb"},
+    )
 
     result = model_compiler.compile_project(project, target)
-
-    diagnostics = [str(d) for d in field(result, "diagnostics")]
-    errors = [
-        str(d) for d in field(result, "diagnostics") if field(d, "severity") == "error"
-    ]
-    assert errors == [], diagnostics
+    diags = [str(d) for d in field(result, "diagnostics")]
     manifest = field(result, "manifest")
-    assert manifest is not None, diagnostics
+    assert manifest is not None, diags
 
     nodes = field(manifest, "nodes")
-    assert "entity.shop.ledger" in nodes, sorted(nodes)
-    assert "entity.shop.account" in nodes, sorted(nodes)
 
-    # Finance entity: folder schema, folder tags first then its own, and the
-    # folder enforcement applied to the foreign key that left it unset.
+    assert "entity.shop.ledger" in nodes, list(nodes)
     ledger = nodes["entity.shop.ledger"]
     assert field(ledger, "schema") == "fin"
     assert list(field(ledger, "tags")) == ["finance", "gl"]
-    foreign_keys = list(field(ledger, "foreign_keys"))
-    assert len(foreign_keys) == 1
-    assert field(foreign_keys[0], "enforcement") == "test"
-    assert field(foreign_keys[0], "ref_unique_id") == "entity.shop.account"
+    fks = field(ledger, "foreign_keys")
+    assert len(fks) == 1
+    assert field(fks[0], "enforcement") == "test"
 
-    # Top entity: no entity, folder or project default schema -> target schema.
+    assert "entity.shop.account" in nodes, list(nodes)
     account = nodes["entity.shop.account"]
     assert field(account, "schema") == "main"
 
-    # Disabled entity is left out of the manifest.
-    assert "entity.shop.retired" not in nodes
-    assert all(field(node, "name") != "retired" for node in nodes.values())
+    assert "entity.shop.old_stuff" not in nodes
+    for uid in nodes:
+        assert field(nodes[uid], "name") != "old_stuff"

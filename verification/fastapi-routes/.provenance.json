@@ -1,0 +1,232 @@
+{
+  "spec_bundle_hash": "sha256:c763bd639abd407b6d679fb29588adf23a60a7dde30129a22b56101f9dca16bb",
+  "spec_bundle_parts": {
+    "spec": "sha256:c2000b853219b4eda77c1cda5140aea91298333b964e018fe614d42f7dff259d",
+    "dependency_code": "sha256:14b22dca1f1a84e28b8736174c3a6561f7328b4e52aa48238816aca5783fd800"
+  },
+  "model_pin": "claude-opus-5-5",
+  "prompt_version": "v12",
+  "retry_feedback": null,
+  "generation": {
+    "mode": "single",
+    "generator_version": "generator@3.2.0+v12",
+    "transcript_sha256": null,
+    "turns": 1,
+    "tool_calls": 0,
+    "isolation": null
+  },
+  "attempts": 2,
+  "attempt_history": [
+    {
+      "number": 1,
+      "outcome": "verification_failed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    }
+  ],
+  "pipeline_version": "v1",
+  "gate_versions": {
+    "compiler": "criterion-compiler@1.0.0",
+    "generated_test": "generated_test@3.0.0",
+    "verifier": "verifier-orchestrator@5.0.0",
+    "license_scanner": "license_scanner@4.0.0-no-reference-corpus",
+    "secret_scanner": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "generator": "generator@3.2.0+v12"
+  },
+  "provenance_hit": false,
+  "generated_at": "2026-12-23T06:59:16Z",
+  "verification_run_id": "fastapi-routes-attempt-2",
+  "verification_report": {
+    "component_id": "comp-fastapi-routes",
+    "criteria": [
+      {
+        "id": "AC-FRTE-001",
+        "covers": "R-FRTE-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRTE-002",
+        "covers": "R-FRTE-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRTE-003",
+        "covers": "R-FRTE-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-FRTE-004",
+        "covers": "R-FRTE-004",
+        "kind": "generated-test",
+        "result": "pass"
+      }
+    ],
+    "requirement_results": {
+      "R-FRTE-001": "pass",
+      "R-FRTE-002": "pass",
+      "R-FRTE-003": "pass",
+      "R-FRTE-004": "pass"
+    },
+    "interface_drift": false,
+    "interface_drift_findings": [],
+    "mutation_score": 0.8695652173913043,
+    "mutation_error": null,
+    "mutation_threshold": 0.8,
+    "mutation_mutants": 23,
+    "mutation_killed": 20,
+    "mutation_survivors": [
+      "fastapi_routes.py:20: loaded is not None and os.path.realpath(str(getattr(loaded, '__file__', ''))) == os.path.realpath(path) -> loaded is not None or os.path.realpath(str(getattr(loaded, '__file__', ''))) == os.path.realpath(path)",
+      "fastapi_routes.py:20: loaded is not None -> loaded is None",
+      "fastapi_routes.py:20: os.path.realpath(str(getattr(loaded, '__file__', ''))) == os.path.realpath(path) -> os.path.realpath(str(getattr(loaded, '__file__', ''))) != os.path.realpath(path)"
+    ],
+    "assets": [
+      {
+        "kind": "python",
+        "path": ".",
+        "definition_sha256": null,
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
+        "versions": {
+          "python": "3.14.10",
+          "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
+            "iniconfig": "2.3.1",
+            "jinja2": "3.1.6",
+            "jsonschema": "4.26.0",
+            "jsonschema-specifications": "2025.9.1",
+            "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
+            "packaging": "26.4",
+            "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
+            "pygments": "2.21.0",
+            "pytest": "9.2.0",
+            "pyyaml": "6.0.3",
+            "referencing": "0.37.0",
+            "rpds-py": "2026.9.1",
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
+          }
+        },
+        "lockfile_sha256": null
+      }
+    ],
+    "drivers": [],
+    "overall": "pass"
+  },
+  "license_scan": {
+    "component_id": "comp-fastapi-routes",
+    "gate_version": "license_scanner@4.0.0-no-reference-corpus",
+    "evaluated": false,
+    "reason": "no-reference-corpus",
+    "similarity_score": null,
+    "block_threshold": null,
+    "blocked": false,
+    "matches": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": true
+  },
+  "secret_scan": {
+    "scope": "full",
+    "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
+    "flagged": false,
+    "matches": [],
+    "allowed": [
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
+        "line": 61
+      },
+      {
+        "rule_id": "Basic Auth Credentials",
+        "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
+        "line": 49
+      }
+    ],
+    "digests": [],
+    "unused_allowlist_entries": [],
+    "notified": false,
+    "notification_delivery_error": null,
+    "cache_hit": false
+  },
+  "assets": [
+    {
+      "kind": "python",
+      "path": ".",
+      "definition_sha256": null,
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
+      "versions": {
+        "python": "3.14.10",
+        "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
+          "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
+          "iniconfig": "2.3.1",
+          "jinja2": "3.1.6",
+          "jsonschema": "4.26.0",
+          "jsonschema-specifications": "2025.9.1",
+          "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
+          "packaging": "26.4",
+          "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
+          "pygments": "2.21.0",
+          "pytest": "9.2.0",
+          "pyyaml": "6.0.3",
+          "referencing": "0.37.0",
+          "rpds-py": "2026.9.1",
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
+        }
+      },
+      "lockfile_sha256": null
+    }
+  ],
+  "drivers": [],
+  "code_files": {
+    "gen/fastapi-routes/fastapi_routes.py": "sha256:383890e864f7ebc989039c5ca31117bf580c0dba8508418b50773bd58b00932f",
+    "verification/fastapi-routes/generated-test/test_ac_frte_001.py": "sha256:c8a06afbc05b567a556606cb74d5954219fe7785861a9505f11f55476b910ef4",
+    "verification/fastapi-routes/generated-test/test_ac_frte_002.py": "sha256:43ec841ad677f83024235b1a01457779b6c01e5e4607f964f8602a7d8c0d133d",
+    "verification/fastapi-routes/generated-test/test_ac_frte_003.py": "sha256:2249b9126209b51612d7b3675e30b4c12a2f8aa551ac9e77655546a017634f3b",
+    "verification/fastapi-routes/generated-test/test_ac_frte_004.py": "sha256:7291020510948249f19deb569c86fb5116fd1a548be9707dffb6921534390de0"
+  }
+}

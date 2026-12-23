@@ -51,3 +51,13 @@ None.
 ## Change log
 
 - Initial draft.
+- `validate_constraint` for a check or foreign key that exists in the catalog but is not validated (R-DIFF-014, AC-DIFF-018, liam-selfors/dmt#7).
+- The kind table in `ChangeSet.md` lists `drop_constraint` before `add_constraint`, so R-DIFF-012's sort agrees with AC-DIFF-007, AC-DIFF-013, AC-DIFF-016 and AC-DIFF-017, and a changed check is dropped before it is added again under the same name.
+- What the committed code did and no criterion checked: no physical options and an empty mapping are equal, `rebuild_table` comes with no index or comment change (it creates them itself, so a second one would fail), and a constraint of mode `test` never takes the catalog constraint that an enforced one matches (R-DIFF-006, R-DIFF-011, AC-DIFF-019, AC-DIFF-020).
+- A renamed table that is also rebuilt still produces its `rename_table`, as the committed code did (R-DIFF-011, AC-DIFF-021).
+- What the committed code did and no criterion checked: a foreign key to a table that the catalog does not hold is compared by the name the catalog gives, so it is not dropped and added again on every plan, and the default of a column that is identity on either side is not compared (R-DIFF-005, R-DIFF-006, AC-DIFF-022, AC-DIFF-023).
+- AC-DIFF-001's fake dialect has its own capabilities, so running every component's tests in one process gives the same results.
+- A check that only adds values to the list it replaces says which check it widens, in `detail.widens` (R-DIFF-015, AC-DIFF-024, AC-DIFF-025, liam-selfors/dmt#25).
+- Checks and indexes match by the name the platform stores, so a name longer than its limit converges (R-DIFF-016, AC-DIFF-026, liam-selfors/dmt#38).
+- An added column that has a description also gets its `alter_column_comment`, so one apply adds both; the comment used to wait for the next plan (R-DIFF-003, AC-DIFF-027, liam-selfors/dmt#42).
+- An entity's node in `previous` is found by `unique_id`, so a renamed table whose physical options changed is rebuilt, as the committed code did (R-DIFF-011; migration-planner AC-PLAN-020).

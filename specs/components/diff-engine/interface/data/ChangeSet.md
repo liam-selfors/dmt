@@ -26,7 +26,8 @@ Dataclasses, fields in this order:
 | `alter_column_nullable` | safe | `{"nullable": bool}` |
 | `alter_column_default` | safe | `{"from", "to"}` |
 | `alter_table_comment`, `alter_column_comment` | safe | `{"from", "to"}` |
-| `add_constraint` | additive | `{"mode": <mode>}`, plus `"expression"` (the desired expression) for a check |
 | `drop_constraint` | safe | `{"name": <catalog name>}`, plus `"expression"` (the catalog expression) for a check |
+| `add_constraint` | additive | `{"mode": <mode>}`, plus `"expression"` (the desired expression) for a check, plus `"widens"` (the catalog name of the dropped check it widens, only when R-DIFF-015 says so) |
+| `validate_constraint` | safe | `{"name": <catalog name>}` |
 | `add_index` / `drop_index` | safe | `{}` / `{"name"}` |
 | `grant` / `revoke` | safe | `{"privilege", "role"}` |

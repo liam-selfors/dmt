@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:dad73f0fae5c6ead5f556d4ae4bd8174b1c3b910efd279f91d3cedc7411bcd96",
+  "spec_bundle_hash": "sha256:ef48976507c1c63eba10cf50e4392de961d9a6a22fe4810ef9bc91d5bf67cb05",
   "spec_bundle_parts": {
-    "spec": "sha256:15f5fecd2a4edec798742cb3724293810f8bd592d133786c3df6ced294803476",
-    "dependency_code": "sha256:e9cf8d732f2bf946bd87e0052b34dc68ea11fb906073e847b938138abaeabc6e"
+    "spec": "sha256:ac111608cdf11304d18cdffb4225e533654a64865684534c4f214c85533a2613",
+    "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:15:37Z",
+  "generated_at": "2026-12-23T06:27:04Z",
   "verification_run_id": "dialect-bigquery-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-bigquery",
@@ -130,12 +130,14 @@
       "R-BQ-007": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8785714285714286,
+    "interface_drift_findings": [],
+    "mutation_score": 0.8714285714285714,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 140,
-    "mutation_killed": 123,
+    "mutation_killed": 122,
     "mutation_survivors": [
+      "dialect_bigquery.py:45: existing_file and os.path.realpath(existing_file) == real -> existing_file or os.path.realpath(existing_file) == real",
       "dialect_bigquery.py:149: not isinstance(v, dict) or not isinstance(v.get('field'), str) -> not isinstance(v, dict) and (not isinstance(v.get('field'), str))",
       "dialect_bigquery.py:164: isinstance(v, dict) and all((isinstance(k, str) and isinstance(x, str) for k, x in v.items())) -> isinstance(v, dict) or all((isinstance(k, str) and isinstance(x, str) for k, x in v.items()))",
       "dialect_bigquery.py:194: isinstance(value, str) and len(value) >= 2 and (value[0] == '\"') and (value[-1] == '\"') -> isinstance(value, str) or len(value) >= 2 or value[0] == '\"' or (value[-1] == '\"')",
@@ -159,24 +161,36 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -236,28 +250,56 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dialect-bigquery/dialect_bigquery.py": "sha256:66356f399c97b20d999b1ec13c6b3027830e2479fb7e33b6e813844b89ac4a8a",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_001.py": "sha256:000fcd98898691d15307fd698fe3110c5c909b0df66f6835cda708baf3f31e0f",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_002.py": "sha256:041910af239f43a4aa22d97a7430772a9707e36bc8379d3a2631307de10607e3",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_003.py": "sha256:54e572032170fa1893424e7d5f1d0227cd1908a1397b2bf64a0c25c109c2cc7b",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_004.py": "sha256:de3b7aef3fd2f5926916e5714fd6fc02a3e924d275369574d4e974d3a8476bdb",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_005.py": "sha256:38ff8ee6ed0f6af0817faadc98ad27ee28df337d2276b7a8a9d1cd2e6af4f3ae",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_006.py": "sha256:02dcf0f741045bb625d36459b593a12882d48e02ddde87fe5325dcddbcf388a9",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_007.py": "sha256:ec6c78b323830a4b876e0e2662697f6ea8c596cca6c49c66ffd757d3859bd314",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_008.py": "sha256:7dcdc6ee5c01cb7935e3e39cb03e8c3143618eb3cfbbd135e65f39991c824005",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_009.py": "sha256:a27dfc3e47aab768642f965c7fd5dcbb8478d2839b046aaeebfa9c479bbe12ff",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_010.py": "sha256:9b6e20d45387f08fc70fcc155b0fcae41e961ec8bd1cd70738289bfb653a2d8b",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_011.py": "sha256:11849ba303e693ccc7d285b0965e573335d768cd65739361bb7503f242ec8c25",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_012.py": "sha256:30cfa864b8733e669fcaa3aa63606e18ccc9b0c47e40f62c8ff9ef2e169842d2",
+    "verification/dialect-bigquery/generated-test/test_ac_bq_013.py": "sha256:a936a9f99fe822808ef4a27e3f3ea8fac7e74086f23112e50aa4438e3cdf3335"
+  }
 }

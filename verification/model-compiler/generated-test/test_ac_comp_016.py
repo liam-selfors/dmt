@@ -1,27 +1,9 @@
-# hotdocs-criterion: sha256:3997897786593c8cd0481e2f61ffea5609537a0701f7279e502047d1bead4bbb
-"""AC-COMP-016: column default literals (E215) and identity type rule (E213).
-
-Given column defaults 0, -1.5, "'it''s'", "CURRENT_TIMESTAMP", "true", "now()"
-and a string column with identity true
-When compile_documents runs
-Then the first five are accepted, "now()" gives E215, and the identity column
-gives E213
-"""
+# hotdocs-criterion: sha256:a6d4c7b18d81c1bb321f44e26898b4cb6e313cd28e9ce75a6233620452bb6c92
 import importlib.util
 import sys
 from pathlib import Path
 
-import pytest
-
 import model_compiler
-
-
-# --------------------------------------------------------------------------
-# helpers
-# --------------------------------------------------------------------------
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -32,84 +14,98 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _gen_dir():
-    for parent in Path(model_compiler.__file__).resolve().parents:
-        if parent.name == "gen":
-            return parent
-    return None
+    return next(
+        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def _dependency(slug):
-    """Return the real dependency module, sharing the copy the compiler uses."""
+def _dep(slug):
     module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    path = None
-    gen = _gen_dir()
-    if gen is not None:
-        flat = gen / slug / (module_name + ".py")
-        package = gen / slug / module_name / "__init__.py"
-        if flat.is_file():
-            path = flat
-        elif package.is_file():
-            path = package
-    if existing is not None and path is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
-    if path is not None:
-        return load_module(str(path), module_name)
     if existing is not None:
-        return existing
-    pytest.fail("cannot locate dependency " + repr(slug))
+        f = getattr(existing, "__file__", None)
+        if f and Path(f).resolve() == path.resolve():
+            return existing
+    return load_module(str(path), module_name)
 
 
-def _escape(segment):
-    return str(segment).replace("~", "~0").replace("/", "~1")
+CASES = [
+    ("t_zero", {"name": "val", "type": "integer", "default": "0"}),
+    ("t_neg", {"name": "val", "type": "decimal(10,2)", "default": "-1.5"}),
+    ("t_str", {"name": "val", "type": "string", "default": "'it''s'"}),
+    ("t_ts", {"name": "val", "type": "timestamp", "default": "CURRENT_TIMESTAMP"}),
+    ("t_bool", {"name": "val", "type": "boolean", "default": "true"}),
+    ("t_now", {"name": "val", "type": "timestamp", "default": "now()"}),
+    ("t_ident", {"name": "val", "type": "string", "identity": True}),
+]
 
 
-def _positions(data):
-    """A JSON Pointer -> 1-based line map for every value, in document order."""
-    positions = {}
-    counter = [0]
+def _doc(mfl, project_dir, entity_name, column):
+    rel_path = "models/" + entity_name + ".yml"
+    ref = mfl.ModelFileRef(
+        package="shop",
+        path=str(Path(project_dir) / rel_path),
+        rel_path=rel_path,
+        model_path="models",
+        rel_dir="",
+    )
+    data = {
+        "version": 1,
+        "entities": [
+            {
+                "name": entity_name,
+                "columns": [
+                    {"name": "id", "type": "integer", "primary_key": True},
+                    dict(column),
+                ],
+            }
+        ],
+    }
+    positions = {
+        "": 1,
+        "/version": 1,
+        "/entities": 2,
+        "/entities/0": 3,
+        "/entities/0/name": 3,
+        "/entities/0/columns": 4,
+        "/entities/0/columns/0": 5,
+        "/entities/0/columns/0/name": 5,
+        "/entities/0/columns/0/type": 6,
+        "/entities/0/columns/0/primary_key": 7,
+        "/entities/0/columns/1": 8,
+        "/entities/0/columns/1/name": 8,
+    }
+    line = 9
+    for key in column:
+        if key == "name":
+            continue
+        positions["/entities/0/columns/1/" + key] = line
+        line += 1
+    return mfl.RawDocument(ref=ref, data=data, positions=positions)
 
-    def walk(value, pointer, own_line):
-        positions[pointer] = own_line
-        if isinstance(value, dict):
-            first = True
-            for key, child in value.items():
-                if first:
-                    line = own_line
-                    first = False
-                else:
-                    counter[0] += 1
-                    line = counter[0]
-                if isinstance(child, (dict, list)) and child:
-                    counter[0] += 1
-                    walk(child, pointer + "/" + _escape(key), counter[0])
-                else:
-                    walk(child, pointer + "/" + _escape(key), line)
-        elif isinstance(value, list):
-            first = True
-            for index, child in enumerate(value):
-                if first:
-                    line = own_line
-                    first = False
-                else:
-                    counter[0] += 1
-                    line = counter[0]
-                walk(child, pointer + "/" + str(index), line)
 
-    counter[0] = 1
-    walk(data, "", 1)
-    return positions
+def test_ac_comp_016_column_defaults_and_identity(tmp_path):
+    mfl = _dep("model-file-loader")
+    pc = _dep("project-config")
 
+    project_dir = tmp_path / "proj"
+    (project_dir / "models").mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n"
+    )
 
-def _project(tmp_path):
-    project_config = _dependency("project-config")
-    project = project_config.ProjectConfig(
+    project = pc.ProjectConfig(
         name="shop",
         version="0.1.0",
-        project_dir=str(tmp_path),
+        project_dir=str(project_dir),
         profile="shop",
         model_paths=["models"],
         fixture_paths=["fixtures"],
@@ -122,6 +118,7 @@ def _project(tmp_path):
             "enforcement": "auto",
             "strict_constraints": False,
             "audit_schema": "main",
+            "constraint_validation": "immediate",
         },
         models={},
         lint={},
@@ -129,7 +126,7 @@ def _project(tmp_path):
         on_apply_start=[],
         on_apply_end=[],
     )
-    target = project_config.TargetConfig(
+    target = pc.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
@@ -138,112 +135,38 @@ def _project(tmp_path):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
-    return project, target
 
+    docs = [_doc(mfl, str(project_dir), name, col) for name, col in CASES]
 
-def _document(tmp_path, entity_name, columns):
-    loader = _dependency("model-file-loader")
-    models_dir = tmp_path / "models"
-    models_dir.mkdir(parents=True, exist_ok=True)
-    file_name = entity_name + ".yml"
-    ref = loader.ModelFileRef(
-        package="shop",
-        path=str(models_dir / file_name),
-        rel_path="models/" + file_name,
-        model_path="models",
-        rel_dir="",
-    )
-    data = {
-        "version": 1,
-        "entities": [{"name": entity_name, "columns": columns}],
-    }
-    return loader.RawDocument(ref=ref, data=data, positions=_positions(data))
+    result = model_compiler.compile_documents(docs, project, target)
+    diagnostics = list(field(result, "diagnostics"))
 
+    errors_by_path = {}
+    for d in diagnostics:
+        if field(d, "severity") == "error":
+            errors_by_path.setdefault(field(d, "path"), []).append(field(d, "code"))
 
-def _compile(tmp_path, entity_name, columns):
-    project, target = _project(tmp_path)
-    doc = _document(tmp_path, entity_name, columns)
-    return model_compiler.compile_documents([doc], project, target)
+    # The first five defaults are accepted: no errors in their files.
+    for name in ("t_zero", "t_neg", "t_str", "t_ts", "t_bool"):
+        rel = "models/" + name + ".yml"
+        assert rel not in errors_by_path, (rel, errors_by_path.get(rel), [str(d) for d in diagnostics])
 
+    # "now()" gives E215.
+    now_codes = errors_by_path.get("models/t_now.yml", [])
+    assert "E215" in now_codes, [str(d) for d in diagnostics]
+    assert "E213" not in now_codes
 
-def _error_codes(result):
-    return [
-        field(d, "code")
-        for d in field(result, "diagnostics")
-        if field(d, "severity") == "error"
-    ]
+    # The identity string column gives E213.
+    ident_codes = errors_by_path.get("models/t_ident.yml", [])
+    assert "E213" in ident_codes, [str(d) for d in diagnostics]
+    assert "E215" not in ident_codes
 
+    # E215 / E213 appear nowhere else.
+    for path, codes in errors_by_path.items():
+        if path != "models/t_now.yml":
+            assert "E215" not in codes, (path, codes)
+        if path != "models/t_ident.yml":
+            assert "E213" not in codes, (path, codes)
 
-def _all_codes(result):
-    return [field(d, "code") for d in field(result, "diagnostics")]
-
-
-def _describe(result):
-    return [str(d) for d in field(result, "diagnostics")]
-
-
-ACCEPTED_COLUMNS = [
-    {"name": "c_int", "type": "integer", "default": "0"},
-    {"name": "c_dec", "type": "decimal(10,2)", "default": "-1.5"},
-    {"name": "c_str", "type": "string", "default": "'it''s'"},
-    {"name": "c_ts", "type": "timestamp", "default": "CURRENT_TIMESTAMP"},
-    {"name": "c_bool", "type": "boolean", "default": "true"},
-]
-
-NOW_COLUMN = {"name": "c_now", "type": "timestamp", "default": "now()"}
-IDENTITY_STRING_COLUMN = {"name": "c_ident", "type": "string", "identity": True}
-
-
-def _copy(columns):
-    return [dict(c) for c in columns]
-
-
-# --------------------------------------------------------------------------
-# tests
-# --------------------------------------------------------------------------
-
-def test_first_five_defaults_are_accepted(tmp_path):
-    result = _compile(tmp_path, "t_accepted", _copy(ACCEPTED_COLUMNS))
-    codes = _all_codes(result)
-    assert "E215" not in codes, _describe(result)
-    assert "E213" not in codes, _describe(result)
-    assert _error_codes(result) == [], _describe(result)
-    assert result.ok is True
-    assert field(result, "manifest") is not None
-
-
-@pytest.mark.parametrize("index", range(len(ACCEPTED_COLUMNS)))
-def test_each_accepted_default_alone_has_no_e215(tmp_path, index):
-    column = dict(ACCEPTED_COLUMNS[index])
-    result = _compile(tmp_path, "t_single_" + str(index), [column])
-    assert "E215" not in _all_codes(result), _describe(result)
-
-
-def test_now_call_default_gives_e215(tmp_path):
-    result = _compile(tmp_path, "t_now", [dict(NOW_COLUMN)])
-    codes = _error_codes(result)
-    assert "E215" in codes, _describe(result)
-    assert "E213" not in codes, _describe(result)
-    assert result.ok is False
-    assert field(result, "manifest") is None
-
-
-def test_identity_on_string_column_gives_e213(tmp_path):
-    result = _compile(tmp_path, "t_ident", [dict(IDENTITY_STRING_COLUMN)])
-    codes = _error_codes(result)
-    assert "E213" in codes, _describe(result)
-    assert "E215" not in codes, _describe(result)
-    assert result.ok is False
-    assert field(result, "manifest") is None
-
-
-def test_all_columns_together(tmp_path):
-    columns = _copy(ACCEPTED_COLUMNS) + [dict(NOW_COLUMN), dict(IDENTITY_STRING_COLUMN)]
-    result = _compile(tmp_path, "t_all", columns)
-    codes = _error_codes(result)
-    # only "now()" is rejected as a default; the first five are accepted
-    assert codes.count("E215") == 1, _describe(result)
-    # only the string identity column is rejected
-    assert codes.count("E213") == 1, _describe(result)
-    assert result.ok is False
+    assert field(result, "ok") is False
     assert field(result, "manifest") is None

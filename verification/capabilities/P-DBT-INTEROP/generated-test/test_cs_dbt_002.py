@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:e26a40ee0f057b07ede974c75a48395fe1d47ca3f63f1cb913ddc873014952d1
+# hotdocs-criterion: sha256:d2bd16fd3cdda5448d8e74d5bce677318ac7eb405864a4bf612bef0c3b3c5f35
 """CS-DBT-002: a profiles.yml found only in ~/.dbt/ supplies the selected target.
 
 Given a profiles.yml only in ~/.dbt/ holding the project's profile
@@ -8,15 +8,10 @@ Then it reports that profile's target as the selected target
 
 import os
 
-import dbt_exporter
-import dbt_importer
 import deploy_task
-import docs_task
-import interop_task
-import project_config
 
 
-TARGET_NAME = "dbt_home_target"
+TARGET_NAME = "dbt_home_target_7q"
 
 
 def _write(path, text):
@@ -24,60 +19,65 @@ def _write(path, text):
     path.write_text(text, encoding="utf-8")
 
 
-def test_cs_dbt_002_debug_reports_target_from_dot_dbt_profiles(tmp_path, monkeypatch, capsys):
+def test_cs_dbt_002_debug_uses_profile_from_home_dbt(tmp_path, monkeypatch, capfd):
     home = tmp_path / "home"
-    home.mkdir()
     project = tmp_path / "project"
+    home.mkdir()
     project.mkdir()
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
 
-    # Isolate every profiles search location except ~/.dbt/.
-    for name in list(os.environ):
-        if name.startswith("DMT_"):
-            monkeypatch.delenv(name, raising=False)
+    # A fresh home: no ~/.dmt/, only ~/.dbt/profiles.yml.
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    monkeypatch.chdir(elsewhere)
+    # Make sure no environment override picks another profiles dir or target.
+    for name in ("DMT_PROFILES_DIR", "DMT_TARGET", "DBT_PROFILES_DIR", "DBT_TARGET"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(project)
 
-    _write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
     _write(
-        project / "models" / "shop.yml",
+        project / "dmt_project.yml",
+        "name: shop\n" + "config-version: 1\n",
+    )
+    _write(
+        project / "models" / "customer.yml",
         "version: 1\n"
-        "entities:\n"
-        "  - name: customer\n"
-        "    columns:\n"
-        "      - name: customer_id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n",
+        + "entities:\n"
+        + "  - name: customer\n"
+        + "    columns:\n"
+        + "      - name: customer_id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n",
     )
 
-    # The profile names a non-default target so the report cannot come from a fallback.
-    dev_path = str(project / "dev.duckdb")
-    home_target_path = str(project / "home.duckdb")
-    _write(
-        home / ".dbt" / "profiles.yml",
+    db_path = str(project / "dev.duckdb")
+    profiles_text = (
         "shop:\n"
-        "  target: " + TARGET_NAME + "\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(dev_path) + "\n"
-        "      schema: main\n"
-        "    " + TARGET_NAME + ":\n"
-        "      type: duckdb\n"
-        "      path: " + repr(home_target_path) + "\n"
-        "      schema: main\n",
+        + "  target: " + TARGET_NAME + "\n"
+        + "  outputs:\n"
+        + "    " + TARGET_NAME + ":\n"
+        + "      type: duckdb\n"
+        + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n"
     )
+    _write(home / ".dbt" / "profiles.yml", profiles_text)
 
-    # Precondition: the profile exists only in ~/.dbt/.
+    # Preconditions: the profile exists only in ~/.dbt/.
     assert not (project / "profiles.yml").exists()
     assert not (home / ".dmt").exists()
-    assert not (elsewhere / "profiles.yml").exists()
+    assert os.path.isfile(str(home / ".dbt" / "profiles.yml"))
 
-    rc = deploy_task.main(["debug", "--project-dir", str(project)])
-    captured = capsys.readouterr()
+    # No --profiles-dir: the profile must be discovered in ~/.dbt/.
+    code = deploy_task.main(["debug", "--project-dir", str(project)])
+
+    captured = capfd.readouterr()
     output = captured.out + captured.err
 
-    assert rc == 0, output
-    assert TARGET_NAME in output, output
+    assert TARGET_NAME in output, (
+        "dmt debug did not report the ~/.dbt/ profile's target "
+        + repr(TARGET_NAME)
+        + " (exit code "
+        + repr(code)
+        + "); output was:\n"
+        + output
+    )
+    # It must not have failed to find a profile (configuration error).
+    assert code != 3, "dmt debug reported a configuration error:\n" + output

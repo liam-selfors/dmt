@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:4ead0ef92ea96cf7f06ec55b5b9e726246a7707a2a9cfd0f7b14bd90277b6bf4",
+  "spec_bundle_hash": "sha256:ee54a8a81e3cb7d2892c6ab5087fc1ec29867610eceebc9bf418830bdc5477a2",
   "spec_bundle_parts": {
-    "spec": "sha256:f5e0137d98e96e13b144587ec588e9141d48c9fe233d5871f1fc5c86846c3d73",
-    "dependency_code": "sha256:cababe7d6e913662439ee66741a0800e601c12d3e0daf70dfaa7a55979a21ef0"
+    "spec": "sha256:9df6c33193dd08c4cc6bc0f8717c95998af241b80981ce53e381e5fa5686707e",
+    "dependency_code": "sha256:f6514e03e50f86aabe544ebf369e1c11339a6abf53d72ead6a7072c6cd459f42"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:29:41Z",
+  "generated_at": "2026-12-23T07:14:08Z",
   "verification_run_id": "ddl-importer-attempt-4",
   "verification_report": {
     "component_id": "comp-ddl-importer",
@@ -79,6 +79,7 @@
       "R-DDL-004": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8392857142857143,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -100,24 +101,36 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -177,28 +190,48 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/ddl-importer/ddl_importer.py": "sha256:93aa4c3dcc1a8dc41c46b965c93fdfea84ecccf4af3e0a33f9d0029360794e1f",
+    "verification/ddl-importer/generated-test/test_ac_ddl_001.py": "sha256:7dca3f8e87ee583e44ef1677b000d9c51574f0b7b456fd6b1ad74671ff44fa42",
+    "verification/ddl-importer/generated-test/test_ac_ddl_002.py": "sha256:a8dbfcf829f3d7eec2b62729e2a584add8d5866b5cbc0f6404b89436eec7559b",
+    "verification/ddl-importer/generated-test/test_ac_ddl_003.py": "sha256:a10bf5f980deb3347178a8e263c168b71aafed587408817ce8f38385d68c207a",
+    "verification/ddl-importer/generated-test/test_ac_ddl_004.py": "sha256:318552d85badf65c6c1d97579bb025ffa16c8b6a2bceb00007f9a352e3a2b22c",
+    "verification/ddl-importer/generated-test/test_ac_ddl_005.py": "sha256:a4232758b0160aa493ffe2d51edd7490b09f51b5322d91081fd219928e8a4010"
+  }
 }

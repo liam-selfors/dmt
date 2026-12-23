@@ -1,25 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:719e9d2ad3921dc92b78029b555b83240ba53635278d98dfdd2c4126e30569a7",
+  "spec_bundle_hash": "sha256:081080f53d478c8992a29b091f1ac71d975eb49e94433f9acad6319b073627c2",
   "spec_bundle_parts": {
-    "spec": "sha256:a42fa297270d73b9d233ebe71542b181df10618c811ac73a63856d3e3792b47b",
-    "dependency_code": "sha256:5701766e27351953f5b9b76750964a2aa275cfafb17ac0a7b461ee8b29216d13"
+    "spec": "sha256:6baa25e4a3f6c6387d7c6381ddd773ac73a1d3cd728b9dc0e01ade67555d6e64",
+    "dependency_code": "sha256:fabc12340b4ae9bb504c069bbca306f49e39895980cca93e6eb55ef1f7e3a2b0"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-COMP-001",
-    "R-COMP-004",
-    "R-COMP-005",
-    "R-COMP-006",
-    "R-COMP-007",
-    "R-COMP-008",
-    "R-COMP-009",
-    "R-COMP-011",
-    "R-COMP-013",
-    "R-COMP-014",
-    "R-COMP-015",
-    "R-COMP-016"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -28,80 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 4,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-COMP-001",
-        "R-COMP-004",
-        "R-COMP-005",
-        "R-COMP-006",
-        "R-COMP-007",
-        "R-COMP-008",
-        "R-COMP-009",
-        "R-COMP-011",
-        "R-COMP-013",
-        "R-COMP-014",
-        "R-COMP-015",
-        "R-COMP-016"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
-      "outcome": "verification_failed",
-      "retry_feedback": [
-        "R-COMP-001",
-        "R-COMP-004",
-        "R-COMP-005",
-        "R-COMP-006",
-        "R-COMP-007",
-        "R-COMP-008",
-        "R-COMP-009",
-        "R-COMP-011",
-        "R-COMP-013",
-        "R-COMP-014",
-        "R-COMP-015",
-        "R-COMP-016"
-      ],
-      "error_category": null,
-      "failed_requirements": [
-        "R-COMP-001",
-        "R-COMP-004",
-        "R-COMP-005",
-        "R-COMP-006",
-        "R-COMP-007",
-        "R-COMP-008",
-        "R-COMP-009",
-        "R-COMP-011",
-        "R-COMP-013",
-        "R-COMP-014",
-        "R-COMP-015",
-        "R-COMP-016"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 3,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-COMP-001",
-        "R-COMP-004",
-        "R-COMP-005",
-        "R-COMP-006",
-        "R-COMP-007",
-        "R-COMP-008",
-        "R-COMP-009",
-        "R-COMP-011",
-        "R-COMP-013",
-        "R-COMP-014",
-        "R-COMP-015",
-        "R-COMP-016"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -117,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:08:36Z",
-  "verification_run_id": "model-compiler-attempt-4",
+  "generated_at": "2026-12-23T07:06:24Z",
+  "verification_run_id": "model-compiler-attempt-1",
   "verification_report": {
     "component_id": "comp-model-compiler",
     "criteria": [
@@ -235,6 +154,54 @@
         "covers": "R-COMP-019",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-COMP-020",
+        "covers": "R-COMP-018",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-021",
+        "covers": "R-COMP-020",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-022",
+        "covers": "R-COMP-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-023",
+        "covers": "R-COMP-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-024",
+        "covers": "R-COMP-008",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-025",
+        "covers": "R-COMP-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-026",
+        "covers": "R-COMP-021",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-027",
+        "covers": "R-COMP-022",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -256,60 +223,67 @@
       "R-COMP-016": "pass",
       "R-COMP-017": "pass",
       "R-COMP-018": "pass",
-      "R-COMP-019": "pass"
+      "R-COMP-019": "pass",
+      "R-COMP-020": "pass",
+      "R-COMP-021": "pass",
+      "R-COMP-022": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8820224719101124,
+    "interface_drift_findings": [],
+    "mutation_score": 0.9178082191780822,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 178,
-    "mutation_killed": 157,
+    "mutation_mutants": 146,
+    "mutation_killed": 134,
     "mutation_survivors": [
-      "model_compiler.py:70: v == 'auto' and folder -> v == 'auto' or folder",
-      "model_compiler.py:134: False -> True",
-      "model_compiler.py:23: True -> False",
-      "model_compiler.py:137: True -> False",
-      "model_compiler.py:140: existing is not None -> existing is None",
-      "model_compiler.py:141: os.path.realpath(existing_file) == path -> os.path.realpath(existing_file) != path",
-      "model_compiler.py:336: 'type' not in raw -> 'type' in raw",
-      "model_compiler.py:644: rc_given is not None -> rc_given is None",
-      "model_compiler.py:369: True -> False",
-      "model_compiler.py:373: raw.get('meta') or {} -> raw.get('meta') and {}",
-      "model_compiler.py:383: c.ptr + '/name' -> c.ptr - '/name'",
-      "model_compiler.py:512: base + _ptr('templates', j) -> base - _ptr('templates', j)",
-      "model_compiler.py:576: data.get('physical') or {} -> data.get('physical') and {}",
-      "model_compiler.py:651: False -> True",
-      "model_compiler.py:709: rec.base + '/name' -> rec.base - '/name'",
-      "model_compiler.py:233: d.path or '' -> d.path and ''",
-      "model_compiler.py:289: base + '/name' -> base - '/name'",
-      "model_compiler.py:292: True -> False",
-      "model_compiler.py:233: d.line is not None -> d.line is None",
-      "model_compiler.py:555: False -> True",
-      "model_compiler.py:577: g.get('to') or [] -> g.get('to') and []"
+      "model_compiler.py:35: os.path.realpath(cur_file) == os.path.realpath(path) -> os.path.realpath(cur_file) != os.path.realpath(path)",
+      "model_compiler.py:54: True -> False",
+      "model_compiler.py:249: False -> True",
+      "model_compiler.py:373: True -> False",
+      "model_compiler.py:510: False -> True",
+      "model_compiler.py:544: cc is None or pc is None or cc.ltype is None or (pc.ltype is None) -> cc is None and pc is None and (cc.ltype is None) and (pc.ltype is None)",
+      "model_compiler.py:582: n.base + '/name' -> n.base - '/name'",
+      "model_compiler.py:231: d.path or '' -> d.path and ''",
+      "model_compiler.py:231: d.line or 0 -> d.line and 0",
+      "model_compiler.py:455: False -> True",
+      "model_compiler.py:592: False -> True",
+      "model_compiler.py:362: m - 1 -> m + 1"
     ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -369,28 +343,70 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/model-compiler/model_compiler.py": "sha256:b003c350ee22e663be4884d74412a45e19f7a3ef6d59d0c4c504b77fbad756da",
+    "verification/model-compiler/generated-test/test_ac_comp_001.py": "sha256:329b44ddbad4886f5ccbd34740db4b155acc1ecba809c072e130fbaab3e8bf93",
+    "verification/model-compiler/generated-test/test_ac_comp_002.py": "sha256:cda57e3aec73d878beec180e0db80ea57b8eedbe2a6e99c403a6fd925ba2972f",
+    "verification/model-compiler/generated-test/test_ac_comp_003.py": "sha256:8a4644b00e5201fa54bc1cb0d245f118a5beeee3dcbe8f907315cc3da34ed411",
+    "verification/model-compiler/generated-test/test_ac_comp_004.py": "sha256:d5d0f9b963842ab8d96048959d0fb891fc837e5ed90ee03700ff02832a05bcf7",
+    "verification/model-compiler/generated-test/test_ac_comp_005.py": "sha256:a5e36068929bbfce2b824720fd7ac02b27e1f0c20e78994c17e78455e5f50067",
+    "verification/model-compiler/generated-test/test_ac_comp_006.py": "sha256:24f5afedc434b564bdffbc6c361c9b91162fd12649420c6317a13e7f04f06d66",
+    "verification/model-compiler/generated-test/test_ac_comp_007.py": "sha256:6e113b9e3c6f2b48219590921f4a47b92c2611abc57d498bcd367b723b31bd23",
+    "verification/model-compiler/generated-test/test_ac_comp_008.py": "sha256:dd7d2b7679b03cd99b38efd13eadd308dc37cc22a70cd8cf8c8f789c18e76e4b",
+    "verification/model-compiler/generated-test/test_ac_comp_009.py": "sha256:c5a864cee4442a957a8a83dc1f0acc131ad89dce64344b643f5fea7afa6e7971",
+    "verification/model-compiler/generated-test/test_ac_comp_010.py": "sha256:7a83f7ee68fc13107ab7d2d6580044e3d8d4c588771fec74c292aac50be6d976",
+    "verification/model-compiler/generated-test/test_ac_comp_011.py": "sha256:a54ad6984a46569e311f6698890b65b75c96a97c6c3d453f82bed36ef74c4e15",
+    "verification/model-compiler/generated-test/test_ac_comp_012.py": "sha256:fcaa5882c9107cc2d0dc60f2f07e6200275133f23eecd2f2c02269e883fd330a",
+    "verification/model-compiler/generated-test/test_ac_comp_013.py": "sha256:16271ebcf32361b2552af087e2493820950d37732f2383692cf792d60799cef6",
+    "verification/model-compiler/generated-test/test_ac_comp_014.py": "sha256:ece7526fa440d84cbe99622e5213b32b6c1bdcddf822a2aa7e599220fea801b6",
+    "verification/model-compiler/generated-test/test_ac_comp_015.py": "sha256:6abde9f9f7545b3738bade09deaad97e62f7cdd7418a9553de825cc03f1dd114",
+    "verification/model-compiler/generated-test/test_ac_comp_016.py": "sha256:e083f9027960b59505552c386ce3c7b752c68e8027d8ed8c0773335eea9c1f03",
+    "verification/model-compiler/generated-test/test_ac_comp_017.py": "sha256:ab146cbbfbcd27fba7cba0f7bca3d7a0f52f8436716035285c380f7943d9615a",
+    "verification/model-compiler/generated-test/test_ac_comp_018.py": "sha256:e378fc8bc72ec2ef13bd934717829ee276458b1e9e66811dfd0401f3bca58af3",
+    "verification/model-compiler/generated-test/test_ac_comp_019.py": "sha256:03b3652949654b864dc7ac5ff877122132b2e9ed418b51e74d78518563393b55",
+    "verification/model-compiler/generated-test/test_ac_comp_020.py": "sha256:533d61a88d1d5f31eaa204becf8629b161ef7a0de55396cb106c164f527a1b57",
+    "verification/model-compiler/generated-test/test_ac_comp_021.py": "sha256:a2416c738874789ad3a5d7e7da0ddf46009a64754c0ba483cd23f77ef928ad20",
+    "verification/model-compiler/generated-test/test_ac_comp_022.py": "sha256:73ea86e942f4c374bb5972fc24ceb46953bafb6f6e796d2d48484a3dd74daae0",
+    "verification/model-compiler/generated-test/test_ac_comp_023.py": "sha256:dde6efad591f112c88d44065fa22e50cbf0ec54e2ac7c3b0aefa60845fa60be2",
+    "verification/model-compiler/generated-test/test_ac_comp_024.py": "sha256:df91864ee0b0d7bfde62116ff1727b61d4234a3c58815e52a0a117c4a9d1e6a1",
+    "verification/model-compiler/generated-test/test_ac_comp_025.py": "sha256:f77f7594fbb803d00925a60524addbc9a3a3bc182cb12718d228b0aa18620150",
+    "verification/model-compiler/generated-test/test_ac_comp_026.py": "sha256:5236678ef3bf2fb7aceb32419f5c079498b6c6e154375aa4e25016b525542f3a",
+    "verification/model-compiler/generated-test/test_ac_comp_027.py": "sha256:ba05a607533580ff345a4f1ac504d100d0eaf7c1a0fed14b561a70ba98071b48"
+  }
 }

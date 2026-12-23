@@ -5,7 +5,8 @@
 `[]`; `defaults` primary_key/foreign_key `informational`, unique/check
 `test`; `inline` unique/check false; `alter_add` unique/check false;
 `fk_actions` false; `transactional_ddl` false; `indexes` false;
-`identity` false; `constraint_names` false; `max_identifier_length` 300.
+`identity` false; `constraint_names` false; `max_identifier_length` 300. `not_valid` stays
+false: BigQuery checks no constraint, so there is nothing to validate later.
 `quote_open`/`quote_close` are backticks.
 
 **Types**: string STRING; string(n) STRING(n); char(n) STRING(n);

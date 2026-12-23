@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:c0c34e0b36ef9dd77edabb8832d1953edf5ce9ed0fca3567f871a6761ea77851",
+  "spec_bundle_hash": "sha256:504d9b2de329f89dff4c128258a6986d84100361607d968b91e10ad893ebe89f",
   "spec_bundle_parts": {
-    "spec": "sha256:20a8c7c1434cb20dc791da8a24587d3422ae9555d0e3fcabbb2b1dc383fc2b26",
-    "dependency_code": "sha256:e9cf8d732f2bf946bd87e0052b34dc68ea11fb906073e847b938138abaeabc6e"
+    "spec": "sha256:7064440520fdcce2f3eb15eaf574ea2f7a86573088b50b79803574a004c7b177",
+    "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:16:25Z",
+  "generated_at": "2026-12-23T06:31:26Z",
   "verification_run_id": "dialect-redshift-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-redshift",
@@ -105,6 +105,7 @@
       "R-RS-006": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8552631578947368,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -128,24 +129,36 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -205,28 +218,52 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dialect-redshift/dialect_redshift.py": "sha256:6fbf43e5fc3cf5a084dd8957cbbd842b3c395b31308d418f9ef734add5d93a76",
+    "verification/dialect-redshift/generated-test/test_ac_rs_001.py": "sha256:a26304ad7ec533f8d2ab1a013133551efbf7c360c1df26c09d56ca1afa9ecd77",
+    "verification/dialect-redshift/generated-test/test_ac_rs_002.py": "sha256:edf6dcce5e92cd5b4d6a05d33a653a48d66cafc6497c009de98c8559912f2410",
+    "verification/dialect-redshift/generated-test/test_ac_rs_003.py": "sha256:5a6ee712893815a0678202fc8f227307d08e75cbf3f78c639aa9dae620dca142",
+    "verification/dialect-redshift/generated-test/test_ac_rs_004.py": "sha256:be7dd8daafce2d5e5481f7e957fcf567c2ba31f71a897b9cff93cb8ddfee8d07",
+    "verification/dialect-redshift/generated-test/test_ac_rs_005.py": "sha256:7b8957e1717b1bd8026fd4803b1265fb4665303238106302b123657c8efe2aad",
+    "verification/dialect-redshift/generated-test/test_ac_rs_006.py": "sha256:0c78d31b833cfc313435d66df7580371f05386fb51e5123eb28d70cf254b45a8",
+    "verification/dialect-redshift/generated-test/test_ac_rs_007.py": "sha256:54450c7c1dc869615daa790dce43b7be85340329f42fa48cb37b6d47a5c6fe49",
+    "verification/dialect-redshift/generated-test/test_ac_rs_008.py": "sha256:bcb2383781c25cdc7ec1dfe26658078a4426b776b86d38c0b852020da3f53343",
+    "verification/dialect-redshift/generated-test/test_ac_rs_009.py": "sha256:51cc25d2370975250daa61f885aeb464ed4f585b9caabb93c3c429a7e546dbca"
+  }
 }

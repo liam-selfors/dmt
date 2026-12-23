@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:0533c95c3d53187ffa021af25757667bb2aba77b2fa6fbcc177b3586523d89cd
-"""AC-DUCK-006 — normalize_default strips parentheses and casts and
-lower-cases the portable keywords (R-DUCK-007)."""
+# hotdocs-criterion: sha256:73ad55764ba9bf2b07246bb0e55887b74392cacfe7d6263cbad1b1796c78c981
+"""AC-DUCK-006: DuckDB normalize_default strips wrapping parentheses (outside
+string literals) and casts, and lower-cases the portable time keywords."""
 
 import pytest
 
@@ -32,16 +32,12 @@ def duck():
 
 
 @pytest.mark.parametrize("raw, expected", CASES, ids=[repr(c[0]) for c in CASES])
-def test_normalize_default(duck, raw, expected):
-    result = duck.normalize_default(raw)
-    if expected is None:
-        assert result is None
-    else:
-        assert result == expected
+def test_normalize_default_each(duck, raw, expected):
+    assert duck.normalize_default(raw) == expected
 
 
-def test_normalize_default_all_results_in_order(duck):
-    inputs = [raw for raw, _ in CASES]
+def test_normalize_default_all_results(duck):
+    raws = [raw for raw, _ in CASES]
     expected = [exp for _, exp in CASES]
-    results = [duck.normalize_default(raw) for raw in inputs]
+    results = [duck.normalize_default(raw) for raw in raws]
     assert results == expected

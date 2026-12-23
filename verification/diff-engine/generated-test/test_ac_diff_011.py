@@ -1,9 +1,14 @@
-# hotdocs-criterion: sha256:fd6f97f444f6ab6e45a8aaef2a7e207a161d4dfc3cb6311e4376e86fac5a2061
+# hotdocs-criterion: sha256:5a4e2df42b5bbbb84bf2d38ecdba4027ff283156eb40fbbbfe6280a56422b920
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import diff_engine
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,155 +19,135 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def find_gen():
+    candidates = []
+    for start in (Path(diff_engine.__file__).resolve(), Path(__file__).resolve(), Path(os.getcwd()).resolve() / "x"):
+        for p in start.parents:
+            if p.name == "gen":
+                candidates.append(p)
+            candidates.append(p / "gen")
+    for c in candidates:
+        if (c / "manifest-types").is_dir() and (c / "dialect-core").is_dir():
+            return c
+    raise AssertionError("could not locate the gen directory holding manifest-types and dialect-core")
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen"
-    )
-
-
-def _load_dep(slug):
+def dep_path(gen, slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    base = gen / slug
     flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    return module_name, (flat if flat.is_file() else base / module_name / "__init__.py")
+
+
+def load_dependency(gen, slug):
+    module_name, path = dep_path(gen, slug)
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-def _node(unique_id, resource_type, columns, physical, package="shop", path="models/t.yml"):
-    return {
-        "unique_id": unique_id,
-        "resource_type": resource_type,
-        "package": package,
-        "name": "t",
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": physical,
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": path,
-    }
+def make_dialect(dc):
+    class FakeSnowflakeDialect(dc.BaseDialect):
+        name = "snowflake"
+        variant = None
+
+    d = FakeSnowflakeDialect()
+    try:
+        d.name = "snowflake"
+    except AttributeError:
+        pass
+    try:
+        d.variant = None
+    except AttributeError:
+        pass
+    return d
 
 
-def _column(name, type_text, physical_type=None):
-    meta = {}
-    if physical_type is not None:
-        meta["physical_type"] = physical_type
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": True,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": meta,
-        "renamed_from": None,
-    }
-
-
-def _manifest(mt, project_name, nodes):
-    return mt.manifest_from_dict(
-        {
-            "metadata": mt.new_metadata(),
-            "project_name": project_name,
-            "target_name": "dev",
-            "adapter_type": "snowflake",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {n["unique_id"]: n for n in nodes},
-        }
-    )
-
-
-def test_ac_diff_011_physical_options_change_rebuilds_only():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
-
-    dialect = dc.BaseDialect()
-    dialect.name = "snowflake"
-    dialect.variant = None
-
-    uid = "entity.shop.t"
-
-    previous = _manifest(
-        mt,
-        "shop",
-        [
-            _node(
-                uid,
-                "entity",
-                [_column("a", "integer"), _column("b", "string")],
-                {"snowflake": {"cluster_by": ["a"]}},
-            )
+def entity_node(mt, b_type, physical):
+    return mt.Node(
+        unique_id="entity.shop.t",
+        resource_type="entity",
+        package="shop",
+        name="t",
+        database=None,
+        schema="core",
+        columns=[
+            mt.Column(name="a", type="integer", nullable=True),
+            mt.Column(name="b", type=b_type, nullable=True),
         ],
+        physical=physical,
+        original_file_path="models/t.yml",
     )
-    desired = _manifest(
-        mt,
-        "shop",
-        [
-            _node(
-                uid,
-                "entity",
-                [_column("a", "bigint"), _column("b", "string")],
-                {"snowflake": {"cluster_by": ["b"]}, "bigquery": {"x": 1}},
-            )
+
+
+def catalog_node(mt):
+    return mt.Node(
+        unique_id="table.core.t",
+        resource_type="table",
+        package=None,
+        name="t",
+        database=None,
+        schema="core",
+        columns=[
+            mt.Column(name="a", type="integer", nullable=True,
+                      meta={"physical_type": "INTEGER"}),
+            mt.Column(name="b", type="integer", nullable=True,
+                      meta={"physical_type": "INTEGER"}),
         ],
-    )
-    catalog = _manifest(
-        mt,
-        None,
-        [
-            _node(
-                "table.core.t",
-                "table",
-                [
-                    _column("a", "integer", "INTEGER"),
-                    _column("b", "string", "VARCHAR"),
-                ],
-                {},
-                package=None,
-                path=None,
-            )
-        ],
+        physical={},
+        original_file_path=None,
     )
 
-    modes = {uid: {}}
 
-    result = diff_engine.diff(desired, catalog, dialect, modes, previous=previous)
+def make_manifest(mt, project_name, nodes):
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="snowflake",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={n.unique_id: n for n in nodes},
+    )
 
-    changes = field(result, "changes")
-    for_t = [
-        c
-        for c in changes
-        if field(c, "unique_id") in (uid, "table.core.t")
+
+def test_physical_options_change_rebuilds_table_only():
+    gen = find_gen()
+    mt = load_dependency(gen, "manifest-types")
+    dc = load_dependency(gen, "dialect-core")
+
+    previous = make_manifest(
+        mt, "shop",
+        [entity_node(mt, "integer", {"snowflake": {"cluster_by": ["a"]}})],
+    )
+    desired = make_manifest(
+        mt, "shop",
+        [entity_node(mt, "bigint", {"snowflake": {"cluster_by": ["b"]}, "bigquery": {"x": 1}})],
+    )
+    catalog = make_manifest(mt, None, [catalog_node(mt)])
+
+    result = diff_engine.diff(
+        desired,
+        catalog,
+        make_dialect(dc),
+        {"entity.shop.t": {}},
+        previous=previous,
+        repo_root=str(gen.parent),
+    )
+
+    changes = [
+        c for c in field(result, "changes")
+        if field(c, "unique_id") == "entity.shop.t"
         or field(c, "relation_key") == "core.t"
     ]
-    assert len(for_t) == 1, [
-        (field(c, "kind"), field(c, "unique_id")) for c in for_t
+    assert len(changes) == 1, [
+        (field(c, "kind"), field(c, "unique_id")) for c in changes
     ]
-    change = for_t[0]
+    change = changes[0]
     assert field(change, "kind") == "rebuild_table"
+    assert field(change, "unique_id") == "entity.shop.t"
     assert field(change, "classification") == "destructive"
     detail = field(change, "detail")
     assert field(detail, "reason") == "physical options changed"

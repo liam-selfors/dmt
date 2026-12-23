@@ -52,3 +52,4 @@ None.
 
 - Initial draft.
 - AC-REV-008 checks how unique keys, checks and indexes are written (R-REV-001, R-REV-003); no behavior change.
+- Text copied from the catalog is written with template escaping, so it compiles back to exactly what the database held and never runs as template code (R-REV-008, AC-REV-009, D12).

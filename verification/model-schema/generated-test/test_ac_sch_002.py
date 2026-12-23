@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:ea9644231ee728e3266cd86187c4845b054b5311ad51e9025e62c291b7df1113
-"""AC-SCH-002: validate reports every schema violation, and None is an empty file."""
-
+# hotdocs-criterion: sha256:8ac99815feb7e6e6be85718607435a539a3e923d1b9d701262bd55f74a523ba0
 import model_schema
 
 
@@ -8,12 +6,12 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def pairs(issues):
-    return sorted((field(issue, "pointer"), field(issue, "message")) for issue in issues)
+def _pairs(issues):
+    return sorted((field(i, "pointer"), field(i, "message")) for i in issues)
 
 
-def make_document():
-    return {
+def test_ac_sch_002_reports_every_violation_and_empty_file():
+    document = {
         "version": 1,
         "entities": [
             {
@@ -24,33 +22,19 @@ def make_document():
         ],
     }
 
-
-def test_document_with_two_violations_returns_exactly_two_issues():
-    issues = model_schema.validate(make_document())
-
-    assert isinstance(issues, list)
-    assert len(issues) == 2, pairs(issues)
-    assert pairs(issues) == [
-        ("/entities/0/colour", "unknown key colour"),
-        ("/entities/0/columns/0/nullable", "must be a boolean"),
-    ]
-
-
-def test_none_returns_one_file_is_empty_issue():
-    issues = model_schema.validate(None)
-
-    assert isinstance(issues, list)
-    assert len(issues) == 1, pairs(issues)
-    assert field(issues[0], "pointer") == ""
-    assert field(issues[0], "message") == "file is empty"
-
-
-def test_validate_on_each_in_sequence():
-    first = model_schema.validate(make_document())
+    first = model_schema.validate(document)
     second = model_schema.validate(None)
 
-    assert pairs(first) == [
-        ("/entities/0/colour", "unknown key colour"),
-        ("/entities/0/columns/0/nullable", "must be a boolean"),
-    ]
-    assert pairs(second) == [("", "file is empty")]
+    first = list(first)
+    assert len(first) == 2, _pairs(first)
+    assert _pairs(first) == sorted(
+        [
+            ("/entities/0/colour", "unknown key colour"),
+            ("/entities/0/columns/0/nullable", "must be a boolean"),
+        ]
+    )
+
+    second = list(second)
+    assert len(second) == 1, _pairs(second)
+    assert field(second[0], "pointer") == ""
+    assert field(second[0], "message") == "file is empty"

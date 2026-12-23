@@ -1,8 +1,4 @@
-# hotdocs-criterion: sha256:03be37b82401d0dbf8195a82ddc10cffbb2184b9596eed0498e79ad1d3ba77a9
-"""AC-CFG-001: load_project applies defaults; a missing dmt_project.yml raises ConfigError.
-
-Covers: R-CFG-001
-"""
+# hotdocs-criterion: sha256:c4325f2ef94a5dd78ef0387e6a1ac779c80fb4e408b98230d9a355c0402b9bbc
 import os
 
 import pytest
@@ -14,56 +10,35 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-@pytest.fixture
-def minimal_project(tmp_path):
-    project_dir = tmp_path / "shop_project"
+def test_ac_cfg_001_minimal_project_defaults_and_missing_file(tmp_path):
+    project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    text = "name: shop\n" + "config-version: 1\n"
-    (project_dir / "dmt_project.yml").write_text(text, encoding="utf-8")
-    return project_dir
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
 
+    cfg = project_config.load_project(str(project_dir))
 
-@pytest.fixture
-def empty_dir(tmp_path):
-    directory = tmp_path / "empty_project"
-    directory.mkdir()
-    return directory
+    assert field(cfg, "profile") == "shop"
+    assert list(field(cfg, "model_paths")) == ["models"]
+    assert list(field(cfg, "fixture_paths")) == ["fixtures"]
+    assert field(cfg, "target_path") == "target"
 
-
-def test_minimal_project_gets_defaults(minimal_project):
-    config = project_config.load_project(str(minimal_project))
-
-    assert field(config, "profile") == "shop"
-    assert list(field(config, "model_paths")) == ["models"]
-    assert list(field(config, "fixture_paths")) == ["fixtures"]
-    assert field(config, "target_path") == "target"
-
-    defaults = field(config, "defaults")
+    defaults = field(cfg, "defaults")
     assert field(defaults, "enforcement") == "auto"
     assert field(defaults, "strict_constraints") is False
+    assert field(defaults, "constraint_validation") == "immediate"
 
+    pd = field(cfg, "project_dir")
+    assert isinstance(pd, str)
+    assert os.path.isabs(pd)
+    assert os.path.samefile(pd, str(project_dir))
 
-def test_minimal_project_dir_is_absolute(minimal_project):
-    config = project_config.load_project(str(minimal_project))
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
 
-    project_dir = field(config, "project_dir")
-    assert os.path.isabs(project_dir)
-    assert os.path.realpath(project_dir) == os.path.realpath(str(minimal_project))
-
-
-def test_relative_project_dir_is_made_absolute(minimal_project, monkeypatch):
-    monkeypatch.chdir(minimal_project.parent)
-
-    config = project_config.load_project(minimal_project.name)
-
-    project_dir = field(config, "project_dir")
-    assert os.path.isabs(project_dir)
-    assert os.path.realpath(project_dir) == os.path.realpath(str(minimal_project))
-
-
-def test_empty_directory_raises_config_error(empty_dir):
     with pytest.raises(project_config.ConfigError) as excinfo:
         project_config.load_project(str(empty_dir))
 
-    message = excinfo.value.message
-    assert message.startswith("no dmt_project.yml found in")
+    err = excinfo.value
+    assert err.message.startswith("no dmt_project.yml found in")

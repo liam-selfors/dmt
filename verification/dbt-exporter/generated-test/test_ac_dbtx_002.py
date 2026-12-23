@@ -1,10 +1,31 @@
 # hotdocs-criterion: sha256:e9ec5e12a02b91fb17c71ddbb0a3b234ee9df4be5d44210b914c915f93115f65
+"""AC-DBTX-002: column and table data tests of the dbt export.
+
+Given the same manifest plus entity core.line with primary key
+[order_id, line_no], when export is called (and again with dbt_utils False),
+then orders.customer_id has data_tests ["not_null", relationships to
+source('core', 'customer') field id], orders.status has an accepted_values
+test with values ["new", "paid"], line has a table-level
+dbt_utils.unique_combination_of_columns test over [order_id, line_no];
+without dbt_utils line has no table tests.
+"""
+
 import importlib.util
 import json
+import os
+import re
 import sys
 from pathlib import Path
 
 import dbt_exporter
+
+
+# --------------------------------------------------------------------------
+# helpers
+# --------------------------------------------------------------------------
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,365 +40,386 @@ def _gen_dir():
     return next(p for p in Path(dbt_exporter.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+# --------------------------------------------------------------------------
+# minimal YAML reader (no third-party packages)
+# --------------------------------------------------------------------------
+
+_INT_RE = re.compile(r"^[-+]?[0-9]+$")
+_FLOAT_RE = re.compile(r"^[-+]?([0-9]+\.[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$")
 
 
-# ---------------------------------------------------------------------------
-# Minimal YAML reader (no third-party packages)
-# ---------------------------------------------------------------------------
-
-def _parse_quoted(s, pos):
-    q = s[pos]
-    if q == '"':
-        i = pos + 1
-        while i < len(s):
-            if s[i] == "\\":
-                i += 2
-                continue
-            if s[i] == '"':
-                return json.loads(s[pos:i + 1]), i + 1
-            i += 1
-        raise ValueError("unterminated string: " + s)
-    i = pos + 1
-    out = []
-    while i < len(s):
-        if s[i] == "'":
-            if i + 1 < len(s) and s[i + 1] == "'":
-                out.append("'")
-                i += 2
-                continue
-            return "".join(out), i + 1
-        out.append(s[i])
-        i += 1
-    raise ValueError("unterminated string: " + s)
-
-
-def _plain(text):
-    t = text.strip()
-    if t in ("null", "~", "Null", "NULL", ""):
+def _plain(t):
+    t = t.strip()
+    if t in ("", "~", "null", "Null", "NULL"):
         return None
     if t in ("true", "True", "TRUE"):
         return True
     if t in ("false", "False", "FALSE"):
         return False
-    try:
+    if _INT_RE.match(t):
         return int(t)
-    except ValueError:
-        pass
-    try:
+    if _FLOAT_RE.match(t):
         return float(t)
-    except ValueError:
-        pass
     return t
 
 
-def _skip_ws(s, pos):
-    while pos < len(s) and s[pos] in " \t":
-        pos += 1
-    return pos
+def _quoted(s, i):
+    q = s[i]
+    i += 1
+    out = []
+    while True:
+        ch = s[i]
+        if q == "'":
+            if ch == "'":
+                if i + 1 < len(s) and s[i + 1] == "'":
+                    out.append("'")
+                    i += 2
+                    continue
+                return "".join(out), i + 1
+            out.append(ch)
+            i += 1
+        else:
+            if ch == "\\":
+                nxt = s[i + 1]
+                out.append({"n": "\n", "t": "\t", "\\": "\\", '"': '"', "/": "/", "0": "\0"}.get(nxt, nxt))
+                i += 2
+                continue
+            if ch == '"':
+                return "".join(out), i + 1
+            out.append(ch)
+            i += 1
 
 
-def _flow_value(s, pos, stops):
-    pos = _skip_ws(s, pos)
-    if pos >= len(s):
-        return None, pos
-    c = s[pos]
-    if c == "[":
-        pos += 1
+def _skip_ws(s, i):
+    while i < len(s) and s[i] in " \t\r\n":
+        i += 1
+    return i
+
+
+def _flow(s, i):
+    i = _skip_ws(s, i)
+    ch = s[i]
+    if ch == "[":
+        i += 1
         items = []
-        pos = _skip_ws(s, pos)
-        if s[pos] == "]":
-            return items, pos + 1
         while True:
-            v, pos = _flow_value(s, pos, ",]")
+            i = _skip_ws(s, i)
+            if s[i] == "]":
+                return items, i + 1
+            v, i = _flow(s, i)
             items.append(v)
-            pos = _skip_ws(s, pos)
-            if s[pos] == ",":
-                pos += 1
-                pos = _skip_ws(s, pos)
-                if s[pos] == "]":
-                    return items, pos + 1
-                continue
-            if s[pos] == "]":
-                return items, pos + 1
-            raise ValueError("bad flow sequence: " + s)
-    if c == "{":
-        pos += 1
-        d = {}
-        pos = _skip_ws(s, pos)
-        if s[pos] == "}":
-            return d, pos + 1
+            i = _skip_ws(s, i)
+            if s[i] == ",":
+                i += 1
+            elif s[i] != "]":
+                raise ValueError("bad flow sequence")
+    if ch == "{":
+        i += 1
+        out = {}
         while True:
-            pos = _skip_ws(s, pos)
-            if s[pos] in "'\"":
-                k, pos = _parse_quoted(s, pos)
+            i = _skip_ws(s, i)
+            if s[i] == "}":
+                return out, i + 1
+            k, i = _flow(s, i)
+            i = _skip_ws(s, i)
+            if s[i] != ":":
+                raise ValueError("bad flow mapping")
+            i += 1
+            i = _skip_ws(s, i)
+            if s[i] in ",}":
+                v = None
             else:
-                start = pos
-                while pos < len(s) and s[pos] != ":":
-                    pos += 1
-                k = s[start:pos].strip()
-            pos = _skip_ws(s, pos)
-            if s[pos] != ":":
-                raise ValueError("bad flow mapping: " + s)
-            pos += 1
-            v, pos = _flow_value(s, pos, ",}")
-            d[k] = v
-            pos = _skip_ws(s, pos)
-            if s[pos] == ",":
-                pos += 1
-                pos = _skip_ws(s, pos)
-                if s[pos] == "}":
-                    return d, pos + 1
-                continue
-            if s[pos] == "}":
-                return d, pos + 1
-            raise ValueError("bad flow mapping: " + s)
-    if c in "'\"":
-        return _parse_quoted(s, pos)
-    start = pos
-    while pos < len(s) and s[pos] not in stops:
-        pos += 1
-    return _plain(s[start:pos]), pos
+                v, i = _flow(s, i)
+            out[k] = v
+            i = _skip_ws(s, i)
+            if s[i] == ",":
+                i += 1
+            elif s[i] != "}":
+                raise ValueError("bad flow mapping")
+    if ch in "'\"":
+        return _quoted(s, i)
+    j = i
+    while j < len(s) and s[j] not in ",]}" and not (
+        s[j] == ":" and (j + 1 == len(s) or s[j + 1] in " ,]}")
+    ):
+        j += 1
+    return _plain(s[i:j]), j
 
 
 def _scalar(text):
     t = text.strip()
     if not t:
         return None
-    if t[0] in "[{'\"":
-        v, _ = _flow_value(t, 0, "")
+    if t[0] in "[{\"'":
+        v, _ = _flow(t, 0)
         return v
     return _plain(t)
 
 
-def _split_key(content):
-    if not content or content[0] in "[{":
+def _is_seq(c):
+    return c == "-" or c.startswith("- ")
+
+
+def _split_key(c):
+    if not c or c[0] in "[{":
         return None
-    if content[0] in "'\"":
-        k, pos = _parse_quoted(content, 0)
-        pos = _skip_ws(content, pos)
-        if pos < len(content) and content[pos] == ":" and (
-            pos + 1 == len(content) or content[pos + 1] == " "
-        ):
-            return k, content[pos + 1:].strip()
+    if c[0] in "'\"":
+        try:
+            k, j = _quoted(c, 0)
+        except IndexError:
+            return None
+        j = _skip_ws(c, j)
+        if j < len(c) and c[j] == ":" and (j + 1 == len(c) or c[j + 1] == " "):
+            return k, c[j + 1:]
         return None
-    i = 0
-    while i < len(content):
-        if content[i] == ":" and (i + 1 == len(content) or content[i + 1] == " "):
-            return content[:i].strip(), content[i + 1:].strip()
-        i += 1
+    for j, ch in enumerate(c):
+        if ch == ":" and (j + 1 == len(c) or c[j + 1] == " "):
+            return c[:j].strip(), c[j + 1:]
     return None
 
 
-def _is_seq(content):
-    return content == "-" or content.startswith("- ")
+def _block(lines, i, indent):
+    c = lines[i][1]
+    if _is_seq(c):
+        return _seq(lines, i, indent)
+    if _split_key(c) is None:
+        return _scalar(c), i + 1
+    return _map(lines, i, indent)
 
 
-def _parse_block(lines, i, indent):
-    if _is_seq(lines[i][1]):
-        return _parse_seq(lines, i, indent)
-    if _split_key(lines[i][1]) is not None:
-        return _parse_map(lines, i, indent)
-    return _scalar(lines[i][1]), i + 1
-
-
-def _parse_seq(lines, i, indent):
-    items = []
+def _seq(lines, i, indent):
+    out = []
     while i < len(lines) and lines[i][0] == indent and _is_seq(lines[i][1]):
-        content = lines[i][1]
-        if content == "-":
-            if i + 1 < len(lines) and lines[i + 1][0] > indent:
-                v, i = _parse_block(lines, i + 1, lines[i + 1][0])
+        rest = lines[i][1][1:]
+        stripped = rest.lstrip(" ")
+        if not stripped:
+            i += 1
+            if i < len(lines) and lines[i][0] > indent:
+                v, i = _block(lines, i, lines[i][0])
             else:
-                v, i = None, i + 1
-            items.append(v)
+                v = None
+            out.append(v)
             continue
-        rest = content[1:].lstrip()
-        new_indent = indent + (len(content) - len(rest))
-        lines[i] = (new_indent, rest)
-        v, i = _parse_block(lines, i, new_indent)
-        items.append(v)
-    return items, i
+        new_indent = indent + 1 + (len(rest) - len(stripped))
+        lines[i] = [new_indent, stripped]
+        if _is_seq(stripped) or _split_key(stripped) is not None:
+            v, i = _block(lines, i, new_indent)
+        else:
+            v, i = _value_text(lines, i, new_indent, stripped)
+        out.append(v)
+    return out, i
 
 
-def _parse_map(lines, i, indent):
-    d = {}
+def _value_text(lines, i, indent, text):
+    # parses a scalar or (possibly wrapped) flow value starting on line i
+    text = text.strip()
+    i += 1
+    if text and text[0] in "[{\"'":
+        while True:
+            try:
+                v, _ = _flow(text, 0)
+                return v, i
+            except (IndexError, ValueError):
+                if i < len(lines) and lines[i][0] > indent:
+                    text = text + " " + lines[i][1]
+                    i += 1
+                else:
+                    raise
+    return _scalar(text), i
+
+
+def _map(lines, i, indent):
+    out = {}
     while i < len(lines) and lines[i][0] == indent and not _is_seq(lines[i][1]):
         kv = _split_key(lines[i][1])
         if kv is None:
-            raise ValueError("expected mapping key: " + lines[i][1])
-        key, rest = kv
-        if rest:
-            d[key] = _scalar(rest)
+            break
+        k, v = kv
+        if v.strip() == "":
             i += 1
-            continue
-        if i + 1 < len(lines) and (
-            lines[i + 1][0] > indent
-            or (lines[i + 1][0] == indent and _is_seq(lines[i + 1][1]))
-        ):
-            d[key], i = _parse_block(lines, i + 1, lines[i + 1][0])
+            if i < len(lines) and lines[i][0] > indent:
+                val, i = _block(lines, i, lines[i][0])
+            elif i < len(lines) and lines[i][0] == indent and _is_seq(lines[i][1]):
+                val, i = _seq(lines, i, indent)
+            else:
+                val = None
         else:
-            d[key] = None
-            i += 1
-    return d, i
+            val, i = _value_text(lines, i, indent, v)
+        out[k] = val
+    return out, i
 
 
 def parse_yaml(text):
+    stripped_text = text.strip()
     try:
-        return json.loads(text)
+        return json.loads(stripped_text)
     except ValueError:
         pass
     lines = []
     for raw in text.splitlines():
-        stripped = raw.strip()
-        if not stripped or stripped.startswith("#") or stripped == "---":
+        s = raw.strip()
+        if not s or s.startswith("#") or s in ("---", "..."):
             continue
-        lines.append((len(raw) - len(raw.lstrip(" ")), raw.strip()))
+        body = raw.lstrip(" ")
+        lines.append([len(raw) - len(body), body.rstrip()])
     if not lines:
         return None
-    v, _ = _parse_block(lines, 0, lines[0][0])
+    v, _ = _block(lines, 0, lines[0][0])
     return v
 
 
-# ---------------------------------------------------------------------------
-# Manifest
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------
+# fixture
+# --------------------------------------------------------------------------
 
-def _col(name, type_, nullable=True, accepted=None):
-    return {
-        "name": name, "type": type_, "nullable": nullable, "default": None,
-        "identity": False, "description": "", "classification": None, "tags": [],
-        "accepted_values": accepted, "meta": {}, "renamed_from": None,
-    }
+def _build_manifest():
+    mt = _load_dependency("manifest-types")
 
-
-def _node(name, columns, pk=None, fks=None):
-    return {
-        "unique_id": "entity.shop." + name, "resource_type": "entity",
-        "package": "shop", "name": name, "database": None, "schema": "core",
-        "source_name": None, "description": "", "subject_area": None,
-        "tags": [], "owner": None, "meta": {}, "columns": columns,
-        "primary_key": pk, "unique_keys": [], "foreign_keys": fks or [],
-        "checks": [], "indexes": [], "physical": {}, "grants": [],
-        "renamed_from": None, "original_file_path": "models/" + name + ".yml",
-    }
-
-
-def _manifest():
-    mt = _load_dep("manifest-types")
-    customer = _node(
-        "customer",
-        [_col("id", "bigint", False), _col("name", "string")],
-        pk={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
-    )
-    orders = _node(
-        "orders",
-        [
-            _col("order_id", "bigint", False),
-            _col("customer_id", "bigint", False),
-            _col("status", "string", True, ["new", "paid"]),
+    customer = mt.Node(
+        unique_id="entity.shop.customer",
+        resource_type="entity",
+        package="shop",
+        name="customer",
+        schema="core",
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=False),
+            mt.Column(name="name", type="string"),
         ],
-        pk={"name": "pk_orders", "columns": ["order_id"], "enforcement": "auto"},
-        fks=[{
-            "name": "fk_orders_customer", "columns": ["customer_id"],
-            "ref_unique_id": "entity.shop.customer", "referenced_columns": ["id"],
-            "on_delete": "no_action", "on_update": "no_action",
-            "cardinality": "many_to_one", "optional": False, "enforcement": "auto",
-        }],
+        primary_key=mt.KeyConstraint(name="pk_customer", columns=["id"]),
+        original_file_path="models/customer.yml",
     )
-    line = _node(
-        "line",
-        [_col("order_id", "bigint", False), _col("line_no", "integer", False)],
-        pk={"name": "pk_line", "columns": ["order_id", "line_no"], "enforcement": "auto"},
+    orders = mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        schema="core",
+        columns=[
+            mt.Column(name="order_id", type="bigint", nullable=False),
+            mt.Column(name="customer_id", type="bigint", nullable=False),
+            mt.Column(name="status", type="string", accepted_values=["new", "paid"]),
+        ],
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["order_id"]),
+        foreign_keys=[
+            mt.ForeignKey(
+                name="fk_orders_customer",
+                columns=["customer_id"],
+                ref_unique_id="entity.shop.customer",
+                referenced_columns=["id"],
+            )
+        ],
+        original_file_path="models/orders.yml",
     )
-    d = {
-        "metadata": mt.new_metadata(),
-        "project_name": "shop", "target_name": "dev", "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
+    line = mt.Node(
+        unique_id="entity.shop.line",
+        resource_type="entity",
+        package="shop",
+        name="line",
+        schema="core",
+        columns=[
+            mt.Column(name="order_id", type="bigint", nullable=False),
+            mt.Column(name="line_no", type="integer", nullable=False),
+            mt.Column(name="amount", type="decimal(10,2)"),
+        ],
+        primary_key=mt.KeyConstraint(name="pk_line", columns=["order_id", "line_no"]),
+        original_file_path="models/line.yml",
+    )
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={
             "entity.shop.customer": customer,
             "entity.shop.orders": orders,
             "entity.shop.line": line,
         },
-    }
-    return mt.manifest_from_dict(d)
+    )
 
 
 def _dialect():
-    dc = _load_dep("dialect-core")
+    dc = _load_dependency("dialect-core")
     return dc.BaseDialect()
 
 
-def _tables(files):
-    assert "sources/core.yml" in files, sorted(files)
-    doc = parse_yaml(files["sources/core.yml"])
-    sources = [s for s in doc["sources"] if s["name"] == "core"]
-    assert len(sources) == 1
-    return {t["name"]: t for t in sources[0]["tables"]}
+def _core_tables(files):
+    key = None
+    for k in files:
+        if str(k).replace(os.sep, "/").replace("\\", "/") == "sources/core.yml":
+            key = k
+            break
+    assert key is not None, "sources/core.yml not exported; got " + repr(sorted(files))
+    doc = parse_yaml(files[key])
+    assert isinstance(doc, dict), "sources/core.yml did not parse to a mapping"
+    sources = doc["sources"]
+    core = next(s for s in sources if s["name"] == "core")
+    return {t["name"]: t for t in core["tables"]}
 
 
 def _column(table, name):
     return next(c for c in table["columns"] if c["name"] == name)
 
 
-def test_ac_dbtx_002_with_dbt_utils():
-    files = dbt_exporter.export(_manifest(), _dialect(), dbt_utils=True)
-    tables = _tables(files)
+# --------------------------------------------------------------------------
+# tests
+# --------------------------------------------------------------------------
 
-    cust_id = _column(tables["orders"], "customer_id")
-    assert cust_id.get("data_tests") == [
+def test_column_and_table_tests_with_dbt_utils():
+    files = dbt_exporter.export(_build_manifest(), _dialect(), dbt_utils=True)
+    tables = _core_tables(files)
+
+    orders = tables["orders"]
+    customer_id = _column(orders, "customer_id")
+    assert customer_id.get("data_tests") == [
         "not_null",
         {"relationships": {"arguments": {"to": "source('core', 'customer')", "field": "id"}}},
     ]
 
-    status = _column(tables["orders"], "status")
-    accepted = [
-        t for t in (status.get("data_tests") or [])
-        if isinstance(t, dict) and "accepted_values" in t
-    ]
-    assert len(accepted) == 1
+    status = _column(orders, "status")
+    status_tests = status.get("data_tests") or []
+    accepted = [t for t in status_tests if isinstance(t, dict) and "accepted_values" in t]
+    assert len(accepted) == 1, repr(status_tests)
     assert accepted[0]["accepted_values"]["arguments"]["values"] == ["new", "paid"]
 
     line = tables["line"]
     assert line.get("data_tests") == [
-        {"dbt_utils.unique_combination_of_columns": {
-            "arguments": {"combination_of_columns": ["order_id", "line_no"]}}},
+        {
+            "dbt_utils.unique_combination_of_columns": {
+                "arguments": {"combination_of_columns": ["order_id", "line_no"]}
+            }
+        }
     ]
 
 
-def test_ac_dbtx_002_without_dbt_utils():
-    files = dbt_exporter.export(_manifest(), _dialect(), dbt_utils=False)
-    tables = _tables(files)
+def test_without_dbt_utils_line_has_no_table_tests():
+    files = dbt_exporter.export(_build_manifest(), _dialect(), dbt_utils=False)
+    tables = _core_tables(files)
 
-    cust_id = _column(tables["orders"], "customer_id")
-    assert cust_id.get("data_tests") == [
+    line = tables["line"]
+    assert not line.get("data_tests"), repr(line.get("data_tests"))
+
+    orders = tables["orders"]
+    customer_id = _column(orders, "customer_id")
+    assert customer_id.get("data_tests") == [
         "not_null",
         {"relationships": {"arguments": {"to": "source('core', 'customer')", "field": "id"}}},
     ]
-
-    status = _column(tables["orders"], "status")
-    accepted = [
-        t for t in (status.get("data_tests") or [])
-        if isinstance(t, dict) and "accepted_values" in t
-    ]
-    assert len(accepted) == 1
+    status = _column(orders, "status")
+    status_tests = status.get("data_tests") or []
+    accepted = [t for t in status_tests if isinstance(t, dict) and "accepted_values" in t]
+    assert len(accepted) == 1, repr(status_tests)
     assert accepted[0]["accepted_values"]["arguments"]["values"] == ["new", "paid"]
-
-    line = tables["line"]
-    assert not line.get("data_tests")

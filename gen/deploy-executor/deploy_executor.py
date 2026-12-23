@@ -1,11 +1,11 @@
 """Deploy executor: applies a migration plan to a target safely.
 
-Refuses destructive plans unless allowed, holds a per-project deploy lock,
-runs hooks and steps (in one transaction where the platform supports
-transactional DDL), records every apply in the audit table together with
-the applied manifest, and reports each step's outcome.
+Destructive gating, audit tables, the per-project deploy lock, hooks,
+transactional and sequential execution, step results, reading the previous
+manifest and breaking a stale lock.
 """
 
+import dataclasses
 import datetime
 import getpass
 import importlib.util
@@ -15,8 +15,6 @@ import socket
 import sys
 import time
 import uuid
-from dataclasses import dataclass, field
-from typing import List, Optional
 
 
 # ---------------------------------------------------------------------------
@@ -25,38 +23,45 @@ from typing import List, Optional
 
 def _tool_root():
     d = os.path.dirname(os.path.abspath(__file__))
-    while os.path.basename(d) != "gen" and os.path.dirname(d) != d:
-        d = os.path.dirname(d)
-    return os.path.dirname(d)
+    while True:
+        if os.path.basename(d) == "gen":
+            return os.path.dirname(d)
+        parent = os.path.dirname(d)
+        if parent == d:
+            return d
+        d = parent
 
 
-def _load(slug, name, repo_root):
-    base = os.path.join(repo_root, "gen", slug) if repo_root else None
-    if base is None or not os.path.isdir(base):
-        base = os.path.join(_tool_root(), "gen", slug)
-    path = os.path.join(base, name + ".py")
-    search = None
-    if not os.path.isfile(path):
-        path = os.path.join(base, name, "__init__.py")
-        search = [os.path.dirname(os.path.realpath(path))]
-    path = os.path.realpath(path)
-    existing = sys.modules.get(name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == path:
-            return existing
+def _dep_dir(repo_root, slug):
+    if repo_root is not None:
+        cand = os.path.join(repo_root, "gen", slug)
+        if os.path.isdir(cand):
+            return cand
+    return os.path.join(_tool_root(), "gen", slug)
+
+
+def _load(repo_root, slug, modname):
+    d = _dep_dir(repo_root, slug)
+    pkg_init = os.path.join(d, modname, "__init__.py")
+    is_pkg = os.path.isfile(pkg_init)
+    path = os.path.realpath(pkg_init if is_pkg else os.path.join(d, modname + ".py"))
+    existing = sys.modules.get(modname)
+    if existing is not None and os.path.realpath(getattr(existing, "__file__", None) or "") == path:
+        return existing
     spec = importlib.util.spec_from_file_location(
-        name, path, submodule_search_locations=search)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
+        modname, path,
+        submodule_search_locations=[os.path.dirname(path)] if is_pkg else None,
+    )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[modname] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def _get(obj, name):
+def _get(obj, name, default=None):
     if isinstance(obj, dict):
-        return obj[name]
-    return getattr(obj, name)
+        return obj.get(name, default)
+    return getattr(obj, name, default)
 
 
 # ---------------------------------------------------------------------------
@@ -64,319 +69,325 @@ def _get(obj, name):
 # ---------------------------------------------------------------------------
 
 class PolicyRefused(Exception):
-    """Raised when a destructive plan is applied without allow_destructive."""
+    pass
 
 
 class LockHeld(Exception):
-    """Raised when another apply holds the deploy lock."""
-
     def __init__(self, holder, acquired_at):
+        super().__init__("deploy lock is held by %s since %s" % (holder, acquired_at))
         self.holder = holder
         self.acquired_at = acquired_at
-        super().__init__(
-            "deploy lock is held by %s since %s" % (holder, acquired_at))
 
 
-@dataclass
+@dataclasses.dataclass
 class StepResult:
     index: int
     kind: str
-    unique_id: Optional[str]
+    unique_id: str
     sql: str
     status: str
-    message: str = ""
-    duration_ms: int = 0
+    message: str
+    duration_ms: int
 
 
-@dataclass
+@dataclasses.dataclass
 class ApplyResult:
     invocation_id: str
     status: str
     started_at: str
     finished_at: str
-    steps: List[StepResult] = field(default_factory=list)
+    steps: list
 
 
 # ---------------------------------------------------------------------------
-# Audit tables
+# Helpers
 # ---------------------------------------------------------------------------
-
-_AUDIT_COLUMNS = [
-    ("invocation_id", "string(36)", False),
-    ("project_name", "string(256)", True),
-    ("target_name", "string(256)", True),
-    ("status", "string(16)", True),
-    ("started_at", "timestamp_tz", True),
-    ("finished_at", "timestamp_tz", True),
-    ("dmt_version", "string(32)", True),
-    ("steps_total", "integer", True),
-    ("steps_succeeded", "integer", True),
-    ("manifest_json", "string", True),
-]
-
-_LOCK_COLUMNS = [
-    ("lock_name", "string(512)", False),
-    ("invocation_id", "string(36)", False),
-    ("holder", "string(256)", True),
-    ("acquired_at", "timestamp_tz", False),
-]
-
-
-def audit_nodes(audit_schema, *, repo_root=None):
-    mt = _load("manifest-types", "manifest_types", repo_root)
-
-    def node(name, columns, primary_key):
-        return mt.Node(
-            unique_id="table.%s.%s" % (audit_schema, name),
-            resource_type="table",
-            name=name,
-            schema=audit_schema,
-            columns=[mt.Column(name=c, type=t, nullable=n) for c, t, n in columns],
-            primary_key=primary_key,
-        )
-
-    return [
-        node("dmt_audit", _AUDIT_COLUMNS,
-             mt.KeyConstraint(name="pk_dmt_audit", columns=["invocation_id"])),
-        node("dmt_deploy_lock", _LOCK_COLUMNS, None),
-    ]
-
-
-def _ensure_audit_tables(connection, dialect, audit_schema, nodes, repo_root):
-    dc = _load("dialect-core", "dialect_core", repo_root)
-    for sql in dialect.create_schema(audit_schema):
-        connection.execute(sql)
-    tables_sql = dialect.introspection_queries([audit_schema])["tables"]
-    present = {str(_get(row, "table_name")).lower()
-               for row in connection.query(tables_sql)}
-    for node in nodes:
-        if node.name.lower() in present:
-            continue
-        resolved = dc.resolve_enforcement(node, _get(dialect, "capabilities"))
-        for sql in dialect.create_table(node, _get(resolved, "modes")):
-            connection.execute(sql)
-
-
-def _cols(dialect, names):
-    return ", ".join(dialect.quote_identifier(n) for n in names)
-
-
-def _lock_name(project_name, target_name):
-    return "%s/%s" % (project_name, target_name)
-
 
 def _now():
     return datetime.datetime.now(datetime.timezone.utc)
 
 
 def _iso(dt):
-    return dt.isoformat().replace("+00:00", "Z")
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (dt.microsecond // 1000)
 
-
-# ---------------------------------------------------------------------------
-# Destructive gating
-# ---------------------------------------------------------------------------
 
 def _refusal_message(steps):
     runs = []
-    run = None
-    for step in steps:
-        if _get(step, "classification") != "destructive":
-            run = None
-            continue
-        if run is not None and \
-                _get(run[0], "description") == _get(step, "description") and \
-                _get(run[0], "unique_id") == _get(step, "unique_id"):
-            run.append(step)
-        else:
-            run = [step]
-            runs.append(run)
-    lines = []
-    for r in runs:
-        first = _get(r[0], "index")
-        last = _get(r[-1], "index")
-        label = "[%s]" % first if len(r) == 1 else "[%s-%s]" % (first, last)
-        lines.append("  %s %s" % (label, _get(r[0], "description")))
-    return ("refusing to apply a plan with destructive steps "
-            "without allow_destructive:\n" + "\n".join(lines))
+    prev = None
+    for s in steps:
+        key = None
+        if _get(s, "classification") == "destructive":
+            key = (_get(s, "description"), _get(s, "unique_id"))
+        idx = _get(s, "index")
+        if key is not None and key == prev:
+            runs[-1][1] = idx
+        elif key is not None:
+            runs.append([idx, idx, key[0]])
+        prev = key
+    lines = ["plan has destructive changes and allow_destructive is false:"]
+    for first, last, desc in runs:
+        label = "[%s]" % first if first == last else "[%s-%s]" % (first, last)
+        lines.append("%s %s" % (label, desc))
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Audit tables
+# ---------------------------------------------------------------------------
+
+def audit_nodes(audit_schema, *, repo_root=None):
+    mt = _load(repo_root, "manifest-types", "manifest_types")
+    C = mt.Column
+
+    audit = mt.Node(
+        unique_id="table.%s.dmt_audit" % audit_schema,
+        resource_type="table",
+        name="dmt_audit",
+        schema=audit_schema,
+        columns=[
+            C(name="invocation_id", type="string(36)", nullable=False),
+            C(name="project_name", type="string(256)"),
+            C(name="target_name", type="string(256)"),
+            C(name="status", type="string(16)"),
+            C(name="started_at", type="timestamp_tz"),
+            C(name="finished_at", type="timestamp_tz"),
+            C(name="dmt_version", type="string(32)"),
+            C(name="steps_total", type="integer"),
+            C(name="steps_succeeded", type="integer"),
+            C(name="manifest_json", type="string"),
+        ],
+        primary_key=mt.KeyConstraint(name="pk_dmt_audit", columns=["invocation_id"]),
+    )
+    lock = mt.Node(
+        unique_id="table.%s.dmt_deploy_lock" % audit_schema,
+        resource_type="table",
+        name="dmt_deploy_lock",
+        schema=audit_schema,
+        columns=[
+            C(name="lock_name", type="string(512)", nullable=False),
+            C(name="invocation_id", type="string(36)", nullable=False),
+            C(name="holder", type="string(256)"),
+            C(name="acquired_at", type="timestamp_tz", nullable=False),
+        ],
+    )
+    return [audit, lock]
+
+
+def _ensure_audit_tables(connection, dialect, audit_schema, nodes, repo_root):
+    dc = _load(repo_root, "dialect-core", "dialect_core")
+    for sql in dialect.create_schema(audit_schema):
+        connection.execute(sql)
+    queries = dialect.introspection_queries([audit_schema])
+    rows = connection.query(_get(queries, "tables"))
+    present = {str(_get(r, "table_name")).lower() for r in rows}
+    capabilities = _get(dialect, "capabilities")
+    for node in nodes:
+        if node.name.lower() not in present:
+            resolved = dc.resolve_enforcement(node, capabilities)
+            for sql in dialect.create_table(node, _get(resolved, "modes")):
+                connection.execute(sql)
 
 
 # ---------------------------------------------------------------------------
 # apply
 # ---------------------------------------------------------------------------
 
-def apply(plan, connection, dialect, *, manifest, audit_schema,
-          allow_destructive=False, hooks_start=None, hooks_end=None,
-          break_lock=False, repo_root=None):
-    steps = list(_get(plan, "steps"))
+def apply(plan, connection, dialect, *, manifest, audit_schema, allow_destructive=False,
+          hooks_start=None, hooks_end=None, break_lock=False, repo_root=None):
+    steps = sorted(_get(plan, "steps") or [], key=lambda s: _get(s, "index"))
+
     if _get(plan, "has_destructive") and not allow_destructive:
         raise PolicyRefused(_refusal_message(steps))
 
-    mt = _load("manifest-types", "manifest_types", repo_root)
-    mp = _load("migration-planner", "migration_planner", repo_root)
-    lg = _load("dmt-logging", "dmt_logging", repo_root)
+    mp = _load(repo_root, "migration-planner", "migration_planner")
+    mt = _load(repo_root, "manifest-types", "manifest_types")
+    lg = _load(repo_root, "dmt-logging", "dmt_logging")
+
+    invocation_id = str(uuid.uuid4())
+    started = _now()
+    project_name = _get(plan, "project_name")
+    target_name = _get(plan, "target_name")
 
     nodes = audit_nodes(audit_schema, repo_root=repo_root)
     _ensure_audit_tables(connection, dialect, audit_schema, nodes, repo_root)
     audit_rel = dialect.relation(nodes[0])
     lock_rel = dialect.relation(nodes[1])
 
-    project_name = _get(plan, "project_name")
-    target_name = _get(plan, "target_name")
-    lock_name = _lock_name(project_name, target_name)
-    invocation_id = str(uuid.uuid4())
+    # Lock protocol (R-EXEC-003).
+    lock_name = "%s/%s" % (project_name, target_name)
     holder = "%s@%s" % (getpass.getuser(), socket.gethostname())
-
     if break_lock:
-        connection.execute(
-            "DELETE FROM %s WHERE %s = ?"
-            % (lock_rel, dialect.quote_identifier("lock_name")),
-            [lock_name])
-
+        connection.execute("DELETE FROM %s WHERE lock_name = ?" % lock_rel, [lock_name])
     connection.execute(
-        "INSERT INTO %s (%s) VALUES (?, ?, ?, ?)"
-        % (lock_rel, _cols(dialect, ["lock_name", "invocation_id",
-                                     "holder", "acquired_at"])),
-        [lock_name, invocation_id, holder, _now()])
+        "INSERT INTO %s (lock_name, invocation_id, holder, acquired_at) VALUES (?, ?, ?, ?)" % lock_rel,
+        [lock_name, invocation_id, holder, _now()],
+    )
     rows = connection.query(
-        "SELECT %s FROM %s WHERE %s = ? ORDER BY %s"
-        % (_cols(dialect, ["invocation_id", "holder", "acquired_at"]),
-           lock_rel, dialect.quote_identifier("lock_name"),
-           _cols(dialect, ["acquired_at", "invocation_id"])),
-        [lock_name])
+        "SELECT invocation_id, holder, acquired_at FROM %s WHERE lock_name = ? "
+        "ORDER BY acquired_at, invocation_id" % lock_rel,
+        [lock_name],
+    )
     first = rows[0]
-    delete_own = ("DELETE FROM %s WHERE %s = ? AND %s = ?"
-                  % (lock_rel, dialect.quote_identifier("lock_name"),
-                     dialect.quote_identifier("invocation_id")))
     if _get(first, "invocation_id") != invocation_id:
-        connection.execute(delete_own, [lock_name, invocation_id])
+        connection.execute(
+            "DELETE FROM %s WHERE lock_name = ? AND invocation_id = ?" % lock_rel,
+            [lock_name, invocation_id],
+        )
         raise LockHeld(_get(first, "holder"), _get(first, "acquired_at"))
 
     try:
-        started = _now()
         connection.execute(
-            "INSERT INTO %s (%s) VALUES (?, ?, ?, ?, ?)"
-            % (audit_rel, _cols(dialect, ["invocation_id", "project_name",
-                                          "target_name", "status",
-                                          "started_at"])),
-            [invocation_id, project_name, target_name, "running", started])
+            "INSERT INTO %s (invocation_id, project_name, target_name, status, started_at) "
+            "VALUES (?, ?, ?, ?, ?)" % audit_rel,
+            [invocation_id, project_name, target_name, "running", started],
+        )
 
-        results = [StepResult(index=_get(s, "index"), kind=_get(s, "kind"),
-                              unique_id=_get(s, "unique_id"),
-                              sql=_get(s, "sql"), status="skipped")
-                   for s in steps]
-        done_at = {}
-        pos = 0
-        for group in mp.group_steps(steps):
-            pos += len(_get(group, "steps"))
-            done_at[pos - 1] = group
+        tx = bool(_get(_get(dialect, "capabilities"), "transactional_ddl"))
+        results = {}
 
-        transactional = _get(_get(dialect, "capabilities"), "transactional_ddl")
-        failed = False
-        if transactional:
+        def run_step(step):
+            idx = _get(step, "index")
+            kind = _get(step, "kind")
+            sql = _get(step, "sql")
+            lg.log("debug", "apply.step.start", "", index=idx, kind=kind,
+                   invocation_id=invocation_id)
+            before = time.monotonic()
+            try:
+                connection.execute(sql)
+            except Exception as e:  # noqa: BLE001
+                duration = int((time.monotonic() - before) * 1000)
+                msg = str(getattr(e, "message", e))
+                results[idx] = StepResult(idx, kind, _get(step, "unique_id"), sql,
+                                          "error", msg, duration)
+                lg.log("info", "apply.step.error", "step %s failed: %s" % (idx, msg),
+                       index=idx, kind=kind, invocation_id=invocation_id)
+                return False
+            duration = int((time.monotonic() - before) * 1000)
+            results[idx] = StepResult(idx, kind, _get(step, "unique_id"), sql,
+                                      "success", "", duration)
+            return True
+
+        def run_group(group, executed):
+            for step in _get(group, "steps"):
+                if not run_step(step):
+                    return False
+                executed.append(_get(step, "index"))
+            lg.log("info", "apply.step.done", _get(group, "description"),
+                   index=_get(group, "first"), last=_get(group, "last"),
+                   label=_get(group, "label"), kind=_get(group, "kind"),
+                   invocation_id=invocation_id)
+            return True
+
+        def run_hooks(statements):
+            try:
+                for sql in statements or []:
+                    connection.execute(sql)
+            except Exception:  # noqa: BLE001
+                return False
+            return True
+
+        def roll_back(executed):
+            connection.rollback()
+            for idx in executed:
+                results[idx].status = "rolled_back"
+
+        main_steps = [s for s in steps if _get(s, "phase") != "validate"]
+        validate_steps = [s for s in steps if _get(s, "phase") == "validate"]
+
+        # Main phase (R-EXEC-004).
+        executed = []
+        if tx:
             connection.begin()
-        try:
-            for sql in hooks_start or []:
-                connection.execute(sql)
-            for i, result in enumerate(results):
-                lg.log("debug", "apply.step.start",
-                       "step %s: %s" % (result.index,
-                                        _get(steps[i], "description")),
-                       invocation_id=invocation_id,
-                       index=result.index, kind=result.kind)
-                before = time.monotonic()
-                try:
-                    connection.execute(result.sql)
-                except Exception as exc:
-                    result.duration_ms = int((time.monotonic() - before) * 1000)
-                    result.status = "error"
-                    result.message = str(exc)
-                    lg.log("info", "apply.step.error",
-                           "step %s failed: %s" % (result.index, exc),
-                           invocation_id=invocation_id,
-                           index=result.index, kind=result.kind)
-                    raise
-                result.duration_ms = int((time.monotonic() - before) * 1000)
-                result.status = "success"
-                if i in done_at:
-                    group = done_at[i]
-                    lg.log("info", "apply.step.done",
-                           _get(group, "description"),
-                           invocation_id=invocation_id,
-                           index=_get(group, "first"),
-                           last=_get(group, "last"),
-                           label=_get(group, "label"),
-                           kind=_get(group, "kind"))
-            for sql in hooks_end or []:
-                connection.execute(sql)
-            if transactional:
+        ok = run_hooks(hooks_start)
+        if ok:
+            for group in mp.group_steps(main_steps):
+                ok = run_group(group, executed)
+                if not ok:
+                    break
+        if ok:
+            ok = run_hooks(hooks_end)
+        if tx:
+            if ok:
                 connection.commit()
-        except Exception:
-            failed = True
-            if transactional:
-                connection.rollback()
-                for result in results:
-                    if result.status == "success":
-                        result.status = "rolled_back"
+            else:
+                roll_back(executed)
+
+        # Validate phase (R-EXEC-009).
+        if ok:
+            for group in mp.group_steps(validate_steps):
+                g_executed = []
+                if tx:
+                    connection.begin()
+                g_ok = run_group(group, g_executed)
+                if tx:
+                    if g_ok:
+                        connection.commit()
+                    else:
+                        roll_back(g_executed)
+
+        step_results = []
+        for s in steps:
+            idx = _get(s, "index")
+            r = results.get(idx)
+            if r is None:
+                r = StepResult(idx, _get(s, "kind"), _get(s, "unique_id"), _get(s, "sql"),
+                               "skipped", "", 0)
+            step_results.append(r)
+
+        succeeded = sum(1 for r in step_results if r.status == "success")
+        if not ok:
+            status = "error"
+        elif succeeded < len(step_results):
+            status = "partial"
+        else:
+            status = "success"
 
         finished = _now()
-        status = "error" if failed else "success"
-        succeeded = sum(1 for r in results if r.status == "success")
-        manifest_json = None if failed else json.dumps(
-            mt.manifest_to_dict(manifest))
+        manifest_json = None
+        if status != "error":
+            manifest_json = json.dumps(mt.manifest_to_dict(manifest))
         connection.execute(
-            "UPDATE %s SET %s = ?, %s = ?, %s = ?, %s = ?, %s = ?, %s = ? "
-            "WHERE %s = ?"
-            % (audit_rel,
-               dialect.quote_identifier("status"),
-               dialect.quote_identifier("finished_at"),
-               dialect.quote_identifier("steps_total"),
-               dialect.quote_identifier("steps_succeeded"),
-               dialect.quote_identifier("dmt_version"),
-               dialect.quote_identifier("manifest_json"),
-               dialect.quote_identifier("invocation_id")),
-            [status, finished, len(results), succeeded, mt.dmt_version(),
-             manifest_json, invocation_id])
-        return ApplyResult(invocation_id=invocation_id, status=status,
-                           started_at=_iso(started), finished_at=_iso(finished),
-                           steps=results)
+            "UPDATE %s SET status = ?, finished_at = ?, steps_total = ?, steps_succeeded = ?, "
+            "dmt_version = ?, manifest_json = ? WHERE invocation_id = ?" % audit_rel,
+            [status, finished, len(step_results), succeeded, mt.dmt_version(),
+             manifest_json, invocation_id],
+        )
     finally:
-        connection.execute(delete_own, [lock_name, invocation_id])
+        connection.execute(
+            "DELETE FROM %s WHERE lock_name = ? AND invocation_id = ?" % lock_rel,
+            [lock_name, invocation_id],
+        )
+
+    return ApplyResult(invocation_id, status, _iso(started), _iso(finished), step_results)
 
 
 # ---------------------------------------------------------------------------
 # read_previous / release_lock
 # ---------------------------------------------------------------------------
 
-def read_previous(connection, dialect, audit_schema, project_name, target_name,
-                  *, repo_root=None):
-    mt = _load("manifest-types", "manifest_types", repo_root)
-    audit_rel = dialect.relation(audit_nodes(audit_schema, repo_root=repo_root)[0])
-    sql = ("SELECT %s FROM %s WHERE %s = ? AND %s = ? AND %s = ? "
-           "ORDER BY %s DESC"
-           % (dialect.quote_identifier("manifest_json"), audit_rel,
-              dialect.quote_identifier("project_name"),
-              dialect.quote_identifier("target_name"),
-              dialect.quote_identifier("status"),
-              dialect.quote_identifier("finished_at")))
+def read_previous(connection, dialect, audit_schema, project_name, target_name, *, repo_root=None):
+    mt = _load(repo_root, "manifest-types", "manifest_types")
+    rel = dialect.relation(audit_nodes(audit_schema, repo_root=repo_root)[0])
+    sql = dialect.limit_query(
+        "SELECT manifest_json FROM %s WHERE project_name = ? AND target_name = ? "
+        "AND status IN (?, ?) ORDER BY finished_at DESC" % rel,
+        1,
+    )
     try:
-        rows = connection.query(dialect.limit_query(sql, 1),
-                                [project_name, target_name, "success"])
-    except Exception:
+        rows = connection.query(sql, [project_name, target_name, "success", "partial"])
+    except Exception:  # noqa: BLE001
         return None
     if not rows:
         return None
     return mt.manifest_from_dict(json.loads(_get(rows[0], "manifest_json")))
 
 
-def release_lock(connection, dialect, audit_schema, project_name, target_name,
-                 *, repo_root=None):
-    lock_rel = dialect.relation(audit_nodes(audit_schema, repo_root=repo_root)[1])
-    lock_name = _lock_name(project_name, target_name)
-    where = "WHERE %s = ?" % dialect.quote_identifier("lock_name")
+def release_lock(connection, dialect, audit_schema, project_name, target_name, *, repo_root=None):
+    rel = dialect.relation(audit_nodes(audit_schema, repo_root=repo_root)[1])
+    lock_name = "%s/%s" % (project_name, target_name)
     rows = connection.query(
-        "SELECT %s FROM %s %s"
-        % (dialect.quote_identifier("invocation_id"), lock_rel, where),
-        [lock_name])
-    connection.execute("DELETE FROM %s %s" % (lock_rel, where), [lock_name])
-    return len(rows)
+        "SELECT COUNT(*) AS dmt_count FROM %s WHERE lock_name = ?" % rel, [lock_name]
+    )
+    count = int(_get(rows[0], "dmt_count"))
+    connection.execute("DELETE FROM %s WHERE lock_name = ?" % rel, [lock_name])
+    return count

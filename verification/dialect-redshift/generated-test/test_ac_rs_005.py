@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:ae6a135c8175637272c96bf4c24aa9b1a5321ea2a5a7bdd168a03788785f56f4
-"""AC-RS-005: Redshift introspection queries and build_catalog over recorded rows."""
-
+# hotdocs-criterion: sha256:4e324333b75ccbb557f80f47bc9924654064e0344ec563b9d91f73cf6610270b
 import dialect_redshift
 
 
@@ -50,25 +48,21 @@ def _rows():
     }
 
 
-def test_ac_rs_005_queries_reference_redshift_catalog_sources():
+def test_ac_rs_005_introspection_queries_and_build_catalog():
     d = dialect_redshift.dialect()
+
     queries = d.introspection_queries(["core"])
     assert isinstance(queries, dict)
     all_sql = "\n".join(str(v) for v in queries.values()).lower()
     assert "information_schema.referential_constraints" in all_sql
     assert "pg_description" in all_sql
 
-
-def test_ac_rs_005_build_catalog_from_recorded_rows():
-    d = dialect_redshift.dialect()
-    d.introspection_queries(["core"])
     catalog = d.build_catalog(_rows())
-
     nodes = field(catalog, "nodes")
     assert "table.core.orders" in nodes
     node = nodes["table.core.orders"]
 
-    columns = list(field(node, "columns"))
+    columns = field(node, "columns")
     by_name = {field(c, "name"): c for c in columns}
     assert [field(c, "name") for c in columns] == ["id", "note"]
 

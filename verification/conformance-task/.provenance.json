@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:2198c2a2abd82578b9c4c413fd333ea256cf58288381ce554345de0c1bcca93a",
+  "spec_bundle_hash": "sha256:502ccbe752916f4e12ad1d3ce74edd8a3193556f1fa4a6e29f620abfb6f07ed6",
   "spec_bundle_parts": {
-    "spec": "sha256:26d29f857aee20056396f0981e7741d09bf63551c1f9b968a274b314c367696b",
-    "dependency_code": "sha256:8a286fdb9d5e992db5986062c74373082e2bbc4114bec74dbbaea0a1336ce059"
+    "spec": "sha256:5cb28e3eca0b8869c3dd8e67fd82077d7d01fed24f5c179f2ae5da2675e69c99",
+    "dependency_code": "sha256:1b3e0059c544a4088e6d1e91d7d59542bcc031d521328721b8dd661a1b00bcbd"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T03:24:28Z",
+  "generated_at": "2026-12-23T07:34:39Z",
   "verification_run_id": "conformance-task-attempt-23",
   "verification_report": {
     "component_id": "comp-conformance-task",
@@ -105,6 +105,7 @@
       "R-CONF-006": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9076923076923077,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -123,24 +124,36 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -200,28 +213,52 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/conformance-task/conformance_task.py": "sha256:5f390a3f3e685097265119c0e1ad90627c26980bfadbce1a5d8579a102eb9c60",
+    "verification/conformance-task/generated-test/test_ac_conf_001.py": "sha256:9c59d3dd5ff6a939aa3cf6005e5b8d4ace756b44d4b9cb6289b8731627fe0115",
+    "verification/conformance-task/generated-test/test_ac_conf_002.py": "sha256:031ca5d3877d4caeefaf207c6e0131edc92faa9277c3fcc209154fc699633728",
+    "verification/conformance-task/generated-test/test_ac_conf_003.py": "sha256:5d2eb9295c34fb375af1326dba4a1d93ded2f9bc0cd9f0fbd0701c81dfe9b9f0",
+    "verification/conformance-task/generated-test/test_ac_conf_004.py": "sha256:9f2fc21f2e7e7c1a793aef4c421028890ccbf12582dc667de594cc4a673a076c",
+    "verification/conformance-task/generated-test/test_ac_conf_005.py": "sha256:7aa08eee154c1b3b9877cff262109f912ca033c9045f271bb76801672d2086b6",
+    "verification/conformance-task/generated-test/test_ac_conf_006.py": "sha256:34f1fc28d954637f2ebaf8e40c673609785c2a599056e2d4e74151cd342b4249",
+    "verification/conformance-task/generated-test/test_ac_conf_007.py": "sha256:eeb833b1e53c28768d999a8a14143adaa769245b5bed20d6cc8ab83b8471d9e0",
+    "verification/conformance-task/generated-test/test_ac_conf_008.py": "sha256:7d4e75ed383bcc9f2a9d0ff2d9cae526ef0f7546f87886dfb2762c907c7e3a68",
+    "verification/conformance-task/generated-test/test_ac_conf_009.py": "sha256:4656e61adad98c6826b9b42f93ef238a3ab67237b66bf3246237711e4dd4c989"
+  }
 }

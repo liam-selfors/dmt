@@ -1,12 +1,16 @@
 {
-  "spec_bundle_hash": "sha256:4ee88758f6652fafd3bdb2f29346e8b6c253acabd1e1b867f957c0b8deb6a6e9",
+  "spec_bundle_hash": "sha256:d571bb1ce534e94e57ce23600222aea8b0b31b5e771ad5df1fea69acd6e07060",
   "spec_bundle_parts": {
-    "spec": "sha256:41edbdd8627b5dc2f878574adac37676cd80ab377f0984d4ff2c46c1e72cf9da",
-    "dependency_code": "sha256:0d9c99948a54422a60008c5a2d08c8f41ea63081650ef976e7b9141207a2acb7"
+    "spec": "sha256:b34eec4350f542b169e9cd85cdcd357f1bd87bd0eed7e2fdad2df165c4446ac6",
+    "dependency_code": "sha256:907f90aca12f539644533970e2fda8ef0e7e2bfc0473ad6cb96f91a73961c362"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-CTASK-004",
+    "R-CTASK-005",
+    "R-CTASK-006"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +19,28 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-CTASK-004",
+        "R-CTASK-005",
+        "R-CTASK-006"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-CTASK-004",
+        "R-CTASK-005",
+        "R-CTASK-006"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +56,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T03:21:53Z",
-  "verification_run_id": "compile-task-attempt-1",
+  "generated_at": "2026-12-23T07:15:23Z",
+  "verification_run_id": "compile-task-attempt-2",
   "verification_report": {
     "component_id": "comp-compile-task",
     "criteria": [
@@ -112,6 +132,12 @@
         "covers": "R-CTASK-002",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-CTASK-013",
+        "covers": "R-CTASK-011",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -124,42 +150,59 @@
       "R-CTASK-007": "pass",
       "R-CTASK-008": "pass",
       "R-CTASK-009": "pass",
-      "R-CTASK-010": "pass"
+      "R-CTASK-010": "pass",
+      "R-CTASK-011": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.926829268292683,
+    "interface_drift_findings": [],
+    "mutation_score": 0.9032258064516129,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 41,
-    "mutation_killed": 38,
+    "mutation_mutants": 62,
+    "mutation_killed": 56,
     "mutation_survivors": [
-      "compile_task.py:76: False -> True",
-      "compile_task.py:187: args.log_format or os.environ.get('DMT_LOG_FORMAT') -> args.log_format and os.environ.get('DMT_LOG_FORMAT')",
-      "compile_task.py:358: column is None -> column is not None"
+      "compile_task.py:77: False -> True",
+      "compile_task.py:204: args.log_format or os.environ.get('DMT_LOG_FORMAT') -> args.log_format and os.environ.get('DMT_LOG_FORMAT')",
+      "compile_task.py:442: column is None -> column is not None",
+      "compile_task.py:442: '%s.%s' % (node, column) -> '%s.%s' // (node, column)",
+      "compile_task.py:467: ' %s' % commit -> ' %s' // commit",
+      "compile_task.py:105: '--vars is not valid YAML: %s' % exc -> '--vars is not valid YAML: %s' // exc"
     ],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -179,7 +222,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -219,28 +262,56 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/compile-task/compile_task.py": "sha256:09d4c1ca520504957e7852a0176650b781ab2f0aa011ae7d001020995d077daa",
+    "verification/compile-task/generated-test/test_ac_ctask_001.py": "sha256:ea0b262c0c53b97b3297deb44c93f84d1a519e7d037ffe46b4aea0cc4a41a187",
+    "verification/compile-task/generated-test/test_ac_ctask_002.py": "sha256:4ab36d52c8fef9f042f7e9aba1e35ee7a642717433020615bbda4cf2189fcf85",
+    "verification/compile-task/generated-test/test_ac_ctask_003.py": "sha256:11b41842b80526ae6b75e598bc816104cd901e3284f389f934dd9536c360387c",
+    "verification/compile-task/generated-test/test_ac_ctask_004.py": "sha256:518b65a3f5dc14422fc224337e2daf96cd2d8aac21103a6f00ac51f7df5ac1c2",
+    "verification/compile-task/generated-test/test_ac_ctask_005.py": "sha256:4b17eff9ba3d33a15911ecb65b1cf1056a903c4dbd8b17a1122979faf7a6e417",
+    "verification/compile-task/generated-test/test_ac_ctask_006.py": "sha256:19913aae966f0d7ab1e8dbd81b676d8b4b764a4c8d286e3f786ab69ae9c26be8",
+    "verification/compile-task/generated-test/test_ac_ctask_007.py": "sha256:f7cf7f604798c375238da2981492a4ada16d36e571661741bb21ee67ff1b989f",
+    "verification/compile-task/generated-test/test_ac_ctask_008.py": "sha256:abc923a888dd9c811187e0ac2f4e2e2adc6c45e17f81154d0de4164fd0251a91",
+    "verification/compile-task/generated-test/test_ac_ctask_009.py": "sha256:f9cc3562f607c2ebd4b19e0edb11521ed2aeb5cf7ee3e55c5de4d3aef0ea2bc4",
+    "verification/compile-task/generated-test/test_ac_ctask_010.py": "sha256:1fbc2939b031fb835d522ce49c221dc3692c5fb27a31902c4905594aba8e592a",
+    "verification/compile-task/generated-test/test_ac_ctask_011.py": "sha256:f2d8eebd4b7022e86811b1636811f6a37921f0659ba7a9e36729b585cf85c724",
+    "verification/compile-task/generated-test/test_ac_ctask_012.py": "sha256:b0c7fa9a4ad0eb1ac31bce0ccb51d44c08803fee4b96b3f43888f190e00d68b0",
+    "verification/compile-task/generated-test/test_ac_ctask_013.py": "sha256:f8efeb3c0c275c2a3f044959c104fe6a94cc7f882cbfc418df11710acac478df"
+  }
 }

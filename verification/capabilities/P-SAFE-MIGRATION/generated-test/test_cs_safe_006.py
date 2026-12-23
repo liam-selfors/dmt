@@ -1,6 +1,13 @@
-# hotdocs-criterion: sha256:264a7860896f80b302d49a2bfe668d6845bb2f94f9774b40565616b07a8ab3a6
-"""CS-SAFE-006: changing an index's columns drops the old index before
-re-creating it (issue #14), on duckdb and on postgres."""
+# hotdocs-criterion: sha256:fe7bf4addc27c2be27ec72a9abcc106190280a3ab02e5f8aa8aa76d192fc64e0
+"""CS-SAFE-006: changing an index's columns re-creates it (issue #14).
+
+Given, for each of a duckdb target and a postgres target, a project with
+entity "orders" (id bigint primary key, amount integer, customer_id bigint)
+and the index ix_amt on [amount]; when "dmt apply" runs, then ix_amt is
+changed to [amount, customer_id] and "dmt apply" runs again, then
+"dmt plan --detailed-exitcode": both applies exit 0, the plan exits 0, and
+the catalog shows ix_amt on orders over amount, customer_id in that order.
+"""
 
 import json
 import os
@@ -15,144 +22,160 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+MODEL_HEAD = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: amount\n"
+    "        type: integer\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "    indexes:\n"
+    "      - name: ix_amt\n"
+)
 
 
-def _model_text(index_columns):
-    cols = "[" + ", ".join(index_columns) + "]"
-    return (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: orders\n"
-        "    columns:\n"
-        "      - {name: id, type: bigint, primary_key: true}\n"
-        "      - {name: amount, type: integer}\n"
-        "      - {name: customer_id, type: bigint}\n"
-        "    indexes:\n"
-        "      - {name: ix_amt, columns: " + cols + "}\n"
-    )
+def model_text(columns):
+    return MODEL_HEAD + "        columns: [" + ", ".join(columns) + "]\n"
 
 
-def _make_project(project_dir, output_lines):
-    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
+def write_project(project_dir, output_lines):
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: shop\nconfig-version: 1\n")
     profiles = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
-        + "".join("      " + line + "\n" for line in output_lines)
     )
-    _write(project_dir / "profiles.yml", profiles)
-    _write(project_dir / "models" / "orders.yml", _model_text(["amount"]))
+    for key, value in output_lines:
+        profiles += "      " + key + ": " + json.dumps(value) + "\n"
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write(profiles)
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
 
 
-def _run(verb, project_dir, capsys, *args):
-    argv = [verb] + list(args) + [
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(project_dir),
+def write_model(project_dir, columns):
+    with open(os.path.join(project_dir, "models", "orders.yml"), "w") as f:
+        f.write(model_text(columns))
+
+
+def run(verb_args, project_dir, capsys):
+    argv = list(verb_args) + [
+        "--project-dir",
+        project_dir,
+        "--profiles-dir",
+        project_dir,
     ]
     code = deploy_task.main(argv)
     captured = capsys.readouterr()
     return code, captured.out + captured.err
 
 
-def _normalize_ident(text):
-    return text.strip().strip('"').strip("`").strip().lower()
-
-
-def _duckdb_index_columns(db_path):
-    import duckdb
-
-    con = duckdb.connect(database=str(db_path), read_only=True)
+def duckdb_index_columns(db_path):
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect(db_path)
     try:
         rows = con.execute(
-            "SELECT index_name, table_name, sql FROM duckdb_indexes() "
-            "WHERE lower(index_name) = 'ix_amt'"
+            "SELECT sql FROM duckdb_indexes() "
+            "WHERE lower(index_name) = 'ix_amt' AND lower(table_name) = 'orders'"
         ).fetchall()
     finally:
         con.close()
-    assert len(rows) == 1, "expected exactly one ix_amt index, got " + repr(rows)
-    _index_name, table_name, sql = rows[0]
-    assert _normalize_ident(table_name) == "orders"
-    assert sql, "duckdb_indexes() gave no SQL for ix_amt"
-    open_paren = sql.index("(", sql.upper().index(" ON "))
-    close_paren = sql.rindex(")")
-    inner = sql[open_paren + 1:close_paren]
-    return [_normalize_ident(part) for part in inner.split(",") if part.strip()]
+    assert len(rows) == 1, "expected exactly one index ix_amt on orders, got " + repr(rows)
+    sql = rows[0][0]
+    assert sql, "duckdb_indexes() gave no sql for ix_amt"
+    upper = sql.upper()
+    on_pos = upper.find(" ON ")
+    assert on_pos >= 0, "unexpected index sql: " + repr(sql)
+    open_pos = sql.find("(", on_pos)
+    close_pos = sql.rfind(")")
+    assert 0 <= open_pos < close_pos, "unexpected index sql: " + repr(sql)
+    inner = sql[open_pos + 1 : close_pos]
+    return [part.strip().strip('"').lower() for part in inner.split(",")]
 
 
-def _postgres_index_columns(dsn, schema):
-    import psycopg
-
+def postgres_index_columns(dsn, schema):
+    psycopg = pytest.importorskip("psycopg")
     with psycopg.connect(dsn, autocommit=True) as con:
-        rows = con.execute(
-            "SELECT t.relname, a.attname "
-            "FROM pg_index i "
-            "JOIN pg_class c ON c.oid = i.indexrelid "
+        count = con.execute(
+            "SELECT count(*) FROM pg_index i "
+            "JOIN pg_class ic ON ic.oid = i.indexrelid "
             "JOIN pg_class t ON t.oid = i.indrelid "
-            "JOIN pg_namespace n ON n.oid = c.relnamespace "
-            "JOIN LATERAL unnest(i.indkey::smallint[]) WITH ORDINALITY AS k(attnum, ord) ON true "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = %s AND t.relname = 'orders' AND ic.relname = 'ix_amt'",
+            [schema],
+        ).fetchone()[0]
+        assert count == 1, "expected exactly one index ix_amt on orders, got " + repr(count)
+        rows = con.execute(
+            "SELECT a.attname FROM pg_index i "
+            "JOIN pg_class ic ON ic.oid = i.indexrelid "
+            "JOIN pg_class t ON t.oid = i.indrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "CROSS JOIN LATERAL unnest(i.indkey::smallint[]) WITH ORDINALITY AS k(attnum, ord) "
             "JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum "
-            "WHERE n.nspname = %s AND c.relname = 'ix_amt' "
+            "WHERE n.nspname = %s AND t.relname = 'orders' AND ic.relname = 'ix_amt' "
             "ORDER BY k.ord",
             [schema],
         ).fetchall()
-    assert rows, "ix_amt not found in schema " + repr(schema)
-    assert {r[0] for r in rows} == {"orders"}, rows
-    return [r[1].lower() for r in rows]
+    return [r[0].lower() for r in rows]
 
 
-def _scenario(project_dir, capsys):
-    code1, out1 = _run("apply", project_dir, capsys)
-    assert code1 == 0, "first apply exited " + repr(code1) + ":\n" + out1
-
-    _write(project_dir / "models" / "orders.yml", _model_text(["amount", "customer_id"]))
-
-    code2, out2 = _run("apply", project_dir, capsys)
-    assert code2 == 0, "second apply exited " + repr(code2) + ":\n" + out2
-
-    code3, out3 = _run("plan", project_dir, capsys, "--detailed-exitcode")
-    assert code3 == 0, "plan --detailed-exitcode exited " + repr(code3) + ":\n" + out3
-
-
-def test_cs_safe_006_duckdb(tmp_path, capsys):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    db_path = project_dir / "dev.duckdb"
-    _make_project(
-        project_dir,
-        [
-            "type: duckdb",
-            "path: " + json.dumps(str(db_path.resolve())),
-            "schema: main",
-        ],
-    )
-    _scenario(project_dir, capsys)
-    assert _duckdb_index_columns(db_path) == ["amount", "customer_id"]
-
-
-def test_cs_safe_006_postgres(tmp_path, capsys):
-    dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-    import psycopg
-
-    schema = "dmt_cs_safe_006_" + uuid.uuid4().hex[:12]
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    _make_project(
-        project_dir,
-        [
-            "type: postgres",
-            "dsn: " + json.dumps(dsn),
-            "schema: " + schema,
-        ],
-    )
+def drop_postgres_schema(dsn, schema):
     try:
-        _scenario(project_dir, capsys)
-        assert _postgres_index_columns(dsn, schema) == ["amount", "customer_id"]
+        import psycopg
+    except ImportError:
+        return
+    with psycopg.connect(dsn, autocommit=True) as con:
+        con.execute('DROP SCHEMA IF EXISTS "' + schema.replace('"', '""') + '" CASCADE')
+
+
+@pytest.mark.parametrize("adapter", ["duckdb", "postgres"])
+def test_cs_safe_006_changed_index_is_dropped_then_recreated(adapter, tmp_path, capsys):
+    project_dir = str(tmp_path)
+    schema = None
+    dsn = None
+    if adapter == "duckdb":
+        pytest.importorskip("duckdb")
+        db_path = os.path.join(project_dir, "dev.duckdb")
+        write_project(
+            project_dir,
+            [("type", "duckdb"), ("path", db_path), ("schema", "main")],
+        )
+    else:
+        dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
+        if not dsn:
+            pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
+        pytest.importorskip("psycopg")
+        schema = "dmt_cs_safe_006_" + uuid.uuid4().hex[:10]
+        write_project(
+            project_dir,
+            [("type", "postgres"), ("dsn", dsn), ("schema", schema)],
+        )
+
+    try:
+        write_model(project_dir, ["amount"])
+        code, out = run(["apply"], project_dir, capsys)
+        assert code == 0, "first apply exited " + repr(code) + ":\n" + out
+
+        write_model(project_dir, ["amount", "customer_id"])
+        code, out = run(["apply"], project_dir, capsys)
+        assert code == 0, "second apply exited " + repr(code) + ":\n" + out
+
+        code, out = run(["plan", "--detailed-exitcode"], project_dir, capsys)
+        assert code == 0, "plan --detailed-exitcode exited " + repr(code) + ":\n" + out
+
+        if adapter == "duckdb":
+            columns = duckdb_index_columns(db_path)
+        else:
+            columns = postgres_index_columns(dsn, schema)
+        assert columns == ["amount", "customer_id"], (
+            "ix_amt covers " + repr(columns) + ", expected ['amount', 'customer_id']"
+        )
     finally:
-        with psycopg.connect(dsn, autocommit=True) as con:
-            con.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+        if adapter == "postgres" and schema is not None:
+            drop_postgres_schema(dsn, schema)

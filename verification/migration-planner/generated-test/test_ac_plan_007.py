@@ -1,15 +1,5 @@
-# hotdocs-criterion: sha256:b43e5451bc648796ff5476395cfd01168a59620cab014f2821570c48d005896d
-"""AC-PLAN-007: plan_to_dict of a plan creating one table on duckdb.
-
-Given a plan creating one table on duckdb
-When plan_to_dict is called
-Then it has keys metadata, project_name, target_name, adapter_type, steps,
-summary, has_destructive, enforcement, warnings, unmanaged; enforcement holds
-that entity's modes; steps[0].index is 1
-"""
-
+# hotdocs-criterion: sha256:030c9a26354b7fde54825e855f0216e3a6eb62d51f3dbfb0422f1a04d7a247d0
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
@@ -34,7 +24,7 @@ def _gen_dir():
     )
 
 
-def _load_dependency(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -47,21 +37,9 @@ def _load_dependency(slug):
     return load_module(str(path), module_name)
 
 
-ENTITY_ID = "entity.shop.customer"
-
-
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.1.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "00000000-0000-0000-0000-000000000000",
-    }
-
-
 def _customer_node():
     return {
-        "unique_id": ENTITY_ID,
+        "unique_id": "entity.shop.customer",
         "resource_type": "entity",
         "package": "shop",
         "name": "customer",
@@ -89,7 +67,7 @@ def _customer_node():
             },
             {
                 "name": "name",
-                "type": "string(100)",
+                "type": "string",
                 "nullable": True,
                 "default": None,
                 "identity": False,
@@ -117,9 +95,18 @@ def _customer_node():
     }
 
 
-def _build():
-    manifest_types = _load_dependency("manifest-types")
-    dialect_core = _load_dependency("dialect-core")
+def _metadata():
+    return {
+        "dmt_schema_version": 1,
+        "dmt_version": "0.0.0",
+        "generated_at": "2026-11-16T10:00:00Z",
+        "invocation_id": "test-invocation",
+    }
+
+
+def test_ac_plan_007_plan_to_dict_shape():
+    manifest_types = _load_dep("manifest-types")
+    dialect_core = _load_dep("dialect-core")
 
     manifest = manifest_types.manifest_from_dict(
         {
@@ -128,7 +115,7 @@ def _build():
             "target_name": "dev",
             "adapter_type": "duckdb",
             "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {ENTITY_ID: _customer_node()},
+            "nodes": {"entity.shop.customer": _customer_node()},
         }
     )
     catalog = manifest_types.manifest_from_dict(
@@ -141,12 +128,8 @@ def _build():
             "nodes": {},
         }
     )
+
     dialect = dialect_core.BaseDialect()
-    return manifest, catalog, dialect, dialect_core
-
-
-def test_plan_to_dict_keys_enforcement_and_step_numbering():
-    manifest, catalog, dialect, dialect_core = _build()
 
     p = migration_planner.plan(manifest, catalog, dialect)
     d = migration_planner.plan_to_dict(p)
@@ -166,25 +149,20 @@ def test_plan_to_dict_keys_enforcement_and_step_numbering():
     }
     assert set(d.keys()) == expected_keys
 
-    # The dict is the plan.json content: it must be JSON-serializable.
-    json.dumps(d)
+    assert d["project_name"] == "shop"
+    assert d["target_name"] == "dev"
+    assert d["adapter_type"] == "duckdb"
 
-    # enforcement holds that entity's resolved modes.
-    enforcement = field(d, "enforcement")
-    assert ENTITY_ID in enforcement
-    node = field(manifest, "nodes")[ENTITY_ID]
-    resolved = dialect_core.resolve_enforcement(node, field(dialect, "capabilities"))
-    expected_modes = dict(field(resolved, "modes"))
-    assert "pk_customer" in expected_modes
-    assert dict(enforcement[ENTITY_ID]) == expected_modes
+    # enforcement holds the entity's resolved modes
+    node = manifest.nodes["entity.shop.customer"]
+    resolved = dialect_core.resolve_enforcement(node, dialect.capabilities)
+    expected_modes = field(resolved, "modes")
+    enforcement = d["enforcement"]
+    assert "entity.shop.customer" in enforcement
+    assert enforcement["entity.shop.customer"] == expected_modes
+    assert "pk_customer" in enforcement["entity.shop.customer"]
 
-    # Steps are numbered from 1.
-    steps = field(d, "steps")
+    # steps are numbered from 1
+    steps = d["steps"]
     assert len(steps) >= 1
     assert field(steps[0], "index") == 1
-
-    # The plan creates exactly that table.
-    create_steps = [s for s in steps if field(s, "kind") == "create_table"]
-    assert create_steps
-    assert all(field(s, "unique_id") == ENTITY_ID for s in create_steps)
-    assert field(d, "has_destructive") is False

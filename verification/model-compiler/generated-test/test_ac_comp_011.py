@@ -1,10 +1,13 @@
-# hotdocs-criterion: sha256:36ae64a29f4431737e80ab50843be280a2d3f19a9eddd8e5b7ef34437ac151f6
-"""AC-COMP-011: foreign key referenced_columns defaulting and validation (R-COMP-011)."""
+# hotdocs-criterion: sha256:a411e8fdc9189b440214dab696b2ee322025df96d91032695e739d9aedbaafd8
 import importlib.util
 import sys
 from pathlib import Path
 
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,16 +18,9 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _dep(slug):
-    """Load a dependency of the component the way the component does, sharing one copy."""
+def load_dep(slug):
     module_name = slug.replace("-", "_")
-    gen = next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
     base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
@@ -38,50 +34,33 @@ def _dep(slug):
     return load_module(str(path), module_name)
 
 
-def _positions(data):
-    positions = {}
-
-    def esc(key):
-        return str(key).replace("~", "~0").replace("/", "~1")
-
-    def walk(value, pointer):
-        positions[pointer] = 1
-        if isinstance(value, dict):
-            for k, v in value.items():
-                walk(v, pointer + "/" + esc(k))
-        elif isinstance(value, list):
-            for i, v in enumerate(value):
-                walk(v, pointer + "/" + str(i))
-
-    walk(data, "")
-    return positions
+CUSTOMER_YAML = (
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "      - name: email\n"
+    "        type: string\n"
+    "      - name: name\n"
+    "        type: string\n"
+    "    primary_key: [id]\n"
+    "    unique_keys:\n"
+    "      - columns: [email]\n"
+)
 
 
-def _project(tmp_path):
-    project_config = _dep("project-config")
-    project = project_config.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(tmp_path),
-        profile="shop",
-        model_paths=["models"],
-        fixture_paths=["fixtures"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": "main",
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": "main",
-        },
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
+def compile_child(tmp_path, child_yaml):
+    project_config = load_dep("project-config")
+    loader = load_dep("model-file-loader")
+
+    proj_dir = tmp_path / "proj"
+    (proj_dir / "models").mkdir(parents=True)
+    (proj_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (proj_dir / "models" / "m.yml").write_text(
+        "version: 1\nentities:\n" + CUSTOMER_YAML + child_yaml
     )
+
+    project = project_config.load_project(str(proj_dir))
     target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
@@ -91,137 +70,113 @@ def _project(tmp_path):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
-    return project, target
+    defaults = field(project, "defaults")
+    if defaults.get("schema") is None:
+        defaults["schema"] = "main"
+    if defaults.get("audit_schema") is None:
+        defaults["audit_schema"] = "main"
+
+    docs = loader.load_all(project, target=target)
+    return model_compiler.compile_documents(docs, project, target)
 
 
-def _customer():
-    return {
-        "name": "customer",
-        "columns": [
-            {"name": "id", "type": "bigint"},
-            {"name": "email", "type": "string", "nullable": False},
-            {"name": "name", "type": "string", "nullable": False},
-        ],
-        "primary_key": ["id"],
-        "unique_keys": [{"name": "uq_customer_email", "columns": ["email"]}],
-    }
-
-
-FK_UNSET = {
-    "name": "fk_unset",
-    "columns": ["customer_id"],
-    "references": "ref('customer')",
-}
-FK_EMAIL = {
-    "name": "fk_email",
-    "columns": ["customer_email"],
-    "references": "ref('customer')",
-    "referenced_columns": ["email"],
-}
-FK_NAME = {
-    "name": "fk_name",
-    "columns": ["customer_name"],
-    "references": "ref('customer')",
-    "referenced_columns": ["name"],
-}
-FK_COUNT = {
-    "name": "fk_count",
-    "columns": ["a", "b"],
-    "references": "ref('customer')",
-    "referenced_columns": ["id"],
-}
-
-
-def _orders(foreign_keys):
-    return {
-        "name": "orders",
-        "columns": [
-            {"name": "id", "type": "bigint"},
-            {"name": "customer_id", "type": "bigint", "nullable": False},
-            {"name": "customer_email", "type": "string", "nullable": False},
-            {"name": "customer_name", "type": "string", "nullable": False},
-            {"name": "a", "type": "bigint", "nullable": False},
-            {"name": "b", "type": "bigint", "nullable": False},
-        ],
-        "primary_key": ["id"],
-        "foreign_keys": [dict(fk) for fk in foreign_keys],
-    }
-
-
-def _compile(tmp_path, foreign_keys):
-    loader = _dep("model-file-loader")
-    project, target = _project(tmp_path)
-    models_dir = tmp_path / "models"
-    models_dir.mkdir(exist_ok=True)
-    data = {"version": 1, "entities": [_customer(), _orders(foreign_keys)]}
-    ref = loader.ModelFileRef(
-        package="shop",
-        path=str(models_dir / "shop.yml"),
-        rel_path="models/shop.yml",
-        model_path="models",
-        rel_dir="",
-    )
-    doc = loader.RawDocument(ref=ref, data=data, positions=_positions(data))
-    return model_compiler.compile_documents([doc], project, target)
-
-
-def _codes(result):
+def codes(result):
     return [field(d, "code") for d in field(result, "diagnostics")]
 
 
-def _error_codes(result):
-    return [
-        field(d, "code")
-        for d in field(result, "diagnostics")
-        if field(d, "severity") == "error"
-    ]
-
-
-def _fk(result, name):
+def child_fk(result):
     manifest = field(result, "manifest")
     assert manifest is not None
-    node = field(manifest, "nodes")["entity.shop.orders"]
-    for fk in field(node, "foreign_keys"):
-        if field(fk, "name") == name:
-            return fk
-    raise AssertionError("foreign key " + repr(name) + " not in manifest")
+    nodes = field(manifest, "nodes")
+    node = nodes["entity.shop.orders"]
+    fks = field(node, "foreign_keys")
+    assert len(fks) == 1
+    return fks[0]
 
 
-def test_unset_defaults_to_primary_key_and_unique_key_accepted(tmp_path):
-    result = _compile(tmp_path, [FK_UNSET, FK_EMAIL])
-    assert _error_codes(result) == [], [str(d) for d in field(result, "diagnostics")]
-    assert "E208" not in _codes(result)
-    assert "E209" not in _codes(result)
-    assert result.ok
+def test_unset_referenced_columns_resolve_to_primary_key(tmp_path):
+    child = (
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: oid\n"
+        "        type: bigint\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "    primary_key: [oid]\n"
+        "    foreign_keys:\n"
+        "      - columns: [customer_id]\n"
+        "        references: ref('customer')\n"
+    )
+    result = compile_child(tmp_path, child)
+    assert field(result, "ok") is True, codes(result)
+    fk = child_fk(result)
+    assert [c.lower() for c in field(fk, "referenced_columns")] == ["id"]
+    assert field(fk, "ref_unique_id") == "entity.shop.customer"
 
-    first = _fk(result, "fk_unset")
-    assert [c.lower() for c in field(first, "referenced_columns")] == ["id"]
-    assert field(first, "ref_unique_id") == "entity.shop.customer"
 
-    second = _fk(result, "fk_email")
-    assert [c.lower() for c in field(second, "referenced_columns")] == ["email"]
-    assert field(second, "ref_unique_id") == "entity.shop.customer"
+def test_referenced_columns_matching_unique_key_accepted(tmp_path):
+    child = (
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: oid\n"
+        "        type: bigint\n"
+        "      - name: customer_email\n"
+        "        type: string\n"
+        "    primary_key: [oid]\n"
+        "    foreign_keys:\n"
+        "      - columns: [customer_email]\n"
+        "        references: ref('customer')\n"
+        "        referenced_columns: [email]\n"
+    )
+    result = compile_child(tmp_path, child)
+    assert "E208" not in codes(result)
+    assert "E209" not in codes(result)
+    assert field(result, "ok") is True, codes(result)
+    fk = child_fk(result)
+    assert [c.lower() for c in field(fk, "referenced_columns")] == ["email"]
 
 
 def test_referenced_columns_not_a_key_gives_e208(tmp_path):
-    result = _compile(tmp_path, [FK_NAME])
-    assert "E208" in _error_codes(result)
-    assert "E209" not in _codes(result)
-    assert not result.ok
+    child = (
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: oid\n"
+        "        type: bigint\n"
+        "      - name: customer_name\n"
+        "        type: string\n"
+        "    primary_key: [oid]\n"
+        "    foreign_keys:\n"
+        "      - columns: [customer_name]\n"
+        "        references: ref('customer')\n"
+        "        referenced_columns: [name]\n"
+    )
+    result = compile_child(tmp_path, child)
+    assert "E208" in codes(result)
+    assert field(result, "ok") is False
     assert field(result, "manifest") is None
+    e208 = [d for d in field(result, "diagnostics") if field(d, "code") == "E208"]
+    assert all(field(d, "severity") == "error" for d in e208)
 
 
-def test_count_mismatch_gives_e209(tmp_path):
-    result = _compile(tmp_path, [FK_COUNT])
-    assert "E209" in _error_codes(result)
-    assert not result.ok
+def test_column_count_mismatch_gives_e209(tmp_path):
+    child = (
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: oid\n"
+        "        type: bigint\n"
+        "      - name: a\n"
+        "        type: bigint\n"
+        "      - name: b\n"
+        "        type: bigint\n"
+        "    primary_key: [oid]\n"
+        "    foreign_keys:\n"
+        "      - columns: [a, b]\n"
+        "        references: ref('customer')\n"
+        "        referenced_columns: [id]\n"
+    )
+    result = compile_child(tmp_path, child)
+    assert "E209" in codes(result)
+    assert field(result, "ok") is False
     assert field(result, "manifest") is None
-
-
-def test_all_four_foreign_keys_together(tmp_path):
-    result = _compile(tmp_path, [FK_UNSET, FK_EMAIL, FK_NAME, FK_COUNT])
-    errors = _error_codes(result)
-    assert "E208" in errors
-    assert "E209" in errors
-    assert not result.ok
-    assert field(result, "manifest") is None
+    e209 = [d for d in field(result, "diagnostics") if field(d, "code") == "E209"]
+    assert all(field(d, "severity") == "error" for d in e209)

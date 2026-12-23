@@ -1,9 +1,5 @@
-# hotdocs-criterion: sha256:02d794653fbf945c9f2bf713c13f1a3c64ba85f040e1dcfb6086105c7f9d14cc
-"""AC-COMP-014: constraint columns match case-insensitively, store the declared
-spelling, and an unknown column gives E211 naming it."""
-
+# hotdocs-criterion: sha256:77758ccff4b20533d7d68a0e59ddc801d40ef414d4421964429220b32416d52f
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -22,106 +18,142 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _dep(slug):
-    module_name = slug.replace("-", "_")
-    gen = next(
+def _gen_dir():
+    return next(
         p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
     )
-    base = gen / slug
+
+
+def _dep(slug):
+    module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    existing_file = getattr(existing, "__file__", None) if existing is not None else None
-    if existing_file:
-        try:
-            if os.path.realpath(existing_file) == os.path.realpath(str(path)):
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        f = getattr(existing, "__file__", None)
+        if f and Path(f).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
 
 
-MODEL_HEAD = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: Id\n"
-    "        type: integer\n"
-    "      - name: name\n"
-    "        type: string\n"
-    "    primary_key: [id]\n"
-    "    unique_keys:\n"
-    "      - columns: [NAME]\n"
-)
+def _positions(data):
+    positions = {}
+    counter = [1]
 
-MODEL_INDEX = (
-    "    indexes:\n"
-    "      - columns: [nme]\n"
-)
+    def esc(seg):
+        return str(seg).replace("~", "~0").replace("/", "~1")
+
+    def walk(value, pointer):
+        positions[pointer] = counter[0]
+        counter[0] += 1
+        if isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, pointer + "/" + esc(k))
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                walk(v, pointer + "/" + str(i))
+
+    walk(data, "")
+    return positions
 
 
-def _compile(project_dir, model_text):
-    project_config = _dep("project-config")
-    model_file_loader = _dep("model-file-loader")
-
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+def _project_and_target(tmp_path):
+    pc = _dep("project-config")
+    project = pc.ProjectConfig(
+        name="shop",
+        version="0.1.0",
+        project_dir=str(tmp_path),
+        profile="shop",
+        model_paths=["models"],
+        fixture_paths=["fixtures"],
+        target_path="target",
+        packages_install_path="dmt_packages",
+        vars={},
+        cli_vars={},
+        defaults={
+            "schema": "public",
+            "enforcement": "auto",
+            "strict_constraints": False,
+            "audit_schema": "public",
+            "constraint_validation": "immediate",
+        },
+        models={},
+        lint={},
+        quoting={"identifier": False},
+        on_apply_start=[],
+        on_apply_end=[],
     )
-    models = project_dir / "models"
-    models.mkdir(exist_ok=True)
-    (models / "customer.yml").write_text(model_text, encoding="utf-8")
-
-    project = project_config.load_project(str(project_dir))
-    target = project_config.TargetConfig(
+    target = pc.TargetConfig(
         profile_name="shop",
         target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
+        type="postgres",
+        schema="public",
+        database="shop",
         threads=4,
-        credentials={"path": "dev.duckdb"},
+        credentials={"host": "localhost", "dbname": "shop", "user": "u"},
     )
-    docs = model_file_loader.load_all(project)
-    assert len(docs) == 1
-    return model_compiler.compile_documents(docs, project, target)
+    return project, target
 
 
-def test_unknown_index_column_gives_e211_naming_it(tmp_path):
-    result = _compile(tmp_path / "with_index", MODEL_HEAD + MODEL_INDEX)
+def _doc(tmp_path, entity):
+    mfl = _dep("model-file-loader")
+    models = tmp_path / "models"
+    models.mkdir(exist_ok=True)
+    ref = mfl.ModelFileRef(
+        package="shop",
+        path=str(models / "customer.yml"),
+        rel_path="models/customer.yml",
+        model_path="models",
+        rel_dir="",
+    )
+    data = {"version": 1, "entities": [entity]}
+    return mfl.RawDocument(ref=ref, data=data, positions=_positions(data))
 
-    diagnostics = list(field(result, "diagnostics"))
-    e211 = [d for d in diagnostics if field(d, "code") == "E211"]
-    assert e211, [str(d) for d in diagnostics]
-    for d in e211:
-        assert field(d, "severity") == "error"
-        # Only the index column is unknown: [id] and [NAME] match
-        # case-insensitively and must not be reported.
-        assert "nme" in field(d, "message"), field(d, "message")
 
-    assert field(result, "ok") is False
-    assert field(result, "manifest") is None
+def _entity(with_index):
+    entity = {
+        "name": "customer",
+        "columns": [
+            {"name": "Id", "type": "bigint"},
+            {"name": "name", "type": "string"},
+        ],
+        "primary_key": ["id"],
+        "unique_keys": [{"columns": ["NAME"]}],
+    }
+    if with_index:
+        entity["indexes"] = [{"columns": ["nme"]}]
+    return entity
 
 
-def test_keys_store_declared_column_spelling(tmp_path):
-    result = _compile(tmp_path / "without_index", MODEL_HEAD)
-
-    diagnostics = list(field(result, "diagnostics"))
-    assert not [d for d in diagnostics if field(d, "code") == "E211"], [
-        str(d) for d in diagnostics
-    ]
-    assert field(result, "ok") is True, [str(d) for d in diagnostics]
-
+def test_ac_comp_014_keys_store_declared_spelling(tmp_path):
+    project, target = _project_and_target(tmp_path)
+    doc = _doc(tmp_path, _entity(with_index=False))
+    result = model_compiler.compile_documents([doc], project, target)
+    diags = field(result, "diagnostics")
+    assert field(result, "ok"), [str(d) for d in diags]
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
     node = nodes["entity.shop.customer"]
+    pk = field(node, "primary_key")
+    assert pk is not None
+    assert list(field(pk, "columns")) == ["Id"]
+    uks = field(node, "unique_keys")
+    assert len(uks) == 1
+    assert list(field(uks[0], "columns")) == ["name"]
+    assert not any(field(d, "code") == "E211" for d in diags)
 
-    primary_key = field(node, "primary_key")
-    assert primary_key is not None
-    assert list(field(primary_key, "columns")) == ["Id"]
 
-    unique_keys = list(field(node, "unique_keys"))
-    assert len(unique_keys) == 1
-    assert list(field(unique_keys[0], "columns")) == ["name"]
+def test_ac_comp_014_index_unknown_column_gives_e211(tmp_path):
+    project, target = _project_and_target(tmp_path)
+    doc = _doc(tmp_path, _entity(with_index=True))
+    result = model_compiler.compile_documents([doc], project, target)
+    diags = field(result, "diagnostics")
+    assert not field(result, "ok")
+    assert field(result, "manifest") is None
+    e211 = [d for d in diags if field(d, "code") == "E211"]
+    assert len(e211) == 1, [str(d) for d in diags]
+    d = e211[0]
+    assert field(d, "severity") == "error"
+    assert "nme" in field(d, "message")

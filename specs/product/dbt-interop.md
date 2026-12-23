@@ -74,3 +74,15 @@ Given a profiles.yml only in ~/.dbt/ holding the project's profile
 When "dmt debug" runs
 Then it reports that profile's target as the selected target
 ```
+
+### CS-DBT-003
+Covers: P-DBT-INTEROP
+Kind: generated-test
+
+```gherkin
+Given a compiled project whose entity customer has the description
+  "Total {% raw %}{{ 7 * 7 }}{% endraw %}" in its model file
+When "dmt dbt export --out <dir>" runs
+Then the customer table's description in <dir>'s sources YAML, rendered
+  with Jinja, is "Total {{ 7 * 7 }}"
+```

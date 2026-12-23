@@ -27,7 +27,10 @@ the files a real dmt user would write; the model-file format is
 `comp-model-schema`'s, summarized here because a scenario test sees only
 this file, the glossary and the interfaces of the realizing components:
 
-- `dmt_project.yml`: `name: shop`, `config-version: 1`.
+- `dmt_project.yml`: `name: shop`, `config-version: 1`, and optionally
+  `defaults: {constraint_validation: deferred}`, which on postgres adds a
+  check or foreign key to an existing table without checking its existing
+  rows and checks them after the rest of the apply has committed.
 - `profiles.yml`: profile `shop` with `target: dev` and the output
   `dev: {type: duckdb, path: <absolute project dir>/dev.duckdb, schema: main}`.
   An offline plan for another adapter needs only an output
@@ -40,7 +43,8 @@ this file, the glossary and the interfaces of the realizing components:
 - `models/<name>.yml`: a mapping whose first key is `version: 1` and
   whose `entities` is a list. An entity has `name` and optionally
   `schema`, `description` (a string) and `checks` (a list of
-  `{expression: "<SQL>"}` mappings, entity-level only). Each of its
+  `{expression: "<SQL>"}` mappings, entity-level only, each with an
+  optional `name`). Each of its
   `columns` has `name` and `type` (a logical type such as `bigint`,
   `integer`, `string`, `string(320)`, `boolean`, `date`,
   `timestamp_tz` or `"decimal(12,2)"`, quoted in flow style because of
@@ -49,7 +53,13 @@ this file, the glossary and the interfaces of the realizing components:
   `references: "ref('<entity>')"`, which declares a single-column
   foreign key to that entity's primary key. An entity may also have
   `indexes` (a list of `{name: <index name>, columns: [<column>, ...]}`
-  mappings). No other keys are valid.
+  mappings, whose `name` is optional) and `unique_keys` (a list of
+  `{name: <key name>, columns: [<column>, ...]}` mappings). A model file may also have
+  `domains`, a list of `{name: <domain>, type: <type>, checks:
+  ["{column} >= 0", ...]}` mappings, where the token `{column}` stands
+  for the column; a column then has `domain: <domain>` in place of
+  `type`.
+  No other keys are valid.
 - A command written `dmt <verb> <args>` is run by calling the `main` of
   the realizing component that owns the verb with
   `["<verb>", <args>..., "--project-dir", <dir>, "--profiles-dir", <dir>]`;
@@ -145,4 +155,141 @@ Then both applies exit 0, the plan exits 0, and the target's catalog
   shows ix_amt on orders over the columns amount and customer_id, in
   that order (issue #14: the old ix_amt is dropped before the new one is
   created)
+```
+
+### CS-SAFE-007
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given a postgres target and a project whose dmt_project.yml sets
+  defaults constraint_validation: deferred, with entities "customer"
+  (id bigint primary key) and "orders" (id bigint primary key,
+  customer_id bigint), applied; then a row (1) inserted into customer
+  and a row (1, 99) into orders, and orders.customer_id given
+  references: "ref('customer')"
+When "dmt plan" runs, then "dmt apply", then inserting the orders row
+  (2, 98) is tried, then "dmt plan --detailed-exitcode" runs, then the
+  orders row (1, 99) is deleted and "dmt apply" runs again
+Then the plan's output contains "NOT VALID" and "VALIDATE CONSTRAINT";
+  the first apply exits 1 and its output contains "Apply partly
+  complete"; the insert of (2, 98) fails with a foreign key violation,
+  because the constraint is in place; the plan exits 2 and its output
+  contains "VALIDATE CONSTRAINT"; and the second apply exits 0 and its
+  output contains "Converged"
+```
+
+### CS-SAFE-008
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given a duckdb target and a project with entity "ticket" (columns id
+  bigint primary key, and kind string with accepted_values [bug, task]),
+  applied, and the rows (1, 'bug') and (2, 'task') inserted into ticket
+When kind's accepted_values become [bug, task, idea] and "dmt apply"
+  runs without --allow-destructive, then they become [bug, idea] and
+  "dmt apply" runs again without --allow-destructive
+Then the first of these applies exits 0, its output contains
+  "Converged", both rows are still there and the row (3, 'idea') can be
+  inserted; the second exits 2, its output names the rebuild of ticket,
+  and all three rows are still there
+```
+
+### CS-SAFE-009
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given a postgres target and a project with entity "stake" (columns id
+  bigint primary key, closed_by_side_of_the_user string(4) and
+  closed_popularity_of_the_subject bigint), an index without a name on
+  [closed_by_side_of_the_user, closed_popularity_of_the_subject], and a
+  check named "ck_stake_" followed by 60 letters x, "id > 0"
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and its output contains "Converged", and the plan
+  exits 0, though PostgreSQL keeps only the first 63 characters of both
+  names (issue #38)
+```
+
+### CS-SAFE-010
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  the domain "percent" (integer, with the checks "{column} >= 0"
+  and "{column} <= 100") and the entity "score" with columns id bigint primary
+  key, n bigint, and share of the domain percent, and the entity checks
+  ck_a "n >= 0" and ck_b "n <= 100"
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and its output contains "Converged", the plan
+  exits 0, and inserting (1, 101, 5), (1, -1, 5), (1, 5, 101) or
+  (1, 5, -1) into score fails (issue #41: DuckDB gives both checks on a
+  column one name)
+```
+
+### CS-SAFE-011
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  the entity "score" (columns id bigint primary key, n bigint) and the
+  entity checks ck_a "n >= 0" and ck_b "n <= 100", applied, and the row
+  (1, 5) inserted into score
+When the check ck_c "n <> 7" is added and "dmt apply
+  --allow-destructive" runs, then "dmt plan --detailed-exitcode"; then
+  ck_b is removed and "dmt apply --allow-destructive" and "dmt plan
+  --detailed-exitcode" run again
+Then both applies exit 0 with "Converged" in their output and both plans
+  exit 0; after the first, inserting (2, 101) and (2, 7) fails; after the
+  second, (2, 7) and (2, -1) fail and (2, 101) can be inserted; and the
+  row (1, 5) is still there
+```
+
+### CS-SAFE-012
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  the entity "pair" (columns id bigint primary key, a_b integer, c
+  integer, a integer and b_c integer) and the unique_keys uq_one on
+  [a_b, c] and uq_two on [a, b_c], which DuckDB gives one name
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and its output contains "Converged", and the plan
+  exits 0
+```
+
+### CS-SAFE-013
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  the entity "item" (columns id bigint primary key, and name string),
+  applied, and the row (1, 'a') inserted into item
+When the nullable string column "note" with the description "A note" is
+  added and "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and its output contains "Converged", the plan
+  exits 0, and the comment of item.note in the database is "A note"
+  (issue #42)
+```
+
+### CS-SAFE-014
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target, a project with
+  the entity "item" (columns id bigint primary key, and name string),
+  applied, and the row (1, 'a') inserted into item
+When the integer column "qty" with nullable: false and no default is
+  added, and "dmt plan" and "dmt apply" run
+Then the plan exits 2 and the apply exits 2, both with "error E501",
+  "Cannot add" and "item.qty" on stderr, target/plan.json has one refusal
+  with code "E501" and column "qty", and item has no column qty; and with the default
+  "0" on qty, "dmt apply" exits 0 with "Converged" in its output and the
+  row's qty is 0 (issue #42)
 ```

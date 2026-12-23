@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:b6640fee59bb4f858793de671839d1e985ace3fc4b0fdad8ba235e6ec09f1bb5",
+  "spec_bundle_hash": "sha256:4f8e839822b29a2d30bbe547df641ce989783ba2b532f0d959d5e6e88f1d990f",
   "spec_bundle_parts": {
-    "spec": "sha256:685c5b5fd7fbeb8f2d4e4f3f9888e4f0f4dd61a7fbe1c9fc0262946b5f99001b",
-    "dependency_code": "sha256:c429c16683b4dd9918728178523c37033ecb9cb5e576836853260042fad615b2"
+    "spec": "sha256:6131b8eda5d2186fab02e52c684ef32be20118c9cae0ee939264c593369a7e94",
+    "dependency_code": "sha256:b529ed3deaa44033548db4c546b348e176d948dada1644487c452cb7134bcc29"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:09:48Z",
+  "generated_at": "2026-12-23T06:20:52Z",
   "verification_run_id": "selector-engine-attempt-4",
   "verification_report": {
     "component_id": "comp-selector-engine",
@@ -93,6 +93,7 @@
       "R-SEL-006": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.98,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -106,24 +107,36 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -183,28 +196,50 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/selector-engine/selector_engine.py": "sha256:28e889becc600f511ce53b2164f9a45445ae4b0e51acd5b42441a61e738c4673",
+    "verification/selector-engine/generated-test/test_ac_sel_001.py": "sha256:f0ea60e12599077a9c3f00d2abbe196c8880ca9127d048f753ec5fd0d8032bb5",
+    "verification/selector-engine/generated-test/test_ac_sel_002.py": "sha256:4db857c1586f1a2ef35b570806c5e1b8d27b646ec3a864bee37a2e45351c177a",
+    "verification/selector-engine/generated-test/test_ac_sel_003.py": "sha256:2bc560e6ecf61956f817e9fd5142cf9da170b32344fc03b4a146d07cb3b51aee",
+    "verification/selector-engine/generated-test/test_ac_sel_004.py": "sha256:cfd4b759254b7d368a1da7148325b33b9c6d88bed9915c6e31351e4a413e3ea8",
+    "verification/selector-engine/generated-test/test_ac_sel_005.py": "sha256:37f7c2c836f0f4e40ede7d055b97c1f29385717e3b7521d622addc088744bced",
+    "verification/selector-engine/generated-test/test_ac_sel_006.py": "sha256:f8746188eb76a00b09aa977af7dd735239f11b00808ca7e64bde29b0b9255aa4",
+    "verification/selector-engine/generated-test/test_ac_sel_007.py": "sha256:91b140dbd4aabf28a7cb0fbfff558ba97af2c81e2efe3368dd5e27d863605a24"
+  }
 }

@@ -1,22 +1,9 @@
-# hotdocs-criterion: sha256:68e80bd927ff59947c2b6b9837f6a3452fa170379772ae6ed27e39071d327eee
-"""AC-COMP-007: primary key resolution, naming, nullability, E214 and E212.
-
-Covers: R-COMP-007
-"""
+# hotdocs-criterion: sha256:85ddc7cd38a55c5c268adcea48afbfa771c9d67e5f14f947d61183c9bc1f0e43
 import importlib.util
 import sys
 from pathlib import Path
 
-import pytest
-
 import model_compiler
-
-
-PACKAGE = "shop"
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -27,54 +14,79 @@ def load_module(path, module_name):
     return module
 
 
-def _dependency(slug):
+def _gen_dir():
+    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
+
+
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
-    gen = next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
-    base = gen / slug
+    base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        f = getattr(existing, "__file__", None)
+        if f and Path(f).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _escape(segment):
-    return str(segment).replace("~", "~0").replace("/", "~1")
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _escape(seg):
+    return str(seg).replace("~", "~0").replace("/", "~1")
 
 
 def _positions(data):
     positions = {}
-    counter = [0]
+    counter = [1]
 
     def walk(value, pointer):
-        counter[0] += 1
         positions[pointer] = counter[0]
+        counter[0] += 1
         if isinstance(value, dict):
-            for key, item in value.items():
-                walk(item, pointer + "/" + _escape(key))
+            for k, v in value.items():
+                walk(v, pointer + "/" + _escape(k))
         elif isinstance(value, list):
-            for index, item in enumerate(value):
-                walk(item, pointer + "/" + str(index))
+            for i, v in enumerate(value):
+                walk(v, pointer + "/" + str(i))
 
     walk(data, "")
     return positions
 
 
-def _project(tmp_path):
-    project_config = _dependency("project-config")
-    project_dir = tmp_path / "proj"
-    (project_dir / "models").mkdir(parents=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: " + PACKAGE + "\nconfig-version: 1\n", encoding="utf-8"
+def _project(pc, tmp_path):
+    return pc.ProjectConfig(
+        name="shop",
+        version="0.1.0",
+        project_dir=str(tmp_path),
+        profile="shop",
+        model_paths=["models"],
+        fixture_paths=["fixtures"],
+        target_path="target",
+        packages_install_path="dmt_packages",
+        vars={},
+        cli_vars={},
+        defaults={
+            "schema": "main",
+            "enforcement": "auto",
+            "strict_constraints": False,
+            "audit_schema": "main",
+            "constraint_validation": "immediate",
+        },
+        models={},
+        lint={},
+        quoting={"identifier": False},
+        on_apply_start=[],
+        on_apply_end=[],
     )
-    project = project_config.load_project(str(project_dir))
-    target = project_config.TargetConfig(
-        profile_name=PACKAGE,
+
+
+def _target(pc):
+    return pc.TargetConfig(
+        profile_name="shop",
         target_name="dev",
         type="duckdb",
         schema="main",
@@ -82,156 +94,122 @@ def _project(tmp_path):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
-    defaults = field(project, "defaults")
-    if defaults.get("schema") is None:
-        defaults["schema"] = "main"
-    if defaults.get("audit_schema") is None:
-        defaults["audit_schema"] = "main"
-    return project, target, project_dir
 
 
-def _doc(project_dir, file_name, entities):
-    loader = _dependency("model-file-loader")
-    rel_path = "models/" + file_name
-    ref = loader.ModelFileRef(
-        package=PACKAGE,
-        path=str(project_dir / "models" / file_name),
-        rel_path=rel_path,
+def _doc(mfl, tmp_path, filename, data):
+    models = tmp_path / "models"
+    models.mkdir(parents=True, exist_ok=True)
+    fpath = models / filename
+    fpath.write_text("version: 1\n")
+    ref = mfl.ModelFileRef(
+        package="shop",
+        path=str(fpath.resolve()),
+        rel_path="models/" + filename,
         model_path="models",
         rel_dir="",
     )
-    data = {"version": 1, "entities": entities}
-    return loader.RawDocument(ref=ref, data=data, positions=_positions(data))
+    return mfl.RawDocument(ref=ref, data=data, positions=_positions(data))
 
 
-def _compile(tmp_path, file_name, entities):
-    project, target, project_dir = _project(tmp_path)
-    doc = _doc(project_dir, file_name, entities)
-    return model_compiler.compile_documents([doc], project, target)
-
-
-def _entity_a():
-    return {
-        "name": "a",
-        "columns": [
-            {"name": "id", "type": "integer", "primary_key": True},
-            {"name": "label", "type": "string"},
-        ],
-    }
-
-
-def _entity_b():
-    return {
-        "name": "b",
-        "columns": [
-            {"name": "x", "type": "integer"},
-            {"name": "y", "type": "integer"},
-            {"name": "z", "type": "string"},
-        ],
-        "primary_key": {"columns": ["x", "y"], "name": "pk_bee"},
-    }
-
-
-def _entity_c():
-    return {
-        "name": "c",
-        "columns": [
-            {"name": "id", "type": "integer", "primary_key": True},
-            {"name": "other", "type": "integer"},
-        ],
-        "primary_key": ["id"],
-    }
-
-
-def _entity_d_column_level():
-    return {
-        "name": "d",
-        "columns": [
-            {"name": "k", "type": "integer", "primary_key": True, "nullable": True},
-            {"name": "v", "type": "string"},
-        ],
-    }
-
-
-def _entity_d_entity_level():
-    return {
-        "name": "d",
-        "columns": [
-            {"name": "k", "type": "integer", "nullable": True},
-            {"name": "v", "type": "string"},
-        ],
-        "primary_key": ["k"],
-    }
-
-
-def _error_codes(result):
-    return [
-        field(d, "code")
-        for d in field(result, "diagnostics")
-        if field(d, "severity") == "error"
-    ]
-
-
-def _describe(result):
-    return [str(d) for d in field(result, "diagnostics")]
+def _codes(result):
+    return [field(d, "code") for d in field(result, "diagnostics")]
 
 
 def _column(node, name):
-    for column in field(node, "columns"):
-        if field(column, "name") == name:
-            return column
+    for c in field(node, "columns"):
+        if field(c, "name") == name:
+            return c
     raise AssertionError("column " + repr(name) + " not found")
 
 
-def test_column_level_and_long_form_primary_keys(tmp_path):
-    result = _compile(tmp_path, "ab.yml", [_entity_a(), _entity_b()])
+def test_ac_comp_007_primary_key_forms(tmp_path):
+    mfl = _load_dep("model-file-loader")
+    pc = _load_dep("project-config")
+    project = _project(pc, tmp_path)
+    target = _target(pc)
 
-    assert _error_codes(result) == [], _describe(result)
+    # a and b: valid primary keys
+    good = {
+        "version": 1,
+        "entities": [
+            {
+                "name": "a",
+                "columns": [
+                    {"name": "id", "type": "bigint", "primary_key": True},
+                    {"name": "label", "type": "string"},
+                ],
+            },
+            {
+                "name": "b",
+                "columns": [
+                    {"name": "x", "type": "bigint"},
+                    {"name": "y", "type": "bigint"},
+                    {"name": "z", "type": "string"},
+                ],
+                "primary_key": {"columns": ["x", "y"], "name": "pk_bee"},
+            },
+        ],
+    }
+    result = model_compiler.compile_documents(
+        [_doc(mfl, tmp_path, "good.yml", good)], project, target
+    )
+    assert field(result, "ok") is True, [str(d) for d in field(result, "diagnostics")]
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
 
-    node_a = nodes["entity." + PACKAGE + ".a"]
-    pk_a = field(node_a, "primary_key")
+    a = nodes["entity.shop.a"]
+    pk_a = field(a, "primary_key")
     assert pk_a is not None
     assert field(pk_a, "name") == "pk_a"
     assert list(field(pk_a, "columns")) == ["id"]
-    assert field(_column(node_a, "id"), "nullable") is False
+    assert field(_column(a, "id"), "nullable") is False
 
-    node_b = nodes["entity." + PACKAGE + ".b"]
-    pk_b = field(node_b, "primary_key")
+    b = nodes["entity.shop.b"]
+    pk_b = field(b, "primary_key")
     assert pk_b is not None
     assert field(pk_b, "name") == "pk_bee"
     assert list(field(pk_b, "columns")) == ["x", "y"]
-    assert field(_column(node_b, "x"), "nullable") is False
-    assert field(_column(node_b, "y"), "nullable") is False
+    assert field(_column(b, "x"), "nullable") is False
+    assert field(_column(b, "y"), "nullable") is False
 
-
-def test_both_primary_key_forms_is_e214(tmp_path):
-    result = _compile(tmp_path, "c.yml", [_entity_c()])
-
-    assert "E214" in _error_codes(result), _describe(result)
-    assert field(result, "manifest") is None
-
-
-@pytest.mark.parametrize(
-    "entity_factory", [_entity_d_column_level, _entity_d_entity_level]
-)
-def test_explicitly_nullable_key_column_is_e212(tmp_path, entity_factory):
-    result = _compile(tmp_path, "d.yml", [entity_factory()])
-
-    assert "E212" in _error_codes(result), _describe(result)
-    assert field(result, "manifest") is None
-
-
-def test_all_four_entities_together_report_e214_and_e212(tmp_path):
-    result = _compile(
-        tmp_path,
-        "all.yml",
-        [_entity_a(), _entity_b(), _entity_c(), _entity_d_column_level()],
+    # c: both forms -> E214
+    both = {
+        "version": 1,
+        "entities": [
+            {
+                "name": "c",
+                "columns": [
+                    {"name": "id", "type": "bigint", "primary_key": True},
+                    {"name": "v", "type": "string"},
+                ],
+                "primary_key": ["id"],
+            }
+        ],
+    }
+    result_c = model_compiler.compile_documents(
+        [_doc(mfl, tmp_path, "both.yml", both)], project, target
     )
+    assert field(result_c, "ok") is False
+    assert field(result_c, "manifest") is None
+    assert "E214" in _codes(result_c), [str(d) for d in field(result_c, "diagnostics")]
 
-    codes = _error_codes(result)
-    assert "E214" in codes, _describe(result)
-    assert "E212" in codes, _describe(result)
-    assert field(result, "manifest") is None
+    # d: key column explicitly nullable true -> E212
+    nullable_key = {
+        "version": 1,
+        "entities": [
+            {
+                "name": "d",
+                "columns": [
+                    {"name": "k", "type": "bigint", "primary_key": True, "nullable": True},
+                    {"name": "v", "type": "string"},
+                ],
+            }
+        ],
+    }
+    result_d = model_compiler.compile_documents(
+        [_doc(mfl, tmp_path, "nullable.yml", nullable_key)], project, target
+    )
+    assert field(result_d, "ok") is False
+    assert field(result_d, "manifest") is None
+    assert "E212" in _codes(result_d), [str(d) for d in field(result_d, "diagnostics")]

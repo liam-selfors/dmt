@@ -1,7 +1,6 @@
-# hotdocs-criterion: sha256:4b27b1a1bd17c839d4ff7d23f1fa67e885bab3e4ac79902d8061606f28975aab
+# hotdocs-criterion: sha256:d28d5e0bdd4c5fb065aaee7c557cbbb231cd6672555ebc793c1fdd25f2c3f971
 import importlib.util
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -36,117 +35,123 @@ def _load_dependency(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _build_inputs():
-    mt = _load_dependency("manifest-types")
-    dc = _load_dependency("dialect-core")
-
-    customer_id = mt.Column(
-        name="customer_id",
-        type="bigint",
-        nullable=False,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
-    )
-    name_col = mt.Column(
-        name="name",
-        type="string(100)",
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
-    )
-    pk = mt.KeyConstraint(name="pk_customer", columns=["customer_id"], enforcement="auto")
-    node = mt.Node(
-        unique_id="entity.shop.customer",
-        resource_type="entity",
-        package="shop",
-        name="customer",
-        database=None,
-        schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=[customer_id, name_col],
-        primary_key=pk,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path="models/customer.yml",
-    )
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.customer": node},
-    )
-    catalog = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={},
-    )
-    dialect = dc.BaseDialect()
-    return manifest, catalog, dialect
+def _node(unique_id, name, schema):
+    return {
+        "unique_id": unique_id,
+        "resource_type": "entity",
+        "package": "shop",
+        "name": name,
+        "database": None,
+        "schema": schema,
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": [
+            {
+                "name": "customer_id",
+                "type": "bigint",
+                "nullable": False,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            },
+            {
+                "name": "email",
+                "type": "string(200)",
+                "nullable": True,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            },
+        ],
+        "primary_key": {
+            "name": "pk_customer",
+            "columns": ["customer_id"],
+            "enforcement": "auto",
+        },
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/customer.yml",
+    }
 
 
-def test_ac_plan_008_write_and_read_plan_roundtrip_and_errors(tmp_path):
-    repo_root = _gen_dir().parent
-    manifest, catalog, dialect = _build_inputs()
+def _build_plan():
+    manifest_types = _load_dependency("manifest-types")
+    dialect_core = _load_dependency("dialect-core")
 
-    original = migration_planner.plan(
-        manifest, catalog, dialect, repo_root=str(repo_root)
+    manifest = manifest_types.manifest_from_dict(
+        {
+            "metadata": manifest_types.new_metadata(),
+            "project_name": "shop",
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {
+                "entity.shop.customer": _node("entity.shop.customer", "customer", "core")
+            },
+        }
     )
-    assert len(field(original, "steps")) >= 1
+    catalog = manifest_types.manifest_from_dict(
+        {
+            "metadata": manifest_types.new_metadata(),
+            "project_name": None,
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {},
+        }
+    )
+    dialect = dialect_core.BaseDialect()
+    return migration_planner.plan(manifest, catalog, dialect)
+
+
+def test_ac_plan_008_write_and_read_plan(tmp_path):
+    p = _build_plan()
+    assert len(field(p, "steps")) > 0
 
     target = tmp_path / "target"
-    migration_planner.write_plan(original, str(target))
+    assert not target.exists()
+    migration_planner.write_plan(p, str(target))
 
     plan_json = target / "plan.json"
     plan_sql = target / "plan.sql"
     assert plan_json.is_file()
-
-    # The first read equals the original plan.
-    restored = migration_planner.read_plan(str(plan_json))
-    assert migration_planner.plan_to_dict(restored) == migration_planner.plan_to_dict(original)
-    assert restored == original
-
-    # plan.sql exists.
     assert plan_sql.is_file()
 
-    # A missing path raises PlanError.
+    # First: read_plan rebuilds a plan equal to the original.
+    back = migration_planner.read_plan(str(plan_json))
+    assert back == p
+    assert migration_planner.plan_to_dict(back) == migration_planner.plan_to_dict(p)
+
+    # Second: a missing path raises PlanError.
     missing = tmp_path / "nowhere" / "plan.json"
-    assert not missing.exists()
     with pytest.raises(migration_planner.PlanError):
         migration_planner.read_plan(str(missing))
 
-    # A plan.json whose dmt_schema_version is 9 raises PlanError.
+    # Third: a plan.json whose dmt_schema_version is 9 raises PlanError.
     data = json.loads(plan_json.read_text(encoding="utf-8"))
     data["metadata"]["dmt_schema_version"] = 9
     bad_dir = tmp_path / "bad"

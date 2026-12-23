@@ -1,9 +1,6 @@
-# hotdocs-criterion: sha256:998dfca11a7b337e44c8517d273960cbdedb707f1d8c803977172e4b450e9e99
+# hotdocs-criterion: sha256:e0ea68bdf46a4261cdd91ce1c937804d90c6779bfb625d321971039ed3cc09c3
 import json
 import os
-from pathlib import Path
-
-import pytest
 
 import deploy_task
 
@@ -12,24 +9,32 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write_project(root):
-    project = root / "proj"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(
-        "name: shop\n"
-        "config-version: 1\n"
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def make_project(root):
+    project_dir = str(root / "proj")
+    os.makedirs(project_dir, exist_ok=True)
+    db_path = str(root / "proj" / "dev.duckdb")
+    write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\n" "config-version: 1\n" "profile: shop\n",
     )
-    db_path = str(root / "warehouse.duckdb")
-    (project / "profiles.yml").write_text(
+    write(
+        os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
         "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n"
+        "      schema: main\n",
     )
-    (project / "models" / "shop.yml").write_text(
+    write(
+        os.path.join(project_dir, "models", "shop.yml"),
         "version: 1\n"
         "entities:\n"
         "  - name: customer\n"
@@ -37,41 +42,44 @@ def _write_project(root):
         "      - name: customer_id\n"
         "        type: bigint\n"
         "        primary_key: true\n"
-        "      - name: full_name\n"
-        "        type: string\n"
+        "      - name: name\n"
+        "        type: string(100)\n"
         "  - name: orders\n"
         "    columns:\n"
         "      - name: order_id\n"
         "        type: bigint\n"
         "        primary_key: true\n"
-        "      - name: amount\n"
+        "      - name: customer_id\n"
         "        type: bigint\n"
+        "        nullable: false\n"
+        "        references: ref('customer')\n"
+        "      - name: amount\n"
+        "        type: decimal(12,2)\n",
     )
-    return project, db_path
+    return project_dir, db_path
 
 
-def test_ac_dtask_004_apply_then_plan_converges(tmp_path, capsys, monkeypatch):
-    duckdb = pytest.importorskip("duckdb")
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-
-    project, db_path = _write_project(tmp_path)
-    project_dir = str(project)
+def test_apply_then_plan_reports_no_changes(tmp_path, capsys):
+    project_dir, db_path = make_project(tmp_path)
 
     rc = deploy_task.main(
         ["apply", "--project-dir", project_dir, "--profiles-dir", project_dir]
     )
-    out = capsys.readouterr()
-    assert rc == 0, "apply returned " + repr(rc) + "\nstdout:\n" + out.out + "\nstderr:\n" + out.err
-    assert "Apply complete" in out.out
+    captured = capsys.readouterr()
+    apply_out = captured.out + captured.err
+    assert rc == 0, apply_out
+    assert "Apply complete" in apply_out
 
-    run_results_path = project / "target" / "run_results.json"
-    assert run_results_path.is_file()
-    run_results = json.loads(run_results_path.read_text())
-    assert run_results["command"] == "apply"
-    assert run_results["status"] == "success"
+    rr_path = os.path.join(project_dir, "target", "run_results.json")
+    assert os.path.isfile(rr_path)
+    with open(rr_path, encoding="utf-8") as fh:
+        rr = json.load(fh)
+    assert rr["command"] == "apply"
+    assert rr["status"] == "success"
 
-    con = duckdb.connect(database=db_path, read_only=True)
+    import duckdb
+
+    con = duckdb.connect(db_path)
     try:
         rows = con.execute(
             "SELECT lower(table_name) FROM information_schema.tables "
@@ -86,6 +94,7 @@ def test_ac_dtask_004_apply_then_plan_converges(tmp_path, capsys, monkeypatch):
     rc2 = deploy_task.main(
         ["plan", "--project-dir", project_dir, "--profiles-dir", project_dir]
     )
-    out2 = capsys.readouterr()
-    assert rc2 == 0, "plan returned " + repr(rc2) + "\nstdout:\n" + out2.out + "\nstderr:\n" + out2.err
-    assert "No changes." in out2.out
+    captured2 = capsys.readouterr()
+    plan_out = captured2.out + captured2.err
+    assert rc2 == 0, plan_out
+    assert "No changes." in plan_out

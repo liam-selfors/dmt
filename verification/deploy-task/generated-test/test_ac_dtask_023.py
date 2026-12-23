@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:aea10c0b036610ebdcd94899ee957e10ad775ddbb33dc47b0c2f64bcd7e5c9b1
+# hotdocs-criterion: sha256:9d4af12d00761932b820ca3e5f82c78c382467eedd622329b42f568c8258bf4a
 import json
 import os
 
@@ -36,7 +36,8 @@ FIXTURE_ONE_CUSTOMER = (
     "  - name: one_customer\n"
     "    insert:\n"
     "      customer:\n"
-    "        - {id: 1, email: \"a@x\"}\n"
+    "        - id: 1\n"
+    "          email: 'a@x'\n"
     "    expect: accepted\n"
 )
 
@@ -45,16 +46,18 @@ FIXTURE_ORPHAN = (
     "    setup: [one_customer]\n"
     "    insert:\n"
     "      orders:\n"
-    "        - {id: 1, customer_id: 99}\n"
+    "        - id: 1\n"
+    "          customer_id: 99\n"
     "    expect: caught\n"
 )
 
-FIXTURE_DUP_CUSTOMER = (
+FIXTURE_DUP = (
     "  - name: dup_customer\n"
     "    setup: [one_customer]\n"
     "    insert:\n"
     "      customer:\n"
-    "        - {id: 1, email: \"b@x\"}\n"
+    "        - id: 1\n"
+    "          email: 'b@x'\n"
     "    expect: rejected\n"
 )
 
@@ -62,7 +65,8 @@ FIXTURE_NO_CUSTOMER = (
     "  - name: no_customer\n"
     "    insert:\n"
     "      orders:\n"
-    "        - {id: 2, customer_id: null}\n"
+    "        - id: 2\n"
+    "          customer_id: null\n"
     "    expect: caught\n"
 )
 
@@ -72,16 +76,23 @@ BAD_YML = (
     "  - name: x\n"
     "    insert:\n"
     "      nowhere:\n"
-    "        - {id: 1}\n"
+    "        - id: 1\n"
     "    expect: caught\n"
 )
 
 
-def build_project(root, monkeypatch, *, with_no_customer=True, with_fixtures=True, with_bad=False):
+@pytest.fixture(autouse=True)
+def _env(monkeypatch, tmp_path):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+
+def make_project(root, capsys, fixtures_text=None, extra_files=None):
     project = root / "shop"
-    project.mkdir(parents=True)
+    project.mkdir()
     (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    db_path = str(project / "shop.duckdb")
+    db_path = str(project / "dev.duckdb")
     (project / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
@@ -93,42 +104,59 @@ def build_project(root, monkeypatch, *, with_no_customer=True, with_fixtures=Tru
     )
     (project / "models").mkdir()
     (project / "models" / "shop.yml").write_text(MODEL_YML)
-    if with_fixtures:
+    if fixtures_text is not None:
         (project / "fixtures").mkdir()
-        body = "version: 1\nfixtures:\n" + FIXTURE_ONE_CUSTOMER + FIXTURE_ORPHAN + FIXTURE_DUP_CUSTOMER
-        if with_no_customer:
-            body = body + FIXTURE_NO_CUSTOMER
-        (project / "fixtures" / "f.yml").write_text(body)
-        if with_bad:
-            (project / "fixtures" / "bad.yml").write_text(BAD_YML)
-
-    monkeypatch.setenv("DMT_PROFILES_DIR", str(project))
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(str(project))
-
+        (project / "fixtures" / "f.yml").write_text(fixtures_text)
+    for rel, text in (extra_files or {}).items():
+        p = project / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
     rc = deploy_task.main(["apply", "--project-dir", str(project)])
-    assert rc == 0
+    out = capsys.readouterr()
+    assert rc == 0, out.out + out.err
     return project, db_path
 
 
-def run_fixtures_cmd(project, capsys):
-    capsys.readouterr()
-    rc = deploy_task.main(["test", "--project-dir", str(project), "--fixtures"])
+def all_fixtures():
+    return (
+        "version: 1\n"
+        "fixtures:\n"
+        + FIXTURE_ONE_CUSTOMER
+        + FIXTURE_ORPHAN
+        + FIXTURE_DUP
+        + FIXTURE_NO_CUSTOMER
+    )
+
+
+def three_fixtures():
+    return (
+        "version: 1\n"
+        "fixtures:\n"
+        + FIXTURE_ONE_CUSTOMER
+        + FIXTURE_ORPHAN
+        + FIXTURE_DUP
+    )
+
+
+def run_fixtures_cmd(project):
+    return deploy_task.main(["test", "--project-dir", str(project), "--fixtures"])
+
+
+def test_fixtures_full_run_reports_and_leaves_tables_empty(tmp_path, capsys):
+    duckdb = pytest.importorskip("duckdb")
+    project, db_path = make_project(tmp_path, capsys, all_fixtures())
+
+    rc = run_fixtures_cmd(project)
     out = capsys.readouterr()
-    return rc, out.out, out.err
+    stdout = out.out
+    lines = stdout.splitlines()
 
-
-def test_fixtures_full_run_reports_and_fails(tmp_path, monkeypatch, capsys):
-    project, db_path = build_project(tmp_path, monkeypatch)
-    rc, out, err = run_fixtures_cmd(project, capsys)
-
-    assert rc == 1, (out, err)
-    lines = out.splitlines()
-    assert "PASS one_customer (accepted)" in out
-    assert any(line.startswith("PASS orphan (caught by ") for line in lines), out
-    assert any(line.startswith("PASS dup_customer (rejected: ") for line in lines), out
-    assert "FAIL no_customer: accepted and not caught" in out
-    assert "Fixtures: 3 passed, 1 failed, 0 errored" in out
+    assert rc == 1, stdout + out.err
+    assert "PASS one_customer (accepted)" in stdout
+    assert any(line.startswith("PASS orphan (caught by ") for line in lines), stdout
+    assert any(line.startswith("PASS dup_customer (rejected: ") for line in lines), stdout
+    assert "FAIL no_customer: accepted and not caught" in stdout
+    assert "Fixtures: 3 passed, 1 failed, 0 errored" in stdout
 
     rr_path = project / "target" / "run_results.json"
     assert rr_path.is_file()
@@ -137,38 +165,42 @@ def test_fixtures_full_run_reports_and_fails(tmp_path, monkeypatch, capsys):
     assert rr["status"] == "fail"
     assert len(rr["results"]) == 4
 
-    import duckdb
-
     con = duckdb.connect(database=db_path, read_only=True)
     try:
-        customers = con.execute("SELECT COUNT(*) FROM main.customer").fetchall()[0][0]
-        orders = con.execute("SELECT COUNT(*) FROM main.orders").fetchall()[0][0]
+        assert con.execute("SELECT COUNT(*) FROM main.customer").fetchone()[0] == 0
+        assert con.execute("SELECT COUNT(*) FROM main.orders").fetchone()[0] == 0
     finally:
         con.close()
-    assert customers == 0
-    assert orders == 0
 
 
-def test_fixtures_all_pass_returns_zero(tmp_path, monkeypatch, capsys):
-    project, _ = build_project(tmp_path, monkeypatch, with_no_customer=False)
-    rc, out, err = run_fixtures_cmd(project, capsys)
+def test_fixtures_all_pass_returns_zero(tmp_path, capsys):
+    project, _ = make_project(tmp_path, capsys, three_fixtures())
 
-    assert rc == 0, (out, err)
-    assert "Fixtures: 3 passed, 0 failed, 0 errored" in out
+    rc = run_fixtures_cmd(project)
+    out = capsys.readouterr()
 
-
-def test_fixture_error_unknown_entity(tmp_path, monkeypatch, capsys):
-    project, _ = build_project(tmp_path, monkeypatch, with_bad=True)
-    rc, out, err = run_fixtures_cmd(project, capsys)
-
-    assert rc == 1, (out, err)
-    assert "fixtures/bad.yml: x: unknown entity nowhere" in err
+    assert rc == 0, out.out + out.err
+    assert "Fixtures: 3 passed, 0 failed, 0 errored" in out.out
 
 
-def test_no_fixtures_directory(tmp_path, monkeypatch, capsys):
-    project, _ = build_project(tmp_path, monkeypatch, with_fixtures=False)
-    assert not os.path.exists(str(project / "fixtures"))
-    rc, out, err = run_fixtures_cmd(project, capsys)
+def test_fixture_with_unknown_entity_is_an_error(tmp_path, capsys):
+    project, _ = make_project(
+        tmp_path, capsys, all_fixtures(), extra_files={os.path.join("fixtures", "bad.yml"): BAD_YML}
+    )
 
-    assert rc == 0, (out, err)
-    assert "No fixtures found." in out
+    rc = run_fixtures_cmd(project)
+    out = capsys.readouterr()
+
+    assert rc == 1, out.out + out.err
+    assert "fixtures/bad.yml: x: unknown entity nowhere" in out.err
+
+
+def test_no_fixtures_directory(tmp_path, capsys):
+    project, _ = make_project(tmp_path, capsys, None)
+    assert not (project / "fixtures").exists()
+
+    rc = run_fixtures_cmd(project)
+    out = capsys.readouterr()
+
+    assert rc == 0, out.out + out.err
+    assert "No fixtures found." in out.out

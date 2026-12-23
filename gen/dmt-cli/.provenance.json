@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:9dcf1c11cce58906fc35b6db13f0a3f2e2cd85073af2e59e48548aed39e83e57",
+  "spec_bundle_hash": "sha256:19b48b60b26a59351127d46ffdf40626d2d460073eaaaa519db7f7efeec6b3b7",
   "spec_bundle_parts": {
-    "spec": "sha256:9dcf1c11cce58906fc35b6db13f0a3f2e2cd85073af2e59e48548aed39e83e57",
+    "spec": "sha256:19b48b60b26a59351127d46ffdf40626d2d460073eaaaa519db7f7efeec6b3b7",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-21T02:36:14Z",
+  "generated_at": "2026-12-23T06:10:02Z",
   "verification_run_id": "dmt-cli-attempt-1",
   "verification_report": {
     "component_id": "comp-dmt-cli",
@@ -72,35 +72,48 @@
       "R-CLI-003": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 18,
-    "mutation_killed": 18,
+    "mutation_mutants": 22,
+    "mutation_killed": 22,
     "mutation_survivors": [],
     "assets": [
       {
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -120,7 +133,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -160,28 +173,47 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dmt-cli/dmt_cli.py": "sha256:a7cec9b45b6048e88e80674942c74886273e6bf3ac5a3593723e5d2742067ce1",
+    "verification/dmt-cli/generated-test/test_ac_cli_001.py": "sha256:e454c31ade4b4a751107915711d3bc09928c5d53c27e757f1a96cc9f5b51ede8",
+    "verification/dmt-cli/generated-test/test_ac_cli_002.py": "sha256:f70033ef779451686936ea90454a663f155efb497233b4337c85151677b34974",
+    "verification/dmt-cli/generated-test/test_ac_cli_003.py": "sha256:06e51541042b38f3c1f75eacbbcd31cc398b43dfa4973054a3d6b258951b0226",
+    "verification/dmt-cli/generated-test/test_ac_cli_004.py": "sha256:d9cba18a00af2277e622d96b694b5988bc919bc79b63d929ed47f82cdacb9658"
+  }
 }

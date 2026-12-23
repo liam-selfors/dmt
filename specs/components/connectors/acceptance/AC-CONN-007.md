@@ -5,6 +5,6 @@ Kind: generated-test
 
 ```gherkin
 Given nothing
-When driver_for is called with "snowflake", "fabric", "oracle" and "mysql"
-Then the results are "snowflake-connector-python", "pyodbc", "oracledb", and ValueError
+When driver_for is called with "postgres", "snowflake", "fabric", "oracle" and "mysql"
+Then the results are "psycopg[binary]", "snowflake-connector-python", "pyodbc", "oracledb", and ValueError
 ```

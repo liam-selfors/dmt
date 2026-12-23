@@ -1,0 +1,3 @@
+# R-FMOD-001
+
+**R-FMOD-001** — `models_source` MUST return a module with the classes of `Models.md`, in an order in which every shape comes after the shapes it contains. A field whose `list` is true MUST be a list of its type; one whose `nullable` is true MUST also accept `None`; one whose `required` is false MUST be allowed to be absent, and an absent one MUST NOT appear in `model_dump(exclude_unset=True)`; an explicit null for one that is not `nullable` MUST be refused. Validation MUST accept a dict with the declared names, and `model_dump(by_alias=True)` MUST give those names back. An API with nothing to declare gives an importable module.

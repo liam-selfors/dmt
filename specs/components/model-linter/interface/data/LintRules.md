@@ -2,7 +2,8 @@
 
 Only `entity` nodes are linted. Column-level findings (`column` set) are: `naming-convention` and `no-reserved-words` on a column name, `pii-classification`, `fk-type-match`, and `require-description` for a column. Every other finding is entity-level (`column` `None`); an `fk-index` finding names the foreign key in its message, and a `require-fixture` finding names the constraint in its message. Configuration: `{"rules": {<rule>:
 <severity> | {"severity": <severity>, <option>: <value>, ...}}}` with
-severity `off`, `warn` or `error`; an omitted rule uses its default.
+severity `off` (or `false`, as YAML reads an unquoted `off`), `warn` or
+`error`; an omitted rule uses its default.
 
 | Rule | Default | Options | Finding when |
 | --- | --- | --- | --- |

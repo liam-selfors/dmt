@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:406f6457ea739fa1e87da83e88c7b17fcde0ce33b078c81958da7ed996d206d0
+# hotdocs-criterion: sha256:13d26ada165a7cdf7fbe44f5a8a1d42f5f6dd943155124663cd2d7ead51f22c3
 import importlib.util
 import os
 import sys
@@ -23,7 +23,7 @@ def _gen_dir():
     return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -36,30 +36,39 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _build():
-    mt = _load_dep("manifest-types")
+def _manifest_types():
+    return _load_dependency("manifest-types")
 
-    def col(name, type_text, physical=None):
-        meta = {"physical_type": physical} if physical else {}
-        return mt.Column(name=name, type=type_text, nullable=True, meta=meta)
 
-    a_entity = mt.Node(
+def _dialect_core():
+    return _load_dependency("dialect-core")
+
+
+def _build_inputs():
+    mt = _manifest_types()
+
+    entity_a = mt.Node(
         unique_id="entity.shop.a",
         resource_type="entity",
         package="shop",
         name="a",
+        database=None,
         schema="core",
-        columns=[col("id", "bigint"), col("z", "integer")],
-        checks=[mt.Check(name="ck_a_z", expression="z >= 0", enforcement="auto")],
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=True),
+            mt.Column(name="z", type="bigint", nullable=True),
+        ],
+        checks=[mt.Check(name="ck_a_pos", expression="id >= 0", enforcement="auto")],
         original_file_path="models/a.yml",
     )
-    b_entity = mt.Node(
+    entity_b = mt.Node(
         unique_id="entity.shop.b",
         resource_type="entity",
         package="shop",
         name="b",
+        database=None,
         schema="core",
-        columns=[col("id", "bigint")],
+        columns=[mt.Column(name="id", type="bigint", nullable=True)],
         original_file_path="models/b.yml",
     )
     manifest = mt.Manifest(
@@ -68,16 +77,22 @@ def _build():
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.a": a_entity, "entity.shop.b": b_entity},
+        nodes={"entity.shop.a": entity_a, "entity.shop.b": entity_b},
     )
 
-    a_table = mt.Node(
+    table_a = mt.Node(
         unique_id="table.core.a",
         resource_type="table",
         package=None,
         name="a",
+        database=None,
         schema="core",
-        columns=[col("id", "bigint", "BIGINT"), col("a", "integer", "INTEGER")],
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=True,
+                      meta={"physical_type": "BIGINT"}),
+            mt.Column(name="a", type="bigint", nullable=True,
+                      meta={"physical_type": "BIGINT"}),
+        ],
         original_file_path=None,
     )
     catalog = mt.Manifest(
@@ -86,16 +101,19 @@ def _build():
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.a": a_table},
+        nodes={"table.core.a": table_a},
     )
-    modes = {"entity.shop.a": {"ck_a_z": "native"}, "entity.shop.b": {}}
+
+    modes = {
+        "entity.shop.a": {"ck_a_pos": "native"},
+        "entity.shop.b": {},
+    }
     return manifest, catalog, modes
 
 
 def test_ac_diff_012_changes_sorted_and_messages_name_relation():
-    dc = _load_dep("dialect-core")
-    dialect = dc.BaseDialect()
-    manifest, catalog, modes = _build()
+    manifest, catalog, modes = _build_inputs()
+    dialect = _dialect_core().BaseDialect()
 
     result = diff_engine.diff(manifest, catalog, dialect, modes)
     changes = list(field(result, "changes"))
@@ -108,14 +126,15 @@ def test_ac_diff_012_changes_sorted_and_messages_name_relation():
         ("core.b", "create_table"),
     ], observed
 
-    assert field(changes[0], "column") == "z"
-    assert field(changes[1], "column") == "a"
-    assert field(changes[2], "constraint") == "ck_a_z"
+    add_col, drop_col, add_con, create = changes
+    assert field(add_col, "column") == "z"
+    assert field(drop_col, "column") == "a"
+    assert field(add_con, "constraint") == "ck_a_pos"
 
-    for c in changes:
-        message = field(c, "message")
+    for change in changes:
+        message = field(change, "message")
         assert isinstance(message, str)
-        assert field(c, "relation_key") in message, message
+        assert field(change, "relation_key") in message, message
 
-    assert "z" in field(changes[0], "message")
-    assert "ck_a_z" in field(changes[2], "message")
+    assert "z" in field(add_col, "message")
+    assert "ck_a_pos" in field(add_con, "message")

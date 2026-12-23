@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:aaac53726c049e4d320775f276338063deaa18ef4da417e7a51cef00aeb7572e
-"""AC-COMP-002: duplicate unique ids (case-insensitive) are E201 at the second declaration."""
-
+# hotdocs-criterion: sha256:d0de1db49ee96877e7b73a33d144170e856a7d53d7f4aa1fb035b5215c541780
 import importlib.util
 import sys
 from pathlib import Path
@@ -21,26 +19,19 @@ def load_module(path, module_name):
 
 
 def _project_config_module():
-    gen = next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
     base = gen / "project-config"
-    if (base / "project_config.py").is_file():
-        path = base / "project_config.py"
-    else:
-        path = base / "project_config" / "__init__.py"
+    flat = base / "project_config.py"
+    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
     existing = sys.modules.get("project_config")
-    existing_file = getattr(existing, "__file__", None) if existing is not None else None
-    if existing_file:
-        try:
-            if Path(existing_file).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "project_config")
 
 
-def _entity_file(name, schema):
+def _entity_yaml(name, schema):
     return (
         "version: 1\n"
         "entities:\n"
@@ -48,78 +39,54 @@ def _entity_file(name, schema):
         "    schema: " + schema + "\n"
         "    columns:\n"
         "      - name: id\n"
-        "        type: bigint\n"
+        "        type: integer\n"
     )
 
 
-def _compile(tmp_path, label, first, second):
-    """Build a minimal project "shop" with one entity in a.yml and one in b.yml, then compile."""
-    project_dir = tmp_path / label / "shop"
+def _compile(tmp_path, sub, a_entity, b_entity):
+    pc = _project_config_module()
+    project_dir = tmp_path / sub
     models = project_dir / "models"
     models.mkdir(parents=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
-    )
-    (project_dir / "profiles.yml").write_text(
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      schema: main\n"
-        "      path: dev.duckdb\n",
-        encoding="utf-8",
-    )
-    (models / "a.yml").write_text(_entity_file(first[0], first[1]), encoding="utf-8")
-    (models / "b.yml").write_text(_entity_file(second[0], second[1]), encoding="utf-8")
-
-    pc = _project_config_module()
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (models / "a.yml").write_text(_entity_yaml(*a_entity))
+    (models / "b.yml").write_text(_entity_yaml(*b_entity))
     project = pc.load_project(str(project_dir))
-    target = pc.load_target(project, profiles_dir=str(project_dir), target="dev")
-
-    # `schema` and `audit_schema` defaults are filled from the target by callers.
-    defaults = field(project, "defaults")
-    target_schema = field(target, "schema")
-    if defaults.get("schema") is None:
-        defaults["schema"] = target_schema
-    if defaults.get("audit_schema") is None:
-        defaults["audit_schema"] = target_schema
-
+    target = pc.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=4,
+        credentials={"path": "dev.duckdb"},
+    )
     return model_compiler.compile_project(project, target)
 
 
-def _e201_diagnostics(result):
-    return [d for d in field(result, "diagnostics") if field(d, "code") == "E201"]
+def _e201_paths(result):
+    return [
+        field(d, "path")
+        for d in field(result, "diagnostics")
+        if field(d, "code") == "E201"
+    ]
 
 
-def _describe(result):
-    return [str(d) for d in field(result, "diagnostics")]
+def test_duplicate_entity_names_same_schema_case_insensitive(tmp_path):
+    result = _compile(tmp_path, "p1", ("Customer", "core"), ("customer", "core"))
+    assert field(result, "ok") is False
+    assert "models/b.yml" in _e201_paths(result), [str(d) for d in field(result, "diagnostics")]
 
 
-def _assert_e201_at_b(result):
-    assert not field(result, "ok"), _describe(result)
-    assert field(result, "manifest") is None
-    e201 = _e201_diagnostics(result)
-    assert e201, _describe(result)
-    at_b = [d for d in e201 if field(d, "path") == "models/b.yml"]
-    assert at_b, _describe(result)
-    assert all(field(d, "severity") == "error" for d in at_b)
+def test_duplicate_unique_id_across_schemas(tmp_path):
+    result = _compile(tmp_path, "p2", ("client", "core"), ("Client", "sales"))
+    assert field(result, "ok") is False
+    assert "models/b.yml" in _e201_paths(result), [str(d) for d in field(result, "diagnostics")]
 
 
-def test_same_name_different_case_same_schema_is_e201_at_second_file(tmp_path):
-    result = _compile(tmp_path, "case1", ("Customer", "core"), ("customer", "core"))
-    _assert_e201_at_b(result)
-
-
-def test_same_name_different_case_different_schema_is_still_e201(tmp_path):
-    result = _compile(tmp_path, "case2", ("client", "core"), ("Client", "sales"))
-    _assert_e201_at_b(result)
-
-
-def test_distinct_names_compile_ok_with_both_nodes(tmp_path):
-    result = _compile(tmp_path, "case3", ("client", "core"), ("account", "sales"))
-    assert field(result, "ok"), _describe(result)
-    assert _e201_diagnostics(result) == []
+def test_distinct_entities_compile_ok(tmp_path):
+    result = _compile(tmp_path, "p3", ("client", "core"), ("account", "sales"))
+    assert field(result, "ok") is True, [str(d) for d in field(result, "diagnostics")]
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")

@@ -1,18 +1,15 @@
-"""Migration planner: turns a diff between a manifest and a catalog into an
-ordered, dialect-rendered deployment plan."""
+"""Migration planner: turns the differences between a manifest and a target's
+catalog into an ordered, dialect-rendered deployment plan."""
 
+import copy
 import dataclasses
 import importlib.util
-import itertools
 import json
 import os
 import sys
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
-_SCHEMA_VERSION = 1
-
-_PHASES = [
+PHASES = (
     "create_schema",
     "drop_constraint",
     "rename",
@@ -23,39 +20,47 @@ _PHASES = [
     "index",
     "metadata",
     "drop",
-]
-
-_PHASE_OF = {
-    "create_table": ("create_table", 0),
-    "rename_table": ("rename", 0),
-    "rename_column": ("rename", 1),
-    "add_column": ("alter_column", 0),
-    "alter_column_type": ("alter_column", 0),
-    "alter_column_nullable": ("alter_column", 0),
-    "alter_column_default": ("alter_column", 0),
-    "rebuild_table": ("rebuild", 0),
-    "alter_table_comment": ("metadata", 0),
-    "alter_column_comment": ("metadata", 0),
-    "grant": ("metadata", 0),
-    "revoke": ("metadata", 0),
-    "add_index": ("index", 0),
-    "drop_column": ("drop", 1),
-    "drop_table": ("drop", 2),
-}
-
-_ADD_CONSTRAINT_SUB = {"primary_key": 0, "unique": 0, "check": 1, "foreign_key": 2}
-
-_BLOCKING = {
+    "validate",
+)
+_DEPLOY_PHASES = ("create_table", "alter_column", "rebuild")
+_BLOCKING = (
     "rename_table",
     "rename_column",
     "drop_column",
     "alter_column_type",
     "alter_column_nullable",
+)
+_SIMPLE_PHASE = {
+    "create_table": ("create_table", 0),
+    "drop_table": ("drop", 2),
+    "rename_table": ("rename", 0),
+    "rename_column": ("rename", 1),
+    "rebuild_table": ("rebuild", 0),
+    "add_column": ("alter_column", 0),
+    "alter_column_type": ("alter_column", 0),
+    "alter_column_nullable": ("alter_column", 0),
+    "alter_column_default": ("alter_column", 0),
+    "drop_column": ("drop", 1),
+    "add_index": ("index", 0),
+    "alter_table_comment": ("metadata", 0),
+    "alter_column_comment": ("metadata", 0),
+    "grant": ("metadata", 0),
+    "revoke": ("metadata", 0),
+    "validate_constraint": ("validate", 0),
 }
-
-_CREATED_SKIP = {"add_index", "alter_table_comment", "alter_column_comment"}
-
-_DECLARED = ("native", "informational")
+_AC_SUB = {"primary_key": 0, "unique": 0, "check": 1, "foreign_key": 2}
+_CHANGE_FIELDS = (
+    "kind",
+    "unique_id",
+    "relation_key",
+    "classification",
+    "column",
+    "constraint",
+    "constraint_kind",
+    "detail",
+    "message",
+)
+_REASON_FIELDS = ("kind", "column", "constraint", "constraint_kind", "detail", "message")
 
 
 class PlanError(Exception):
@@ -64,34 +69,34 @@ class PlanError(Exception):
         super().__init__("\n".join(self.messages))
 
 
-@dataclass
+@dataclasses.dataclass
 class PlanStep:
     index: int
     phase: str
     kind: str
     classification: str
     unique_id: Optional[str]
-    relation_key: Optional[str]
+    relation_key: str
     sql: str
     description: str
-    reasons: List[Dict[str, Any]] = field(default_factory=list)
+    reasons: list = dataclasses.field(default_factory=list)
 
 
-@dataclass
+@dataclasses.dataclass
 class Plan:
-    metadata: Dict[str, Any]
+    metadata: dict
     project_name: Optional[str]
     target_name: Optional[str]
     adapter_type: Optional[str]
-    steps: List[PlanStep]
-    summary: Dict[str, int]
+    steps: list
+    summary: dict
     has_destructive: bool
-    enforcement: Dict[str, Dict[str, str]]
-    warnings: List[str]
-    unmanaged: List[str]
+    enforcement: dict
+    warnings: list
+    unmanaged: list
 
 
-@dataclass
+@dataclasses.dataclass
 class StepGroup:
     first: int
     last: int
@@ -103,390 +108,479 @@ class StepGroup:
     steps: list
 
 
-def _get(obj, key, default=None):
+# ---------------------------------------------------------------- helpers
+
+
+def _get(obj, name, default=None):
     if isinstance(obj, dict):
-        return obj.get(key, default)
-    return getattr(obj, key, default)
+        return obj.get(name, default)
+    return getattr(obj, name, default)
 
 
 def _tool_root():
     p = os.path.dirname(os.path.abspath(__file__))
-    while os.path.basename(p) != "gen" and os.path.dirname(p) != p:
-        p = os.path.dirname(p)
-    return os.path.dirname(p)
+    while True:
+        if os.path.basename(p) == "gen":
+            return os.path.dirname(p)
+        parent = os.path.dirname(p)
+        if parent == p:
+            return None
+        p = parent
 
 
-def _dep(repo_root, slug, name):
-    base = os.path.join(repo_root, "gen", slug) if repo_root else None
-    if base is None or not os.path.isdir(base):
+def _load(slug, name, repo_root):
+    base = None
+    if repo_root is not None:
+        cand = os.path.join(repo_root, "gen", slug)
+        if os.path.isdir(cand):
+            base = cand
+    if base is None:
         base = os.path.join(_tool_root(), "gen", slug)
     path = os.path.join(base, name + ".py")
-    if not os.path.isfile(path):
+    package = not os.path.isfile(path)
+    if package:
         path = os.path.join(base, name, "__init__.py")
     path = os.path.realpath(path)
     existing = sys.modules.get(name)
     existing_file = getattr(existing, "__file__", None)
     if existing_file and os.path.realpath(existing_file) == path:
         return existing
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    if package:
+        spec = importlib.util.spec_from_file_location(
+            name, path, submodule_search_locations=[os.path.dirname(path)]
+        )
+    else:
+        spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _named(items, name):
-    return next(x for x in items if _get(x, "name") == name)
+    for item in items:
+        if (_get(item, "name") or "").lower() == (name or "").lower():
+            return item
+    return None
+
+
+def _with_name(node, name):
+    new = copy.copy(node)
+    if isinstance(new, dict):
+        new["name"] = name
+    else:
+        setattr(new, "name", name)
+    return new
 
 
 def _reason(c):
-    return {
-        "kind": c["kind"],
-        "column": c["column"],
-        "constraint": c["constraint"],
-        "constraint_kind": c["constraint_kind"],
-        "detail": dict(c["detail"]),
-        "message": c["message"],
+    return {f: c[f] for f in _REASON_FIELDS}
+
+
+def _entry(phase, sub, kind, cls, uid, rk, desc, reasons, sqls, **extra):
+    e = {
+        "phase": phase,
+        "sub": sub,
+        "kind": kind,
+        "classification": cls,
+        "unique_id": uid,
+        "relation_key": rk,
+        "description": desc,
+        "reasons": reasons,
+        "sqls": list(sqls),
     }
+    e.update(extra)
+    return e
 
 
-def _fk_matches(item, uid, fk):
-    if item is fk or item == fk:
-        return True
-    if isinstance(item, (tuple, list)):
-        vals = list(item)
-    elif isinstance(item, dict):
-        vals = list(item.values())
-    else:
-        vals = list(getattr(item, "__dict__", {}).values())
-    return uid in vals and (_get(fk, "name") in vals or fk in vals)
+def _rebuild_safe(tch, node):
+    widens = {c["detail"]["widens"] for c in tch
+              if c["kind"] == "add_constraint" and "widens" in c["detail"]}
+
+    def identity(c):
+        return bool(_get(_named(_get(node, "columns"), c["column"]), "identity"))
+
+    trigger = bool(widens) or any(c["kind"] == "add_column" and identity(c) for c in tch)
+
+    def ok(c):
+        k = c["kind"]
+        d = c["detail"]
+        if k == "add_constraint":
+            return "widens" in d
+        if k == "drop_constraint":
+            return d.get("name") in widens
+        if k == "add_column":
+            return not d.get("requires_empty_table") or identity(c)
+        return k in ("alter_table_comment", "alter_column_comment")
+
+    return trigger and all(ok(c) for c in tch)
+
+
+# ---------------------------------------------------------------- plan
 
 
 def plan(manifest, catalog, dialect, *, previous=None, select=None, strict=False, repo_root=None):
-    dc = _dep(repo_root, "dialect-core", "dialect_core")
-    dg = _dep(repo_root, "dependency-graph", "dependency_graph")
-    de = _dep(repo_root, "diff-engine", "diff_engine")
-    mt = _dep(repo_root, "manifest-types", "manifest_types")
+    dc = _load("dialect-core", "dialect_core", repo_root)
+    de = _load("diff-engine", "diff_engine", repo_root)
+    dg = _load("dependency-graph", "dependency_graph", repo_root)
+    mt = _load("manifest-types", "manifest_types", repo_root)
     unsupported = dc.UnsupportedOperation
-    dialect.bind(manifest)
-    dname = _get(dialect, "name")
-    caps = _get(dialect, "capabilities")
+    rk = mt.relation_key
 
-    # R-PLAN-001: enforcement and physical validation
-    strict = strict or bool(_get(manifest, "defaults").get("strict_constraints", False))
-    phys_key = _get(dialect, "variant") or dname
-    nodes = _get(manifest, "nodes")
-    entities = [(uid, n) for uid, n in nodes.items() if _get(n, "resource_type") == "entity"]
+    dialect.bind(manifest)
+    caps = dialect.capabilities
+    dname = _get(caps, "dialect")
+    defaults = _get(manifest, "defaults")
+    mnodes = _get(manifest, "nodes")
+    cnodes = _get(catalog, "nodes")
+    strict_flag = bool(strict or defaults.get("strict_constraints", False))
+
+    # R-PLAN-001
+    entity_ids = [u for u, n in mnodes.items() if _get(n, "resource_type") == "entity"]
+    phys_key = dialect.variant or dialect.name
     modes = {}
     errors = []
-    for uid, node in entities:
-        res = dc.resolve_enforcement(node, caps, strict=strict)
+    for uid in entity_ids:
+        node = mnodes[uid]
+        res = dc.resolve_enforcement(node, caps, strict=strict_flag)
         modes[uid] = dict(_get(res, "modes"))
-        msgs = list(_get(res, "errors")) + list(
-            dialect.validate_physical(_get(node, "physical").get(phys_key, {}))
-        )
-        errors.extend(f"{uid}: {m}" for m in msgs)
+        errors += [f"{uid}: {e}" for e in _get(res, "errors")]
+        phys = _get(node, "physical").get(phys_key, {})
+        errors += [f"{uid}: {m}" for m in dialect.validate_physical(phys)]
     if errors:
         raise PlanError(errors)
 
-    # R-PLAN-002: diff
-    cs = de.diff(manifest, catalog, dialect, modes, previous=previous, repo_root=repo_root)
-    raw_changes = list(_get(cs, "changes"))
-    warnings = list(_get(cs, "warnings"))
+    # R-PLAN-002
+    try:
+        cs = de.diff(manifest, catalog, dialect, modes, previous=previous, repo_root=repo_root)
+    except unsupported as exc:
+        raise PlanError([str(exc)]) from exc
+    dialect.bind(manifest)
+    changes = [{f: _get(c, f) for f in _CHANGE_FIELDS} for c in _get(cs, "changes")]
+    diff_warnings = list(_get(cs, "warnings"))
     unmanaged = list(_get(cs, "unmanaged"))
+
     planner_warnings = []
-
-    # R-PLAN-006: selection
-    planned_uids = [uid for uid, _ in entities]
+    # R-PLAN-006
     if select is not None:
-        sel = set(select)
-        if any(_get(c, "kind") == "drop_table" for c in raw_changes):
+        selected = set(select)
+        had_drop = any(c["kind"] == "drop_table" for c in changes)
+        changes = [c for c in changes if c["kind"] != "drop_table" and c["unique_id"] in selected]
+        if had_drop:
             planner_warnings.append("drop_table changes are skipped when selecting")
-        raw_changes = [
-            c for c in raw_changes
-            if _get(c, "kind") != "drop_table" and _get(c, "unique_id") in sel
-        ]
-        planned_uids = [uid for uid in planned_uids if uid in sel]
+    enforcement = {u: dict(modes[u]) for u in entity_ids if select is None or u in select}
 
-    changes = []
-    for i, c in enumerate(raw_changes):
-        changes.append({
-            "kind": _get(c, "kind"),
-            "unique_id": _get(c, "unique_id"),
-            "relation_key": _get(c, "relation_key"),
-            "classification": _get(c, "classification"),
-            "column": _get(c, "column"),
-            "constraint": _get(c, "constraint"),
-            "constraint_kind": _get(c, "constraint_kind"),
-            "detail": dict(_get(c, "detail")),
-            "message": _get(c, "message"),
-            "seq": i,
-        })
+    # R-PLAN-013 setup
+    deferred = defaults.get("constraint_validation", "immediate") == "deferred"
+    deferred_nv = deferred and bool(_get(caps, "not_valid"))
+    if deferred and not _get(caps, "not_valid"):
+        planner_warnings.append(
+            f"constraint_validation: deferred is not supported on {dname}; "
+            "constraints are checked when they are added"
+        )
 
-    add_keys = {
-        (_get(nodes[c["unique_id"]], "schema").lower(), c["constraint"].lower())
+    cat_by_key = {rk(n).lower(): n for n in cnodes.values()}
+    renames = {c["unique_id"]: c for c in changes if c["kind"] == "rename_table"}
+    col_renames = {
+        (c["unique_id"], c["detail"]["to"].lower()): c["detail"]["from"]
+        for c in changes if c["kind"] == "rename_column"
+    }
+
+    def cat_node(uid):
+        if uid in cnodes:
+            return cnodes[uid]
+        node = mnodes[uid]
+        if uid in renames:
+            node = _with_name(node, renames[uid]["detail"]["from"])
+        return cat_by_key.get(rk(node).lower())
+
+    def table_rk(uid):
+        node = mnodes.get(uid)
+        return rk(node) if node is not None else rk(cnodes[uid])
+
+    created = {c["unique_id"] for c in changes if c["kind"] == "create_table"}
+    dropped = {c["unique_id"] for c in changes if c["kind"] == "drop_table"}
+    diff_rebuilt = {c["unique_id"] for c in changes if c["kind"] == "rebuild_table"}
+
+    cyc_children = set()
+    for item in dg.cyclic_foreign_keys(manifest):
+        child = item[0] if isinstance(item, (tuple, list)) else _get(item, "unique_id")
+        if child in created:
+            cyc_children.add(child)
+    pos = {u: i for i, u in enumerate(dg.deploy_order(manifest))}
+
+    def schema_of(uid):
+        node = mnodes.get(uid)
+        if node is None:
+            node = cat_node(uid)
+        return (_get(node, "schema") or "").lower()
+
+    add_index_keys = {
+        (schema_of(c["unique_id"]), (c["constraint"] or "").lower())
         for c in changes if c["kind"] == "add_index"
     }
-    for c in changes:
-        c["replaced"] = c["kind"] == "drop_index" and (
-            _get(nodes[c["unique_id"]], "schema").lower(),
-            c["detail"]["name"].lower(),
-        ) in add_keys
 
-    pos = {uid: i for i, uid in enumerate(dg.deploy_order(manifest))}
-    cyclic = list(dg.cyclic_foreign_keys(manifest))
-    cat_nodes = _get(catalog, "nodes")
-    cat_by_rk = {mt.relation_key(n).lower(): n for n in cat_nodes.values()}
+    def is_replaced(c):
+        return c["kind"] == "drop_index" and (
+            schema_of(c["unique_id"]), c["detail"]["name"].lower()
+        ) in add_index_keys
 
-    counter = itertools.count()
-
-    def mk(phase, sub, uid, seq, kind, cls, rk, desc, reasons, sqls, warn=None):
-        ent = pos[uid] if phase in ("create_table", "alter_column") else 0
-        return {
-            "key": (_PHASES.index(phase), sub, ent, seq, next(counter)),
-            "phase": phase, "kind": kind, "classification": cls, "unique_id": uid,
-            "relation_key": rk, "description": desc, "reasons": reasons,
-            "sqls": list(sqls), "warn": warn,
-        }
-
-    def slot(c):
+    def change_entry(c, sqls, replaced=False):
         k = c["kind"]
         if k == "drop_constraint":
-            return ("drop_constraint", 0 if c["constraint_kind"] == "foreign_key" else 1)
-        if k == "drop_index":
-            return ("drop_constraint", 2) if c["replaced"] else ("drop", 0)
-        if k == "add_constraint":
-            return ("add_constraint", _ADD_CONSTRAINT_SUB[c["constraint_kind"]])
-        return _PHASE_OF[k]
+            phase = ("drop_constraint", 0 if c["constraint_kind"] == "foreign_key" else 1)
+        elif k == "add_constraint":
+            phase = ("add_constraint", _AC_SUB[c["constraint_kind"]])
+        elif k == "drop_index":
+            phase = ("drop_constraint", 2) if replaced else ("drop", 0)
+        else:
+            phase = _SIMPLE_PHASE[k]
+        vname = c["detail"].get("name") if k == "validate_constraint" else None
+        return _entry(phase[0], phase[1], k, c["classification"], c["unique_id"],
+                      c["relation_key"], c["message"], [_reason(c)], sqls, vname=vname)
 
-    def change_item(c, sqls, warn=None):
-        phase, sub = slot(c)
-        return mk(phase, sub, c["unique_id"], c["seq"], c["kind"], c["classification"],
-                  c["relation_key"], c["message"], [_reason(c)], sqls, warn)
-
-    def constraint_obj(desired, name):
-        candidates = (
-            [_get(desired, "primary_key")]
-            + list(_get(desired, "unique_keys"))
-            + list(_get(desired, "foreign_keys"))
-            + list(_get(desired, "checks"))
-            + list(dialect.accepted_value_checks(desired))
-        )
-        return _named(candidates, name)
-
-    def old_column(cat, col):
-        names = {_get(col, "name").lower(), (_get(col, "renamed_from") or _get(col, "name")).lower()}
-        return next((x for x in _get(cat, "columns") if _get(x, "name").lower() in names), None)
-
-    def render(c, desired, cat):
-        """Return (sqls, add_constraint_warning args or None)."""
-        k, d, uid = c["kind"], c["detail"], c["unique_id"]
+    def render(c):
+        k = c["kind"]
+        uid = c["unique_id"]
+        d = c["detail"]
+        node = mnodes.get(uid)
+        if k == "create_table":
+            return dialect.create_table(node, modes[uid], foreign_keys=uid not in cyc_children)
         if k == "drop_table":
-            return dialect.drop_table(cat), None
+            return dialect.drop_table(cat_node(uid))
         if k == "rename_table":
-            return dialect.rename_table(cat, d["to"]), None
+            return dialect.rename_table(cat_node(uid), d["to"])
         if k == "rebuild_table":
-            return dialect.rebuild_table(cat, desired, modes[uid]), None
+            old = cat_node(uid)
+            if uid in renames:
+                old = _with_name(old, renames[uid]["detail"]["to"])
+            return dialect.rebuild_table(old, node, modes[uid])
         if k == "drop_column":
-            return dialect.drop_column(desired, c["column"]), None
+            return dialect.drop_column(node, c["column"])
         if k == "rename_column":
-            return dialect.rename_column(desired, d["from"], d["to"]), None
-        if k == "alter_table_comment":
-            return dialect.comment_table(desired), None
-        if k == "add_constraint":
-            obj = constraint_obj(desired, c["constraint"])
-            mode = modes[uid][c["constraint"]]
-            args = (desired, c["constraint_kind"], obj, mode)
-            return dialect.add_constraint(*args), args
+            return dialect.rename_column(node, d["from"], d["to"])
         if k == "drop_constraint":
-            return dialect.drop_constraint(cat, c["constraint_kind"], d["name"]), None
+            return dialect.drop_constraint(cat_node(uid), c["constraint_kind"], d["name"])
+        if k == "validate_constraint":
+            return dialect.validate_constraint(node, c["constraint_kind"], d["name"])
         if k == "add_index":
-            return dialect.create_index(desired, _named(_get(desired, "indexes"), c["constraint"])), None
+            return dialect.create_index(node, _named(_get(node, "indexes"), c["constraint"]))
         if k == "drop_index":
-            return dialect.drop_index(cat if c["replaced"] else desired, d["name"]), None
+            return dialect.drop_index(cat_node(uid) if is_replaced(c) else node, d["name"])
         if k in ("grant", "revoke"):
             g = mt.Grant(privilege=d["privilege"], to=[d["role"]])
-            return getattr(dialect, k)(desired, g), None
-        col = _named(_get(desired, "columns"), c["column"])
+            return getattr(dialect, k)(node, g)
+        if k == "alter_table_comment":
+            return dialect.comment_table(node)
+        col = _named(_get(node, "columns"), c["column"])
         if k == "add_column":
-            return dialect.add_column(desired, col), None
+            return dialect.add_column(node, col)
         if k == "alter_column_type":
-            return dialect.alter_column_type(desired, col, old=old_column(cat, col)), None
+            target = _get(col, "name")
+            target = col_renames.get((uid, target.lower()), target)
+            old_col = _named(_get(cat_node(uid), "columns"), target)
+            return dialect.alter_column_type(node, col, old=old_col)
         if k == "alter_column_nullable":
-            return dialect.alter_column_nullable(desired, col), None
+            return dialect.alter_column_nullable(node, col)
         if k == "alter_column_default":
-            return dialect.alter_column_default(desired, col), None
-        return dialect.comment_column(desired, col), None
+            return dialect.alter_column_default(node, col)
+        return dialect.comment_column(node, col)
 
-    def fk_drops(cat, uid, rk, seq):
+    def render_ac(c, plain):
+        uid = c["unique_id"]
+        node = mnodes[uid]
+        ck = c["constraint_kind"]
+        name = c["constraint"]
+        if ck == "primary_key":
+            cands = [x for x in [_get(node, "primary_key")] if x is not None]
+        elif ck == "unique":
+            cands = _get(node, "unique_keys")
+        elif ck == "foreign_key":
+            cands = _get(node, "foreign_keys")
+        else:
+            cands = list(_get(node, "checks")) + list(dialect.accepted_value_checks(node))
+        k = _named(cands, name)
+        mode = modes[uid].get(name)
+        extras = []
+        if plain and deferred_nv and ck in ("check", "foreign_key") and mode == "native":
+            sqls = dialect.add_constraint(node, ck, k, mode, not_valid=True)
+            new = rk(node)
+            extras.append(_entry(
+                "validate", 0, "validate_constraint", "safe", uid, new,
+                f"validate {ck} {name} on {new}", [],
+                dialect.validate_constraint(node, ck, name), vname=name))
+        else:
+            sqls = dialect.add_constraint(node, ck, k, mode)
+        e = change_entry(c, sqls)
+        if plain:
+            e["warn"] = (node, ck, k, mode)
+        return [e] + extras
+
+    def render_change(c, plain):
+        if c["kind"] == "add_constraint":
+            return render_ac(c, plain)
+        return [change_entry(c, render(c), is_replaced(c))]
+
+    def fk_drops(uid):
+        cat = cat_node(uid)
+        old = rk(cat)
         out = []
         for fk in _get(cat, "foreign_keys"):
-            name = _get(fk, "name")
-            out.append(mk("drop_constraint", 0, uid, seq, "drop_constraint", "safe", rk,
-                          f"drop foreign key {name} on {rk}", [],
-                          dialect.drop_constraint(cat, "foreign_key", name)))
+            n = _get(fk, "name")
+            out.append(_entry("drop_constraint", 0, "drop_constraint", "safe", uid, old,
+                              f"drop foreign_key {n} on {old}", [],
+                              dialect.drop_constraint(cat, "foreign_key", n)))
         return out
 
-    def catalog_node(desired, tch):
-        node = desired
-        for c in tch:
-            if c["kind"] == "rename_table":
-                node = dataclasses.replace(desired, name=c["detail"]["from"])
-        return cat_by_rk.get(mt.relation_key(node).lower())
+    def blocks(c, node):
+        if c["kind"] in _BLOCKING:
+            return True
+        if c["kind"] == "add_column":
+            return not _get(_named(_get(node, "columns"), c["column"]), "nullable")
+        return False
 
-    by_uid = {}
+    table_changes = {}
     for c in changes:
-        by_uid.setdefault(c["unique_id"], []).append(c)
+        table_changes.setdefault(c["unique_id"], []).append(c)
 
-    items = []
+    fatal = []
+    entries = []
     planned = []
-    created = []
+    rebuild_warnings = []
+    torder = {}
 
-    for uid, tch in by_uid.items():
-        rk = tch[0]["relation_key"]
-        seq0 = tch[0]["seq"]
-        kinds = {c["kind"] for c in tch}
-
-        if "create_table" in kinds:
-            created.append(uid)
-            desired = nodes[uid]
-            cyc_fks = [
-                fk for fk in _get(desired, "foreign_keys")
-                if any(_fk_matches(item, uid, fk) for item in cyclic)
-            ]
-            local = []
+    for t_index, (uid, tch) in enumerate(table_changes.items()):
+        torder[uid] = t_index
+        if uid in created or uid in dropped:
+            # R-PLAN-015
             try:
+                pending = fk_drops(uid) if uid in dropped else []
                 for c in tch:
-                    if c["kind"] in _CREATED_SKIP:
+                    pending += render_change(c, False)
+            except unsupported as exc:
+                fatal.append(f"{table_rk(uid)}: {exc}")
+                continue
+            if uid in cyc_children:
+                # R-PLAN-004
+                node = mnodes[uid]
+                new = rk(node)
+                for fk in _get(node, "foreign_keys"):
+                    n = _get(fk, "name")
+                    mode = modes[uid].get(n)
+                    if mode not in ("native", "informational"):
                         continue
-                    if c["kind"] == "create_table":
-                        sqls = dialect.create_table(desired, modes[uid], foreign_keys=not cyc_fks)
-                    else:
-                        sqls = render(c, desired, None)[0]
-                    local.append(change_item(c, sqls))
-            except unsupported as e:
-                errors.append(f"{rk}: {e}")
-                continue
-            for fk in cyc_fks:
-                name = _get(fk, "name")
-                mode = modes[uid][name]
-                if mode not in _DECLARED:
-                    continue
-                try:
-                    sqls = dialect.add_constraint(desired, "foreign_key", fk, mode)
-                except unsupported:
-                    errors.append(
-                        f"{name}: foreign key cycle cannot be declared on {dname}; "
-                        f"set enforcement: test"
-                    )
-                    continue
-                local.append(mk("add_constraint", 3, uid, seq0, "add_constraint", "additive", rk,
-                                f"add foreign key {name} on {rk}", [], sqls))
-            items.extend(local)
-            planned.extend(tch)
+                    try:
+                        sqls = dialect.add_constraint(node, "foreign_key", fk, mode)
+                    except unsupported:
+                        fatal.append(f"{n}: foreign key cycle cannot be declared on {dname}; "
+                                     "set enforcement: test")
+                        continue
+                    pending.append(_entry("add_constraint", 3, "add_constraint", "additive", uid,
+                                          new, f"add foreign_key {n} on {new}", [], sqls))
+            entries += pending
+            planned += tch
             continue
 
-        if "drop_table" in kinds:
-            cat = cat_nodes[uid]
-            try:
-                local = fk_drops(cat, uid, rk, seq0)
-                for c in tch:
-                    local.append(change_item(c, render(c, None, cat)[0]))
-            except unsupported as e:
-                errors.append(f"{rk}: {e}")
-                continue
-            items.extend(local)
-            planned.extend(tch)
-            continue
-
-        desired = nodes[uid]
-        cat = catalog_node(desired, tch)
-        diff_rebuild = "rebuild_table" in kinds
-        blocks = bool(_get(caps, "index_blocks_alter")) and not diff_rebuild and bool(kinds & _BLOCKING)
-        current = None
-        local = []
+        node = mnodes[uid]
+        rebuilt = uid in diff_rebuilt
+        affected = (bool(_get(caps, "index_blocks_alter")) and not rebuilt
+                    and any(blocks(c, node) for c in tch))
+        pending = []
+        cur = None
         try:
-            if diff_rebuild:
-                current = "drop_constraint"
-                local.extend(fk_drops(cat, uid, rk, seq0))
+            if rebuilt:
+                cur = "drop_constraint"
+                pending += fk_drops(uid)
             for c in tch:
-                if blocks and c["kind"] in ("add_index", "drop_index"):
+                if affected and c["kind"] in ("add_index", "drop_index"):
                     continue
-                current = c["kind"]
-                sqls, warn = render(c, desired, cat)
-                local.append(change_item(c, sqls, None if diff_rebuild else warn))
-            if blocks:
-                current = "drop_index"
+                cur = c["kind"]
+                pending += render_change(c, not rebuilt)
+            if affected:
+                # R-PLAN-010
+                cat = cat_node(uid)
+                old = rk(cat)
+                new = rk(node)
+                cur = "drop_index"
                 for idx in _get(cat, "indexes"):
-                    name = _get(idx, "name")
-                    local.append(mk("drop_constraint", 3, uid, seq0, "drop_index", "safe", rk,
-                                    f"drop index {name} on {rk}", [],
-                                    dialect.drop_index(cat, name)))
-                current = "add_index"
-                for idx in _get(desired, "indexes"):
-                    name = _get(idx, "name")
-                    local.append(mk("index", 0, uid, seq0, "add_index", "safe", rk,
-                                    f"create index {name} on {rk}", [],
-                                    dialect.create_index(desired, idx)))
+                    n = _get(idx, "name")
+                    pending.append(_entry("drop_constraint", 3, "drop_index", "safe", uid, old,
+                                          f"drop index {n} on {old}", [],
+                                          dialect.drop_index(cat, n)))
+                cur = "add_index"
+                for idx in _get(node, "indexes"):
+                    n = _get(idx, "name")
+                    pending.append(_entry("index", 0, "add_index", "safe", uid, new,
+                                          f"create index {n} on {new}", [],
+                                          dialect.create_index(node, idx)))
         except unsupported:
-            reason = f"{current} not supported on {dname}"
-            message = f"rebuild {rk}: {reason} ({'; '.join(c['message'] for c in tch)})"
-            rc = {
-                "kind": "rebuild_table", "unique_id": uid, "relation_key": rk,
-                "classification": "destructive", "column": None, "constraint": None,
-                "constraint_kind": None, "detail": {"reason": reason}, "message": message,
-                "seq": seq0,
-            }
+            # R-PLAN-005 / R-PLAN-016
+            reason = f"{cur} not supported on {dname}"
+            trk = table_rk(uid)
+            msg = f"rebuild {trk}: {reason} ({'; '.join(c['message'] for c in tch)})"
+            cls = "safe" if _rebuild_safe(tch, node) else "destructive"
             try:
-                local = fk_drops(cat, uid, rk, seq0)
-                local.append(mk("rebuild", 0, uid, seq0, "rebuild_table", "destructive", rk,
-                                message, [_reason(c) for c in tch],
-                                dialect.rebuild_table(cat, desired, modes[uid])))
-            except unsupported as e2:
-                errors.append(f"{rk}: cannot rebuild on {dname}: {e2}")
+                pending = fk_drops(uid)
+                pending.append(_entry("rebuild", 0, "rebuild_table", cls, uid, trk, msg,
+                                      [_reason(c) for c in tch],
+                                      dialect.rebuild_table(cat_node(uid), node, modes[uid])))
+            except unsupported as exc:
+                fatal.append(f"{trk}: cannot rebuild on {dname}: {exc}")
                 continue
-            items.extend(local)
-            planned.append(rc)
-            planner_warnings.append(f"rebuild {rk}: {reason}")
+            rebuild_warnings.append(f"rebuilding {trk}: {reason}")
+            entries += pending
+            planned.append({"classification": cls})
             continue
-        items.extend(local)
-        planned.extend(tch)
+        entries += pending
+        planned += tch
 
-    if errors:
-        raise PlanError(errors)
+    if fatal:
+        raise PlanError(fatal)
 
     # create_schema phase
-    schemas = sorted(
-        {(_get(nodes[uid], "database"), _get(nodes[uid], "schema")) for uid in created},
-        key=lambda p: (p[0] or "", p[1] or ""),
-    )
-    for i, (db, schema) in enumerate(schemas):
-        label = schema if db is None else f"{db}.{schema}"
-        items.append({
-            "key": (0, 0, 0, i, next(counter)), "phase": "create_schema",
-            "kind": "create_schema", "classification": "additive", "unique_id": None,
-            "relation_key": None, "description": f"create schema {label}", "reasons": [],
-            "sqls": list(dialect.create_schema(schema, database=db)), "warn": None,
-        })
+    ordered = []
+    schemas = sorted({(_get(mnodes[u], "database") or "", _get(mnodes[u], "schema"))
+                      for u in created})
+    for db, sch in schemas:
+        key = f"{db}.{sch}" if db else sch
+        ordered.append(_entry("create_schema", 0, "create_schema", "additive", None, key,
+                              f"create schema {key}", [],
+                              dialect.create_schema(sch, db or None)))
 
-    items.sort(key=lambda it: it["key"])
-
-    steps = []
-    for it in items:
-        for sql in it["sqls"]:
-            steps.append(PlanStep(
-                index=len(steps) + 1, phase=it["phase"], kind=it["kind"],
-                classification=it["classification"], unique_id=it["unique_id"],
-                relation_key=it["relation_key"], sql=sql, description=it["description"],
-                reasons=[dict(r) for r in it["reasons"]],
-            ))
+    for i, e in enumerate(entries):
+        e["seq"] = i
+    big = len(entries) + len(PHASES)
+    nonval = sorted(
+        (e for e in entries if e["phase"] != "validate"),
+        key=lambda e: (PHASES.index(e["phase"]), e["sub"],
+                       pos.get(e["unique_id"], big) if e["phase"] in _DEPLOY_PHASES else 0,
+                       e["seq"]))
+    ac_pos = {}
+    for i, e in enumerate(nonval):
+        if e["phase"] == "add_constraint":
+            ac_pos.setdefault(e["unique_id"], i)
+    val = sorted(
+        (e for e in entries if e["phase"] == "validate"),
+        key=lambda e: (ac_pos.get(e["unique_id"], big), torder[e["unique_id"]],
+                       e["vname"], e["seq"]))
+    ordered += nonval + val
 
     # R-PLAN-012
-    for it in items:
-        if it["warn"] is not None:
-            msg = dialect.add_constraint_warning(*it["warn"])
+    ac_warnings = []
+    for e in ordered:
+        if "warn" in e:
+            msg = dialect.add_constraint_warning(*e["warn"])
             if msg:
-                planner_warnings.append(msg)
+                ac_warnings.append(msg)
+
+    steps = []
+    for e in ordered:
+        for sql in e["sqls"]:
+            steps.append(PlanStep(
+                index=len(steps) + 1, phase=e["phase"], kind=e["kind"],
+                classification=e["classification"], unique_id=e["unique_id"],
+                relation_key=e["relation_key"], sql=sql, description=e["description"],
+                reasons=list(e["reasons"])))
 
     summary = {"additive": 0, "safe": 0, "destructive": 0}
     for g in group_steps(steps):
@@ -500,14 +594,75 @@ def plan(manifest, catalog, dialect, *, previous=None, select=None, strict=False
         steps=steps,
         summary=summary,
         has_destructive=any(c["classification"] == "destructive" for c in planned),
-        enforcement={uid: modes[uid] for uid in planned_uids},
-        warnings=warnings + planner_warnings,
+        enforcement=enforcement,
+        warnings=diff_warnings + planner_warnings + rebuild_warnings + ac_warnings,
         unmanaged=unmanaged,
     )
 
 
+# ---------------------------------------------------------------- grouping / io
+
+
+def group_steps(steps):
+    groups = []
+    for s in steps:
+        key = (_get(s, "description"), _get(s, "kind"), _get(s, "classification"),
+               _get(s, "unique_id"))
+        g = groups[-1] if groups else None
+        if g is not None and (g.description, g.kind, g.classification, g.unique_id) == key:
+            g.steps.append(s)
+            g.last = _get(s, "index")
+            g.label = f"[{g.first}-{g.last}]"
+            continue
+        idx = _get(s, "index")
+        groups.append(StepGroup(first=idx, last=idx, label=f"[{idx}]", kind=key[1],
+                                classification=key[2], unique_id=key[3],
+                                description=key[0], steps=[s]))
+    return groups
+
+
+def _step_to_dict(s):
+    return {
+        "index": s.index,
+        "phase": s.phase,
+        "kind": s.kind,
+        "classification": s.classification,
+        "unique_id": s.unique_id,
+        "relation_key": s.relation_key,
+        "sql": s.sql,
+        "description": s.description,
+        "reasons": s.reasons,
+    }
+
+
 def plan_to_dict(p):
-    return dataclasses.asdict(p)
+    return {
+        "metadata": p.metadata,
+        "project_name": p.project_name,
+        "target_name": p.target_name,
+        "adapter_type": p.adapter_type,
+        "steps": [_step_to_dict(s) for s in p.steps],
+        "summary": p.summary,
+        "has_destructive": p.has_destructive,
+        "enforcement": p.enforcement,
+        "warnings": p.warnings,
+        "unmanaged": p.unmanaged,
+    }
+
+
+def render_sql(p):
+    s = p.summary
+    header = (f"-- dmt plan for {p.project_name} on {p.target_name} ({p.adapter_type})\n"
+              f"-- {s['additive']} additive, {s['safe']} safe, {s['destructive']} destructive")
+    blocks = [header]
+    groups = group_steps(p.steps)
+    if not groups:
+        blocks.append("-- no changes")
+    for g in groups:
+        lines = [f"-- {g.label} {g.classification}: {g.description}"]
+        lines += [f"{_get(st, 'sql')};" for st in g.steps]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
 
 
 def write_plan(p, target_dir):
@@ -519,13 +674,14 @@ def write_plan(p, target_dir):
 
 
 def read_plan(path):
-    if not os.path.isfile(path):
-        raise PlanError([f"{path}: plan file not found"])
-    with open(path, encoding="utf-8") as fh:
-        d = json.load(fh)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+    except FileNotFoundError as exc:
+        raise PlanError([f"plan file not found: {path}"]) from exc
     version = d["metadata"].get("dmt_schema_version")
-    if version != _SCHEMA_VERSION:
-        raise PlanError([f"{path}: unsupported dmt_schema_version {version!r}"])
+    if version != 1:
+        raise PlanError([f"unsupported dmt_schema_version {version!r} in {path}"])
     steps = [
         PlanStep(
             index=s["index"], phase=s["phase"], kind=s["kind"],
@@ -547,45 +703,3 @@ def read_plan(path):
         warnings=d["warnings"],
         unmanaged=d["unmanaged"],
     )
-
-
-def render_sql(p):
-    s = p.summary
-    blocks = [
-        f"-- dmt plan for {p.project_name} on {p.target_name} ({p.adapter_type})\n"
-        f"-- {s['additive']} additive, {s['safe']} safe, {s['destructive']} destructive"
-    ]
-    groups = group_steps(p.steps)
-    for g in groups:
-        lines = [f"-- {g.label} {g.classification}: {g.description}"]
-        lines.extend(f"{_get(st, 'sql')};" for st in g.steps)
-        blocks.append("\n".join(lines))
-    if not groups:
-        blocks.append("-- no changes")
-    return "\n\n".join(blocks) + "\n"
-
-
-def group_steps(steps):
-    runs = []
-    for st in steps:
-        key = (
-            _get(st, "description"),
-            _get(st, "kind"),
-            _get(st, "classification"),
-            _get(st, "unique_id"),
-        )
-        if runs and runs[-1][0] == key:
-            runs[-1][1].append(st)
-        else:
-            runs.append((key, [st]))
-    groups = []
-    for (description, kind, classification, unique_id), run in runs:
-        first = _get(run[0], "index")
-        last = _get(run[-1], "index")
-        label = f"[{first}]" if len(run) == 1 else f"[{first}-{last}]"
-        groups.append(StepGroup(
-            first=first, last=last, label=label, kind=kind,
-            classification=classification, unique_id=unique_id,
-            description=description, steps=run,
-        ))
-    return groups

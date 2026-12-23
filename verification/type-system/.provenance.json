@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:2dcdc40f47eaa2336344c46848b8520e21660b853da6db3b8699891ce580ffbd",
+  "spec_bundle_hash": "sha256:f4e52bea65dc90a6ca0e4c927ee2bcae7d783b614489f12be68f655fee41574c",
   "spec_bundle_parts": {
-    "spec": "sha256:2dcdc40f47eaa2336344c46848b8520e21660b853da6db3b8699891ce580ffbd",
+    "spec": "sha256:f4e52bea65dc90a6ca0e4c927ee2bcae7d783b614489f12be68f655fee41574c",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-20T17:07:17Z",
+  "generated_at": "2026-12-23T06:01:57Z",
   "verification_run_id": "type-system-attempt-1",
   "verification_report": {
     "component_id": "comp-type-system",
@@ -112,6 +112,7 @@
       "R-TYPE-007": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9891304347826086,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -125,24 +126,36 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
             "attrs": "26.1.0",
+            "fastapi": "0.168.4",
+            "idna": "3.22",
             "iniconfig": "2.3.1",
             "jinja2": "3.1.6",
             "jsonschema": "4.26.0",
             "jsonschema-specifications": "2025.9.1",
             "markupsafe": "3.0.4",
+            "opentelemetry-api": "1.46.2",
             "packaging": "26.4",
             "pluggy": "1.7.0",
+            "pydantic": "2.14.4",
+            "pydantic-core": "2.50.5",
             "pygments": "2.21.0",
             "pytest": "9.2.0",
             "pyyaml": "6.0.3",
             "referencing": "0.37.0",
             "rpds-py": "2026.9.1",
-            "sqlglot": "30.32.0"
+            "sqlalchemy": "2.1.10",
+            "sqlglot": "30.32.0",
+            "starlette": "1.11.2",
+            "typing-extensions": "4.16.0",
+            "typing-inspection": "0.4.5"
           }
         },
         "lockfile_sha256": null
@@ -162,7 +175,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -183,12 +196,12 @@
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 76
+        "line": 61
       },
       {
         "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 37
+        "line": 49
       }
     ],
     "digests": [],
@@ -202,28 +215,53 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
+          "annotated-doc": "0.0.7",
+          "annotated-types": "0.8.0",
+          "anyio": "4.16.0",
           "attrs": "26.1.0",
+          "fastapi": "0.168.4",
+          "idna": "3.22",
           "iniconfig": "2.3.1",
           "jinja2": "3.1.6",
           "jsonschema": "4.26.0",
           "jsonschema-specifications": "2025.9.1",
           "markupsafe": "3.0.4",
+          "opentelemetry-api": "1.46.2",
           "packaging": "26.4",
           "pluggy": "1.7.0",
+          "pydantic": "2.14.4",
+          "pydantic-core": "2.50.5",
           "pygments": "2.21.0",
           "pytest": "9.2.0",
           "pyyaml": "6.0.3",
           "referencing": "0.37.0",
           "rpds-py": "2026.9.1",
-          "sqlglot": "30.32.0"
+          "sqlalchemy": "2.1.10",
+          "sqlglot": "30.32.0",
+          "starlette": "1.11.2",
+          "typing-extensions": "4.16.0",
+          "typing-inspection": "0.4.5"
         }
       },
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/type-system/type_system.py": "sha256:5e993f653c01eee5fa382a4cb7c3072759c9e407461592d162cdbd73c4a21c3d",
+    "verification/type-system/generated-test/test_ac_type_001.py": "sha256:56597aafbda77616bc2e779c4cfa6be7d6098c377214e8a7ab8a41e1ab60996b",
+    "verification/type-system/generated-test/test_ac_type_002.py": "sha256:9156c4e2dca4988d0a5649ae763267f4c433c3e432f2193cedbe0abc78d72ba8",
+    "verification/type-system/generated-test/test_ac_type_003.py": "sha256:ad24aa879bec2d1a895b29bdc1879487c726219ada879e0b6bda1011ec5ee67c",
+    "verification/type-system/generated-test/test_ac_type_004.py": "sha256:5728aacd6fd734ad2106200209706d7731943162d4d1b7d0e4c8c44a8ce9d2a5",
+    "verification/type-system/generated-test/test_ac_type_005.py": "sha256:82884870da6d7ede84d9d88deaf8c7e5be6df5991be24e17529219462a7c3d82",
+    "verification/type-system/generated-test/test_ac_type_006.py": "sha256:79b60df46be6050c2df73fdcc1edd3181f76e3a6babf65c012973e4e2967edbf",
+    "verification/type-system/generated-test/test_ac_type_007.py": "sha256:d843ab5df1ddef3231ca9c5eda95e59e4ebc1f2e6a5e0f0a01298a89f50bac17",
+    "verification/type-system/generated-test/test_ac_type_008.py": "sha256:3aa7b897e0b754cbffe1cceee13fee788e84d7423f20ece711850f18e6e10855",
+    "verification/type-system/generated-test/test_ac_type_009.py": "sha256:13af20ad42c8f30a4467c81835e00d9abc2ff37b3bbf165b9f70643c0e849724",
+    "verification/type-system/generated-test/test_ac_type_010.py": "sha256:669e6687f6bfd245f512db557afbf2313beb079a42414f67ecc7114e89819772"
+  }
 }

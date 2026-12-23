@@ -52,3 +52,4 @@ None.
 
 - Initial draft.
 - `require-fixture` rule (default `off`) and the `fixtures` argument of `lint`: warns about constraints that no constraint fixture names (R-LINT-005, AC-LINT-006, liam-selfors/dmt#5).
+- A severity of `false` is `off`, because YAML reads an unquoted `off` that way (R-LINT-003, AC-LINT-007, liam-selfors/dmt#45).

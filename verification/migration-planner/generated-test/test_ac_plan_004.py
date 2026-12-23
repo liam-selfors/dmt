@@ -1,22 +1,18 @@
-# hotdocs-criterion: sha256:739c66819640b1eca7547bd345968de93b84ee0f00086789e4e11a199961fe8e
-"""AC-PLAN-004: foreign key cycles are created without inline foreign keys and
-added in the add_constraint phase; a dialect that cannot add a foreign key to
-an existing table makes plan raise PlanError."""
-
+# hotdocs-criterion: sha256:7a707740fe0dc15e514db56d44c85246df3e43d818373b4d87f0b35fb7ceed03
+import copy
 import dataclasses
+import importlib
 import importlib.util
 import os
 import sys
 import types
+from dataclasses import dataclass, field as dc_field
 from pathlib import Path
+from typing import Any, Optional
 
 import pytest
 
 import migration_planner
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -27,112 +23,203 @@ def load_module(path, module_name):
     return module
 
 
-REQUIRED = {
-    "dialect-core": ("BaseDialect", "UnsupportedOperation"),
-    "manifest-types": ("Manifest", "Node", "ForeignKey", "new_metadata"),
-}
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _start_points():
+    starts = []
+    try:
+        starts.append(Path(migration_planner.__file__).resolve())
+    except Exception:
+        pass
+    starts.append(Path(__file__).resolve())
+    try:
+        starts.append(Path(os.getcwd()).resolve())
+    except Exception:
+        pass
+    for entry in sys.path:
+        try:
+            if entry:
+                starts.append(Path(entry).resolve())
+        except Exception:
+            pass
+    return starts
+
+
+def _candidate_gen_dirs():
+    seen = []
+    for start in _start_points():
+        for p in [start] + list(start.parents):
+            try:
+                if p.name == "gen" and p.is_dir() and p not in seen:
+                    seen.append(p)
+                g = p / "gen"
+                if g.is_dir() and g not in seen:
+                    seen.append(g)
+            except Exception:
+                pass
+    return seen
+
+
+def _dep_path(slug):
+    module_name = slug.replace("-", "_")
+    for gen in _candidate_gen_dirs():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    return None
 
 
 def _has_attrs(mod, attrs):
     return isinstance(mod, types.ModuleType) and all(hasattr(mod, a) for a in attrs)
 
 
-def _from_loaded(slug):
-    attrs = REQUIRED[slug]
-    module_name = slug.replace("-", "_")
-    existing = sys.modules.get(module_name)
-    if _has_attrs(existing, attrs):
-        return existing
+def _find_loaded(module_name, attrs):
+    mod = sys.modules.get(module_name)
+    if _has_attrs(mod, attrs):
+        return mod
     for value in list(vars(migration_planner).values()):
         if _has_attrs(value, attrs):
             return value
-    for value in list(sys.modules.values()):
-        if value is migration_planner:
+    for key, mod in list(sys.modules.items()):
+        if key.startswith("_pytest") or key == "pytest":
             continue
-        if _has_attrs(value, attrs):
-            return value
+        if _has_attrs(mod, attrs):
+            return mod
     return None
 
 
-def _candidate_bases(slug):
-    bases = []
-    planner_file = Path(migration_planner.__file__).resolve()
-    starts = list(planner_file.parents)
-    cwd = Path.cwd().resolve()
-    starts += [cwd] + list(cwd.parents)
-    for entry in sys.path:
-        try:
-            ep = Path(entry or ".").resolve()
-        except Exception:
-            continue
-        starts += [ep] + list(ep.parents)
-    for p in starts:
-        if p.name == "gen":
-            bases.append(p / slug)
-        bases.append(p / "gen" / slug)
-        bases.append(p / slug)
-    seen = []
-    for b in bases:
-        if b not in seen:
-            seen.append(b)
-    return seen
-
-
-def _from_files(slug):
+def _load_dep(slug, attrs):
     module_name = slug.replace("-", "_")
-    for base in _candidate_bases(slug):
-        flat = base / (module_name + ".py")
-        pkg = base / module_name / "__init__.py"
-        path = None
-        if flat.is_file():
-            path = flat
-        elif pkg.is_file():
-            path = pkg
-        if path is None:
-            continue
-        existing = sys.modules.get(module_name)
-        if existing is not None:
-            existing_file = getattr(existing, "__file__", None)
-            if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-                return existing
+    found = _find_loaded(module_name, attrs)
+    if found is not None:
+        return found
+    path = _dep_path(slug)
+    if path is not None:
         return load_module(str(path), module_name)
-    for entry in sys.path:
-        try:
-            ep = Path(entry or ".").resolve()
-        except Exception:
-            continue
-        flat = ep / (module_name + ".py")
-        pkg = ep / module_name / "__init__.py"
-        if flat.is_file():
-            return load_module(str(flat), module_name)
-        if pkg.is_file():
-            return load_module(str(pkg), module_name)
-    return None
-
-
-def _trigger_planner_loading():
     try:
-        migration_planner.plan(None, None, None)
+        mod = importlib.import_module(module_name)
+        if _has_attrs(mod, attrs):
+            return mod
     except Exception:
         pass
+    return None
 
 
-def _dep(slug):
-    mod = _from_loaded(slug)
-    if mod is not None:
-        return mod
-    mod = _from_files(slug)
-    if mod is not None:
-        return mod
-    _trigger_planner_loading()
-    mod = _from_loaded(slug)
-    assert mod is not None, "cannot locate dependency " + slug
+# Local stand-ins with the documented manifest-types fields, used only when
+# the manifest-types module cannot be located from this test's environment.
+@dataclass
+class _Column:
+    name: Optional[str] = None
+    type: Optional[str] = None
+    nullable: bool = True
+    default: Any = None
+    identity: bool = False
+    description: str = ""
+    classification: Any = None
+    tags: list = dc_field(default_factory=list)
+    accepted_values: Any = None
+    meta: dict = dc_field(default_factory=dict)
+    renamed_from: Any = None
+
+
+@dataclass
+class _KeyConstraint:
+    name: Optional[str] = None
+    columns: list = dc_field(default_factory=list)
+    enforcement: str = "auto"
+
+
+@dataclass
+class _ForeignKey:
+    name: Optional[str] = None
+    columns: list = dc_field(default_factory=list)
+    ref_unique_id: Optional[str] = None
+    referenced_columns: list = dc_field(default_factory=list)
+    on_delete: str = "no_action"
+    on_update: str = "no_action"
+    cardinality: str = "many_to_one"
+    optional: bool = False
+    enforcement: str = "auto"
+
+
+@dataclass
+class _Node:
+    unique_id: Optional[str] = None
+    resource_type: Optional[str] = None
+    package: Optional[str] = None
+    name: Optional[str] = None
+    database: Any = None
+    schema: Optional[str] = None
+    source_name: Any = None
+    description: str = ""
+    subject_area: Any = None
+    tags: list = dc_field(default_factory=list)
+    owner: Any = None
+    meta: dict = dc_field(default_factory=dict)
+    columns: list = dc_field(default_factory=list)
+    primary_key: Any = None
+    unique_keys: list = dc_field(default_factory=list)
+    foreign_keys: list = dc_field(default_factory=list)
+    checks: list = dc_field(default_factory=list)
+    indexes: list = dc_field(default_factory=list)
+    physical: dict = dc_field(default_factory=dict)
+    grants: list = dc_field(default_factory=list)
+    renamed_from: Any = None
+    original_file_path: Any = None
+
+
+@dataclass
+class _Manifest:
+    metadata: dict = dc_field(default_factory=dict)
+    project_name: Any = None
+    target_name: Any = None
+    adapter_type: Any = None
+    defaults: dict = dc_field(default_factory=dict)
+    nodes: dict = dc_field(default_factory=dict)
+
+
+def _fallback_mt():
+    mod = types.SimpleNamespace()
+    mod.Column = _Column
+    mod.KeyConstraint = _KeyConstraint
+    mod.ForeignKey = _ForeignKey
+    mod.Node = _Node
+    mod.Manifest = _Manifest
+    mod.new_metadata = lambda: {
+        "dmt_schema_version": 1,
+        "dmt_version": "0.0.0",
+        "generated_at": "2026-11-16T10:00:00Z",
+        "invocation_id": "test",
+    }
     return mod
+
+
+MT_ATTRS = ("Manifest", "Node", "Column", "ForeignKey", "KeyConstraint")
+DC_ATTRS = ("BaseDialect", "UnsupportedOperation")
 
 
 @pytest.fixture
 def deps():
-    return _dep("dialect-core"), _dep("manifest-types")
+    dc = _load_dep("dialect-core", DC_ATTRS)
+    mt = _load_dep("manifest-types", MT_ATTRS)
+    if mt is None:
+        mt = _fallback_mt()
+    if dc is None:
+        pytest.fail("cannot locate dependency dialect-core")
+    return mt, dc
+
+
+def _metadata(mt):
+    nm = getattr(mt, "new_metadata", None)
+    if nm is not None:
+        return nm()
+    return _fallback_mt().new_metadata()
 
 
 def _entity(mt, name, other):
@@ -143,39 +230,27 @@ def _entity(mt, name, other):
         name=name,
         database=None,
         schema="core",
-        source_name=None,
-        description="",
         columns=[
             mt.Column(name="id", type="bigint", nullable=False),
             mt.Column(name=other + "_id", type="bigint", nullable=True),
         ],
-        primary_key=mt.KeyConstraint(name="pk_" + name, columns=["id"], enforcement="auto"),
-        unique_keys=[],
+        primary_key=mt.KeyConstraint(name="pk_" + name, columns=["id"]),
         foreign_keys=[
             mt.ForeignKey(
                 name="fk_" + name + "_" + other,
                 columns=[other + "_id"],
                 ref_unique_id="entity.shop." + other,
                 referenced_columns=["id"],
-                on_delete="no_action",
-                on_update="no_action",
-                cardinality="many_to_one",
                 optional=True,
-                enforcement="auto",
             )
         ],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
         original_file_path="models/" + name + ".yml",
     )
 
 
 def _manifest(mt):
     return mt.Manifest(
-        metadata=mt.new_metadata(),
+        metadata=_metadata(mt),
         project_name="shop",
         target_name="dev",
         adapter_type="duckdb",
@@ -187,9 +262,9 @@ def _manifest(mt):
     )
 
 
-def _empty_catalog(mt):
+def _catalog(mt):
     return mt.Manifest(
-        metadata=mt.new_metadata(),
+        metadata=_metadata(mt),
         project_name=None,
         target_name="dev",
         adapter_type="duckdb",
@@ -200,69 +275,72 @@ def _empty_catalog(mt):
 
 def _lite_dialect(dc):
     class LiteDialect(dc.BaseDialect):
-        name = "lite"
-
-        def __init__(self, *, quoting=False):
-            super().__init__(quoting=quoting)
-            self.name = "lite"
-            caps = self.capabilities
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            caps = copy.deepcopy(self.capabilities)
             alter_add = dict(field(caps, "alter_add"))
             alter_add["foreign_key"] = False
-            if dataclasses.is_dataclass(caps):
-                self.capabilities = dataclasses.replace(
-                    caps, dialect="lite", alter_add=alter_add
-                )
+            if isinstance(caps, dict):
+                caps["alter_add"] = alter_add
+                caps["dialect"] = "lite"
             else:
-                new_caps = dict(caps)
-                new_caps["dialect"] = "lite"
-                new_caps["alter_add"] = alter_add
-                self.capabilities = new_caps
-
-        def add_constraint(self, n, kind, k, m):
-            if kind == "foreign_key":
-                raise dc.UnsupportedOperation(
-                    "lite cannot add a foreign key to an existing table"
-                )
-            return super().add_constraint(n, kind, k, m)
+                caps.alter_add = alter_add
+                caps.dialect = "lite"
+            self.capabilities = caps
+            self.name = "lite"
 
     return LiteDialect()
 
 
-def test_cycle_foreign_keys_added_in_add_constraint_phase(deps):
-    dc, mt = deps
-    p = migration_planner.plan(_manifest(mt), _empty_catalog(mt), dc.BaseDialect())
+def test_ac_plan_004_cyclic_foreign_keys_added_after_create(deps):
+    mt, dc = deps
+    p = migration_planner.plan(_manifest(mt), _catalog(mt), dc.BaseDialect())
     steps = list(field(p, "steps"))
 
-    create_steps = [s for s in steps if field(s, "phase") == "create_table"]
-    created_ids = {field(s, "unique_id") for s in create_steps}
-    assert "entity.shop.a" in created_ids
-    assert "entity.shop.b" in created_ids
+    create_positions = []
+    for pos, s in enumerate(steps):
+        if field(s, "kind") == "create_table":
+            assert field(s, "phase") == "create_table"
+            assert field(s, "unique_id") in ("entity.shop.a", "entity.shop.b")
+            assert "FOREIGN KEY" not in field(s, "sql").upper(), field(s, "sql")
+            create_positions.append(pos)
+    created = {field(steps[i], "unique_id") for i in create_positions}
+    assert created == {"entity.shop.a", "entity.shop.b"}
 
-    for s in create_steps:
-        if field(s, "unique_id") in ("entity.shop.a", "entity.shop.b"):
-            sql = field(s, "sql")
-            assert "FOREIGN KEY" not in sql.upper(), sql
-            assert "fk_a_b" not in sql and "fk_b_a" not in sql, sql
+    for s in steps:
+        if field(s, "phase") == "create_table":
+            assert "FOREIGN KEY" not in field(s, "sql").upper(), field(s, "sql")
 
-    add_steps = [s for s in steps if field(s, "phase") == "add_constraint"]
-    fk_ab = [s for s in add_steps if "fk_a_b" in field(s, "sql")]
-    fk_ba = [s for s in add_steps if "fk_b_a" in field(s, "sql")]
-    assert len(fk_ab) == 1, [field(s, "sql") for s in add_steps]
-    assert len(fk_ba) == 1, [field(s, "sql") for s in add_steps]
-    assert "FOREIGN KEY" in field(fk_ab[0], "sql").upper()
-    assert "FOREIGN KEY" in field(fk_ba[0], "sql").upper()
-    assert field(fk_ab[0], "unique_id") == "entity.shop.a"
-    assert field(fk_ba[0], "unique_id") == "entity.shop.b"
+    fk_positions = {}
+    for pos, s in enumerate(steps):
+        sql = field(s, "sql")
+        if "FOREIGN KEY" in sql.upper():
+            assert field(s, "phase") == "add_constraint", s
+            assert field(s, "kind") == "add_constraint", s
+            for fk in ("fk_a_b", "fk_b_a"):
+                if fk in sql:
+                    fk_positions[fk] = (pos, s)
 
-    last_create = max(field(s, "index") for s in create_steps)
-    for s in fk_ab + fk_ba:
-        assert field(s, "index") > last_create
+    assert set(fk_positions) == {"fk_a_b", "fk_b_a"}
+    a_pos, a_step = fk_positions["fk_a_b"]
+    b_pos, b_step = fk_positions["fk_b_a"]
+    assert field(a_step, "unique_id") == "entity.shop.a"
+    assert field(b_step, "unique_id") == "entity.shop.b"
+    assert field(a_step, "classification") == "additive"
+    assert field(b_step, "classification") == "additive"
+    assert field(a_step, "description") == "add foreign_key fk_a_b on core.a"
+    assert field(b_step, "description") == "add foreign_key fk_b_a on core.b"
+    assert list(field(a_step, "reasons")) == []
+    assert list(field(b_step, "reasons")) == []
+    assert max(create_positions) < min(a_pos, b_pos)
 
 
-def test_cycle_foreign_key_unsupported_raises_plan_error(deps):
-    dc, mt = deps
+def test_ac_plan_004_cycle_on_dialect_without_alter_add_fk_raises(deps):
+    mt, dc = deps
     with pytest.raises(migration_planner.PlanError) as excinfo:
-        migration_planner.plan(_manifest(mt), _empty_catalog(mt), _lite_dialect(dc))
+        migration_planner.plan(_manifest(mt), _catalog(mt), _lite_dialect(dc))
     text = str(excinfo.value)
-    assert "foreign key cycle" in text
-    assert "enforcement: test" in text
+    messages = "\n".join(getattr(excinfo.value, "messages", []) or [])
+    combined = text + "\n" + messages
+    assert "foreign key cycle" in combined
+    assert "enforcement: test" in combined
