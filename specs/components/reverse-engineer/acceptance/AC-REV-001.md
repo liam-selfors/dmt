@@ -7,5 +7,5 @@ Kind: generated-test
 Given a catalog with table core.customer (id bigint not null identity, email string(320) not null, note string default "'x'" described "n"; primary key pk_customer [id]; description "Customers")
 When to_model_files is called
 Then the result has key "core/customer.yml" whose YAML loads to {"version": 1, "entities": [{"name": "customer", "schema": "core", "description": "Customers", "columns": [{"name": "id", "type": "bigint", "identity": true}, {"name": "email", "type": "string(320)", "nullable": false}, {"name": "note", "type": "string", "default": "'x'", "description": "n"}], "primary_key": {"columns": ["id"], "name": "pk_customer"}}]}
-And with a check ck_long whose expression is 150 characters long added to the table, that expression appears on a single line of the file's text
+And with a check ck_long added to the table whose expression is "id IN (" followed by the numbers 1000 to 1029 joined with ", " and then ")" (about 200 characters, with a space every few characters), that whole expression appears on a single line of the file's text
 ```
