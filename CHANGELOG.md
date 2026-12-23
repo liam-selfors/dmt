@@ -6,7 +6,7 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
-## Unreleased
+## 0.1.0a13 (2026-12-23)
 
 ### Fixed
 - `dmt import warehouse` no longer imports dmt's own `dmt_audit` and
