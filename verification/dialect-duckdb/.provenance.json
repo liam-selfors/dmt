@@ -1,18 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:8aeec22eb31c5e51fc5be0b4527831cf55f6cdf50a7acd733441c0408c21ab3e",
+  "spec_bundle_hash": "sha256:f7c7c9d8400849246c98abfffb5207b92cc9fff7659a769b7b9b42207fcc83cf",
   "spec_bundle_parts": {
-    "spec": "sha256:5e99b094bea0f48e44ca4fd131c00df2388fe0703c3f73094e1e335af05f3fd4",
+    "spec": "sha256:b146010ec4afd88073525d4bfee67a637f7a041b2ae507e7d6cd7765c5224326",
     "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-DUCK-005",
-    "R-DUCK-006",
-    "R-DUCK-009",
-    "R-DUCK-011",
-    "R-DUCK-012"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -21,32 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-DUCK-005",
-        "R-DUCK-006",
-        "R-DUCK-009",
-        "R-DUCK-011",
-        "R-DUCK-012"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-DUCK-005",
-        "R-DUCK-006",
-        "R-DUCK-009",
-        "R-DUCK-011",
-        "R-DUCK-012"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -62,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T06:25:12Z",
-  "verification_run_id": "dialect-duckdb-attempt-2",
+  "generated_at": "2026-12-23T17:54:28Z",
+  "verification_run_id": "dialect-duckdb-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-duckdb",
     "criteria": [
@@ -144,6 +118,12 @@
         "covers": "R-DUCK-012",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DUCK-014",
+        "covers": "R-DUCK-013",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -158,27 +138,28 @@
       "R-DUCK-009": "pass",
       "R-DUCK-010": "pass",
       "R-DUCK-011": "pass",
-      "R-DUCK-012": "pass"
+      "R-DUCK-012": "pass",
+      "R-DUCK-013": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8829787234042553,
+    "mutation_score": 0.9017857142857143,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 94,
-    "mutation_killed": 83,
+    "mutation_mutants": 112,
+    "mutation_killed": 101,
     "mutation_survivors": [
-      "dialect_duckdb.py:415: core not in _classes -> core in _classes",
-      "dialect_duckdb.py:26: os.path.realpath(existing) == path -> os.path.realpath(existing) != path",
-      "dialect_duckdb.py:120: False -> True",
-      "dialect_duckdb.py:126: ch == \"'\" -> ch != \"'\"",
-      "dialect_duckdb.py:107: True -> False",
-      "dialect_duckdb.py:128: ch == '(' -> ch != '('",
-      "dialect_duckdb.py:155: False -> True",
-      "dialect_duckdb.py:238: low in ('current_date', 'true', 'false') -> low not in ('current_date', 'true', 'false')",
-      "dialect_duckdb.py:124: False -> True",
-      "dialect_duckdb.py:51: True -> False",
-      "dialect_duckdb.py:133: False -> True"
+      "dialect_duckdb.py:86: getattr(existing, '__file__', None) or '' -> getattr(existing, '__file__', None) and ''",
+      "dialect_duckdb.py:87: existing is not None and os.path.realpath(existing_file) == os.path.realpath(path) -> existing is not None or os.path.realpath(existing_file) == os.path.realpath(path)",
+      "dialect_duckdb.py:450: name == 'DuckDBDialect' -> name != 'DuckDBDialect'",
+      "dialect_duckdb.py:87: existing is not None -> existing is None",
+      "dialect_duckdb.py:87: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
+      "dialect_duckdb.py:216: False -> True",
+      "dialect_duckdb.py:230: low.startswith('struct<') and low.endswith('>') -> low.startswith('struct<') or low.endswith('>')",
+      "dialect_duckdb.py:314: True -> False",
+      "dialect_duckdb.py:457: 'the duckdb dialect has no variant %r' % (variant,) -> 'the duckdb dialect has no variant %r' // (variant,)",
+      "dialect_duckdb.py:128: True -> False",
+      "dialect_duckdb.py:249: i % 2 -> i // 2"
     ],
     "assets": [
       {
@@ -311,7 +292,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/dialect-duckdb/dialect_duckdb.py": "sha256:f16a6d35170e6dc32e02181af86f4c26e1d5885a0ef7108e8270d2ae6ae8516d",
+    "gen/dialect-duckdb/dialect_duckdb.py": "sha256:d5b1322681d7f88a65c995ff78cc7f8cdaf7f80aece68c2e4eb9ef6214406482",
     "verification/dialect-duckdb/generated-test/test_ac_duck_001.py": "sha256:5355e5813df3e643af68cad52bc485de214a1ae19adb75720e2cb3290a644497",
     "verification/dialect-duckdb/generated-test/test_ac_duck_002.py": "sha256:4405bc533b88e3218a00b42f8e5d14fee1a08b4e2223597f4f3a4123bfd2106a",
     "verification/dialect-duckdb/generated-test/test_ac_duck_003.py": "sha256:16d917804951046f5aaf47c6991514eb67a9d3b4ecc6db4c4e723ef05b7967a1",
@@ -324,6 +305,7 @@
     "verification/dialect-duckdb/generated-test/test_ac_duck_010.py": "sha256:6bf5064e6dc07892657c24ca783bbef6520c1928496db9303e7aff9eabb1c694",
     "verification/dialect-duckdb/generated-test/test_ac_duck_011.py": "sha256:5543e9a686be924074cf435120cea79e13dd36e8653de65d283fe16f14b97c4c",
     "verification/dialect-duckdb/generated-test/test_ac_duck_012.py": "sha256:4a4ef70c1463714eaa70ffb2a5c5203c1dc9fa6d29f640cd7c9e3c6dcfb6777a",
-    "verification/dialect-duckdb/generated-test/test_ac_duck_013.py": "sha256:5bb3cdd0fcfc22c1a2dd2383f2c2d26637a1d9fd124a57566e58c7adf1dcf4cc"
+    "verification/dialect-duckdb/generated-test/test_ac_duck_013.py": "sha256:5bb3cdd0fcfc22c1a2dd2383f2c2d26637a1d9fd124a57566e58c7adf1dcf4cc",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_014.py": "sha256:811f1bfba39280fcb3c52130af915fbe56393fefb8708a144d2a54db0b91dea8"
   }
 }

@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:bf0dfe8a8211a2d7610a1d1470a93f579f404e5f2d42675113a54cba0527f8e7",
+  "spec_bundle_hash": "sha256:8ff27114d40f2f60e7586495b55c8fee67aff0a17afbb031b5ac73f9bd1b0b13",
   "spec_bundle_parts": {
-    "spec": "sha256:a339a4710e61275b7d612b499b7498aaf21f8a98a292091fc0693e21cf981d03",
+    "spec": "sha256:13b6ccbccb9993107cebc52903d85d1c0b6aa22bb037648a6bad0122162bc5d5",
     "dependency_code": "sha256:584a6e18ea8a0f4045d124ce506ffe893f4999aacfd93755b2a6ec9f6863190d"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T15:22:28Z",
+  "generated_at": "2026-12-23T18:04:25Z",
   "verification_run_id": "migration-planner-attempt-1",
   "verification_report": {
     "component_id": "comp-migration-planner",
@@ -238,6 +238,18 @@
         "covers": "R-PLAN-005",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-PLAN-034",
+        "covers": "R-PLAN-005",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -343,7 +355,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -453,6 +465,7 @@
     "verification/migration-planner/generated-test/test_ac_plan_030.py": "sha256:c0e1f039f2fb2abf3475f4cbaadcc034f24e49d2f8cec156f1275c446bff6997",
     "verification/migration-planner/generated-test/test_ac_plan_031.py": "sha256:8a2c76e2e7d72d485b123a8cc6661a57d654f5e3ac08e739aa6ca767054481a8",
     "verification/migration-planner/generated-test/test_ac_plan_032.py": "sha256:606e0a1c6ebc253d14e2cdc302c48bd7159db206616e842b64d27a85f5c06ec9",
-    "verification/migration-planner/generated-test/test_ac_plan_033.py": "sha256:c72df2f5c15e8ba98ba057c64dd684e5b6dc82a3ba969fa37eafce54c34d9881"
+    "verification/migration-planner/generated-test/test_ac_plan_033.py": "sha256:c72df2f5c15e8ba98ba057c64dd684e5b6dc82a3ba969fa37eafce54c34d9881",
+    "verification/migration-planner/generated-test/test_ac_plan_034.py": "sha256:e87347b1b0348892047ebb261d159be56ba1e59f0f104f15f8960b624f13a387"
   }
 }

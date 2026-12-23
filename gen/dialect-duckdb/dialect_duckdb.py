@@ -1,39 +1,25 @@
-"""DuckDB dialect for dmt: types, sequence-backed identity, DDL overrides and catalog introspection."""
+"""DuckDB dialect: DuckDB DDL, type mapping, sequence-backed identity and
+catalog introspection over DuckDB's catalog functions."""
+
 import copy
 import importlib.util
 import os
 import re
 import sys
 
+_CORE_SLUG = "dialect-core"
+_CORE_MODULE = "dialect_core"
 
-def _tool_root():
-    d = os.path.dirname(os.path.abspath(__file__))
-    while os.path.basename(d) != "gen" and os.path.dirname(d) != d:
-        d = os.path.dirname(d)
-    return os.path.dirname(d)
+_CLASSES = {}
 
+_RENDER_SIMPLE = {
+    "float32": "FLOAT",
+    "float64": "DOUBLE",
+    "binary": "BLOB",
+    "timestamp_tz": "TIMESTAMPTZ",
+}
 
-def _load(slug, name, repo_root=None):
-    base = os.path.join(repo_root, "gen", slug) if repo_root is not None else ""
-    if not os.path.isdir(base):
-        base = os.path.join(_tool_root(), "gen", slug)
-    path = os.path.join(base, name + ".py")
-    if not os.path.isfile(path):
-        path = os.path.join(base, name, "__init__.py")
-    path = os.path.realpath(path)
-    mod = sys.modules.get(name)
-    existing = getattr(mod, "__file__", None)
-    if existing is not None and os.path.realpath(existing) == path:
-        return mod
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-_QUOTED = re.compile(r'"((?:[^"]|"")*)"')
-_ALIASES = {
+_PHYSICAL_ALIASES = {
     "TIMESTAMPTZ": "TIMESTAMP WITH TIME ZONE",
     "FLOAT4": "FLOAT",
     "REAL": "FLOAT",
@@ -46,12 +32,11 @@ _ALIASES = {
     "BYTEA": "BLOB",
     "NUMERIC": "DECIMAL",
 }
-_ALIAS_RE = re.compile(
-    r"(?<![A-Za-z0-9_])("
-    + "|".join(sorted(_ALIASES, key=len, reverse=True))
-    + r")(?![A-Za-z0-9_])"
+
+_PHYSICAL_ALIAS_RE = re.compile(
+    r"\b(TIMESTAMPTZ|FLOAT4|REAL|FLOAT8|INT|INT4|INT8|INT2|BOOL|BYTEA|NUMERIC)\b"
 )
-_VARCHAR_LEN = re.compile(r"(?<![A-Za-z0-9_])VARCHAR\(\d+\)")
+
 _LOGICAL = {
     "VARCHAR": "string",
     "BLOB": "binary",
@@ -65,224 +50,305 @@ _LOGICAL = {
     "UTINYINT": "smallint",
     "TINYINT": "smallint",
 }
-_RENDER = {"float32": "FLOAT", "float64": "DOUBLE", "timestamp_tz": "TIMESTAMPTZ"}
-_CAST_TYPE = re.compile(r"[A-Za-z0-9_ ]+(\([^()]*\))?")
+
+_DEFAULT_KEYWORDS = {
+    "now()": "current_timestamp",
+    "current_timestamp": "current_timestamp",
+    "current_date": "current_date",
+}
+
+_CAST_TYPE = r"\s*[A-Za-z_][A-Za-z0-9_ ]*(\([^()]*\))?\s*"
+
+_INDEX_COLUMNS_RE = r"'\(([^()]*)\)[^()]*$'"
 
 
-def _split_top(s):
-    parts, depth, start, inq = [], 0, 0, False
-    for i, ch in enumerate(s):
+# --------------------------------------------------------------------------
+# Dependency loading
+# --------------------------------------------------------------------------
+
+def _tool_root():
+    here = os.path.dirname(os.path.abspath(__file__))
+    while os.path.basename(here) != "gen":
+        parent = os.path.dirname(here)
+        if parent == here:
+            return None
+        here = parent
+    return os.path.dirname(here)
+
+
+def _load_core(repo_root):
+    base = os.path.join(repo_root, "gen", _CORE_SLUG) if repo_root is not None else ""
+    if not os.path.isdir(base):
+        base = os.path.join(_tool_root(), "gen", _CORE_SLUG)
+    package_init = os.path.join(base, _CORE_MODULE, "__init__.py")
+    path = package_init if os.path.isfile(package_init) else os.path.join(base, _CORE_MODULE + ".py")
+    existing = sys.modules.get(_CORE_MODULE)
+    existing_file = getattr(existing, "__file__", None) or ""
+    if existing is not None and os.path.realpath(existing_file) == os.path.realpath(path):
+        return existing
+    spec = importlib.util.spec_from_file_location(_CORE_MODULE, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[_CORE_MODULE] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# --------------------------------------------------------------------------
+# Text helpers
+# --------------------------------------------------------------------------
+
+def _close(text, start):
+    """Index of the parenthesis closing the one at `start`, outside string
+    literals; -1 when it is never closed."""
+    depth = 0
+    quote = False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if quote:
+            quote = ch != "'"
+        elif ch == "'":
+            quote = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
+def _top(text):
+    """Positions of characters at parenthesis depth 0, outside literals."""
+    depth = 0
+    quote = False
+    for i, ch in enumerate(text):
+        if quote:
+            quote = ch != "'"
+        elif ch == "'":
+            quote = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0:
+            yield i
+
+
+def _unwrap(text):
+    if text.startswith("(") and _close(text, 0) == len(text) - 1:
+        return text[1:-1].strip()
+    m = re.match(r"(?i)cast\s*\(", text)
+    if m and _close(text, m.end() - 1) == len(text) - 1:
+        inner = text[m.end():-1]
+        cuts = [i for i in _top(inner) if re.match(r"(?i)\s+as\s", inner[i:])]
+        return inner[:cuts[-1]].strip()
+    cuts = [i for i in _top(text) if text.startswith("::", i)]
+    if cuts and re.fullmatch(_CAST_TYPE, text[cuts[-1] + 2:]):
+        return text[:cuts[-1]].strip()
+    return text
+
+
+def _split_top(text):
+    """Split on commas outside (), <> and double-quoted names."""
+    parts = []
+    depth = 0
+    quote = False
+    start = 0
+    for i, ch in enumerate(text):
         if ch == '"':
-            inq = not inq
-        elif inq:
+            quote = not quote
+        elif quote:
             continue
         elif ch in "(<":
             depth += 1
         elif ch in ")>":
             depth -= 1
         elif ch == "," and depth == 0:
-            parts.append(s[start:i].strip())
+            parts.append(text[start:i])
             start = i + 1
-    parts.append(s[start:].strip())
+    parts.append(text[start:])
     return parts
 
 
-def _physical_field(f):
-    m = re.match(r'^("(?:[^"]|"")*"|\S+)\s+(.*)$', f, re.S)
-    name = m.group(1)
-    if name.startswith('"'):
-        name = name[1:-1].replace('""', '"')
-    return name, m.group(2)
+def _struct_field(part):
+    part = part.strip()
+    m = re.match(r'"((?:[^"]|"")*)"\s*(.*)$', part, re.S)
+    if m:
+        return m.group(1).replace('""', '"'), m.group(2)
+    name, _, typ = part.partition(" ")
+    return name, typ
 
 
-def _top_level(s):
-    """Indices of characters at parenthesis depth 0, outside string literals."""
-    depth, inq, out = 0, False, []
-    for i, ch in enumerate(s):
-        if inq:
-            if ch == "'":
-                inq = False
-            continue
-        if ch == "'":
-            inq = True
-        elif ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-        elif depth == 0:
-            out.append(i)
-    return out
+def _normalize_segment(segment):
+    segment = re.sub(r"\bVARCHAR\(\d+\)", "VARCHAR", segment)
+    return _PHYSICAL_ALIAS_RE.sub(lambda m: _PHYSICAL_ALIASES[m.group(1)], segment)
 
 
-def _wraps(s):
-    if not (s.startswith("(") and s.endswith(")")):
-        return False
-    depth, inq = 0, False
-    for i, ch in enumerate(s):
-        if inq:
-            if ch == "'":
-                inq = False
-            continue
-        if ch == "'":
-            inq = True
-        elif ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth == 0 and i < len(s) - 1:
-                return False
-    return True
+def _unquote_simple(segment):
+    inner = segment[1:-1]
+    return inner if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", inner) else segment
 
 
-def _strip_cast(s):
-    m = re.match(r"(?is)^cast\s*(\(.*\))$", s)
-    if m and _wraps(m.group(1)):
-        inner = m.group(1)[1:-1]
-        for i in reversed(_top_level(inner)):
-            if re.match(r"(?i)\s+AS\s", inner[i:]):
-                return inner[:i].strip()
-    for i in reversed(_top_level(s)):
-        if s.startswith("::", i) and _CAST_TYPE.fullmatch(s[i + 2:].strip()):
-            return s[:i].strip()
-    return s
+# --------------------------------------------------------------------------
+# The dialect class
+# --------------------------------------------------------------------------
+
+def _capabilities(core):
+    return core.Capabilities(
+        dialect="duckdb",
+        modes={"primary_key": ["native"], "unique": ["native"],
+               "foreign_key": ["native"], "check": ["native"]},
+        defaults={"primary_key": "native", "unique": "native",
+                  "foreign_key": "test", "check": "native"},
+        alter_add={"primary_key": True, "unique": True,
+                   "foreign_key": False, "check": False},
+        fk_actions=False,
+        grants=False,
+        constraint_names=False,
+        drop_constraint=False,
+        index_blocks_alter=True,
+        max_identifier_length=255,
+    )
 
 
-def _build(core):
+def _make_class(core):
     class DuckDBDialect(core.BaseDialect):
-        name = "duckdb"
-        variant = None
-
         def __init__(self, *, quoting=False):
             super().__init__(quoting=quoting)
             self.name = "duckdb"
             self.variant = None
-            self.capabilities = core.Capabilities(
-                dialect="duckdb",
-                modes={"primary_key": ["native"], "unique": ["native"],
-                       "foreign_key": ["native"], "check": ["native"]},
-                defaults={"primary_key": "native", "unique": "native",
-                          "foreign_key": "test", "check": "native"},
-                alter_add={"primary_key": True, "unique": True,
-                           "foreign_key": False, "check": False},
-                fk_actions=False,
-                grants=False,
-                constraint_names=False,
-                drop_constraint=False,
-                index_blocks_alter=True,
-                max_identifier_length=255,
-            )
-            self._duck_rebuild = None
+            self.capabilities = _capabilities(core)
+            self._rebuild_ctx = None
 
-        # ---- types -------------------------------------------------------
+        # ---------------------------------------------------------- types
 
         def render_type(self, type_text):
             t = type_text.strip()
-            if t.startswith("array<"):
+            low = t.lower()
+            if low.startswith("array<") and low.endswith(">"):
                 return self.render_type(t[6:-1]) + "[]"
-            if t.startswith("struct<"):
+            if low.startswith("struct<") and low.endswith(">"):
                 fields = []
                 for part in _split_top(t[7:-1]):
-                    fname, ftype = part.split(":", 1)
-                    fields.append(
-                        f"{self.quote_identifier(fname.strip())} {self.render_type(ftype)}")
+                    name, _, sub = part.partition(":")
+                    fields.append(self.quote_identifier(name.strip()) + " " + self.render_type(sub))
                 return "STRUCT(" + ", ".join(fields) + ")"
-            if t == "geography":
-                raise core.UnsupportedOperation("geography is not supported on duckdb")
-            m = re.fullmatch(r"char\((\d+)\)", t)
+            if low in _RENDER_SIMPLE:
+                return _RENDER_SIMPLE[low]
+            m = re.fullmatch(r"char\s*\(\s*(\d+)\s*\)", low)
             if m:
-                return f"VARCHAR({m.group(1)})"
-            if re.fullmatch(r"binary(\(\d+\))?", t):
+                return "VARCHAR(%s)" % m.group(1)
+            if re.fullmatch(r"binary\s*\(\s*\d+\s*\)", low):
                 return "BLOB"
-            if t in _RENDER:
-                return _RENDER[t]
-            return super().render_type(type_text)
+            return super().render_type(t)
 
         def normalize_physical(self, text):
-            s = _QUOTED.sub(lambda m: m.group(1).replace('""', '"'), text)
-            s = super().normalize_physical(s)
-            s = _VARCHAR_LEN.sub("VARCHAR", s)
-            return _ALIAS_RE.sub(lambda m: _ALIASES[m.group(1)], s)
+            t = super().normalize_physical(text)
+            parts = re.split(r'("(?:[^"]|"")*")', t)
+            return "".join(
+                _unquote_simple(p) if i % 2 else _normalize_segment(p)
+                for i, p in enumerate(parts)
+            )
 
         def logical_type(self, physical):
-            s = physical.strip()
-            if s.endswith("[]"):
-                return "array<" + self.logical_type(s[:-2]) + ">"
-            m = re.match(r"(?is)^STRUCT\s*\((.*)\)$", s)
+            t = " ".join(str(physical).split())
+            if t.endswith("[]"):
+                return "array<%s>" % self.logical_type(t[:-2])
+            m = re.fullmatch(r"(?is)STRUCT\s*\((.*)\)", t)
             if m:
-                parts = []
-                for f in _split_top(m.group(1)):
-                    fname, ftype = _physical_field(f)
-                    parts.append(f"{fname}:{self.logical_type(ftype)}")
-                return "struct<" + ",".join(parts) + ">"
-            n = self.normalize_physical(s)
-            if n in _LOGICAL:
-                return _LOGICAL[n]
-            return super().logical_type(physical)
+                fields = []
+                for part in _split_top(m.group(1)):
+                    name, typ = _struct_field(part)
+                    fields.append("%s:%s" % (name, self.logical_type(typ)))
+                return "struct<%s>" % ",".join(fields)
+            normalized = self.normalize_physical(t)
+            if normalized in _LOGICAL:
+                return _LOGICAL[normalized]
+            return super().logical_type(normalized)
 
-        # ---- defaults and physical options -------------------------------
+        # ------------------------------------------------------- defaults
 
         def normalize_default(self, raw):
             if raw is None:
                 return None
-            s = str(raw).strip()
+            text = str(raw).strip()
             while True:
-                prev = s
-                if _wraps(s):
-                    s = s[1:-1].strip()
-                s = _strip_cast(s)
-                if s == prev:
+                unwrapped = _unwrap(text)
+                if unwrapped == text:
                     break
-            low = s.lower()
-            if low in ("current_timestamp", "now()"):
-                return "current_timestamp"
-            if low in ("current_date", "true", "false"):
-                return low
-            return s
+                text = unwrapped
+            return _DEFAULT_KEYWORDS.get(text.lower(), text)
 
         def validate_physical(self, options):
-            return [f"unknown physical option {k}" for k in options]
+            return ["unknown physical option %s" % k for k in options]
 
-        # ---- sequences ---------------------------------------------------
+        # ------------------------------------------------------ sequences
 
-        def _sequence(self, schema, table, column):
+        def _seq(self, schema, table, column):
             return (self.quote_identifier(schema) + "."
-                    + self.quote_identifier(f"{table}_{column}_seq"))
+                    + self.quote_identifier("%s_%s_seq" % (table, column)))
 
-        def _seq_column(self, c, seq):
-            c2 = copy.copy(c)
-            c2.identity = False
-            c2.default = f"nextval({self.string_literal(seq)})"
-            return c2
+        def _drop_seq(self, schema, table, column):
+            return "DROP SEQUENCE IF EXISTS " + self._seq(schema, table, column)
 
-        def create_table(self, n, modes, **kw):
-            table = self._duck_rebuild[1].name if self._duck_rebuild else n.name
-            seqs, cols = [], []
+        def _nextval_column(self, c, seq):
+            col = copy.copy(c)
+            col.identity = False
+            col.default = "nextval(" + self.string_literal(seq) + ")"
+            return col
+
+        def _sequenced(self, n, table):
+            node = copy.copy(n)
+            node.columns = []
+            statements = []
             for c in n.columns:
                 if c.identity:
-                    seq = self._sequence(n.schema, table, c.name)
-                    seqs.append(f"CREATE SEQUENCE IF NOT EXISTS {seq}")
-                    c = self._seq_column(c, seq)
-                cols.append(c)
-            n2 = copy.copy(n)
-            n2.columns = cols
-            return seqs + list(super().create_table(n2, modes, **kw))
+                    seq = self._seq(n.schema, table, c.name)
+                    statements.append("CREATE SEQUENCE IF NOT EXISTS " + seq)
+                    c = self._nextval_column(c, seq)
+                node.columns.append(c)
+            return node, statements
+
+        # ------------------------------------------------------ renderers
+
+        def create_table(self, n, modes, *, foreign_keys=True, indexes=True):
+            ctx = self._rebuild_ctx
+            if ctx is not None:
+                ctx["tmp"] = n
+                node, statements = self._sequenced(n, ctx["new"].name)
+                return statements + super().create_table(
+                    node, modes, foreign_keys=True, indexes=indexes)
+            node, statements = self._sequenced(n, n.name)
+            return statements + super().create_table(
+                node, modes, foreign_keys=foreign_keys, indexes=indexes)
 
         def drop_table(self, n):
-            out = list(super().drop_table(n))
-            if self._duck_rebuild is None:
-                return out + [
-                    f"DROP SEQUENCE IF EXISTS {self._sequence(n.schema, n.name, c.name)}"
-                    for c in n.columns if c.identity]
-            new = self._duck_rebuild[1]
-            new_ids = {c.name for c in new.columns if c.identity}
-            out += [
-                f"DROP SEQUENCE IF EXISTS {self._sequence(n.schema, n.name, c.name)}"
-                for c in n.columns if c.identity and c.name not in new_ids]
-            out += [
-                "DROP SEQUENCE IF EXISTS "
-                + self._sequence(new.schema, f"{new.name}__dmt_new", c.name)
-                for c in new.columns if c.identity]
-            return out
+            ctx = self._rebuild_ctx
+            if ctx is None:
+                return super().drop_table(n) + [
+                    self._drop_seq(n.schema, n.name, c.name) for c in n.columns if c.identity
+                ]
+            new = ctx["new"]
+            tmp_relation = self.relation(ctx["tmp"])
+            kept = [c.name for c in new.columns if c.identity]
+            advance = [
+                "SELECT nextval(%s) FROM range((SELECT coalesce(max(%s), 0) FROM %s) - "
+                "(SELECT coalesce(last_value, 0) FROM duckdb_sequences() WHERE schema_name = %s "
+                "AND sequence_name = %s))" % (
+                    self.string_literal(self._seq(new.schema, new.name, name)),
+                    self.quote_identifier(name),
+                    tmp_relation,
+                    self.string_literal(new.schema),
+                    self.string_literal("%s_%s_seq" % (new.name, name)),
+                )
+                for name in kept
+            ]
+            dropped = [
+                self._drop_seq(n.schema, n.name, c.name)
+                for c in n.columns if c.identity and c.name not in kept
+            ]
+            legacy = [self._drop_seq(new.schema, new.name + "__dmt_new", name) for name in kept]
+            return advance + super().drop_table(n) + dropped + legacy
 
         def add_column(self, n, c):
             if not c.identity:
@@ -290,128 +356,103 @@ def _build(core):
             if not c.nullable:
                 raise core.UnsupportedOperation(
                     "add_column of a required identity column is not supported on duckdb")
-            seq = self._sequence(n.schema, n.name, c.name)
-            return ([f"CREATE SEQUENCE IF NOT EXISTS {seq}"]
-                    + list(super().add_column(n, self._seq_column(c, seq))))
+            seq = self._seq(n.schema, n.name, c.name)
+            return ["CREATE SEQUENCE IF NOT EXISTS " + seq] + super().add_column(
+                n, self._nextval_column(c, seq))
 
         def drop_column(self, n, name):
-            return list(super().drop_column(n, name)) + [
-                f"DROP SEQUENCE IF EXISTS {self._sequence(n.schema, n.name, name)}"]
+            return super().drop_column(n, name) + [self._drop_seq(n.schema, n.name, name)]
 
         def rebuild_table(self, old, new, modes):
-            self._duck_rebuild = (old, new)
+            mode_map = getattr(modes, "modes", modes)
+            for fk in new.foreign_keys:
+                if fk.ref_unique_id == new.unique_id and mode_map.get(fk.name) == "native":
+                    raise core.UnsupportedOperation(
+                        "the foreign key %s references its own table, and DuckDB can't keep "
+                        "such a key through a rebuild; set its enforcement to test" % fk.name)
+            self._rebuild_ctx = {"new": new}
             try:
-                stmts = list(super().rebuild_table(old, new, modes))
+                return super().rebuild_table(old, new, modes)
             finally:
-                self._duck_rebuild = None
-            tmp = copy.copy(new)
-            tmp.name = f"{new.name}__dmt_new"
-            tmp_rel = self.relation(tmp)
-            advance = []
-            for c in new.columns:
-                if c.identity:
-                    seq = self._sequence(new.schema, new.name, c.name)
-                    advance.append(
-                        f"SELECT nextval({self.string_literal(seq)}) FROM range("
-                        f"(SELECT coalesce(max({self.quote_identifier(c.name)}), 0) FROM {tmp_rel})"
-                        " - (SELECT coalesce(last_value, 0) FROM duckdb_sequences()"
-                        f" WHERE schema_name = {self.string_literal(new.schema)}"
-                        f" AND sequence_name = {self.string_literal(f'{new.name}_{c.name}_seq')}))")
-            i = next(k for k, s in enumerate(stmts) if s.startswith("INSERT INTO "))
-            return stmts[:i + 1] + advance + stmts[i + 1:]
+                self._rebuild_ctx = None
 
-        # ---- introspection -----------------------------------------------
+        # -------------------------------------------------- introspection
 
         def introspection_queries(self, schemas, database=None):
-            w = "lower(schema_name) IN (" + ", ".join(
-                self.string_literal(s.lower()) for s in schemas) + ")"
-            if database is not None:
-                w += f" AND lower(database_name) = {self.string_literal(database.lower())}"
+            where = "lower(schema_name) IN (%s)" % ", ".join(
+                self.string_literal(s.lower()) for s in schemas)
             return {
                 "tables": (
-                    'SELECT schema_name AS table_schema, table_name, "comment"'
-                    f" FROM duckdb_tables() WHERE {w}"
-                    " ORDER BY table_schema, table_name"),
+                    "SELECT schema_name AS table_schema, table_name, comment "
+                    "FROM duckdb_tables() WHERE %s ORDER BY schema_name, table_name" % where
+                ),
                 "columns": (
-                    "SELECT schema_name AS table_schema, table_name, column_name,"
-                    " column_index AS ordinal_position, data_type, is_nullable,"
-                    ' column_default, "comment", FALSE AS is_identity'
-                    f" FROM duckdb_columns() WHERE {w}"
-                    " AND table_oid IN (SELECT table_oid FROM duckdb_tables())"
-                    " ORDER BY table_schema, table_name, ordinal_position"),
+                    "SELECT schema_name AS table_schema, table_name, column_name, "
+                    "column_index AS ordinal_position, data_type, is_nullable, column_default, "
+                    "comment, FALSE AS is_identity FROM duckdb_columns() WHERE %s "
+                    "AND table_oid IN (SELECT table_oid FROM duckdb_tables()) "
+                    "ORDER BY schema_name, table_name, column_index" % where
+                ),
                 "key_constraints": (
-                    "SELECT table_schema, table_name, constraint_name, constraint_type,"
-                    " constraint_id, constraint_column_names[dmt_i] AS column_name,"
-                    " dmt_i AS ordinal_position FROM ("
-                    "SELECT schema_name AS table_schema, table_name, constraint_name,"
-                    " constraint_type, constraint_index AS constraint_id,"
-                    " constraint_column_names,"
-                    " unnest(range(1, len(constraint_column_names) + 1)) AS dmt_i"
-                    " FROM duckdb_constraints()"
-                    f" WHERE constraint_type IN ('PRIMARY KEY', 'UNIQUE') AND {w}) AS dmt_k"
-                    " ORDER BY table_schema, table_name, constraint_id, ordinal_position"),
+                    "SELECT schema_name AS table_schema, table_name, constraint_name, "
+                    "constraint_type, unnest(constraint_column_names) AS column_name, "
+                    "unnest(range(1, len(constraint_column_names) + 1)) AS ordinal_position, "
+                    "constraint_index AS constraint_id FROM duckdb_constraints() "
+                    "WHERE constraint_type IN ('PRIMARY KEY', 'UNIQUE') AND %s" % where
+                ),
                 "foreign_keys": (
-                    "SELECT table_schema, table_name, constraint_name, constraint_id,"
-                    " constraint_column_names[dmt_i] AS column_name,"
-                    " dmt_i AS ordinal_position, table_schema AS ref_schema,"
-                    " referenced_table AS ref_table,"
-                    " referenced_column_names[dmt_i] AS ref_column,"
-                    " CAST(NULL AS VARCHAR) AS on_delete,"
-                    " CAST(NULL AS VARCHAR) AS on_update FROM ("
-                    "SELECT schema_name AS table_schema, table_name, constraint_name,"
-                    " constraint_index AS constraint_id, constraint_column_names,"
-                    " referenced_table, referenced_column_names,"
-                    " unnest(range(1, len(constraint_column_names) + 1)) AS dmt_i"
-                    " FROM duckdb_constraints()"
-                    f" WHERE constraint_type = 'FOREIGN KEY' AND {w}) AS dmt_f"
-                    " ORDER BY table_schema, table_name, constraint_id, ordinal_position"),
+                    "SELECT schema_name AS table_schema, table_name, constraint_name, "
+                    "unnest(constraint_column_names) AS column_name, "
+                    "unnest(range(1, len(constraint_column_names) + 1)) AS ordinal_position, "
+                    "schema_name AS ref_schema, referenced_table AS ref_table, "
+                    "unnest(referenced_column_names) AS ref_column, NULL AS on_delete, "
+                    "NULL AS on_update, constraint_index AS constraint_id "
+                    "FROM duckdb_constraints() WHERE constraint_type = 'FOREIGN KEY' AND %s" % where
+                ),
                 "checks": (
-                    "SELECT schema_name AS table_schema, table_name, constraint_name,"
-                    " CASE WHEN expression LIKE '(%)'"
-                    " THEN substr(expression, 2, length(expression) - 2)"
-                    " ELSE expression END AS check_clause"
-                    " FROM duckdb_constraints()"
-                    f" WHERE constraint_type = 'CHECK' AND {w}"
-                    " ORDER BY table_schema, table_name, constraint_index"),
+                    "SELECT schema_name AS table_schema, table_name, constraint_name, "
+                    "CASE WHEN starts_with(expression, '(') AND ends_with(expression, ')') "
+                    "THEN substr(expression, 2, length(expression) - 2) ELSE expression END "
+                    "AS check_clause FROM duckdb_constraints() "
+                    "WHERE constraint_type = 'CHECK' AND %s" % where
+                ),
                 "indexes": (
-                    "SELECT table_schema, table_name, index_name, is_unique,"
-                    " trim(dmt_cols[dmt_i], ' \"') AS column_name,"
-                    " dmt_i AS ordinal_position FROM ("
-                    "SELECT table_schema, table_name, index_name, is_unique, dmt_cols,"
-                    " unnest(range(1, len(dmt_cols) + 1)) AS dmt_i FROM ("
-                    "SELECT schema_name AS table_schema, table_name, index_name, is_unique,"
-                    r""" string_split(regexp_extract("sql", '\(([^()]*)\)[^()]*$', 1), ',')"""
-                    " AS dmt_cols"
-                    f" FROM duckdb_indexes() WHERE {w}) AS dmt_x) AS dmt_y"
-                    " ORDER BY table_schema, table_name, index_name, ordinal_position"),
+                    "SELECT table_schema, table_name, index_name, is_unique, "
+                    "replace(trim(column_name), '\"', '') AS column_name, ordinal_position "
+                    "FROM (SELECT table_schema, table_name, index_name, is_unique, "
+                    "unnest(cols) AS column_name, unnest(range(1, len(cols) + 1)) AS ordinal_position "
+                    "FROM (SELECT schema_name AS table_schema, table_name, index_name, is_unique, "
+                    "string_split(regexp_extract(sql, %s, 1), ',') AS cols "
+                    "FROM duckdb_indexes() WHERE %s) dmt_i) dmt_j" % (_INDEX_COLUMNS_RE, where)
+                ),
             }
 
         def build_catalog(self, rows):
             rows = dict(rows)
-            if "columns" in rows:
-                cols = []
-                for r in rows["columns"]:
-                    d = dict(r)
-                    dflt = d.get("column_default")
-                    if isinstance(dflt, str) and dflt.startswith("nextval("):
-                        d["is_identity"] = True
-                        d["column_default"] = None
-                    cols.append(d)
-                rows["columns"] = cols
+            columns = []
+            for r in rows.get("columns", []):
+                if str(r.get("column_default") or "").startswith("nextval("):
+                    r = dict(r, is_identity=True, column_default=None)
+                columns.append(r)
+            rows["columns"] = columns
             return super().build_catalog(rows)
 
     return DuckDBDialect
 
 
-_core = _load("dialect-core", "dialect_core")
-DuckDBDialect = _build(_core)
-_classes = {_core: DuckDBDialect}
+def _class_for(core):
+    if core not in _CLASSES:
+        _CLASSES[core] = _make_class(core)
+    return _CLASSES[core]
 
 
-def dialect(variant: str = None, *, quoting: bool = False, repo_root: str = None):
+def __getattr__(name):
+    if name == "DuckDBDialect":
+        return _class_for(_load_core(None))
+    raise AttributeError(name)
+
+
+def dialect(variant=None, *, quoting=False, repo_root=None):
     if variant is not None:
-        raise ValueError(f"duckdb has no variant {variant!r}")
-    core = _load("dialect-core", "dialect_core", repo_root)
-    if core not in _classes:
-        _classes[core] = _build(core)
-    return _classes[core](quoting=quoting)
+        raise ValueError("the duckdb dialect has no variant %r" % (variant,))
+    return _class_for(_load_core(repo_root))(quoting=quoting)
