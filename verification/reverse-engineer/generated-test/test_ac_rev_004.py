@@ -1,14 +1,12 @@
-# hotdocs-criterion: sha256:8219688459334815ab3c01b7129f19c6741dd0e170eaa92ed25200487f710a99
+# hotdocs-criterion: sha256:f16824c2d0b3b4b6b5e09619c6c19c16f0a9e479f7cdf581030629ba1868de36
+"""AC-REV-004: fold_case "lower" lower-cases names and paths; "preserve" keeps them."""
+
 import importlib.util
 import re
 import sys
 from pathlib import Path
 
 import reverse_engineer
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,36 +17,23 @@ def load_module(path, module_name):
     return module
 
 
-def _find_dependency_path(slug, module_name):
-    here = Path(reverse_engineer.__file__).resolve()
-    candidates = []
-    for parent in here.parents:
-        if parent.name == "gen":
-            candidates.append(parent)
-    cwd = Path.cwd().resolve()
-    for parent in [cwd] + list(cwd.parents):
-        if (parent / "gen").is_dir():
-            candidates.append(parent / "gen")
-    for gen in candidates:
-        base = gen / slug
-        flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
-        pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            return pkg
-    raise AssertionError("cannot locate dependency " + slug)
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _manifest_types():
-    module_name = "manifest_types"
-    path = _find_dependency_path("manifest-types", module_name)
-    existing = sys.modules.get(module_name)
+    gen = next(
+        p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
         if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
-    return load_module(str(path), module_name)
+    return load_module(str(path), "manifest_types")
 
 
 def _catalog():
@@ -102,28 +87,28 @@ def _catalog():
     return mt.manifest_from_dict(data)
 
 
-def _has_name(text, name):
-    pattern = r"(^|\s|-\s*|\{\s*|,\s*)name:\s*['\"]?" + re.escape(name) + r"['\"]?\s*(,|\}|$)"
-    return re.search(pattern, text, re.MULTILINE) is not None
+_NAME_RE = re.compile(r"""^\s*(?:-\s*)?name:\s*['"]?([^'"\s#]+)['"]?\s*$""", re.M)
 
 
-def test_fold_case_lower():
+def _names(text):
+    return set(_NAME_RE.findall(text))
+
+
+def test_fold_case_lower_lowercases_paths_and_names():
     files = reverse_engineer.to_model_files(_catalog(), fold_case="lower")
     assert set(files.keys()) == {"core/orders.yml"}
-    text = files["core/orders.yml"]
-    assert _has_name(text, "orders")
-    assert _has_name(text, "id")
-    assert not _has_name(text, "ORDERS")
-    assert not _has_name(text, "ID")
-    assert "ORDERS" not in text
-    assert "CORE" not in text
+    names = _names(files["core/orders.yml"])
+    assert "orders" in names
+    assert "id" in names
+    assert "ORDERS" not in names
+    assert "ID" not in names
 
 
-def test_fold_case_preserve():
+def test_fold_case_preserve_keeps_catalog_case():
     files = reverse_engineer.to_model_files(_catalog(), fold_case="preserve")
     assert set(files.keys()) == {"CORE/ORDERS.yml"}
-    text = files["CORE/ORDERS.yml"]
-    assert _has_name(text, "ORDERS")
-    assert _has_name(text, "ID")
-    assert not _has_name(text, "orders")
-    assert not _has_name(text, "id")
+    names = _names(files["CORE/ORDERS.yml"])
+    assert "ORDERS" in names
+    assert "ID" in names
+    assert "orders" not in names
+    assert "id" not in names

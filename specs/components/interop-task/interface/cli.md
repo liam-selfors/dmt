@@ -19,7 +19,7 @@ Each option and positional argument carries, as its `argparse` `help`, exactly t
 | `--out DIR` (import warehouse, import ddl) | Directory for the model files, relative to the project directory |
 | `--overwrite` (import, dbt export) | Replace files that already exist |
 | `--fold-case` (import warehouse) | Name case: lower or preserve (default: lower on Snowflake and Oracle, else preserve) |
-| `--no-constraint-names` (import warehouse) | Leave constraint names out of the model files |
+| `--no-constraint-names` (import warehouse) | Leave constraint and index names out of the model files |
 | `--dialect TYPE` (import ddl) | SQL dialect of the files, as an adapter type |
 | `--default-schema S` (import ddl) | Schema for tables that name none (default: public) |
 | `FILE` (import ddl) | DDL file to import (one or more) |

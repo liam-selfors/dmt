@@ -54,3 +54,4 @@ None.
 - AC-REV-008 checks how unique keys, checks and indexes are written (R-REV-001, R-REV-003); no behavior change.
 - Text copied from the catalog is written with template escaping, so it compiles back to exactly what the database held and never runs as template code (R-REV-008, AC-REV-009, D12).
 - `to_model_files` can write every foreign key's enforcement, so an import keeps the database's native keys native (R-REV-002, AC-REV-002, D15, liam-selfors/dmt#65).
+- dmt's own audit tables are never imported, and index names are kept apart from constraint names (R-REV-001, R-REV-003, AC-REV-001, AC-REV-003, liam-selfors/dmt#73).

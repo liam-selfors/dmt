@@ -1,4 +1,17 @@
-# hotdocs-criterion: sha256:931a38d652e53905ed499097d85f184fcc8fd2ea60f512a8dedf0496e41e80b4
+# hotdocs-criterion: sha256:206ec9779046e42081332f9b2b5784b75d91912dc3b201e15b567091de3d388e
+"""CS-REV-003: warehouse import keeps template-like text in comments verbatim.
+
+Given, for each of a duckdb target and a postgres target, a schema holding
+the table item (id bigint primary key, and note varchar with the default
+'{{x}}' and the check note <> '{%'), with the table comment
+"Total {{ 7 * 7 }}" and the column comment "a {# b #}" on id,
+when "dmt import warehouse --schema <schema> --out models/imported" runs,
+then "dmt plan --detailed-exitcode" against the same database,
+then the import exits 0, the plan exits 0, and the compiled manifest has
+the table description "Total {{ 7 * 7 }}" and the column description
+"a {# b #}" exactly.
+"""
+
 import importlib.util
 import json
 import os
@@ -20,6 +33,10 @@ TABLE_COMMENT = "Total {{ 7 * 7 }}"
 COLUMN_COMMENT = "a {# b #}"
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
@@ -28,154 +45,197 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _gen_dir():
+    return next(
+        p for p in Path(interop_task.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-def get_opt(value, name, default=None):
-    if isinstance(value, dict):
-        return value.get(name, default)
-    return getattr(value, name, default)
-
-
-def load_dmt_cli():
-    gen = next(p for p in Path(interop_task.__file__).resolve().parents if p.name == "gen")
-    base = gen / "dmt-cli"
-    path = base / "dmt_cli.py" if (base / "dmt_cli.py").is_file() else base / "dmt_cli" / "__init__.py"
-    if "dmt_cli" in sys.modules:
-        existing = sys.modules["dmt_cli"]
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
+def _load_dmt_cli():
+    base = _gen_dir() / "dmt-cli"
+    flat = base / "dmt_cli.py"
+    path = flat if flat.is_file() else base / "dmt_cli" / "__init__.py"
+    existing = sys.modules.get("dmt_cli")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "dmt_cli")
 
 
-def sql_literal(text):
-    return "'" + text.replace("'", "''") + "'"
-
-
-def create_statements(qualified_table):
-    return [
-        "CREATE TABLE " + qualified_table + " ("
-        + "id BIGINT PRIMARY KEY, "
-        + "note VARCHAR DEFAULT " + sql_literal("{{x}}") + " "
-        + "CHECK (note <> " + sql_literal("{%") + "))",
-        "COMMENT ON TABLE " + qualified_table + " IS " + sql_literal(TABLE_COMMENT),
-        "COMMENT ON COLUMN " + qualified_table + ".id IS " + sql_literal(COLUMN_COMMENT),
-    ]
-
-
-def write_project(project_dir, output):
-    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    profiles = {"shop": {"target": "dev", "outputs": {"dev": output}}}
-    # JSON is valid YAML; json.dumps safely quotes paths and DSNs.
-    (project_dir / "profiles.yml").write_text(json.dumps(profiles, indent=2) + "\n")
-
-
-def common_args(project_dir):
-    return ["--project-dir", str(project_dir), "--profiles-dir", str(project_dir)]
-
-
-def find_item_node(manifest):
-    nodes = get_opt(manifest, "nodes")
-    assert nodes is not None, "manifest has no nodes: " + repr(manifest)[:2000]
-    candidates = list(nodes.values()) if isinstance(nodes, dict) else list(nodes)
-    for node in candidates:
-        uid = get_opt(node, "unique_id", "") or ""
-        name = get_opt(node, "name", "") or ""
-        if (name == "item" or uid.endswith(".item")) and (
-            uid.startswith("entity.") or get_opt(node, "resource_type", "entity") == "entity"
-        ):
-            return node
-    raise AssertionError("no entity node 'item' in manifest: " + repr(list(nodes))[:2000])
-
-
-def find_column(node, column_name):
-    columns = field(node, "columns")
-    if isinstance(columns, dict):
-        if column_name in columns:
-            return columns[column_name]
-        values = list(columns.values())
-    else:
-        values = list(columns)
-    for col in values:
-        if get_opt(col, "name") == column_name:
-            return col
-    raise AssertionError("no column " + repr(column_name) + " in " + repr(columns)[:2000])
-
-
-def run_scenario(project_dir, schema, capsys):
-    dmt_cli = load_dmt_cli()
-
-    import_code = interop_task.main(
-        ["import", "warehouse", "--schema", schema, "--out", "models/imported"]
-        + common_args(project_dir)
+def _write_project(project, output_lines):
+    (project / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    out = capsys.readouterr()
-    assert import_code == 0, "import exited " + repr(import_code) + "\n" + out.out + out.err
-
-    written = list((project_dir / "models" / "imported").rglob("*.yml"))
-    assert written, "import wrote no model files"
-
-    plan_code = dmt_cli.main(["plan", "--detailed-exitcode"] + common_args(project_dir))
-    out = capsys.readouterr()
-    assert plan_code == 0, "plan exited " + repr(plan_code) + "\n" + out.out + out.err
-
-    manifest_path = project_dir / "target" / "manifest.json"
-    if not manifest_path.is_file():
-        compile_code = dmt_cli.main(["compile"] + common_args(project_dir))
-        out = capsys.readouterr()
-        assert compile_code == 0, "compile exited " + repr(compile_code) + "\n" + out.out + out.err
-    assert manifest_path.is_file(), "no target/manifest.json"
-
-    manifest = json.loads(manifest_path.read_text())
-    node = find_item_node(manifest)
-    assert field(node, "description") == TABLE_COMMENT
-    id_col = find_column(node, "id")
-    assert field(id_col, "description") == COLUMN_COMMENT
+    text = (
+        "shop:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+    )
+    for line in output_lines:
+        text = text + "      " + line + "\n"
+    (project / "profiles.yml").write_text(text, encoding="utf-8")
+    (project / "models").mkdir(exist_ok=True)
 
 
-def test_cs_rev_003_duckdb(tmp_path, capsys):
+CREATE_TABLE_SQL_DUCKDB = (
+    "CREATE TABLE main.item ("
+    "id BIGINT PRIMARY KEY, "
+    "note VARCHAR DEFAULT '{{x}}', "
+    "CHECK (note <> '{%'))"
+)
+
+
+def _setup_duckdb(project):
     duckdb = pytest.importorskip("duckdb")
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    db_path = project_dir / "dev.duckdb"
-
-    con = duckdb.connect(database=str(db_path))
+    db_path = str(project / "dev.duckdb")
+    con = duckdb.connect(database=db_path)
     try:
-        for stmt in create_statements("main.item"):
-            con.execute(stmt)
+        con.execute(CREATE_TABLE_SQL_DUCKDB)
+        con.execute("COMMENT ON TABLE main.item IS 'Total {{ 7 * 7 }}'")
+        con.execute("COMMENT ON COLUMN main.item.id IS 'a {# b #}'")
     finally:
         con.close()
+    _write_project(
+        project,
+        [
+            "type: duckdb",
+            "path: " + json.dumps(db_path),
+            "schema: main",
+        ],
+    )
+    return "main", (lambda: None)
 
-    write_project(project_dir, {"type": "duckdb", "path": str(db_path), "schema": "main"})
-    run_scenario(project_dir, "main", capsys)
 
-
-def test_cs_rev_003_postgres(tmp_path, capsys):
+def _setup_postgres(project):
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
     psycopg = pytest.importorskip("psycopg")
-
     schema = "dmt_rev003_" + uuid.uuid4().hex[:12]
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-
     con = psycopg.connect(dsn, autocommit=True)
     try:
         con.execute("CREATE SCHEMA " + schema)
-        for stmt in create_statements(schema + ".item"):
-            con.execute(stmt)
+        con.execute(
+            "CREATE TABLE " + schema + ".item ("
+            "id BIGINT PRIMARY KEY, "
+            "note VARCHAR DEFAULT '{{x}}', "
+            "CHECK (note <> '{%'))"
+        )
+        con.execute(
+            "COMMENT ON TABLE " + schema + ".item IS 'Total {{ 7 * 7 }}'"
+        )
+        con.execute(
+            "COMMENT ON COLUMN " + schema + ".item.id IS 'a {# b #}'"
+        )
     finally:
         con.close()
 
-    try:
-        write_project(project_dir, {"type": "postgres", "dsn": dsn, "schema": schema})
-        run_scenario(project_dir, schema, capsys)
-    finally:
-        con = psycopg.connect(dsn, autocommit=True)
+    def cleanup():
+        c = psycopg.connect(dsn, autocommit=True)
         try:
-            con.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
+            c.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
         finally:
-            con.close()
+            c.close()
+
+    _write_project(
+        project,
+        [
+            "type: postgres",
+            "dsn: " + json.dumps(dsn),
+            "schema: " + json.dumps(schema),
+        ],
+    )
+    return schema, cleanup
+
+
+def _nodes(manifest):
+    nodes = manifest.get("nodes", {})
+    if isinstance(nodes, dict):
+        return list(nodes.items())
+    return [(n.get("unique_id"), n) for n in nodes]
+
+
+def _find_item(manifest):
+    for uid, node in _nodes(manifest):
+        if not isinstance(node, dict):
+            continue
+        if uid == "entity.shop.item":
+            return node
+    for uid, node in _nodes(manifest):
+        if not isinstance(node, dict):
+            continue
+        if node.get("name") == "item" and (
+            str(uid or "").startswith("entity.")
+            or node.get("resource_type") == "entity"
+        ):
+            return node
+    return None
+
+
+def _find_column(node, name):
+    columns = node.get("columns")
+    if isinstance(columns, dict):
+        if name in columns:
+            return columns[name]
+        for key, col in columns.items():
+            if isinstance(col, dict) and col.get("name") == name:
+                return col
+        return None
+    for col in columns or []:
+        if isinstance(col, dict) and col.get("name") == name:
+            return col
+    return None
+
+
+@pytest.mark.parametrize("adapter", ["duckdb", "postgres"])
+def test_cs_rev_003_import_keeps_template_like_text(adapter, tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+
+    if adapter == "duckdb":
+        schema, cleanup = _setup_duckdb(project)
+    else:
+        schema, cleanup = _setup_postgres(project)
+
+    try:
+        common = ["--project-dir", str(project), "--profiles-dir", str(project)]
+
+        import_rc = interop_task.main(
+            ["import", "warehouse", "--schema", schema, "--out", "models/imported"]
+            + common
+        )
+        assert import_rc == 0, "import exited " + repr(import_rc)
+
+        written = sorted((project / "models" / "imported").rglob("*.yml"))
+        assert written, "import wrote no model files"
+
+        dmt_cli = _load_dmt_cli()
+        plan_rc = dmt_cli.main(["plan", "--detailed-exitcode"] + common)
+        assert plan_rc == 0, "plan --detailed-exitcode exited " + repr(plan_rc)
+
+        manifest_path = project / "target" / "manifest.json"
+        if not manifest_path.is_file():
+            compile_rc = dmt_cli.main(["compile"] + common)
+            assert compile_rc == 0, "compile exited " + repr(compile_rc)
+        assert manifest_path.is_file(), "no compiled manifest at target/manifest.json"
+
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        node = _find_item(manifest)
+        assert node is not None, "compiled manifest has no entity item"
+
+        assert node.get("description") == TABLE_COMMENT, (
+            "table description is " + repr(node.get("description"))
+        )
+
+        id_col = _find_column(node, "id")
+        assert id_col is not None, "entity item has no column id"
+        assert id_col.get("description") == COLUMN_COMMENT, (
+            "column description is " + repr(id_col.get("description"))
+        )
+    finally:
+        cleanup()

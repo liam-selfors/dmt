@@ -6,6 +6,15 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Fixed
+- `dmt import warehouse` no longer imports dmt's own `dmt_audit` and
+  `dmt_deploy_lock` tables, and keeps index names on DuckDB (they were
+  left out with the constraint names DuckDB doesn't keep), so importing a
+  database dmt deployed and planning again shows no changes. With
+  `--no-constraint-names`, index names are left out too (#73).
+
 ## 0.1.0a13 (2026-12-23)
 
 ### Fixed
