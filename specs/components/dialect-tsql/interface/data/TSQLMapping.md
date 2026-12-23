@@ -67,3 +67,5 @@ with `hash`), `index` (`clustered_columnstore` default, `heap`, or a
 list of columns for a clustered index), rendered ` WITH (DISTRIBUTION =
 HASH(<c>)|ROUND_ROBIN|REPLICATE, CLUSTERED COLUMNSTORE INDEX|HEAP|CLUSTERED
 INDEX (<cols>))`; fabric: none.
+
+`<d>` in `column_definition` and `alter_column_default` is `render_default(default)`, or the default text as given when the column's `default_sql` is true (`dialect-core` R-DCORE-012).

@@ -50,3 +50,5 @@ char(36); `CHAR(n CHAR)` → char(n); `CLOB`/`NCLOB` → string;
 TABLESPACE <t>`), `compress` (bool: ` COMPRESS` / ` NOCOMPRESS`),
 `pctfree` (int 0–99: ` PCTFREE <n>`); rendered in the order pctfree,
 compress, tablespace.
+
+`<d>` in `column_definition` and `alter_column_default` is `render_default(default)`, or the default text as given when the column's `default_sql` is true (`dialect-core` R-DCORE-012).

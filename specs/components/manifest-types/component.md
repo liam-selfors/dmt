@@ -60,3 +60,4 @@ None.
 - Version 0.1.0a7.
 - `Manifest.api`, left out of the JSON when there is none (D11, R-MAN-008, AC-MAN-008, liam-selfors/dmt#32).
 - The version is read from pyproject.toml or the installed distribution, not written into the code (D14, liam-selfors/dmt#52).
+- `Column.default_sql` marks a raw SQL default, written only when true so existing checksums stay the same (D16, R-MAN-009, AC-MAN-009).

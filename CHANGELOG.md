@@ -8,6 +8,20 @@ below.
 
 ## Unreleased
 
+### Added
+- A column default can be raw SQL for the target: `default: {sql: "gen_random_uuid()"}`.
+  It is written into `DEFAULT` as given and compared with the database's own
+  form of the default. Compile refuses a raw default that holds `;`, `--` or
+  `/*` outside a string literal. When an apply leaves a raw default
+  unconverged, it prints the exact line to put in the model (D16).
+
+### Changed
+- Unquoted numbers and booleans are accepted as defaults and used as
+  written (`default: 0.10` stays `0.10`); `yes`, `no`, `on` and `off` must
+  be quoted (#82).
+- The model file JSON Schema's `$id` is now
+  `https://github.com/liam-selfors/dmt/schemas/model-file/v1.json`.
+
 ### Fixed
 - `dmt import warehouse` no longer imports dmt's own `dmt_audit` and
   `dmt_deploy_lock` tables, and keeps index names on DuckDB (they were

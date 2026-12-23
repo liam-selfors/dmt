@@ -57,3 +57,4 @@ None.
 - An empty `+enabled` leaves entities enabled, and a repeated column of a source table is `E202`, as the committed code did and no criterion checked (R-COMP-003, R-COMP-005, AC-COMP-022, AC-COMP-025).
 - A diagnostic without a line or a path leaves it out of its text instead of printing `None` (R-COMP-021, AC-COMP-026; #47).
 - The `api` section becomes `Manifest.api` through `api-compiler` (D11, R-COMP-022, AC-COMP-027, liam-selfors/dmt#32).
+- Number and boolean defaults are used as written, and `{sql: <text>}` compiles to a raw default after a scan that refuses `;`, `--` and `/*` outside literals (D16, R-COMP-016, R-COMP-023, AC-COMP-028, AC-COMP-029, liam-selfors/dmt#82).

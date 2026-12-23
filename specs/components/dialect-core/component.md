@@ -56,3 +56,4 @@ None.
 - `rebuild_table` keeps the names of accepted-value checks, so the rebuilt table still enforces them; `normalize_default` strips only a cast that ends the text, and only parentheses that enclose all of it; the base `logical_type` inverts its own `DOUBLE PRECISION` and `TIMESTAMP WITH TIME ZONE`, as R-DCORE-008 needs; a null list reads as empty. Apart from the parentheses, this is what the committed code did and no criterion checked (R-DCORE-005, AC-DCORE-017).
 - `build_catalog` keeps every constraint when several share a name, one check for each row, and reads an optional `constraint_id` (R-DCORE-011, AC-DCORE-018, liam-selfors/dmt#41).
 - The check of `accepted_values` quotes a column name that needs it, such as a reserved word; it used to render invalid SQL (R-DCORE-003, AC-DCORE-019, liam-selfors/dmt#44).
+- A raw SQL default (`default_sql`) is rendered as given on every dialect (D16, R-DCORE-012, AC-DCORE-020).

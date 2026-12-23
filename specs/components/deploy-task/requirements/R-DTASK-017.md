@@ -1,0 +1,3 @@
+# R-DTASK-017
+
+**R-DTASK-017** — In the `Apply did not converge` output of R-DTASK-010, each group holding an `alter_column_default` whose `detail` has `"sql": true` and a non-null `from` MUST be followed by the line `    write in the model: default: {sql: <q>}`, where `<q>` is `from` (the database's form of the raw default just applied) as a YAML double-quoted string (`json.dumps(from, ensure_ascii=False)`), and the whole line is template-escaped as `reverse-engineer` R-REV-008 escapes a file (each `{{`, `{%` and `{#` written as `{{ '{{' }}`, `{{ '{%' }}` or `{{ '{#' }}`), so the text after `write in the model: ` pasted into a model file compiles to a default whose plan has no change (D16).

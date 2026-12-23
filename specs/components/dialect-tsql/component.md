@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- A raw SQL default is rendered as given (D16, dialect-core R-DCORE-012, R-TSQL-009, AC-TSQL-015).

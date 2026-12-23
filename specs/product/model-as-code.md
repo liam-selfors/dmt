@@ -47,3 +47,21 @@ When "dmt compile" runs
 Then it exits 1, writes no manifest, and the error names the model file,
   its line, and "missing_entity"
 ```
+
+### CS-MAC-003
+Covers: P-MODEL-AS-CODE
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target (a postgres
+  output is `{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>, schema: <a
+  fresh schema>}`), a project whose entity item has the columns id
+  bigint primary key, qty integer with the unquoted default 0, rate
+  decimal(5,2) with the unquoted default 0.10, active boolean with the
+  unquoted default false, and token uuid with the default
+  {sql: "gen_random_uuid()"} on postgres and {sql: "uuid()"} on duckdb
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and prints "Converged: a fresh plan has no
+  changes.", the plan exits 0, and a row inserted with only id gets qty
+  0, rate 0.10, active false and a non-null token (liam-selfors/dmt#82)
+```

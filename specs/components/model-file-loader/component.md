@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- `RawDocument.scalar_texts` keeps the source text of numbers and booleans, so a default is used as written (D16, R-LOAD-004, AC-LOAD-007, liam-selfors/dmt#82).
