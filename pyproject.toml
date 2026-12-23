@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "biform-dmt"
-version = "0.1.0a10"
+version = "0.1.0a11"
 description = "dmt: the data model as code. Compile, plan and deploy warehouse schemas with constraints and referential integrity."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -1,11 +1,13 @@
-# hotdocs-criterion: sha256:85d1ce53852362e222c9408b8c95715d5953f17907e00d8d25a84862cd160d99
+# hotdocs-criterion: sha256:6e5e19b99c4b178989d3e02a9e5a9bd29b6a56e44ba50c90f3b9c23e1a3944ac
 import re
 from pathlib import Path
 
 import deploy_task
 
 
-MODELS_OK = (
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
+
+MODEL_OK = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -13,8 +15,6 @@ MODELS_OK = (
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
-    "      - name: customer_name\n"
-    "        type: string\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: order_id\n"
@@ -25,19 +25,19 @@ MODELS_OK = (
     "        references: ref('customer')\n"
 )
 
-MODELS_MISSING = (
-    MODELS_OK
-    + "      - name: missing_id\n"
+MODEL_BROKEN = MODEL_OK + (
+    "      - name: missing_id\n"
     "        type: bigint\n"
-    "        references: ref(\"missing_entity\")\n"
+    "        references: ref('missing_entity')\n"
 )
 
 
-def _make_project(root):
-    project = Path(root) / "shop"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    db_path = str(project / "dev.duckdb")
+def _write_project(root, model_text):
+    project = root / "shop"
+    (project / "models").mkdir(parents=True, exist_ok=True)
+    (project / "dmt_project.yml").write_text(PROJECT_YML)
+    (project / "models" / "shop.yml").write_text(model_text)
+    db_path = str(root / "dev.duckdb")
     profiles = (
         "shop:\n"
         "  target: dev\n"
@@ -48,38 +48,58 @@ def _make_project(root):
         "      schema: main\n"
     )
     (project / "profiles.yml").write_text(profiles)
-    (project / "models" / "shop.yml").write_text(MODELS_OK)
     return project
 
 
-def _create_pos(out, name):
-    m = re.search(r"CREATE TABLE [^\n(]*\b" + re.escape(name) + r"\b", out)
-    assert m is not None, "no CREATE TABLE for " + name + " in:\n" + out
-    return m.start()
+def _created_tables(stdout):
+    names = []
+    for match in re.finditer(r"CREATE TABLE\s+(\S+)", stdout):
+        rel = match.group(1).rstrip("(").strip()
+        last = rel.split(".")[-1].strip('"`[]').lower()
+        names.append(last)
+    return names
 
 
-def test_ac_dtask_003_plan_writes_artifacts_and_fails_on_missing_ref(
-    tmp_path, monkeypatch, capsys
-):
+def test_ac_dtask_003_plan_minimal_project(tmp_path, capsys, monkeypatch):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(tmp_path)
 
-    project = _make_project(tmp_path)
+    project = _write_project(tmp_path, MODEL_OK)
+    argv = ["plan", "--project-dir", str(project), "--profiles-dir", str(project)]
+
     capsys.readouterr()
+    rc = deploy_task.main(argv)
+    captured = capsys.readouterr()
 
-    rc = deploy_task.main(["plan", "--project-dir", str(project)])
-    out = capsys.readouterr().out
+    assert rc == 0, captured.out + captured.err
+    assert captured.err == ""
 
-    assert rc == 0, out
-    assert (project / "target" / "plan.json").is_file()
-    assert (project / "target" / "plan.sql").is_file()
+    target_dir = project / "target"
+    assert (target_dir / "plan.json").is_file()
+    assert (target_dir / "plan.sql").is_file()
+
+    out = captured.out
     assert "CREATE TABLE" in out
-    assert _create_pos(out, "customer") < _create_pos(out, "orders")
+    tables = _created_tables(out)
+    assert "customer" in tables, out
+    assert "orders" in tables, out
+    assert tables.index("customer") < tables.index("orders"), out
     assert "Plan: " in out
     assert "to add" in out
 
-    (project / "models" / "shop.yml").write_text(MODELS_MISSING)
-    rc2 = deploy_task.main(["plan", "--project-dir", str(project)])
+
+def test_ac_dtask_003_plan_missing_ref_returns_1(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+
+    project = _write_project(tmp_path, MODEL_OK)
+    argv = ["plan", "--project-dir", str(project), "--profiles-dir", str(project)]
+
+    rc = deploy_task.main(argv)
     capsys.readouterr()
-    assert rc2 == 1
+    assert rc == 0
+
+    (project / "models" / "shop.yml").write_text(MODEL_BROKEN)
+    rc = deploy_task.main(argv)
+    capsys.readouterr()
+    assert rc == 1

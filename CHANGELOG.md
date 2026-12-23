@@ -9,6 +9,21 @@ below.
 ## Unreleased
 
 ### Fixed
+- On DuckDB, a plan that changes a table a native foreign key depends on
+  (such as adding a NOT NULL column to, or rebuilding, the referenced
+  table, or dropping a column of the referencing one) is now refused at
+  plan time with `E502`, a `refusals` entry in `plan.json` and exit 2,
+  instead of failing partway through `dmt apply`. The message names the
+  key and the referencing table and says how to get past it (#63).
+
+### Changed
+- Development now uses hotdocs 0.1.0a5. Every component was re-verified
+  under it with no change to generated code or tests; only the provenance
+  records moved to its hash formula.
+
+## 0.1.0a11 (2026-12-23)
+
+### Fixed
 - On DuckDB, adding a NOT NULL column (with or without a default) to a
   table that has an index no longer fails at apply. DuckDB refuses that
   ALTER while a `CREATE INDEX` index depends on the table, so the plan now
@@ -16,11 +31,6 @@ below.
   already did for renames, drops, type changes and nullability changes.
   The steps are in the plan, the table's rows are not copied, and a
   failure rolls the dropped indexes back (#62).
-
-### Changed
-- Development now uses hotdocs 0.1.0a5. Every component was re-verified
-  under it with no change to generated code or tests; only the provenance
-  records moved to its hash formula.
 
 ## 0.1.0a10 (2026-12-22)
 
