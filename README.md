@@ -6,7 +6,7 @@ in YAML, compile them into a manifest, and dmt plans and applies the
 DDL that makes a warehouse match, safely and repeatably, on every major
 platform.
 
-> **Alpha (0.1.0a8).** dmt is usable today on PostgreSQL and DuckDB, and
+> **Alpha (0.1.0a9).** dmt is usable today on PostgreSQL and DuckDB, and
 > experimental on six cloud platforms (see [Platform status](#platform-status)).
 > Command-line options, the model file format and `plan.json` may still
 > change between alpha releases; each change is listed in
@@ -121,7 +121,7 @@ included, is an extra. Every build ships
 the generated components, so `python -m build` (or
 `python tools/build_wheel.py`) gives a self-contained wheel. A tool built
 on dmt depends on the published package with an exact pin, for example
-`biform-dmt==0.1.0a8`, and moves the pin when a new release is out; a
+`biform-dmt==0.1.0a9`, and moves the pin when a new release is out; a
 git install is only for trying unreleased changes.
 
 ## Quick start
