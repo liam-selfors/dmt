@@ -17,7 +17,7 @@
       ]
     }
   },
-  "content_hash": "sha256:0d85bb38125c45d4eb9e547f4b18ae6340037593f24793ffa525482c8189ef68",
+  "content_hash": "sha256:6918a4151b23eefab8d5073f4d6b8e26e4fa1c37e20e55882ff11d5d418b54b4",
   "gate_version": "capability_scenario_verifier@4.0.0",
   "model": "claude-opus-5-5",
   "realizing_components": [
