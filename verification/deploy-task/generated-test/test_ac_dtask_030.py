@@ -1,245 +1,251 @@
-# hotdocs-criterion: sha256:5fe55a344b1756961b788328c43fadec5e6a9f6b3816c578e6444005e4f84072
+# hotdocs-criterion: sha256:abc9d6b354222f6d79782c2aa1affd9e053fb09f8a976c6a4164502d1fb6b029
+"""AC-DTASK-030 (R-DTASK-016): on DuckDB, a plan that changes a table a native
+foreign key depends on is refused with E502, and following the advice of the
+refusal lets the change go through."""
+
 import json
 import os
 
+import duckdb
 import pytest
 
 import deploy_task
-
-duckdb = pytest.importorskip("duckdb")
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def model_yaml(label=False, note=False, extra=False, fk_enforcement="native"):
-    text = "version: 1\n"
-    text += "entities:\n"
-    text += "  - name: parent\n"
-    text += "    columns:\n"
-    text += "      - name: parent_id\n"
-    text += "        type: bigint\n"
-    text += "        primary_key: true\n"
-    text += "      - name: kind\n"
-    text += "        type: string(40)\n"
-    if label:
-        text += "      - name: label\n"
-        text += "        type: string(40)\n"
-        text += "        nullable: false\n"
-        text += '        default: "' + "'x'" + '"\n'
-    if note:
-        text += "      - name: note\n"
-        text += "        type: string\n"
-        text += "        nullable: true\n"
-    text += "    indexes:\n"
-    text += "      - columns: [kind]\n"
-    text += "  - name: child\n"
-    text += "    columns:\n"
-    text += "      - name: child_id\n"
-    text += "        type: bigint\n"
-    text += "        primary_key: true\n"
-    text += "      - name: parent_id\n"
-    text += "        type: bigint\n"
-    if extra:
-        text += "      - name: extra\n"
-        text += "        type: integer\n"
-        text += "        nullable: true\n"
-    text += "    foreign_keys:\n"
-    text += "      - name: fk_child_parent\n"
-    text += "        columns: [parent_id]\n"
-    text += "        references: ref('parent')\n"
-    text += "        referenced_columns: [parent_id]\n"
-    text += "        enforcement: " + fk_enforcement + "\n"
-    return text
-
-
-def write_model(project, **kwargs):
-    (project / "models" / "shop.yml").write_text(model_yaml(**kwargs))
-
-
-def make_project(base, name, **model_kwargs):
-    project = base / name
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    db_path = str(project / "dev.duckdb")
-    profiles = "shop:\n"
-    profiles += "  target: dev\n"
-    profiles += "  outputs:\n"
-    profiles += "    dev:\n"
-    profiles += "      type: duckdb\n"
-    profiles += "      path: " + json.dumps(db_path) + "\n"
-    profiles += "      schema: main\n"
-    (project / "profiles.yml").write_text(profiles)
-    write_model(project, **model_kwargs)
-    return project, db_path
-
-
-def run(capsys, argv):
-    capsys.readouterr()
-    rc = deploy_task.main(argv)
-    captured = capsys.readouterr()
-    return rc, captured.out, captured.err
-
-
-def setup_applied(base, name, capsys, **model_kwargs):
-    project, db_path = make_project(base, name, **model_kwargs)
-    rc, out, err = run(capsys, ["apply", "--project-dir", str(project)])
-    assert rc == 0, out + err
-    con = duckdb.connect(db_path)
-    try:
-        con.execute("INSERT INTO main.parent (parent_id, kind) VALUES (1, 'a')")
-        con.execute("INSERT INTO main.child (child_id, parent_id) VALUES (10, 1)")
-    finally:
-        con.close()
-    return project, db_path
-
-
-def columns_of(con, table):
-    rows = con.execute(
-        "SELECT column_name FROM information_schema.columns "
-        "WHERE table_schema = 'main' AND table_name = ? ORDER BY ordinal_position",
-        [table],
-    ).fetchall()
-    return [r[0] for r in rows]
-
-
-def snapshot(db_path):
-    con = duckdb.connect(db_path)
-    try:
-        return {
-            "parent_cols": columns_of(con, "parent"),
-            "child_cols": columns_of(con, "child"),
-            "parent_rows": con.execute(
-                "SELECT parent_id, kind FROM main.parent ORDER BY parent_id"
-            ).fetchall(),
-            "child_rows": con.execute(
-                "SELECT child_id, parent_id FROM main.child ORDER BY child_id"
-            ).fetchall(),
-        }
-    finally:
-        con.close()
-
-
-def read_plan_json(project):
-    with open(os.path.join(str(project), "target", "plan.json")) as fh:
-        return json.load(fh)
-
-
-def e502_lines(err):
-    return [line for line in err.splitlines() if "E502" in line]
 
 
 PARENT_PREFIX = (
     "models/shop.yml: error E502: Cannot change main.parent: the foreign key "
     "fk_child_parent of main.child depends on it"
 )
-PARENT_HINT = "Set the key's enforcement to test in the model, recreate main.child without it"
+PARENT_ADVICE = "run dmt apply --select child to rebuild main.child without it"
+DROP_PREFIX = (
+    "Cannot drop main.child.extra: the table's foreign key fk_child_parent "
+    "depends on it"
+)
+
+LABEL_COLUMN = [
+    "      - name: label",
+    "        type: string(40)",
+    "        nullable: false",
+    "        default: \"'x'\"",
+]
+NOTE_COLUMN = [
+    "      - name: note",
+    "        type: string",
+    "        nullable: true",
+]
+EXTRA_COLUMN = [
+    "      - name: extra",
+    "        type: integer",
+    "        nullable: true",
+]
 
 
-def assert_parent_refusal(project, err):
+def model_yaml(parent_extra=None, child_extra=None, fk_enforcement="native"):
+    lines = [
+        "version: 1",
+        "entities:",
+        "  - name: parent",
+        "    columns:",
+        "      - name: parent_id",
+        "        type: bigint",
+        "        primary_key: true",
+        "      - name: kind",
+        "        type: string(40)",
+    ]
+    lines += list(parent_extra or [])
+    lines += [
+        "    indexes:",
+        "      - columns: [kind]",
+        "  - name: child",
+        "    columns:",
+        "      - name: child_id",
+        "        type: bigint",
+        "        primary_key: true",
+        "      - name: parent_id",
+        "        type: bigint",
+    ]
+    lines += list(child_extra or [])
+    lines += [
+        "    foreign_keys:",
+        "      - name: fk_child_parent",
+        "        columns: [parent_id]",
+        "        references: \"ref('parent')\"",
+        "        enforcement: " + fk_enforcement,
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def write_model(project, **kwargs):
+    (project / "models" / "shop.yml").write_text(model_yaml(**kwargs))
+
+
+def db_path(project):
+    return str(project / "dev.duckdb")
+
+
+def query(project, sql):
+    con = duckdb.connect(db_path(project))
+    try:
+        return con.execute(sql).fetchall()
+    finally:
+        con.close()
+
+
+def execute(project, statements):
+    con = duckdb.connect(db_path(project))
+    try:
+        for sql in statements:
+            con.execute(sql)
+    finally:
+        con.close()
+
+
+def columns_of(project, table):
+    rows = query(
+        project,
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = 'main' AND table_name = '" + table + "' "
+        "ORDER BY ordinal_position",
+    )
+    return [r[0] for r in rows]
+
+
+def read_plan_json(project):
+    with open(project / "target" / "plan.json", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def run(capfd, argv):
+    capfd.readouterr()
+    code = deploy_task.main(argv)
+    out, err = capfd.readouterr()
+    return code, out, err
+
+
+def e502_lines(err):
+    return [line for line in err.splitlines() if "E502" in line]
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    proj = tmp_path / "shop"
+    (proj / "models").mkdir(parents=True)
+    (proj / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (proj / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + json.dumps(db_path(proj)) + "\n"
+        "      schema: main\n"
+    )
+    write_model(proj)
+    monkeypatch.chdir(tmp_path)
+    assert deploy_task.main(["apply", "--project-dir", str(proj)]) == 0
+    execute(
+        proj,
+        [
+            "INSERT INTO main.parent VALUES (1, 'a')",
+            "INSERT INTO main.child VALUES (10, 1)",
+        ],
+    )
+    return proj
+
+
+def assert_parent_refusal(err, project):
     lines = e502_lines(err)
     assert len(lines) == 1, err
     assert lines[0].startswith(PARENT_PREFIX), lines[0]
-    assert PARENT_HINT in lines[0], lines[0]
-    data = read_plan_json(project)
-    assert "steps" not in data
-    refusals = data["refusals"]
+    assert PARENT_ADVICE in lines[0], lines[0]
+    plan = read_plan_json(project)
+    assert "steps" not in plan
+    refusals = plan["refusals"]
     assert len(refusals) == 1, refusals
     assert refusals[0]["code"] == "E502"
     assert refusals[0]["relation_key"] == "main.parent"
     assert refusals[0]["column"] == "label"
 
 
-@pytest.fixture(autouse=True)
-def _env(monkeypatch, tmp_path):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.chdir(tmp_path)
+def test_adding_not_null_column_to_referenced_table_is_refused(project, capfd):
+    d = str(project)
+    write_model(project, parent_extra=LABEL_COLUMN)
+
+    code, _, err = run(capfd, ["plan", "--project-dir", d])
+    assert code == 2, err
+    assert_parent_refusal(err, project)
+
+    code, _, err = run(capfd, ["apply", "--project-dir", d])
+    assert code == 2, err
+    assert columns_of(project, "parent") == ["parent_id", "kind"]
+    assert columns_of(project, "child") == ["child_id", "parent_id"]
+    assert query(project, "SELECT parent_id, kind FROM main.parent") == [(1, "a")]
+    assert query(project, "SELECT child_id, parent_id FROM main.child") == [(10, 1)]
 
 
-def test_not_null_add_column_refused_and_apply_refused(tmp_path, capsys):
-    project, db_path = setup_applied(tmp_path, "p1", capsys)
-    before = snapshot(db_path)
-    assert before["parent_rows"] == [(1, "a")]
-    assert before["child_rows"] == [(10, 1)]
-
-    write_model(project, label=True)
-    rc, out, err = run(capsys, ["plan", "--project-dir", str(project)])
-    assert rc == 2, out + err
-    assert_parent_refusal(project, err)
-
-    rc, out, err = run(capsys, ["apply", "--project-dir", str(project)])
-    assert rc == 2, out + err
-    after = snapshot(db_path)
-    assert after == before
-    assert "label" not in after["parent_cols"]
+def test_adding_nullable_column_to_referenced_table_is_planned(project, capfd):
+    write_model(project, parent_extra=NOTE_COLUMN)
+    code, _, err = run(capfd, ["plan", "--project-dir", str(project)])
+    assert code == 0, err
 
 
-def test_nullable_add_column_is_not_refused(tmp_path, capsys):
-    project, db_path = setup_applied(tmp_path, "p2", capsys)
-    write_model(project, note=True)
-    rc, out, err = run(capsys, ["plan", "--project-dir", str(project)])
-    assert rc == 0, out + err
-    assert e502_lines(err) == []
-
-
-def test_drop_column_of_table_holding_fk_refused(tmp_path, capsys):
-    project, db_path = setup_applied(tmp_path, "p3", capsys, extra=True)
-    assert "extra" in snapshot(db_path)["child_cols"]
+def test_dropping_column_of_table_holding_foreign_key(project, capfd):
+    d = str(project)
+    write_model(project, child_extra=EXTRA_COLUMN)
+    code, _, err = run(capfd, ["apply", "--project-dir", d])
+    assert code == 0, err
+    assert "extra" in columns_of(project, "child")
 
     write_model(project)
-    rc, out, err = run(capsys, ["plan", "--project-dir", str(project)])
-    assert rc == 2, out + err
-    data = read_plan_json(project)
-    assert "steps" not in data
-    refusals = [r for r in data["refusals"] if r["code"] == "E502"]
-    assert len(refusals) == 1, data["refusals"]
-    refusal = refusals[0]
-    assert refusal["relation_key"] == "main.child"
-    assert refusal["column"] == "extra"
-    assert refusal["message"].startswith(
-        "Cannot drop main.child.extra: the table's foreign key fk_child_parent depends on it"
-    ), refusal["message"]
+    code, _, err = run(capfd, ["plan", "--project-dir", d])
+    assert code == 2, err
+    plan = read_plan_json(project)
+    assert "steps" not in plan
+    refusals = plan["refusals"]
+    assert len(refusals) == 1, refusals
+    assert refusals[0]["code"] == "E502"
+    assert refusals[0]["relation_key"] == "main.child"
+    assert refusals[0]["column"] == "extra"
+    assert refusals[0]["message"].startswith(DROP_PREFIX), refusals[0]["message"]
+
+    write_model(project, fk_enforcement="test")
+    code, _, err = run(capfd, ["plan", "--project-dir", d])
+    assert code == 0, err
+
+    code, _, err = run(capfd, ["apply", "--project-dir", d, "--allow-destructive"])
+    assert code == 0, err
+    assert query(project, "SELECT child_id, parent_id FROM main.child") == [(10, 1)]
+    assert "extra" not in columns_of(project, "child")
 
 
-def test_test_mode_key_still_counts_until_recreated(tmp_path, capsys):
-    project, db_path = setup_applied(tmp_path, "p4", capsys)
+def test_following_advice_rebuilds_child_then_parent_change_applies(project, capfd):
+    d = str(project)
+    write_model(project, parent_extra=LABEL_COLUMN, fk_enforcement="test")
 
-    write_model(project, label=True, fk_enforcement="test")
-    rc, out, err = run(capsys, ["plan", "--project-dir", str(project)])
-    assert rc == 2, out + err
-    assert_parent_refusal(project, err)
+    code, _, err = run(capfd, ["plan", "--project-dir", d])
+    assert code == 2, err
+    assert_parent_refusal(err, project)
 
-    con = duckdb.connect(db_path)
-    try:
-        con.execute("CREATE TABLE main.child__copy AS SELECT * FROM main.child")
-        con.execute("DROP TABLE main.child")
-        con.execute("ALTER TABLE main.child__copy RENAME TO child")
-    finally:
-        con.close()
-
-    rc, out, err = run(capsys, ["apply", "--project-dir", str(project)])
-    assert rc == 0, out + err
-
-    con = duckdb.connect(db_path)
-    try:
-        assert con.execute(
-            "SELECT parent_id, kind FROM main.parent ORDER BY parent_id"
-        ).fetchall() == [(1, "a")]
-        assert con.execute(
-            "SELECT child_id, parent_id FROM main.child ORDER BY child_id"
-        ).fetchall() == [(10, 1)]
-        assert con.execute(
-            "SELECT label FROM main.parent WHERE parent_id = 1"
-        ).fetchall() == [("x",)]
-    finally:
-        con.close()
-
-    rc, out, err = run(
-        capsys, ["plan", "--project-dir", str(project), "--detailed-exitcode"]
+    code, _, err = run(capfd, ["apply", "--project-dir", d, "--select", "child"])
+    assert code == 0, err
+    assert query(project, "SELECT child_id, parent_id FROM main.child") == [(10, 1)]
+    fks = query(
+        project,
+        "SELECT count(*) FROM duckdb_constraints() "
+        "WHERE constraint_type = 'FOREIGN KEY'",
     )
-    assert rc == 0, out + err
-    data = read_plan_json(project)
-    assert data.get("steps", []) == []
-    assert not data.get("refusals")
+    assert fks == [(0,)]
+
+    code, _, err = run(capfd, ["apply", "--project-dir", d])
+    assert code == 0, err
+    assert query(project, "SELECT parent_id, kind, label FROM main.parent") == [
+        (1, "a", "x")
+    ]
+
+    code, _, err = run(capfd, ["plan", "--project-dir", d, "--detailed-exitcode"])
+    assert code == 0, err
+    plan = read_plan_json(project)
+    assert not plan.get("refusals")
+    assert plan.get("steps", []) == []

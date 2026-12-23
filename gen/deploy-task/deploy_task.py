@@ -1,4 +1,4 @@
-"""deploy-task: the dmt verbs that touch a warehouse (debug, plan, apply, test, unlock)."""
+"""dmt verbs that touch a warehouse: debug, plan, apply, test, unlock."""
 
 import argparse
 import dataclasses
@@ -8,69 +8,46 @@ import os
 import sys
 import time
 
+_VERBS = ("debug", "plan", "apply", "test", "unlock")
 
-VERBS = ("debug", "plan", "apply", "test", "unlock")
+_USAGE = "usage: dmt {debug,plan,apply,test,unlock} [options]\n"
 
-_TOP_USAGE = "usage: dmt {debug,plan,apply,test,unlock} [options]\n"
+_SECRET_PARTS = ("password", "passphrase", "secret", "token", "keyfile_json",
+                 "private_key", "dsn")
 
-_SLUGS = {
-    "catalog_introspector": "catalog-introspector",
-    "compile_task": "compile-task",
-    "connectors": "connectors",
-    "constraint_fixtures": "constraint-fixtures",
-    "deploy_executor": "deploy-executor",
-    "dialect_core": "dialect-core",
-    "integrity_tests": "integrity-tests",
-    "manifest_types": "manifest-types",
-    "migration_planner": "migration-planner",
-    "selector_engine": "selector-engine",
-    "state_compare": "state-compare",
-}
-
-_SECRET_PARTS = ("password", "passphrase", "secret", "token", "keyfile_json", "private_key", "dsn")
-
-_REF_CHANGE_KINDS = (
-    "rebuild_table",
-    "rename_table",
-    "rename_column",
-    "drop_column",
-    "alter_column_type",
-    "alter_column_nullable",
-)
-
-_HELP = {
-    "select": "Include the entities these selectors match (repeatable)",
-    "exclude": "Leave out the entities these selectors match (repeatable)",
-    "state": "Read the previous manifest from DIR/manifest.json instead of the audit table",
-    "offline": "Plan against an empty catalog without connecting",
-    "detailed_exitcode": "Exit 2 when the plan has changes and 0 when it has none (1 still means an error)",
-    "preflight": "Count existing rows that violate each constraint the plan would enforce, and stop before applying if any do",
-    "skip_convergence_check": "Do not re-plan after a successful apply to confirm nothing is left to change",
-    "allow_destructive": "Allow steps that drop or rebuild objects or narrow types",
-    "plan": "Apply this saved plan.json, refused when it is stale",
-    "break_lock": "Release a stale deploy lock before applying",
-    "all": "Also test constraints the target enforces natively, and NOT NULL columns",
-    "sample_size": "Violating rows to report per failing test (default: 5)",
-    "fixtures": "Run the project's constraint fixtures instead of the integrity tests",
-}
+_BLOCKED_BY_REFERENCE = ("rebuild_table", "rename_table", "rename_column",
+                         "drop_column", "alter_column_type",
+                         "alter_column_nullable")
 
 
 # --------------------------------------------------------------------------
-# Dependency loading
+# helpers
+
+
+def _get(obj, key, default=None):
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+def _as_dict(obj):
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        return dataclasses.asdict(obj)
+    return dict(obj)
 
 
 def _tool_root():
     path = os.path.dirname(os.path.abspath(__file__))
-    while os.path.basename(path) != "gen":
+    while True:
+        if os.path.basename(path) == "gen":
+            return os.path.dirname(path)
         parent = os.path.dirname(path)
         if parent == path:
-            return path
+            return None
         path = parent
-    return os.path.dirname(path)
 
 
-def _dep(name, repo_root):
-    slug = _SLUGS[name]
+def _dep(repo_root, slug, name):
     base = None
     if repo_root:
         candidate = os.path.join(repo_root, "gen", slug)
@@ -79,96 +56,31 @@ def _dep(name, repo_root):
     if base is None:
         base = os.path.join(_tool_root(), "gen", slug)
     path = os.path.join(base, name + ".py")
-    package = not os.path.isfile(path)
-    if package:
+    package = False
+    if not os.path.isfile(path):
         path = os.path.join(base, name, "__init__.py")
-    path = os.path.realpath(path)
+        package = True
+    real = os.path.realpath(path)
     existing = sys.modules.get(name)
-    if existing is not None and os.path.realpath(getattr(existing, "__file__", None) or "") == path:
-        return existing
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == real:
+            return existing
     spec = importlib.util.spec_from_file_location(
-        name, path, submodule_search_locations=[os.path.dirname(path)] if package else None
-    )
+        name, path,
+        submodule_search_locations=[os.path.dirname(path)] if package else None)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
-def _g(obj, key, default=None):
-    if isinstance(obj, dict):
-        return obj.get(key, default)
-    return getattr(obj, key, default)
-
-
-def _as_dict(obj):
-    if isinstance(obj, dict):
-        return dict(obj)
-    return dataclasses.asdict(obj)
-
-
-# --------------------------------------------------------------------------
-# Argument parsing
-
-
-class _ParserExit(Exception):
-    def __init__(self, status):
-        super().__init__(status)
-        self.status = status
-
-
-class _Parser(argparse.ArgumentParser):
-    def error(self, message):
-        self.print_usage(sys.stderr)
-        sys.stderr.write(f"{self.prog}: error: {message}\n")
-        raise _ParserExit(3)
-
-    def exit(self, status=0, message=None):
-        raise _ParserExit(status)
-
-
-def _positive_int(text):
-    value = int(text)
-    if value < 1:
-        raise argparse.ArgumentTypeError("must be a positive integer")
-    return value
-
-
-def _build_parser(verb, ct):
-    p = _Parser(prog=f"dmt {verb}", allow_abbrev=False)
-    ct.add_common_arguments(p)
-    if verb in ("plan", "apply", "test"):
-        p.add_argument("--select", "-s", dest="select", nargs="+", action="extend",
-                       default=None, metavar="S", help=_HELP["select"])
-        p.add_argument("--exclude", dest="exclude", nargs="+", action="extend",
-                       default=None, metavar="S", help=_HELP["exclude"])
-    if verb in ("plan", "apply"):
-        p.add_argument("--state", dest="state", metavar="DIR", default=None, help=_HELP["state"])
-    if verb == "plan":
-        p.add_argument("--offline", action="store_true", help=_HELP["offline"])
-        p.add_argument("--detailed-exitcode", dest="detailed_exitcode", action="store_true",
-                       help=_HELP["detailed_exitcode"])
-    if verb in ("plan", "apply"):
-        p.add_argument("--preflight", action="store_true", help=_HELP["preflight"])
-    if verb == "apply":
-        p.add_argument("--skip-convergence-check", dest="skip_convergence_check",
-                       action="store_true", help=_HELP["skip_convergence_check"])
-        p.add_argument("--allow-destructive", dest="allow_destructive", action="store_true",
-                       help=_HELP["allow_destructive"])
-        p.add_argument("--plan", dest="plan_file", metavar="FILE", default=None, help=_HELP["plan"])
-        p.add_argument("--break-lock", dest="break_lock", action="store_true", help=_HELP["break_lock"])
-    if verb == "test":
-        p.add_argument("--all", dest="all", action="store_true", help=_HELP["all"])
-    if verb in ("plan", "apply", "test"):
-        p.add_argument("--sample-size", dest="sample_size", type=_positive_int, default=None,
-                       metavar="N", help=_HELP["sample_size"])
-    if verb == "test":
-        p.add_argument("--fixtures", action="store_true", help=_HELP["fixtures"])
-    return p
+def _class_names(exc):
+    return {cls.__name__ for cls in type(exc).__mro__}
 
 
 def _exit_code(exc):
-    names = {c.__name__ for c in type(exc).__mro__}
+    names = _class_names(exc)
     if names & {"ConfigError", "SelectorError"}:
         return 3
     if "ConnectionFailed" in names:
@@ -179,358 +91,262 @@ def _exit_code(exc):
 
 
 # --------------------------------------------------------------------------
-# Library entry points
+# argument parsing
 
 
-def main(argv, *, repo_root=None):
+class _UsageError(Exception):
+    pass
+
+
+class _Exit(Exception):
+    def __init__(self, status):
+        super().__init__(status)
+        self.status = status
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise _UsageError(message)
+
+    def exit(self, status=0, message=None):
+        if message:
+            sys.stderr.write(message)
+        raise _Exit(status)
+
+
+def _positive_int(text):
     try:
-        return _main(list(argv), repo_root)
-    except _ParserExit as exc:
-        return exc.status
-    except Exception as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return _exit_code(exc)
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return value
 
 
-def _main(argv, repo_root):
-    if not argv or argv[0] not in VERBS:
-        sys.stderr.write(_TOP_USAGE)
-        return 3
-    verb = argv[0]
-    ct = _dep("compile_task", repo_root)
-    args = _build_parser(verb, ct).parse_args(argv[1:])
-    if verb == "plan" and args.preflight and args.offline:
-        print("--preflight needs a connection; it cannot be combined with --offline", file=sys.stderr)
-        return 3
-    return _HANDLERS[verb](args, repo_root)
+def _build_parser(verb, ct):
+    p = _Parser(prog="dmt " + verb, allow_abbrev=False)
+    ct.add_common_arguments(p)
+    if verb in ("plan", "apply", "test"):
+        p.add_argument("--select", "-s", dest="select", metavar="S", nargs="+",
+                       action="extend", default=None,
+                       help="Include the entities these selectors match (repeatable)")
+        p.add_argument("--exclude", dest="exclude", metavar="S", nargs="+",
+                       action="extend", default=None,
+                       help="Leave out the entities these selectors match (repeatable)")
+    if verb in ("plan", "apply"):
+        p.add_argument("--state", dest="state", metavar="DIR", default=None,
+                       help="Read the previous manifest from DIR/manifest.json instead of the audit table")
+    if verb == "plan":
+        p.add_argument("--offline", dest="offline", action="store_true",
+                       help="Plan against an empty catalog without connecting")
+        p.add_argument("--detailed-exitcode", dest="detailed_exitcode",
+                       action="store_true",
+                       help="Exit 2 when the plan has changes and 0 when it has none (1 still means an error)")
+    if verb in ("plan", "apply"):
+        p.add_argument("--preflight", dest="preflight", action="store_true",
+                       help="Count existing rows that violate each constraint the plan would enforce, and stop before applying if any do")
+    if verb == "apply":
+        p.add_argument("--skip-convergence-check", dest="skip_convergence_check",
+                       action="store_true",
+                       help="Do not re-plan after a successful apply to confirm nothing is left to change")
+        p.add_argument("--allow-destructive", dest="allow_destructive",
+                       action="store_true",
+                       help="Allow steps that drop or rebuild objects or narrow types")
+        p.add_argument("--plan", dest="plan", metavar="FILE", default=None,
+                       help="Apply this saved plan.json, refused when it is stale")
+        p.add_argument("--break-lock", dest="break_lock", action="store_true",
+                       help="Release a stale deploy lock before applying")
+    if verb == "test":
+        p.add_argument("--all", dest="all", action="store_true",
+                       help="Also test constraints the target enforces natively, and NOT NULL columns")
+    if verb in ("plan", "apply", "test"):
+        p.add_argument("--sample-size", dest="sample_size", metavar="N",
+                       type=_positive_int, default=None,
+                       help="Violating rows to report per failing test (default: 5)")
+    if verb == "test":
+        p.add_argument("--fixtures", dest="fixtures", action="store_true",
+                       help="Run the project's constraint fixtures instead of the integrity tests")
+    return p
+
+
+# --------------------------------------------------------------------------
+# public API
 
 
 def run_results(command, status, results, elapsed_seconds):
-    return _build_run_results(command, status, results, elapsed_seconds, None)
-
-
-def _build_run_results(command, status, results, elapsed_seconds, repo_root):
-    mt = _dep("manifest_types", repo_root)
+    mt = _dep(None, "manifest-types", "manifest_types")
     return {
         "metadata": mt.new_metadata(),
         "command": command,
         "status": status,
         "elapsed_seconds": elapsed_seconds,
-        "results": results,
+        "results": list(results),
     }
 
 
-def _write_results(target_dir, command, status, results, start, repo_root):
-    doc = _build_run_results(command, status, results, round(time.monotonic() - start, 3), repo_root)
-    os.makedirs(target_dir, exist_ok=True)
-    with open(os.path.join(target_dir, "run_results.json"), "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=2, default=str)
-        f.write("\n")
+def main(argv, *, repo_root=None):
+    try:
+        return _main(list(argv), repo_root)
+    except Exception as exc:  # noqa: BLE001 - no exception escapes main
+        print("error: %s" % (exc,), file=sys.stderr)
+        return _exit_code(exc)
+
+
+def _main(argv, repo_root):
+    if not argv or argv[0] not in _VERBS:
+        sys.stderr.write(_USAGE)
+        return 3
+    verb = argv[0]
+    ct = _dep(repo_root, "compile-task", "compile_task")
+    parser = _build_parser(verb, ct)
+    try:
+        args = parser.parse_args(argv[1:])
+    except _Exit as exc:
+        return exc.status
+    except _UsageError as exc:
+        parser.print_usage(sys.stderr)
+        sys.stderr.write("%s: error: %s\n" % (parser.prog, exc))
+        return 3
+    if getattr(args, "preflight", False) and getattr(args, "offline", False):
+        print("--preflight needs a connection; it cannot be combined with --offline",
+              file=sys.stderr)
+        return 3
+    env = _Env(args, repo_root, ct)
+    return {
+        "debug": _verb_debug,
+        "plan": _verb_plan,
+        "apply": _verb_apply,
+        "test": _verb_test,
+        "unlock": _verb_unlock,
+    }[verb](env)
 
 
 # --------------------------------------------------------------------------
-# Shared steps
+# environment
 
 
-def _compile(ct, ctx, repo_root):
-    outcome = ct.compile_context(ctx, repo_root=repo_root)
-    if not _g(outcome, "ok"):
-        ct.print_diagnostics(_g(outcome, "diagnostics") or [], sys.stderr)
-        return None
-    return _g(outcome, "manifest")
+class _Env:
+    def __init__(self, args, repo_root, ct):
+        self.args = args
+        self.repo_root = repo_root
+        self.ct = ct
+        self.ctx = ct.build_context(args, needs_target=True, repo_root=repo_root)
+        self.project = _get(self.ctx, "project")
+        self.target = _get(self.ctx, "target")
+        self.dialect = _get(self.ctx, "dialect")
+        self.project_dir = _get(self.ctx, "project_dir")
+        self.target_dir = _get(self.ctx, "target_dir")
 
+    def mod(self, slug, name):
+        return _dep(self.repo_root, slug, name)
 
-def _audit_schema(ctx):
-    defaults = _g(_g(ctx, "project"), "defaults") or {}
-    return _g(defaults, "audit_schema") or _g(_g(ctx, "target"), "schema")
+    @property
+    def mt(self):
+        return self.mod("manifest-types", "manifest_types")
 
+    @property
+    def mp(self):
+        return self.mod("migration-planner", "migration_planner")
 
-def _selection(args, manifest, state, repo_root):
-    if not (args.select or args.exclude):
-        return None
-    se = _dep("selector_engine", repo_root)
-    return se.select(manifest, args.select, args.exclude, previous=state, repo_root=repo_root)
+    @property
+    def de(self):
+        return self.mod("deploy-executor", "deploy_executor")
 
+    def project_name(self):
+        return _get(self.project, "name")
 
-def _introspect(conn, ctx, manifest, repo_root):
-    ci = _dep("catalog_introspector", repo_root)
-    return ci.introspect(
-        conn,
-        _g(ctx, "dialect"),
-        ci.schemas_for(manifest, extra=[]),
-        database=_g(_g(ctx, "target"), "database"),
-        repo_root=repo_root,
-    )
+    def target_name(self):
+        return _get(self.target, "target_name")
 
+    def audit_schema(self):
+        defaults = _get(self.project, "defaults") or {}
+        return _get(defaults, "audit_schema") or _get(self.target, "schema")
 
-def _previous(args, state, conn, ctx, repo_root):
-    if args.state:
-        return state
-    if conn is None:
-        return None
-    de = _dep("deploy_executor", repo_root)
-    return de.read_previous(
-        conn,
-        _g(ctx, "dialect"),
-        _audit_schema(ctx),
-        _g(_g(ctx, "project"), "name"),
-        _g(_g(ctx, "target"), "target_name"),
-        repo_root=repo_root,
-    )
+    def compile(self):
+        outcome = self.ct.compile_context(self.ctx, repo_root=self.repo_root)
+        if not _get(outcome, "ok"):
+            self.ct.print_diagnostics(_get(outcome, "diagnostics") or [], sys.stderr)
+            return None
+        return _get(outcome, "manifest")
 
+    def load_state(self):
+        sc = self.mod("state-compare", "state_compare")
+        return sc.load_state(self.args.state, repo_root=self.repo_root)
 
-def _print_plan_error(exc):
-    for message in _g(exc, "messages"):
-        print(message, file=sys.stderr)
+    def selection(self, manifest):
+        select = getattr(self.args, "select", None)
+        exclude = getattr(self.args, "exclude", None)
+        if not select and not exclude:
+            return None
+        previous = self.load_state() if getattr(self.args, "state", None) else None
+        se = self.mod("selector-engine", "selector_engine")
+        return se.select(manifest, select, exclude, previous=previous,
+                         repo_root=self.repo_root)
 
+    def connect(self):
+        cn = self.mod("connectors", "connectors")
+        return cn.connect(self.target, repo_root=self.repo_root)
 
-def _steps(plan):
-    return list(_g(plan, "steps") or [])
+    def modes(self, manifest, sel):
+        dc = self.mod("dialect-core", "dialect_core")
+        caps = _get(self.dialect, "capabilities")
+        modes = {}
+        for uid, node in (_get(manifest, "nodes") or {}).items():
+            if _get(node, "resource_type") != "entity":
+                continue
+            if sel is not None and uid not in sel:
+                continue
+            resolved = dc.resolve_enforcement(node, caps, strict=False)
+            modes[uid] = dict(_get(resolved, "modes") or {})
+        return modes
+
+    def catalog(self, manifest, conn):
+        if conn is None:
+            return self.mt.Manifest(metadata=self.mt.new_metadata())
+        ci = self.mod("catalog-introspector", "catalog_introspector")
+        schemas = ci.schemas_for(manifest, extra=[])
+        return ci.introspect(conn, self.dialect, schemas,
+                             database=_get(self.target, "database"),
+                             repo_root=self.repo_root)
+
+    def make_plan(self, manifest, sel, conn, previous=None, use_previous=False):
+        catalog = self.catalog(manifest, conn)
+        if not use_previous:
+            if getattr(self.args, "state", None):
+                previous = self.load_state()
+            elif conn is not None:
+                previous = self.de.read_previous(
+                    conn, self.dialect, self.audit_schema(), self.project_name(),
+                    self.target_name(), repo_root=self.repo_root)
+        p = self.mp.plan(manifest, catalog, self.dialect, previous=previous,
+                         select=sel, repo_root=self.repo_root)
+        return p, catalog
+
+    def write_run_results(self, command, status, results, elapsed):
+        doc = run_results(command, status, results, elapsed)
+        os.makedirs(self.target_dir, exist_ok=True)
+        path = os.path.join(self.target_dir, "run_results.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, indent=2, default=str)
+            fh.write("\n")
 
 
 # --------------------------------------------------------------------------
-# Refusals (R-DTASK-015, R-DTASK-016)
-
-
-def _catalog_index(mt, catalog):
-    return {mt.relation_key(n).lower(): n for n in (_g(catalog, "nodes") or {}).values()}
-
-
-def _catalog_node(mt, node, by_key):
-    rk = mt.relation_key(node)
-    found = by_key.get(rk.lower())
-    renamed = _g(node, "renamed_from")
-    if found is None and renamed:
-        found = by_key.get((rk.rsplit(".", 1)[0] + "." + renamed).lower())
-    return found
-
-
-def _column(node, name):
-    for col in _g(node, "columns") or []:
-        if _g(col, "name") == name:
-            return col
-    return None
-
-
-def _refusal(code, relation_key, column, path, message):
-    return {"code": code, "relation_key": relation_key, "column": column, "path": path, "message": message}
-
-
-def _empty_table_refusals(mt, plan, manifest, catalog, dialect, conn):
-    nodes = _g(manifest, "nodes") or {}
-    by_key = _catalog_index(mt, catalog)
-    has_rows = {}
-    seen = set()
-    out = []
-    for step in _steps(plan):
-        uid = _g(step, "unique_id")
-        for reason in _g(step, "reasons") or []:
-            if _g(reason, "kind") != "add_column" or not _g(_g(reason, "detail") or {}, "requires_empty_table"):
-                continue
-            column = _g(reason, "column")
-            node = nodes.get(uid)
-            if _g(_column(node, column), "identity") or (uid, column) in seen:
-                continue
-            seen.add((uid, column))
-            cat = _catalog_node(mt, node, by_key)
-            key = mt.relation_key(cat).lower()
-            if key not in has_rows:
-                sql = dialect.limit_query(f"SELECT 1 AS dmt_row FROM {dialect.relation(cat)}", 1)
-                has_rows[key] = bool(conn.query(sql))
-            if has_rows[key]:
-                rk = mt.relation_key(node)
-                out.append(_refusal(
-                    "E501", rk, column, _g(node, "original_file_path"),
-                    f"Cannot add {rk}.{column}: the table has rows, and the column is not nullable "
-                    f"and has no default. Give it a default, or add it as nullable, fill it, and then "
-                    f"set nullable: false.",
-                ))
-    return out
-
-
-def _fk_name(fk, referencing, desired_of):
-    desired = desired_of.get(_g(referencing, "unique_id"))
-    ref_desired = desired_of.get(_g(fk, "ref_unique_id"))
-    cols = [str(c).lower() for c in _g(fk, "columns") or []]
-    for dfk in _g(desired, "foreign_keys") or []:
-        if [str(c).lower() for c in _g(dfk, "columns") or []] == cols and \
-                _g(dfk, "ref_unique_id") == _g(ref_desired, "unique_id"):
-            return _g(dfk, "name")
-    return _g(fk, "name")
-
-
-def _fk_refusals(mt, plan, manifest, catalog, dialect):
-    if not _g(_g(dialect, "capabilities"), "index_blocks_alter"):
-        return []
-    nodes = _g(manifest, "nodes") or {}
-    cat_nodes = _g(catalog, "nodes") or {}
-    by_key = _catalog_index(mt, catalog)
-    desired_of = {}
-    for node in nodes.values():
-        cat = _catalog_node(mt, node, by_key)
-        if cat is not None:
-            desired_of[_g(cat, "unique_id")] = node
-    steps = _steps(plan)
-    dropped = {str(_g(s, "relation_key")).lower() for s in steps if _g(s, "kind") == "drop_table"}
-    referencing = {}
-    for table in cat_nodes.values():
-        for fk in _g(table, "foreign_keys") or []:
-            referencing.setdefault(_g(fk, "ref_unique_id"), []).append((table, fk))
-    seen = set()
-    out = []
-    for step in steps:
-        if _g(step, "kind") == "rebuild_table":
-            changes = [("rebuild_table", None)]
-        else:
-            changes = [(_g(r, "kind"), _g(r, "column")) for r in _g(step, "reasons") or []]
-        uid = _g(step, "unique_id")
-        desired = nodes.get(uid)
-        for kind, column in changes:
-            not_null_add = kind == "add_column" and _g(_column(desired, column), "nullable") is False
-            if kind not in _REF_CHANGE_KINDS and not not_null_add:
-                continue
-            if desired is not None:
-                cat = _catalog_node(mt, desired, by_key)
-            else:
-                cat = by_key.get(str(_g(step, "relation_key")).lower())
-            if cat is None:
-                continue
-            cat_uid = _g(cat, "unique_id")
-            rk = mt.relation_key(desired) if desired is not None else mt.relation_key(cat)
-            path = _g(desired, "original_file_path")
-            for table, fk in referencing.get(cat_uid, []):
-                rrk = mt.relation_key(table)
-                if _g(table, "unique_id") == cat_uid or rrk.lower() in dropped:
-                    continue
-                key = ("ref", cat_uid, _g(table, "unique_id"), _g(fk, "name"))
-                if key in seen:
-                    continue
-                seen.add(key)
-                name = _fk_name(fk, table, desired_of)
-                out.append(_refusal(
-                    "E502", rk, column, path,
-                    f"Cannot change {rk}: the foreign key {name} of {rrk} depends on it, and DuckDB "
-                    f"can't alter or rebuild a table that a foreign key depends on, or drop the key. "
-                    f"Set the key's enforcement to test in the model, recreate {rrk} without it "
-                    f"(CREATE TABLE ... AS SELECT * FROM {rrk}, drop the table and rename the copy; "
-                    f"the next apply restores its other keys), and plan again.",
-                ))
-            if kind == "drop_column":
-                for fk in _g(cat, "foreign_keys") or []:
-                    key = ("own", cat_uid, _g(fk, "name"))
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    name = _fk_name(fk, cat, desired_of)
-                    out.append(_refusal(
-                        "E502", rk, column, path,
-                        f"Cannot drop {rk}.{column}: the table's foreign key {name} depends on it, and "
-                        f"DuckDB can't drop a column of a table that holds a foreign key, or drop the key. "
-                        f"Set the key's enforcement to test in the model, recreate {rk} without it "
-                        f"(CREATE TABLE ... AS SELECT * FROM {rk}, drop the table and rename the copy; "
-                        f"the next apply restores its other keys), and plan again.",
-                    ))
-    return out
-
-
-def _refusals(plan, manifest, catalog, dialect, conn, repo_root):
-    mt = _dep("manifest_types", repo_root)
-    return (_empty_table_refusals(mt, plan, manifest, catalog, dialect, conn)
-            + _fk_refusals(mt, plan, manifest, catalog, dialect))
-
-
-def _print_refusals(refusals):
-    for r in refusals:
-        path = r.get("path")
-        prefix = f"{path}: " if path else ""
-        print(f"{prefix}error {r['code']}: {r['message']}", file=sys.stderr)
-
-
-def _write_refused_plan(plan, refusals, target_dir, repo_root):
-    mt = _dep("manifest_types", repo_root)
-    os.makedirs(target_dir, exist_ok=True)
-    sql_path = os.path.join(target_dir, "plan.sql")
-    if os.path.exists(sql_path):
-        os.remove(sql_path)
-    doc = {
-        "metadata": mt.new_metadata(),
-        "project_name": _g(plan, "project_name"),
-        "target_name": _g(plan, "target_name"),
-        "adapter_type": _g(plan, "adapter_type"),
-        "refusals": refusals,
-    }
-    with open(os.path.join(target_dir, "plan.json"), "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=2)
-        f.write("\n")
-
-
-# --------------------------------------------------------------------------
-# Preflight (R-DTASK-011, R-DTASK-012)
-
-
-def _preflight(plan, manifest, catalog, dialect, conn, sample_size, repo_root):
-    mt = _dep("manifest_types", repo_root)
-    it = _dep("integrity_tests", repo_root)
-    nodes = _g(manifest, "nodes") or {}
-    enforcement = _g(plan, "enforcement") or {}
-    targets = set()
-    for step in _steps(plan):
-        kind = _g(step, "kind")
-        uid = _g(step, "unique_id")
-        modes = enforcement.get(uid) or {}
-        reasons = _g(step, "reasons") or []
-        if kind == "add_constraint":
-            for reason in reasons:
-                name = _g(reason, "constraint")
-                if modes.get(name) == "native":
-                    targets.add((uid, name))
-        elif kind == "alter_column_nullable":
-            for reason in reasons:
-                if _g(_g(reason, "detail") or {}, "nullable") is False:
-                    targets.add((uid, _g(reason, "column")))
-        elif kind == "rebuild_table":
-            for name, mode in modes.items():
-                if mode == "native":
-                    targets.add((uid, name))
-            for col in _g(nodes[uid], "columns") or []:
-                if not _g(col, "nullable"):
-                    targets.add((uid, _g(col, "name")))
-    tables = set(_catalog_index(mt, catalog))
-    entities = {uid for uid, _ in targets if mt.relation_key(nodes[uid]).lower() in tables}
-    targets = {t for t in targets if t[0] in entities}
-    tests = it.build_tests(manifest, enforcement, dialect, select=sorted(entities),
-                           include_native=True, repo_root=repo_root)
-    tests = [t for t in tests if (_g(t, "unique_id"), _g(t, "constraint")) in targets]
-    run = it.run_tests(tests, conn, dialect, sample_size=sample_size)
-    violated = 0
-    for result in _g(run, "results") or []:
-        status = _g(result, "status")
-        constraint = _g(result, "constraint")
-        rk = mt.relation_key(nodes[_g(result, "unique_id")])
-        if status == "fail":
-            violated += 1
-            print(f"Preflight: {_g(result, 'failures')} existing rows violate {constraint} on {rk}")
-            for row in _g(result, "sample") or []:
-                print(f"  {json.dumps(row, default=str)}")
-        elif status == "error":
-            print(f"Preflight: could not check {constraint} on {rk}: {_g(result, 'message')}")
-    print(f"Preflight: {len(tests)} constraint(s) checked, {violated} violated")
-    return violated > 0
-
-
-# --------------------------------------------------------------------------
-# Verbs
+# debug
 
 
 def _profiles_dir(args, project_dir):
-    if args.profiles_dir:
-        return os.path.abspath(args.profiles_dir)
-    env = os.environ.get("DMT_PROFILES_DIR")
-    if env:
-        return os.path.abspath(env)
-    for d in (project_dir, os.path.expanduser("~/.dmt"), os.path.expanduser("~/.dbt")):
-        if os.path.isfile(os.path.join(d, "profiles.yml")):
-            return d
+    given = getattr(args, "profiles_dir", None)
+    if given:
+        return os.path.abspath(given)
+    env_dir = os.environ.get("DMT_PROFILES_DIR")
+    if env_dir:
+        return os.path.abspath(env_dir)
+    for candidate in (project_dir, os.path.expanduser("~/.dmt"),
+                      os.path.expanduser("~/.dbt")):
+        if os.path.isfile(os.path.join(candidate, "profiles.yml")):
+            return candidate
     return project_dir
 
 
@@ -539,33 +355,28 @@ def _is_secret(key):
     return any(part in lowered for part in _SECRET_PARTS)
 
 
-def _debug(args, repo_root):
-    ct = _dep("compile_task", repo_root)
-    mt = _dep("manifest_types", repo_root)
-    cn = _dep("connectors", repo_root)
-    ctx = ct.build_context(args, repo_root=repo_root)
-    project = _g(ctx, "project")
-    target = _g(ctx, "target")
-    project_dir = _g(ctx, "project_dir")
-    print(f"dmt version: {mt.dmt_version()}")
-    print(f"project: {_g(project, 'name')}")
-    print(f"project directory: {project_dir}")
-    print(f"profiles directory: {_profiles_dir(args, project_dir)}")
-    print(f"profile: {_g(target, 'profile_name')}")
-    print(f"target: {_g(target, 'target_name')}")
-    print(f"  type: {_g(target, 'type')}")
-    print(f"  schema: {_g(target, 'schema')}")
-    print(f"  database: {_g(target, 'database')}")
+def _verb_debug(env):
+    mt = env.mt
+    target = env.target
+    print("dmt version: %s" % mt.dmt_version())
+    print("project: %s" % env.project_name())
+    print("project directory: %s" % env.project_dir)
+    print("profiles directory: %s" % _profiles_dir(env.args, env.project_dir))
+    print("profile: %s" % _get(target, "profile_name"))
+    print("target: %s" % _get(target, "target_name"))
+    print("  type: %s" % _get(target, "type"))
+    print("  schema: %s" % _get(target, "schema"))
+    print("  database: %s" % _get(target, "database"))
     print("  credentials:")
-    for key, value in (_g(target, "credentials") or {}).items():
-        print(f"    {key}: {'***' if _is_secret(key) else value}")
-    sql = "SELECT 1 FROM DUAL" if _g(target, "type") == "oracle" else "SELECT 1"
+    for key, value in (_get(target, "credentials") or {}).items():
+        print("    %s: %s" % (key, "***" if _is_secret(key) else value))
+    sql = "SELECT 1 FROM DUAL" if _get(target, "type") == "oracle" else "SELECT 1"
     conn = None
     try:
-        conn = cn.connect(target, repo_root=repo_root)
+        conn = env.connect()
         conn.query(sql)
-    except Exception as exc:
-        print(f"Connection test: FAILED {exc}")
+    except Exception as exc:  # noqa: BLE001
+        print("Connection test: FAILED %s" % (exc,))
         return 4
     finally:
         if conn is not None:
@@ -574,298 +385,552 @@ def _debug(args, repo_root):
     return 0
 
 
-def _plan(args, repo_root):
-    ct = _dep("compile_task", repo_root)
-    mt = _dep("manifest_types", repo_root)
-    mp = _dep("migration_planner", repo_root)
-    sc = _dep("state_compare", repo_root)
-    cn = _dep("connectors", repo_root)
-    ctx = ct.build_context(args, repo_root=repo_root)
-    manifest = _compile(ct, ctx, repo_root)
+# --------------------------------------------------------------------------
+# refusals (R-DTASK-015, R-DTASK-016)
+
+
+def _keys(mt, node):
+    key = mt.relation_key(node).lower()
+    keys = [key]
+    old = _get(node, "renamed_from")
+    if old:
+        keys.append(key.rsplit(".", 1)[0] + "." + str(old).lower())
+    return keys
+
+
+def _catalog_node(mt, cat_index, node):
+    for key in _keys(mt, node):
+        if key in cat_index:
+            return cat_index[key]
+    return None
+
+
+def _find_column(node, name):
+    for col in _get(node, "columns") or []:
+        if str(_get(col, "name")).lower() == str(name).lower():
+            return col
+    return None
+
+
+def _refusal(code, relation_key, column, path, message):
+    return {"code": code, "relation_key": relation_key, "column": column,
+            "path": path, "message": message}
+
+
+def _e501(env, p, manifest, catalog, conn, cat_index):
+    mt = env.mt
+    dialect = env.dialect
+    nodes = _get(manifest, "nodes") or {}
+    has_rows = {}
+    seen = set()
+    out = []
+    for step in _get(p, "steps") or []:
+        for reason in _get(step, "reasons") or []:
+            if _get(reason, "kind") != "add_column":
+                continue
+            if not _get(_get(reason, "detail") or {}, "requires_empty_table"):
+                continue
+            uid = _get(step, "unique_id")
+            desired = nodes.get(uid)
+            column = _get(reason, "column")
+            col = _find_column(desired, column)
+            if col is not None and _get(col, "identity"):
+                continue
+            key = (uid, str(column).lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            cnode = _catalog_node(mt, cat_index, desired)
+            if cnode is None:
+                continue
+            ckey = mt.relation_key(cnode).lower()
+            if ckey not in has_rows:
+                sql = dialect.limit_query(
+                    "SELECT 1 AS dmt_row FROM %s" % dialect.relation(cnode), 1)
+                has_rows[ckey] = bool(conn.query(sql))
+            if not has_rows[ckey]:
+                continue
+            rkey = mt.relation_key(desired)
+            out.append(_refusal(
+                "E501", rkey, column, _get(desired, "original_file_path"),
+                "Cannot add %s.%s: the table has rows, and the column is not "
+                "nullable and has no default. Give it a default, or add it as "
+                "nullable, fill it, and then set nullable: false." % (rkey, column)))
+    return out
+
+
+def _desired_fk_name(mt, nodes, desired_holder, fk, ref_key):
+    if desired_holder is not None:
+        cols = [str(c).lower() for c in _get(fk, "columns") or []]
+        for dfk in _get(desired_holder, "foreign_keys") or []:
+            if [str(c).lower() for c in _get(dfk, "columns") or []] != cols:
+                continue
+            rnode = nodes.get(_get(dfk, "ref_unique_id"))
+            if rnode is not None and ref_key in _keys(mt, rnode):
+                return _get(dfk, "name")
+    return _get(fk, "name")
+
+
+def _e502(env, p, manifest, catalog, cat_index):
+    mt = env.mt
+    nodes = _get(manifest, "nodes") or {}
+    cat_nodes = list((_get(catalog, "nodes") or {}).values())
+    by_key = {}
+    for node in nodes.values():
+        for key in _keys(mt, node):
+            by_key.setdefault(key, node)
+    steps = _get(p, "steps") or []
+    dropped = {str(_get(s, "relation_key") or "").lower()
+               for s in steps if _get(s, "kind") == "drop_table"}
+    seen = set()
+    out = []
+    for step in steps:
+        uid = _get(step, "unique_id")
+        desired = nodes.get(uid) if uid is not None else None
+        if desired is not None:
+            cnode = _catalog_node(mt, cat_index, desired)
+        else:
+            cnode = cat_index.get(str(_get(step, "relation_key") or "").lower())
+        if cnode is None:
+            continue
+        ckey = mt.relation_key(cnode)
+        c_uid = str(_get(cnode, "unique_id")).lower()
+        rkey = mt.relation_key(desired) if desired is not None else ckey
+        path = _get(desired, "original_file_path") if desired is not None else None
+        rebuild = _get(step, "kind") == "rebuild_table"
+        for reason in _get(step, "reasons") or []:
+            kind = "rebuild_table" if rebuild else _get(reason, "kind")
+            column = None if rebuild else _get(reason, "column")
+            blocked = kind in _BLOCKED_BY_REFERENCE
+            if kind == "add_column":
+                col = _find_column(desired, column)
+                blocked = col is not None and not _get(col, "nullable")
+            if blocked:
+                for other in cat_nodes:
+                    if other is cnode:
+                        continue
+                    okey = mt.relation_key(other)
+                    if okey.lower() in dropped:
+                        continue
+                    holder = by_key.get(okey.lower())
+                    for fk in _get(other, "foreign_keys") or []:
+                        if str(_get(fk, "ref_unique_id") or "").lower() != c_uid:
+                            continue
+                        mark = (ckey.lower(), str(_get(other, "unique_id")),
+                                _get(fk, "name"))
+                        if mark in seen:
+                            continue
+                        seen.add(mark)
+                        fk_name = _desired_fk_name(mt, nodes, holder, fk, ckey.lower())
+                        ref_rk = mt.relation_key(holder) if holder is not None else okey
+                        ref_name = _get(holder if holder is not None else other, "name")
+                        out.append(_refusal(
+                            "E502", rkey, column, path,
+                            "Cannot change %s: the foreign key %s of %s depends on "
+                            "it, and DuckDB can't alter or rebuild a table that a "
+                            "foreign key depends on. Set that key's enforcement to "
+                            "test (or remove it from the model), run dmt apply "
+                            "--select %s to rebuild %s without it, then plan again."
+                            % (rkey, fk_name, ref_rk, ref_name, ref_rk)))
+            if kind == "drop_column":
+                holder = by_key.get(ckey.lower())
+                for fk in _get(cnode, "foreign_keys") or []:
+                    ref_uid = str(_get(fk, "ref_unique_id") or "").lower()
+                    if ref_uid == c_uid:
+                        continue
+                    mark = (ckey.lower(), str(_get(cnode, "unique_id")),
+                            _get(fk, "name"))
+                    if mark in seen:
+                        continue
+                    seen.add(mark)
+                    ref_key = ref_uid[len("table."):] if ref_uid.startswith("table.") else ref_uid
+                    fk_name = _desired_fk_name(mt, nodes, holder, fk, ref_key)
+                    out.append(_refusal(
+                        "E502", rkey, column, path,
+                        "Cannot drop %s.%s: the table's foreign key %s depends on "
+                        "it, and DuckDB can't drop a column of a table that holds a "
+                        "foreign key. Set that key's enforcement to test (or remove "
+                        "it from the model) and plan again: %s is then rebuilt "
+                        "without the key, and the column dropped with it."
+                        % (rkey, column, fk_name, rkey)))
+    return out
+
+
+def _refusals(env, p, manifest, catalog, conn):
+    mt = env.mt
+    cat_index = {}
+    for node in (_get(catalog, "nodes") or {}).values():
+        cat_index.setdefault(mt.relation_key(node).lower(), node)
+    out = _e501(env, p, manifest, catalog, conn, cat_index)
+    if _get(_get(env.dialect, "capabilities"), "index_blocks_alter"):
+        out.extend(_e502(env, p, manifest, catalog, cat_index))
+    return out
+
+
+def _print_refusals(refusals):
+    for r in refusals:
+        path = _get(r, "path")
+        line = "error %s: %s" % (_get(r, "code"), _get(r, "message"))
+        if path:
+            line = "%s: %s" % (path, line)
+        print(line, file=sys.stderr)
+
+
+# --------------------------------------------------------------------------
+# preflight (R-DTASK-011, R-DTASK-012)
+
+
+def _preflight(env, p, manifest, catalog, conn):
+    mt = env.mt
+    it = env.mod("integrity-tests", "integrity_tests")
+    nodes = _get(manifest, "nodes") or {}
+    enforcement = _get(p, "enforcement") or {}
+    catalog_keys = {mt.relation_key(n).lower()
+                    for n in (_get(catalog, "nodes") or {}).values()}
+    targets = set()
+    for step in _get(p, "steps") or []:
+        uid = _get(step, "unique_id")
+        node = nodes.get(uid)
+        if node is None or mt.relation_key(node).lower() not in catalog_keys:
+            continue
+        kind = _get(step, "kind")
+        modes = enforcement.get(uid) or {}
+        if kind == "add_constraint":
+            for reason in _get(step, "reasons") or []:
+                name = _get(reason, "constraint")
+                if modes.get(name) == "native":
+                    targets.add((uid, name))
+        elif kind == "alter_column_nullable":
+            for reason in _get(step, "reasons") or []:
+                if _get(_get(reason, "detail") or {}, "nullable") is False:
+                    targets.add((uid, _get(reason, "column")))
+        elif kind == "rebuild_table":
+            for name, mode in modes.items():
+                if mode == "native":
+                    targets.add((uid, name))
+            for col in _get(node, "columns") or []:
+                if not _get(col, "nullable"):
+                    targets.add((uid, _get(col, "name")))
+    entities = sorted({uid for uid, _ in targets})
+    tests = it.build_tests(manifest, enforcement, env.dialect, select=entities,
+                           include_native=True, repo_root=env.repo_root)
+    tests = [t for t in tests
+             if (_get(t, "unique_id"), _get(t, "constraint")) in targets]
+    run = it.run_tests(tests, conn, env.dialect,
+                       sample_size=env.args.sample_size or 5)
+    violated = 0
+    results = _get(run, "results") or []
+    for res in results:
+        node = nodes.get(_get(res, "unique_id"))
+        rkey = mt.relation_key(node)
+        status = _get(res, "status")
+        if status == "fail":
+            violated += 1
+            print("Preflight: %s existing rows violate %s on %s"
+                  % (_get(res, "failures"), _get(res, "constraint"), rkey))
+            for row in _get(res, "sample") or []:
+                print("  %s" % json.dumps(row, default=str))
+        elif status == "error":
+            print("Preflight: could not check %s on %s: %s"
+                  % (_get(res, "constraint"), rkey, _get(res, "message")))
+    print("Preflight: %d constraint(s) checked, %d violated" % (len(results), violated))
+    return violated > 0
+
+
+# --------------------------------------------------------------------------
+# plan
+
+
+def _print_plan_error(exc):
+    for message in exc.messages:
+        print(message, file=sys.stderr)
+
+
+def _verb_plan(env):
+    args = env.args
+    manifest = env.compile()
     if manifest is None:
         return 1
-    dialect = _g(ctx, "dialect")
-    target_dir = _g(ctx, "target_dir")
-    state = sc.load_state(args.state, repo_root=repo_root) if args.state else None
-    select = _selection(args, manifest, state, repo_root)
-    conn = None if args.offline else cn.connect(_g(ctx, "target"), repo_root=repo_root)
+    sel = env.selection(manifest)
+    mp = env.mp
+    conn = None if args.offline else env.connect()
     try:
-        catalog = mt.Manifest() if conn is None else _introspect(conn, ctx, manifest, repo_root)
-        previous = _previous(args, state, conn, ctx, repo_root)
         try:
-            plan = mp.plan(manifest, catalog, dialect, previous=previous, select=select, repo_root=repo_root)
+            p, catalog = env.make_plan(manifest, sel, conn)
         except mp.PlanError as exc:
             _print_plan_error(exc)
             return 1
-        refusals = _refusals(plan, manifest, catalog, dialect, conn, repo_root) if conn is not None else []
-        if refusals:
-            _print_refusals(refusals)
-            _write_refused_plan(plan, refusals, target_dir, repo_root)
-            return 2
-        mp.write_plan(plan, target_dir)
-        sql = mp.render_sql(plan)
+        if conn is not None:
+            refusals = _refusals(env, p, manifest, catalog, conn)
+            if refusals:
+                _print_refusals(refusals)
+                os.makedirs(env.target_dir, exist_ok=True)
+                sql_path = os.path.join(env.target_dir, "plan.sql")
+                if os.path.exists(sql_path):
+                    os.remove(sql_path)
+                doc = {
+                    "metadata": env.mt.new_metadata(),
+                    "project_name": _get(p, "project_name"),
+                    "target_name": _get(p, "target_name"),
+                    "adapter_type": _get(p, "adapter_type"),
+                    "refusals": refusals,
+                }
+                with open(os.path.join(env.target_dir, "plan.json"), "w",
+                          encoding="utf-8") as fh:
+                    json.dump(doc, fh, indent=2)
+                    fh.write("\n")
+                return 2
+        mp.write_plan(p, env.target_dir)
+        sql = mp.render_sql(p)
         if sql:
-            print(sql.rstrip("\n"))
-        for warning in _g(plan, "warnings") or []:
-            print(f"Warning: {warning}")
-        steps = _steps(plan)
+            sys.stdout.write(sql if sql.endswith("\n") else sql + "\n")
+        for warning in _get(p, "warnings") or []:
+            print("Warning: %s" % (warning,))
+        steps = _get(p, "steps") or []
         if steps:
-            summary = _g(plan, "summary") or {}
-            print(f"Plan: {summary.get('additive', 0)} to add, {summary.get('safe', 0)} safe, "
-                  f"{summary.get('destructive', 0)} destructive")
+            summary = _get(p, "summary") or {}
+            print("Plan: %s to add, %s safe, %s destructive"
+                  % (_get(summary, "additive"), _get(summary, "safe"),
+                     _get(summary, "destructive")))
         else:
             print("No changes.")
-        if args.preflight and _preflight(plan, manifest, catalog, dialect, conn,
-                                         args.sample_size or 5, repo_root):
+        if args.preflight and _preflight(env, p, manifest, catalog, conn):
             return 1
-        if args.detailed_exitcode and steps:
-            return 2
+        if args.detailed_exitcode:
+            return 2 if steps else 0
         return 0
     finally:
         if conn is not None:
             conn.close()
 
 
+# --------------------------------------------------------------------------
+# apply
+
+
 def _group_status(statuses):
-    for status in ("error", "rolled_back", "skipped"):
-        if status in statuses:
-            return status
+    if "error" in statuses:
+        return "error"
+    if "rolled_back" in statuses:
+        return "rolled_back"
+    if "skipped" in statuses:
+        return "skipped"
     return "success"
 
 
-def _step_result(step):
-    return {
-        "index": _g(step, "index"),
-        "kind": _g(step, "kind"),
-        "unique_id": _g(step, "unique_id"),
-        "status": _g(step, "status"),
-        "message": _g(step, "message"),
-        "duration_ms": _g(step, "duration_ms"),
-        "sql": _g(step, "sql"),
-    }
-
-
-def _apply(args, repo_root):
+def _verb_apply(env):
     start = time.monotonic()
-    ct = _dep("compile_task", repo_root)
-    mp = _dep("migration_planner", repo_root)
-    de = _dep("deploy_executor", repo_root)
-    sc = _dep("state_compare", repo_root)
-    cn = _dep("connectors", repo_root)
-    ctx = ct.build_context(args, repo_root=repo_root)
-    manifest = _compile(ct, ctx, repo_root)
+    args = env.args
+    manifest = env.compile()
     if manifest is None:
         return 1
-    project = _g(ctx, "project")
-    dialect = _g(ctx, "dialect")
-    target_dir = _g(ctx, "target_dir")
-    if args.plan_file:
-        with open(args.plan_file, encoding="utf-8") as f:
-            saved_doc = json.load(f)
-        if "refusals" in saved_doc:
-            _print_refusals(saved_doc["refusals"])
-            _write_results(target_dir, "apply", "refused", [], start, repo_root)
-            return 2
-    state = sc.load_state(args.state, repo_root=repo_root) if args.state else None
-    select = _selection(args, manifest, state, repo_root)
-    conn = cn.connect(_g(ctx, "target"), repo_root=repo_root)
+    sel = env.selection(manifest)
+    mp = env.mp
+    de = env.de
+
+    def refused():
+        env.write_run_results("apply", "refused", [], time.monotonic() - start)
+        return 2
+
+    if args.plan:
+        with open(args.plan, encoding="utf-8") as fh:
+            saved_raw = json.load(fh)
+        if "refusals" in saved_raw:
+            _print_refusals(saved_raw["refusals"])
+            return refused()
+
+    conn = env.connect()
     try:
-        catalog = _introspect(conn, ctx, manifest, repo_root)
-        previous = _previous(args, state, conn, ctx, repo_root)
         try:
-            fresh = mp.plan(manifest, catalog, dialect, previous=previous, select=select, repo_root=repo_root)
+            p, catalog = env.make_plan(manifest, sel, conn)
         except mp.PlanError as exc:
             _print_plan_error(exc)
             return 1
-        refusals = _refusals(fresh, manifest, catalog, dialect, conn, repo_root)
+        refusals = _refusals(env, p, manifest, catalog, conn)
         if refusals:
             _print_refusals(refusals)
-            _write_results(target_dir, "apply", "refused", [], start, repo_root)
-            return 2
-        plan = fresh
-        if args.plan_file:
-            plan = mp.read_plan(args.plan_file)
-            if [_g(s, "sql") for s in _steps(plan)] != [_g(s, "sql") for s in _steps(fresh)]:
+            return refused()
+        if args.plan:
+            saved = mp.read_plan(args.plan)
+            saved_sql = [_get(s, "sql") for s in _get(saved, "steps") or []]
+            fresh_sql = [_get(s, "sql") for s in _get(p, "steps") or []]
+            if saved_sql != fresh_sql:
                 print("plan is stale: re-run dmt plan", file=sys.stderr)
-                _write_results(target_dir, "apply", "refused", [], start, repo_root)
-                return 2
-        if args.preflight and _preflight(plan, manifest, catalog, dialect, conn,
-                                         args.sample_size or 5, repo_root):
-            print("Apply refused: existing rows violate constraints the plan would enforce", file=sys.stderr)
-            _write_results(target_dir, "apply", "refused", [], start, repo_root)
-            return 2
+                return refused()
+            p = saved
+        if args.preflight and _preflight(env, p, manifest, catalog, conn):
+            print("Apply refused: existing rows violate constraints the plan would enforce",
+                  file=sys.stderr)
+            return refused()
         try:
             result = de.apply(
-                plan, conn, dialect,
-                manifest=manifest,
-                audit_schema=_audit_schema(ctx),
+                p, conn, env.dialect, manifest=manifest,
+                audit_schema=env.audit_schema(),
                 allow_destructive=args.allow_destructive,
-                hooks_start=_g(project, "on_apply_start"),
-                hooks_end=_g(project, "on_apply_end"),
-                break_lock=args.break_lock,
-                repo_root=repo_root,
-            )
+                hooks_start=_get(env.project, "on_apply_start"),
+                hooks_end=_get(env.project, "on_apply_end"),
+                break_lock=args.break_lock, repo_root=env.repo_root)
         except Exception as exc:
-            if _exit_code(exc) != 2:
-                raise
-            print(f"error: {exc}", file=sys.stderr)
-            _write_results(target_dir, "apply", "refused", [], start, repo_root)
-            return 2
-        step_results = list(_g(result, "steps") or [])
-        by_index = {_g(s, "index"): _g(s, "status") for s in step_results}
-        steps = _steps(plan)
-        groups = mp.group_steps(steps)
-        group_statuses = []
+            if _class_names(exc) & {"PolicyRefused", "LockHeld"}:
+                refused()
+            raise
+
+        plan_steps = list(_get(p, "steps") or [])
+        step_results = list(_get(result, "steps") or [])
+        by_index = {_get(s, "index"): s for s in step_results}
+        groups = mp.group_steps(plan_steps)
+        validate_total = 0
+        validate_failed = 0
         for group in groups:
-            status = _group_status([by_index.get(_g(s, "index")) for s in _g(group, "steps")])
-            group_statuses.append(status)
-            print(f"{_g(group, 'label')} {status} {_g(group, 'description')}")
-        status = _g(result, "status")
-        results = [_step_result(s) for s in step_results]
-        if status == "success":
-            print(f"Apply complete: {len(groups)} change(s)")
+            g_steps = _get(group, "steps") or []
+            statuses = [_get(by_index.get(_get(s, "index")), "status") for s in g_steps]
+            status = _group_status(statuses)
+            print("%s %s %s" % (_get(group, "label"), status, _get(group, "description")))
+            if _get(g_steps[0], "phase") == "validate":
+                validate_total += 1
+                if status != "success":
+                    validate_failed += 1
+
+        apply_status = _get(result, "status")
+        results = [{
+            "index": _get(s, "index"),
+            "kind": _get(s, "kind"),
+            "unique_id": _get(s, "unique_id"),
+            "status": _get(s, "status"),
+            "message": _get(s, "message"),
+            "duration_ms": _get(s, "duration_ms"),
+            "sql": _get(s, "sql"),
+        } for s in step_results]
+
+        if apply_status == "success":
+            print("Apply complete: %d change(s)" % len(groups))
+            run_status = "success"
             code = 0
-        elif status == "partial":
-            validate = [st for group, st in zip(groups, group_statuses)
-                        if _g(_g(group, "steps")[0], "phase") == "validate"]
-            failed = sum(1 for st in validate if st != "success")
-            print(f"Apply partly complete: {failed} of {len(validate)} constraint validation(s) failed; "
-                  f"those constraints are in place but existing rows were not checked")
+        elif apply_status == "partial":
+            print("Apply partly complete: %d of %d constraint validation(s) failed; "
+                  "those constraints are in place but existing rows were not checked"
+                  % (validate_failed, validate_total))
+            run_status = "partial"
             code = 1
         else:
-            failed_step = next(s for s in step_results if _g(s, "status") == "error")
-            print(f"Apply failed at step {_g(failed_step, 'index')}: {_g(failed_step, 'message')}")
+            failed = next((s for s in step_results if _get(s, "status") == "error"), None)
+            print("Apply failed at step %s: %s"
+                  % (_get(failed, "index"), _get(failed, "message")))
+            run_status = "error"
             code = 1
-        if status == "success" and steps and not args.skip_convergence_check:
-            again_catalog = _introspect(conn, ctx, manifest, repo_root)
-            again = mp.plan(manifest, again_catalog, dialect, previous=manifest, select=select,
-                            repo_root=repo_root)
-            again_steps = _steps(again)
-            if again_steps:
-                again_groups = mp.group_steps(again_steps)
-                print(f"Apply did not converge: a fresh plan still has {len(again_groups)} change(s):")
-                for group in again_groups:
-                    print(f"  {_g(group, 'label')} {_g(group, 'description')}")
-                status = "not_converged"
+
+        if (apply_status == "success" and plan_steps
+                and not args.skip_convergence_check):
+            fresh, _ = env.make_plan(manifest, sel, conn, previous=manifest,
+                                     use_previous=True)
+            fresh_groups = mp.group_steps(list(_get(fresh, "steps") or []))
+            if fresh_groups:
+                print("Apply did not converge: a fresh plan still has %d change(s):"
+                      % len(fresh_groups))
+                for group in fresh_groups:
+                    print("  %s %s" % (_get(group, "label"), _get(group, "description")))
+                run_status = "not_converged"
                 code = 1
             else:
                 print("Converged: a fresh plan has no changes.")
-        _write_results(target_dir, "apply", status, results, start, repo_root)
+
+        env.write_run_results("apply", run_status, results, time.monotonic() - start)
         return code
     finally:
         conn.close()
 
 
-def _test(args, repo_root):
+# --------------------------------------------------------------------------
+# test
+
+
+def _verb_test(env):
     start = time.monotonic()
-    ct = _dep("compile_task", repo_root)
-    dc = _dep("dialect_core", repo_root)
-    it = _dep("integrity_tests", repo_root)
-    cn = _dep("connectors", repo_root)
-    ctx = ct.build_context(args, repo_root=repo_root)
-    manifest = _compile(ct, ctx, repo_root)
+    args = env.args
+    manifest = env.compile()
     if manifest is None:
         return 1
-    dialect = _g(ctx, "dialect")
-    target_dir = _g(ctx, "target_dir")
-    select = _selection(args, manifest, None, repo_root)
-    capabilities = _g(dialect, "capabilities")
-    modes = {}
-    for uid, node in (_g(manifest, "nodes") or {}).items():
-        if _g(node, "resource_type") == "entity" and (select is None or uid in select):
-            modes[uid] = _g(dc.resolve_enforcement(node, capabilities, strict=False), "modes")
+    sel = env.selection(manifest)
+    modes = env.modes(manifest, sel)
     if args.fixtures:
-        return _test_fixtures(ctx, manifest, modes, select, start, repo_root)
-    conn = cn.connect(_g(ctx, "target"), repo_root=repo_root)
+        return _run_fixtures(env, manifest, modes, sel, start)
+    it = env.mod("integrity-tests", "integrity_tests")
+    tests = it.build_tests(manifest, modes, env.dialect, select=sel,
+                           include_native=args.all, repo_root=env.repo_root)
+    conn = env.connect()
     try:
-        tests = it.build_tests(manifest, modes, dialect, select=select, include_native=args.all,
-                               repo_root=repo_root)
-        run = it.run_tests(tests, conn, dialect, sample_size=args.sample_size or 5)
+        run = it.run_tests(tests, conn, env.dialect,
+                           sample_size=args.sample_size or 5)
     finally:
         conn.close()
-    results = list(_g(run, "results") or [])
-    for result in results:
-        status = _g(result, "status")
-        name = _g(result, "name")
+    results = _get(run, "results") or []
+    for res in results:
+        status = _get(res, "status")
+        name = _get(res, "name")
         if status == "pass":
-            print(f"PASS {name}")
+            print("PASS %s" % name)
         elif status == "fail":
-            print(f"FAIL {name} ({_g(result, 'failures')} violating rows)")
+            print("FAIL %s (%s violating rows)" % (name, _get(res, "failures")))
         else:
-            print(f"ERROR {name}: {_g(result, 'message')}")
-    summary = _g(run, "summary") or {}
-    print(f"Tests: {summary.get('pass', 0)} passed, {summary.get('fail', 0)} failed, "
-          f"{summary.get('error', 0)} errored")
-    run_status = _g(run, "status")
-    _write_results(target_dir, "test", run_status, [_as_dict(r) for r in results], start, repo_root)
-    return 1 if run_status == "fail" else 0
+            print("ERROR %s: %s" % (name, _get(res, "message")))
+    summary = _get(run, "summary") or {}
+    print("Tests: %s passed, %s failed, %s errored"
+          % (_get(summary, "pass"), _get(summary, "fail"), _get(summary, "error")))
+    status = _get(run, "status")
+    env.write_run_results("test", status, [_as_dict(r) for r in results],
+                          time.monotonic() - start)
+    return 1 if status == "fail" else 0
 
 
-def _test_fixtures(ctx, manifest, modes, select, start, repo_root):
-    cf = _dep("constraint_fixtures", repo_root)
-    cn = _dep("connectors", repo_root)
-    project = _g(ctx, "project")
+def _run_fixtures(env, manifest, modes, sel, start):
+    cf = env.mod("constraint-fixtures", "constraint_fixtures")
     try:
-        fixtures = cf.load_fixtures(_g(ctx, "project_dir"), _g(project, "fixture_paths"), manifest)
+        fixtures = cf.load_fixtures(env.project_dir,
+                                    _get(env.project, "fixture_paths"), manifest)
     except cf.FixtureError as exc:
-        for message in _g(exc, "messages"):
+        for message in exc.messages:
             print(message, file=sys.stderr)
         return 1
     if not fixtures:
         print("No fixtures found.")
         return 0
-    conn = cn.connect(_g(ctx, "target"), repo_root=repo_root)
+    conn = env.connect()
     try:
-        run = cf.run_fixtures(fixtures, manifest, modes, conn, _g(ctx, "dialect"), select=select,
-                              repo_root=repo_root)
+        run = cf.run_fixtures(fixtures, manifest, modes, conn, env.dialect,
+                              select=sel, repo_root=env.repo_root)
     finally:
         conn.close()
-    results = list(_g(run, "results") or [])
-    for result in results:
-        status = _g(result, "status")
-        name = _g(result, "name")
-        message = _g(result, "message")
+    results = _get(run, "results") or []
+    for res in results:
+        status = _get(res, "status")
+        name = _get(res, "name")
+        message = _get(res, "message")
         if status == "pass":
-            print(f"PASS {name} ({message})")
+            print("PASS %s (%s)" % (name, message))
         elif status == "fail":
-            print(f"FAIL {name}: {message}")
+            print("FAIL %s: %s" % (name, message))
         else:
-            print(f"ERROR {name}: {message}")
-    summary = _g(run, "summary") or {}
-    print(f"Fixtures: {summary.get('pass', 0)} passed, {summary.get('fail', 0)} failed, "
-          f"{summary.get('error', 0)} errored")
-    run_status = _g(run, "status")
-    _write_results(_g(ctx, "target_dir"), "test", run_status, [_as_dict(r) for r in results],
-                   start, repo_root)
-    return 1 if run_status == "fail" else 0
+            print("ERROR %s: %s" % (name, message))
+    summary = _get(run, "summary") or {}
+    print("Fixtures: %s passed, %s failed, %s errored"
+          % (_get(summary, "pass"), _get(summary, "fail"), _get(summary, "error")))
+    status = _get(run, "status")
+    env.write_run_results("test", status, [_as_dict(r) for r in results],
+                          time.monotonic() - start)
+    return 1 if status == "fail" else 0
 
 
-def _unlock(args, repo_root):
-    ct = _dep("compile_task", repo_root)
-    de = _dep("deploy_executor", repo_root)
-    cn = _dep("connectors", repo_root)
-    ctx = ct.build_context(args, repo_root=repo_root)
-    target = _g(ctx, "target")
-    conn = cn.connect(target, repo_root=repo_root)
+# --------------------------------------------------------------------------
+# unlock
+
+
+def _verb_unlock(env):
+    conn = env.connect()
     try:
-        released = de.release_lock(
-            conn,
-            _g(ctx, "dialect"),
-            _audit_schema(ctx),
-            _g(_g(ctx, "project"), "name"),
-            _g(target, "target_name"),
-            repo_root=repo_root,
-        )
+        count = env.de.release_lock(conn, env.dialect, env.audit_schema(),
+                                    env.project_name(), env.target_name(),
+                                    repo_root=env.repo_root)
     finally:
         conn.close()
-    print(f"Released {released} lock(s)")
+    print("Released %s lock(s)" % (count,))
     return 0
-
-
-_HANDLERS = {
-    "debug": _debug,
-    "plan": _plan,
-    "apply": _apply,
-    "test": _test,
-    "unlock": _unlock,
-}

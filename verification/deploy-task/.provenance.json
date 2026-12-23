@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:a70de6cc9ade520fcbee785a13f7503762b7ce541c254fc2f573bab41c11a52f",
+  "spec_bundle_hash": "sha256:7d71188c45a6428197ec96bb20792f7e4fe39f0e04552967a4d2737c137b4ab3",
   "spec_bundle_parts": {
-    "spec": "sha256:bd10aaaec735a46246d5047643e992988c6ec294d6c065ccd57dc9807c970a0d",
-    "dependency_code": "sha256:963209dc330331238047b8eed2bfdd768d1257449881def8601fd6f4f135e74f"
+    "spec": "sha256:0fc2bab869af9499806cde770453b0db8d13b35d696dd8d18905c9e09ec2f69c",
+    "dependency_code": "sha256:6d02a7594684baf5e2e1670df2a5ad7e108ab40b544eb5f6303e562157d86db9"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T14:14:46Z",
+  "generated_at": "2026-12-23T16:40:40Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -214,6 +214,12 @@
         "covers": "R-DTASK-016",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-031",
+        "covers": "R-DTASK-016",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -236,24 +242,38 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9178082191780822,
+    "mutation_score": 0.8790697674418605,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 146,
-    "mutation_killed": 134,
+    "mutation_mutants": 215,
+    "mutation_killed": 189,
     "mutation_survivors": [
-      "deploy_task.py:356: [str(c).lower() for c in _g(dfk, 'columns') or []] == cols and _g(dfk, 'ref_unique_id') == _g(ref_desired, 'unique_id') -> [str(c).lower() for c in _g(dfk, 'columns') or []] == cols or _g(dfk, 'ref_unique_id') == _g(ref_desired, 'unique_id')",
-      "deploy_task.py:775: _g(node, 'resource_type') == 'entity' and (select is None or uid in select) -> _g(node, 'resource_type') == 'entity' or (select is None or uid in select)",
-      "deploy_task.py:238: _g(outcome, 'diagnostics') or [] -> _g(outcome, 'diagnostics') and []",
-      "deploy_task.py:374: _g(s, 'kind') == 'drop_table' -> _g(s, 'kind') != 'drop_table'",
-      "deploy_task.py:392: desired is not None -> desired is None",
-      "deploy_task.py:515: status == 'error' -> status != 'error'",
-      "deploy_task.py:399: desired is not None -> desired is None",
-      "deploy_task.py:403: _g(table, 'unique_id') == cat_uid or rrk.lower() in dropped -> _g(table, 'unique_id') == cat_uid and rrk.lower() in dropped",
-      "deploy_task.py:775: uid in select -> uid not in select",
-      "deploy_task.py:495: _g(nodes[uid], 'columns') or [] -> _g(nodes[uid], 'columns') and []",
-      "deploy_task.py:493: mode == 'native' -> mode != 'native'",
-      "deploy_task.py:776: False -> True"
+      "deploy_task.py:34: dataclasses.is_dataclass(obj) and (not isinstance(obj, type)) -> dataclasses.is_dataclass(obj) or not isinstance(obj, type)",
+      "deploy_task.py:59: False -> True",
+      "deploy_task.py:62: True -> False",
+      "deploy_task.py:919: time.monotonic() - start -> time.monotonic() + start",
+      "deploy_task.py:211: False -> True",
+      "deploy_task.py:469: rnode is not None and ref_key in _keys(mt, rnode) -> rnode is not None or ref_key in _keys(mt, rnode)",
+      "deploy_task.py:498: desired is not None -> desired is None",
+      "deploy_task.py:633: status == 'error' -> status != 'error'",
+      "deploy_task.py:732: time.monotonic() - start -> time.monotonic() + start",
+      "deploy_task.py:269: _get(outcome, 'diagnostics') or [] -> _get(outcome, 'diagnostics') and []",
+      "deploy_task.py:298: uid not in sel -> uid in sel",
+      "deploy_task.py:437: col is not None -> col is None",
+      "deploy_task.py:607: kind == 'rebuild_table' -> kind != 'rebuild_table'",
+      "deploy_task.py:300: False -> True",
+      "deploy_task.py:483: _get(s, 'relation_key') or '' -> _get(s, 'relation_key') and ''",
+      "deploy_task.py:611: _get(node, 'columns') or [] -> _get(node, 'columns') and []",
+      "deploy_task.py:634: 'Preflight: could not check %s on %s: %s' % (_get(res, 'constraint'), rkey, _get(res, 'message')) -> 'Preflight: could not check %s on %s: %s' // (_get(res, 'constraint'), rkey, _get(res, 'message'))",
+      "deploy_task.py:686: sql + '\\n' -> sql - '\\n'",
+      "deploy_task.py:755: _get(saved, 'steps') or [] -> _get(saved, 'steps') and []",
+      "deploy_task.py:825: True -> False",
+      "deploy_task.py:875: 'ERROR %s: %s' % (name, _get(res, 'message')) -> 'ERROR %s: %s' // (name, _get(res, 'message'))",
+      "deploy_task.py:913: 'ERROR %s: %s' % (name, message) -> 'ERROR %s: %s' // (name, message)",
+      "deploy_task.py:609: mode == 'native' -> mode != 'native'",
+      "deploy_task.py:493: _get(step, 'relation_key') or '' -> _get(step, 'relation_key') and ''",
+      "deploy_task.py:525: holder is not None -> holder is None",
+      "deploy_task.py:526: holder is not None -> holder is None"
     ],
     "assets": [
       {
@@ -318,31 +338,31 @@
     "matches": [],
     "allowed": [
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 61,
-        "rule_id": "Basic Auth Credentials"
+        "line": 61
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 49,
-        "rule_id": "Basic Auth Credentials"
+        "line": 49
       }
     ],
     "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "assets": [
     {
@@ -386,7 +406,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/deploy-task/deploy_task.py": "sha256:bed9a5fa2bc3330db8965cf9d9e5d401933d49e0e0cb3954f4aa9d61df3f8de8",
+    "gen/deploy-task/deploy_task.py": "sha256:81afbaf75cf47566b46a55370ee37f47f0c96ff8ecb0c3353e7ee011629117a4",
     "verification/deploy-task/generated-test/test_ac_dtask_001.py": "sha256:0df5543352c91447ca4e3a9aaab8b342fb016bf78f827367d2633c72bb206ba7",
     "verification/deploy-task/generated-test/test_ac_dtask_002.py": "sha256:eb831f1a623b4668eb9e555e5873211eb7635a0772059ed827d39be03eac4c13",
     "verification/deploy-task/generated-test/test_ac_dtask_003.py": "sha256:34a9c428a9b181d7dffc10fbc64819812ed4f9e95c650185cb8a9d56008a0ebe",
@@ -415,6 +435,7 @@
     "verification/deploy-task/generated-test/test_ac_dtask_026.py": "sha256:41cc8cab29843b6e4b57db4c67e6c81cbd6ccdd9c2988600baebe63a3969f54b",
     "verification/deploy-task/generated-test/test_ac_dtask_027.py": "sha256:251badc6d274f53ba55ac6713d1655990a90c0fd169883e8cd76d20774ae3df2",
     "verification/deploy-task/generated-test/test_ac_dtask_028.py": "sha256:8a96dc79c950d6d85cab46286c08220f19c819169543a438269c640f00d5e93c",
-    "verification/deploy-task/generated-test/test_ac_dtask_030.py": "sha256:1a8befabd8f929c5de1f692728d0870e117ec6f2281afad8e89ba42e5dd4c6bd"
+    "verification/deploy-task/generated-test/test_ac_dtask_030.py": "sha256:52856b211e66d7c4eaf3dafabcfda04a20b58d9a016bcf17e090f3a50c6c0e6e",
+    "verification/deploy-task/generated-test/test_ac_dtask_031.py": "sha256:db0ebdfb4a7dd89b719f6890b3ca354228e0f5fe57dc1536a5d963ffc73712dd"
   }
 }
