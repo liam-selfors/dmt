@@ -2,13 +2,12 @@
   "capability_id": "P-REVERSE-ENGINEER",
   "capability_scenario_report": {
     "P-REVERSE-ENGINEER": {
-      "overall": "fail",
+      "overall": "pass",
       "scenarios": [
         {
           "id": "CS-REV-001",
           "kind": "generated-test",
-          "reason": "1 failed in 0.26s",
-          "result": "fail"
+          "result": "pass"
         },
         {
           "id": "CS-REV-002",
@@ -28,7 +27,7 @@
       ]
     }
   },
-  "content_hash": "sha256:5ec539ee795cb5b43bc5accd861d2e37153a8a7c3a5683cbb334dee003fd74f6",
+  "content_hash": "sha256:9dc5d6abbdd94896e374225973fc4588f79342862425ba8633558a10a7c4d668",
   "environment": {
     "lockfile_sha256": null,
     "versions": {

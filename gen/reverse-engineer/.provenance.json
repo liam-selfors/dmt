@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:dc48d59ffae4056ab18b956531ab3b861a94781f6f71632be6dda4c50d5ce316",
+  "spec_bundle_hash": "sha256:019132b43fb089384f231599cfc62780138dbfaf88c043cc3997b3011271684a",
   "spec_bundle_parts": {
-    "spec": "sha256:702854ae98b0b3d1a4ece647910576b3afa5c3d9d8fc69fcc52ec91529e577bc",
+    "spec": "sha256:877ea7fba5e9fe39e5cda2e7f6cd1b7c4f3d47bb64fe4188be909d911626db56",
     "dependency_code": "sha256:5462be4cc447b4c7153305c9ba4572248386e89c2dee051f57de9b3fe4dd4601"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T17:01:54Z",
+  "generated_at": "2026-12-23T17:19:28Z",
   "verification_run_id": "reverse-engineer-attempt-1",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
@@ -45,7 +45,13 @@
         "id": "AC-REV-001",
         "covers": "R-REV-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-002",
@@ -87,7 +93,13 @@
         "id": "AC-REV-008",
         "covers": "R-REV-001",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-REV-009",
@@ -170,7 +182,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -248,14 +260,14 @@
   "drivers": [],
   "code_files": {
     "gen/reverse-engineer/reverse_engineer.py": "sha256:8cd8535f3401d0c807774b57d69fcce295bacfe4b61bb0d2b9f0d76d04d04ce1",
-    "verification/reverse-engineer/generated-test/test_ac_rev_001.py": "sha256:dd23e41df26d39d6c31164d5f4af4c706022b3c3067c9c664275df3e35054477",
+    "verification/reverse-engineer/generated-test/test_ac_rev_001.py": "sha256:4dcdaad9ee5b86c5d1869e7c0a78117a5f66038d0b7e59fa2cc61afdb23322ca",
     "verification/reverse-engineer/generated-test/test_ac_rev_002.py": "sha256:3b5b2b0d4e625eae85ffd6da96dadf9b3ca2a9dad0e86a1176a834753e0001ae",
     "verification/reverse-engineer/generated-test/test_ac_rev_003.py": "sha256:c1cbf2a329d8040262fe40c98dd2164629b6a42e96b7bc563586d0d2bc5cd952",
     "verification/reverse-engineer/generated-test/test_ac_rev_004.py": "sha256:528e88a3628beecbd6f1171575b033f629b23879757cb640f783d69bbbd6fc49",
     "verification/reverse-engineer/generated-test/test_ac_rev_005.py": "sha256:f84fd4b7965c78823a9f5cccef5ba8fde4c8cc680a8b8dbd571213ccb7e05a8d",
     "verification/reverse-engineer/generated-test/test_ac_rev_006.py": "sha256:df56fa46ead5249c7ddb555b9d251ee804a57121630779d2dfc97d0a3314bc5d",
     "verification/reverse-engineer/generated-test/test_ac_rev_007.py": "sha256:c9e597e79ceac95ea4fdceb0e060e99fd2b45452333911f9c801da4b0cec549b",
-    "verification/reverse-engineer/generated-test/test_ac_rev_008.py": "sha256:1a5299e529c499ac266f6287fa955ede392e2cecd38f496e0aa340d3b20e295f",
+    "verification/reverse-engineer/generated-test/test_ac_rev_008.py": "sha256:3eda20c35cff833aae437f2064ff1714b08326b99cc105e089954a3c60fd6011",
     "verification/reverse-engineer/generated-test/test_ac_rev_009.py": "sha256:35cd7b5b2f8abfef858294fa4ebc95f1e747d3cedc151a261948a5d07a812ac3"
   }
 }

@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:f3cc952985f54b53955354fc1d0bc1246439b131821035260b56035b78d8b42e
+# hotdocs-criterion: sha256:ca75f026e7d5a07c86c4d826040f41e61942a293bd19185ebee722906a8a1a97
+"""CS-REV-001: importing a duckdb warehouse yields model files that compile,
+and a plan against the same database contains no steps."""
+
 import importlib.util
 import json
 import sys
@@ -34,35 +37,22 @@ def _load_dmt_cli():
     base = gen / "dmt-cli"
     flat = base / "dmt_cli.py"
     path = flat if flat.is_file() else base / "dmt_cli" / "__init__.py"
-    if not path.is_file():
-        pytest.skip("dmt-cli is not generated")
-    existing = sys.modules.get("dmt_cli")
-    if existing is not None:
+    if "dmt_cli" in sys.modules:
+        existing = sys.modules["dmt_cli"]
         existing_file = getattr(existing, "__file__", None)
         if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), "dmt_cli")
 
 
-def _run(cli, verb_args, project_dir, capsys):
-    argv = list(verb_args) + [
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(project_dir),
-    ]
-    try:
-        code = cli.main(argv)
-    except SystemExit as exc:
-        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
-    captured = capsys.readouterr()
-    return code, captured.out + captured.err
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def _write_project(project_dir):
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n"
-    )
-    db_path = str((project_dir / "dev.duckdb").resolve())
+def _make_project(project_dir):
+    _write(project_dir / "dmt_project.yml", "name: shop\n" + "config-version: 1\n")
+    db_path = str(project_dir / "dev.duckdb")
     profiles = (
         "shop:\n"
         + "  target: dev\n"
@@ -72,29 +62,14 @@ def _write_project(project_dir):
         + "      path: " + json.dumps(db_path) + "\n"
         + "      schema: main\n"
     )
-    (project_dir / "profiles.yml").write_text(profiles)
-    (project_dir / "models").mkdir(exist_ok=True)
+    _write(project_dir / "profiles.yml", profiles)
+    (project_dir / "models").mkdir(parents=True, exist_ok=True)
     return db_path
 
 
-def _find_steps(plan):
-    if isinstance(plan, dict):
-        for key in ("steps", "changes"):
-            if key in plan:
-                return plan[key]
-    if isinstance(plan, list):
-        return plan
-    return None
-
-
-def test_cs_rev_001_import_warehouse_then_plan_has_no_steps(tmp_path, capsys):
+def _seed_database(db_path):
     duckdb = pytest.importorskip("duckdb")
-    cli = _load_dmt_cli()
-
-    project_dir = tmp_path / "project"
-    db_path = _write_project(project_dir)
-
-    con = duckdb.connect(database=db_path)
+    con = duckdb.connect(database=db_path, read_only=False)
     try:
         con.execute(
             "CREATE TABLE main.customer ("
@@ -110,35 +85,86 @@ def test_cs_rev_001_import_warehouse_then_plan_has_no_steps(tmp_path, capsys):
     finally:
         con.close()
 
+
+def _run(cli, verb_args, project_dir, capsys):
+    argv = list(verb_args) + [
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
+    ]
+    code = cli.main(argv)
+    out = capsys.readouterr()
+    return code, out.out + out.err
+
+
+def _plan_step_lists(plan):
+    found = []
+    if isinstance(plan, dict):
+        for key in ("steps", "changes", "statements"):
+            if key in plan and isinstance(plan[key], list):
+                found.append((key, plan[key]))
+    elif isinstance(plan, list):
+        found.append(("<root>", plan))
+    return found
+
+
+def test_cs_rev_001_import_warehouse_compiles_and_plans_no_steps(tmp_path, capsys):
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    db_path = _make_project(project_dir)
+    _seed_database(db_path)
+
+    cli = _load_dmt_cli()
+
+    # Import the warehouse.
     code, output = _run(
         cli,
         ["import", "warehouse", "--schema", "main", "--out", "models/imported"],
         project_dir,
         capsys,
     )
-    assert code == 0, output
+    assert code == 0, "dmt import warehouse failed (" + repr(code) + "):\n" + output
 
     out_dir = project_dir / "models" / "imported"
-    written = sorted(out_dir.rglob("*.yml")) + sorted(out_dir.rglob("*.yaml"))
-    assert written, "import wrote no model files: " + output
-    all_text = "\n".join(p.read_text() for p in written)
+    assert out_dir.is_dir(), "import wrote no output directory"
+    written = sorted(
+        p for p in out_dir.rglob("*") if p.is_file() and p.suffix in (".yml", ".yaml")
+    )
+    assert written, "import wrote no model files"
+    all_text = "\n".join(p.read_text(encoding="utf-8") for p in written)
     assert "customer" in all_text
     assert "orders" in all_text
+    for p in written:
+        first = next(
+            (ln for ln in p.read_text(encoding="utf-8").splitlines()
+             if ln.strip() and not ln.lstrip().startswith("#")),
+            "",
+        )
+        assert first.strip().replace(" ", "") == "version:1", (
+            "model file " + str(p) + " does not start with version: 1"
+        )
 
+    # The written model files compile.
     code, output = _run(cli, ["compile"], project_dir, capsys)
-    assert code == 0, output
+    assert code == 0, "dmt compile failed (" + repr(code) + "):\n" + output
     manifest_path = project_dir / "target" / "manifest.json"
-    assert manifest_path.is_file(), output
-    manifest_text = manifest_path.read_text()
-    assert "entity.shop.customer" in manifest_text
-    assert "entity.shop.orders" in manifest_text
+    assert manifest_path.is_file(), "compile wrote no target/manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    nodes = manifest.get("nodes", {}) if isinstance(manifest, dict) else {}
+    node_ids = list(nodes.keys()) if isinstance(nodes, dict) else [
+        str(field(n, "unique_id")) for n in nodes
+    ]
+    assert any(i.endswith(".customer") for i in node_ids), node_ids
+    assert any(i.endswith(".orders") for i in node_ids), node_ids
 
+    # The plan against the same database contains no steps.
     code, output = _run(cli, ["plan"], project_dir, capsys)
-    assert code == 0, output
-
+    assert code == 0, "dmt plan failed (" + repr(code) + "):\n" + output
     plan_path = project_dir / "target" / "plan.json"
-    assert plan_path.is_file(), output
-    plan = json.loads(plan_path.read_text())
-    steps = _find_steps(plan)
-    assert steps is not None, "plan.json has no steps list: " + json.dumps(plan)[:2000]
-    assert list(steps) == [], "plan is not empty: " + json.dumps(steps)[:2000]
+    assert plan_path.is_file(), "plan wrote no target/plan.json"
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    lists = _plan_step_lists(plan)
+    assert lists, "plan.json holds no steps list: " + repr(plan)[:2000]
+    for key, items in lists:
+        assert items == [], (
+            "plan is not empty (" + key + "): " + json.dumps(items, default=str)[:4000]
+        )

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8f39a56f101580e97fc46e27df8c48c81a19f8d8d15a4ceecb2ccde14d2da042
+# hotdocs-criterion: sha256:90c0242ba4e52af5feb4ab867e85bd7fb8e8a98ba89d2c59b9ff4eaa8124c5c5
 import os
 
 import interop_task
@@ -25,8 +25,6 @@ MODEL_YML = (
     "      - name: customer_id\n"
     "        type: integer\n"
     "        primary_key: true\n"
-    "      - name: name\n"
-    "        type: text\n"
     "  - name: orders\n"
     "    schema: main\n"
     "    columns:\n"
@@ -40,50 +38,54 @@ MODEL_YML = (
 )
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
 def _make_project(root):
-    project_dir = os.path.join(str(root), "shop")
-    _write(os.path.join(project_dir, "dmt_project.yml"), PROJECT_YML)
-    _write(os.path.join(project_dir, "profiles.yml"), PROFILES_YML)
-    _write(os.path.join(project_dir, "models", "shop.yml"), MODEL_YML)
-    return project_dir
+    project = root / "shop"
+    (project / "models").mkdir(parents=True)
+    (project / "dmt_project.yml").write_text(PROJECT_YML)
+    (project / "profiles.yml").write_text(PROFILES_YML)
+    (project / "models" / "shop.yml").write_text(MODEL_YML)
+    return project
 
 
-def test_dbt_export_writes_refuses_then_overwrites_with_contracts(tmp_path, monkeypatch):
-    project_dir = _make_project(tmp_path)
-    monkeypatch.setenv("DMT_PROFILES_DIR", project_dir)
+def _lines(text):
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def test_ac_itask_004_dbt_export_writes_refuses_and_overwrites(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    # Run from the project directory so "dbt" resolves identically whether
-    # --out is taken relative to the cwd or to the project directory.
-    monkeypatch.chdir(project_dir)
 
-    out_dir = os.path.join(project_dir, "dbt")
-    sources_file = os.path.join(out_dir, "sources", "main.yml")
-    stg_orders = os.path.join(out_dir, "models", "main", "stg_orders.sql")
+    project = _make_project(tmp_path)
+    d = str(project)
+    monkeypatch.chdir(d)
 
-    argv = ["dbt", "export", "--project-dir", project_dir, "--out", "dbt"]
+    sources_rel = os.path.join("dbt", "sources", "main.yml")
+    stg_rel = os.path.join("dbt", "models", "main", "stg_orders.sql")
 
-    first = interop_task.main(list(argv))
-    assert first == 0
-    assert os.path.isfile(sources_file)
-    assert not os.path.exists(stg_orders)
+    # First run: writes the sources file and prints its path relative, as --out was given.
+    capsys.readouterr()
+    rc1 = interop_task.main(["dbt", "export", "--project-dir", d, "--out", "dbt"])
+    out1 = capsys.readouterr().out
+    assert rc1 == 0, out1
+    sources_file = project / "dbt" / "sources" / "main.yml"
+    assert sources_file.is_file()
+    assert sources_rel in _lines(out1), out1
+    assert not (project / "dbt" / "models" / "main" / "stg_orders.sql").exists()
+    first_content = sources_file.read_text()
 
-    with open(sources_file, encoding="utf-8") as fh:
-        sources_before = fh.read()
+    # Second run: files exist and --overwrite is absent, so it refuses.
+    rc2 = interop_task.main(["dbt", "export", "--project-dir", d, "--out", "dbt"])
+    capsys.readouterr()
+    assert rc2 == 1
+    assert sources_file.read_text() == first_content
+    assert not (project / "dbt" / "models" / "main" / "stg_orders.sql").exists()
 
-    second = interop_task.main(list(argv))
-    assert second == 1
-    # Refused: nothing new written, existing file untouched.
-    assert not os.path.exists(stg_orders)
-    with open(sources_file, encoding="utf-8") as fh:
-        assert fh.read() == sources_before
-
-    third = interop_task.main(list(argv) + ["--overwrite", "--contracts"])
-    assert third == 0
-    assert os.path.isfile(sources_file)
-    assert os.path.isfile(stg_orders)
+    # Third run: --overwrite and --contracts, also writes the staging model.
+    rc3 = interop_task.main(
+        ["dbt", "export", "--project-dir", d, "--out", "dbt", "--overwrite", "--contracts"]
+    )
+    out3 = capsys.readouterr().out
+    assert rc3 == 0, out3
+    assert sources_file.is_file()
+    assert (project / "dbt" / "models" / "main" / "stg_orders.sql").is_file()
+    assert stg_rel in _lines(out3), out3

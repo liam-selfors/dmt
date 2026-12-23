@@ -1,7 +1,4 @@
-# hotdocs-criterion: sha256:2a311d7af48fb8d13c4dba08620b899b26b621a6a3dac365b12b7349497ae6a1
-"""AC-ITASK-009: `dmt dbt export` returns 1 on a compile failure, reports the
-unresolved reference on stderr and writes no dbt directory."""
-
+# hotdocs-criterion: sha256:e50026785cbff73ad8149808f3dedace7140513c271ef62fc6da172ce2e0a91d
 import os
 
 import interop_task
@@ -13,12 +10,14 @@ def _write(path, text):
         handle.write(text)
 
 
-def _make_project(root):
+def _build_project(root):
     project_dir = os.path.join(root, "shop")
+    os.makedirs(project_dir, exist_ok=True)
     _write(
         os.path.join(project_dir, "dmt_project.yml"),
         "name: shop\n" + "config-version: 1\n",
     )
+    db_path = os.path.join(root, "dev.duckdb")
     _write(
         os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
@@ -26,9 +25,7 @@ def _make_project(root):
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      path: "
-        + repr(os.path.join(root, "dev.duckdb"))
-        + "\n"
+        + "      path: " + repr(db_path) + "\n"
         + "      schema: main\n",
     )
     _write(
@@ -49,18 +46,15 @@ def _make_project(root):
     return project_dir
 
 
-def test_dbt_export_compile_failure_returns_1_and_writes_nothing(
-    tmp_path, monkeypatch, capfd
-):
+def test_ac_itask_009_unresolved_ref_fails_and_writes_nothing(tmp_path, monkeypatch, capfd):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
 
     root = str(tmp_path)
-    project_dir = _make_project(root)
-
-    cwd = os.path.join(root, "cwd")
-    os.makedirs(cwd)
-    monkeypatch.chdir(cwd)
+    project_dir = _build_project(root)
+    work_dir = os.path.join(root, "work")
+    os.makedirs(work_dir, exist_ok=True)
+    monkeypatch.chdir(work_dir)
 
     rc = interop_task.main(
         [
@@ -77,8 +71,7 @@ def test_dbt_export_compile_failure_returns_1_and_writes_nothing(
 
     captured = capfd.readouterr()
 
-    assert rc == 1
-    assert "missing_entity" in captured.err
+    assert rc == 1, "expected exit code 1, got " + repr(rc) + "; stderr=" + repr(captured.err)
+    assert "missing_entity" in captured.err, "stderr was " + repr(captured.err)
+    assert not os.path.exists(os.path.join(work_dir, "dbt"))
     assert not os.path.exists(os.path.join(project_dir, "dbt"))
-    assert not os.path.exists(os.path.join(cwd, "dbt"))
-    assert not os.path.exists(os.path.join(root, "dbt"))

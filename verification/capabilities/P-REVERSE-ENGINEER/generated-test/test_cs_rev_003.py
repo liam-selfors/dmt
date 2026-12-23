@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:83ed2dd6ac4c0ae153e193f61466aa9c0fb7197d1ee0c52ae3cc17b23a8aca75
+# hotdocs-criterion: sha256:931a38d652e53905ed499097d85f184fcc8fd2ea60f512a8dedf0496e41e80b4
 import importlib.util
 import json
 import os
@@ -32,209 +32,150 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(interop_task.__file__).resolve().parents if p.name == "gen"
-    )
+def get_opt(value, name, default=None):
+    if isinstance(value, dict):
+        return value.get(name, default)
+    return getattr(value, name, default)
 
 
-def _load_component(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    pkg = base / module_name / "__init__.py"
-    if flat.is_file():
-        path = flat
-    elif pkg.is_file():
-        path = pkg
-    else:
-        return None
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
+def load_dmt_cli():
+    gen = next(p for p in Path(interop_task.__file__).resolve().parents if p.name == "gen")
+    base = gen / "dmt-cli"
+    path = base / "dmt_cli.py" if (base / "dmt_cli.py").is_file() else base / "dmt_cli" / "__init__.py"
+    if "dmt_cli" in sys.modules:
+        existing = sys.modules["dmt_cli"]
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
-    return load_module(str(path), module_name)
+    return load_module(str(path), "dmt_cli")
 
 
-def _cli_main():
-    for slug in ("dmt-cli", "plan-task"):
-        mod = _load_component(slug)
-        if mod is not None and hasattr(mod, "main"):
-            return mod.main
-    pytest.fail("no component providing the plan verb was found under gen/")
+def sql_literal(text):
+    return "'" + text.replace("'", "''") + "'"
 
 
-def _common(project_dir):
+def create_statements(qualified_table):
+    return [
+        "CREATE TABLE " + qualified_table + " ("
+        + "id BIGINT PRIMARY KEY, "
+        + "note VARCHAR DEFAULT " + sql_literal("{{x}}") + " "
+        + "CHECK (note <> " + sql_literal("{%") + "))",
+        "COMMENT ON TABLE " + qualified_table + " IS " + sql_literal(TABLE_COMMENT),
+        "COMMENT ON COLUMN " + qualified_table + ".id IS " + sql_literal(COLUMN_COMMENT),
+    ]
+
+
+def write_project(project_dir, output):
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    profiles = {"shop": {"target": "dev", "outputs": {"dev": output}}}
+    # JSON is valid YAML; json.dumps safely quotes paths and DSNs.
+    (project_dir / "profiles.yml").write_text(json.dumps(profiles, indent=2) + "\n")
+
+
+def common_args(project_dir):
     return ["--project-dir", str(project_dir), "--profiles-dir", str(project_dir)]
 
 
-def _write_project(project_dir, output_lines):
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
-    )
-    text = (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-    )
-    for key, value in output_lines:
-        text = text + "      " + key + ": " + json.dumps(value) + "\n"
-    (project_dir / "profiles.yml").write_text(text, encoding="utf-8")
-    (project_dir / "models").mkdir(exist_ok=True)
+def find_item_node(manifest):
+    nodes = get_opt(manifest, "nodes")
+    assert nodes is not None, "manifest has no nodes: " + repr(manifest)[:2000]
+    candidates = list(nodes.values()) if isinstance(nodes, dict) else list(nodes)
+    for node in candidates:
+        uid = get_opt(node, "unique_id", "") or ""
+        name = get_opt(node, "name", "") or ""
+        if (name == "item" or uid.endswith(".item")) and (
+            uid.startswith("entity.") or get_opt(node, "resource_type", "entity") == "entity"
+        ):
+            return node
+    raise AssertionError("no entity node 'item' in manifest: " + repr(list(nodes))[:2000])
 
 
-def _setup_duckdb(project_dir):
+def find_column(node, column_name):
+    columns = field(node, "columns")
+    if isinstance(columns, dict):
+        if column_name in columns:
+            return columns[column_name]
+        values = list(columns.values())
+    else:
+        values = list(columns)
+    for col in values:
+        if get_opt(col, "name") == column_name:
+            return col
+    raise AssertionError("no column " + repr(column_name) + " in " + repr(columns)[:2000])
+
+
+def run_scenario(project_dir, schema, capsys):
+    dmt_cli = load_dmt_cli()
+
+    import_code = interop_task.main(
+        ["import", "warehouse", "--schema", schema, "--out", "models/imported"]
+        + common_args(project_dir)
+    )
+    out = capsys.readouterr()
+    assert import_code == 0, "import exited " + repr(import_code) + "\n" + out.out + out.err
+
+    written = list((project_dir / "models" / "imported").rglob("*.yml"))
+    assert written, "import wrote no model files"
+
+    plan_code = dmt_cli.main(["plan", "--detailed-exitcode"] + common_args(project_dir))
+    out = capsys.readouterr()
+    assert plan_code == 0, "plan exited " + repr(plan_code) + "\n" + out.out + out.err
+
+    manifest_path = project_dir / "target" / "manifest.json"
+    if not manifest_path.is_file():
+        compile_code = dmt_cli.main(["compile"] + common_args(project_dir))
+        out = capsys.readouterr()
+        assert compile_code == 0, "compile exited " + repr(compile_code) + "\n" + out.out + out.err
+    assert manifest_path.is_file(), "no target/manifest.json"
+
+    manifest = json.loads(manifest_path.read_text())
+    node = find_item_node(manifest)
+    assert field(node, "description") == TABLE_COMMENT
+    id_col = find_column(node, "id")
+    assert field(id_col, "description") == COLUMN_COMMENT
+
+
+def test_cs_rev_003_duckdb(tmp_path, capsys):
     duckdb = pytest.importorskip("duckdb")
-    db_path = str(project_dir / "dev.duckdb")
-    con = duckdb.connect(database=db_path)
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    db_path = project_dir / "dev.duckdb"
+
+    con = duckdb.connect(database=str(db_path))
     try:
-        con.execute(
-            "CREATE TABLE main.item ("
-            "id BIGINT PRIMARY KEY, "
-            "note VARCHAR DEFAULT '{{x}}', "
-            "CHECK (note <> '{%'))"
-        )
-        con.execute(
-            "COMMENT ON TABLE main.item IS '" + TABLE_COMMENT + "'"
-        )
-        con.execute(
-            "COMMENT ON COLUMN main.item.id IS '" + COLUMN_COMMENT + "'"
-        )
+        for stmt in create_statements("main.item"):
+            con.execute(stmt)
     finally:
         con.close()
-    _write_project(
-        project_dir,
-        [("type", "duckdb"), ("path", db_path), ("schema", "main")],
-    )
-    return "main", None
+
+    write_project(project_dir, {"type": "duckdb", "path": str(db_path), "schema": "main"})
+    run_scenario(project_dir, "main", capsys)
 
 
-def _setup_postgres(project_dir):
+def test_cs_rev_003_postgres(tmp_path, capsys):
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
     psycopg = pytest.importorskip("psycopg")
+
     schema = "dmt_rev003_" + uuid.uuid4().hex[:12]
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+
     con = psycopg.connect(dsn, autocommit=True)
     try:
         con.execute("CREATE SCHEMA " + schema)
-        con.execute(
-            "CREATE TABLE " + schema + ".item ("
-            "id bigint PRIMARY KEY, "
-            "note varchar DEFAULT '{{x}}', "
-            "CHECK (note <> '{%'))"
-        )
-        con.execute(
-            "COMMENT ON TABLE " + schema + ".item IS '" + TABLE_COMMENT + "'"
-        )
-        con.execute(
-            "COMMENT ON COLUMN " + schema + ".item.id IS '" + COLUMN_COMMENT + "'"
-        )
+        for stmt in create_statements(schema + ".item"):
+            con.execute(stmt)
     finally:
         con.close()
 
-    def cleanup():
-        c = psycopg.connect(dsn, autocommit=True)
-        try:
-            c.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
-        finally:
-            c.close()
-
-    _write_project(
-        project_dir,
-        [("type", "postgres"), ("dsn", dsn), ("schema", schema)],
-    )
-    return schema, cleanup
-
-
-def _iter_nodes(manifest):
-    nodes = manifest.get("nodes", {})
-    if isinstance(nodes, dict):
-        for uid, node in nodes.items():
-            yield uid, node
-    else:
-        for node in nodes:
-            yield node.get("unique_id"), node
-
-
-def _find_item(manifest):
-    for uid, node in _iter_nodes(manifest):
-        if not isinstance(node, dict):
-            continue
-        uid = uid or node.get("unique_id") or ""
-        if str(uid).startswith("entity.") and node.get("name") == "item":
-            return node
-    return None
-
-
-def _find_column(node, name):
-    columns = node.get("columns")
-    if isinstance(columns, dict):
-        if name in columns:
-            return columns[name]
-        for col in columns.values():
-            if isinstance(col, dict) and col.get("name") == name:
-                return col
-        return None
-    for col in columns or []:
-        if isinstance(col, dict) and col.get("name") == name:
-            return col
-    return None
-
-
-@pytest.mark.parametrize("adapter", ["duckdb", "postgres"])
-def test_cs_rev_003_template_like_comments_round_trip(adapter, tmp_path, capsys):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    if adapter == "duckdb":
-        schema, cleanup = _setup_duckdb(project_dir)
-    else:
-        schema, cleanup = _setup_postgres(project_dir)
-
     try:
-        import_rc = interop_task.main(
-            [
-                "import",
-                "warehouse",
-                "--schema",
-                schema,
-                "--out",
-                "models/imported",
-            ]
-            + _common(project_dir)
-        )
-        out = capsys.readouterr()
-        assert import_rc == 0, (
-            "import exited " + repr(import_rc) + "\n" + out.out + out.err
-        )
-
-        cli_main = _cli_main()
-        plan_rc = cli_main(["plan", "--detailed-exitcode"] + _common(project_dir))
-        out = capsys.readouterr()
-        assert plan_rc == 0, (
-            "plan exited " + repr(plan_rc) + "\n" + out.out + out.err
-        )
-
-        manifest_path = project_dir / "target" / "manifest.json"
-        if not manifest_path.is_file():
-            compile_rc = cli_main(["compile"] + _common(project_dir))
-            out = capsys.readouterr()
-            assert compile_rc == 0, (
-                "compile exited " + repr(compile_rc) + "\n" + out.out + out.err
-            )
-        assert manifest_path.is_file(), "no compiled manifest was written"
-
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        item = _find_item(manifest)
-        assert item is not None, "compiled manifest has no entity named item"
-        assert item.get("description") == TABLE_COMMENT, repr(item.get("description"))
-
-        id_col = _find_column(item, "id")
-        assert id_col is not None, "entity item has no column id"
-        assert id_col.get("description") == COLUMN_COMMENT, repr(
-            id_col.get("description")
-        )
+        write_project(project_dir, {"type": "postgres", "dsn": dsn, "schema": schema})
+        run_scenario(project_dir, schema, capsys)
     finally:
-        if cleanup is not None:
-            cleanup()
+        con = psycopg.connect(dsn, autocommit=True)
+        try:
+            con.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
+        finally:
+            con.close()
