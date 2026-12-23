@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:edcddd6b90afd06bb24c504ab81046492bd123d3151a9f4104e926738414401e",
+  "spec_bundle_hash": "sha256:f1edc387a51a2f71a036c4d430102d1da923747597d51e10bc0db4ca443e018a",
   "spec_bundle_parts": {
-    "spec": "sha256:edcddd6b90afd06bb24c504ab81046492bd123d3151a9f4104e926738414401e",
+    "spec": "sha256:f1edc387a51a2f71a036c4d430102d1da923747597d51e10bc0db4ca443e018a",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T06:00:50Z",
+  "generated_at": "2026-12-23T19:55:06Z",
   "verification_run_id": "manifest-types-attempt-1",
   "verification_report": {
     "component_id": "comp-manifest-types",
@@ -88,6 +88,12 @@
         "covers": "R-MAN-008",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-MAN-009",
+        "covers": "R-MAN-009",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -98,15 +104,16 @@
       "R-MAN-005": "pass",
       "R-MAN-006": "pass",
       "R-MAN-007": "pass",
-      "R-MAN-008": "pass"
+      "R-MAN-008": "pass",
+      "R-MAN-009": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
     "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 32,
-    "mutation_killed": 32,
+    "mutation_mutants": 28,
+    "mutation_killed": 28,
     "mutation_survivors": [],
     "assets": [
       {
@@ -162,7 +169,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -239,14 +246,15 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/manifest-types/manifest_types.py": "sha256:10acad931eb30d44a736cd67dda5a33f9ab6646cc8f5b9dc6cd8d9b1628ccaf4",
-    "verification/manifest-types/generated-test/test_ac_man_001.py": "sha256:1389a26d9ab1cbaf2c656c27bde8186e33a0290e1b56284c56d5cc9aabe687e6",
-    "verification/manifest-types/generated-test/test_ac_man_002.py": "sha256:726b92c4022f7bef68bf7b4c827d9425f1219736fcedd1d53208ec255f4cd781",
-    "verification/manifest-types/generated-test/test_ac_man_003.py": "sha256:e89a40affa7e66982cfd82a506d27fbca13bfaccb19ffedf02ccb453678ee77f",
-    "verification/manifest-types/generated-test/test_ac_man_004.py": "sha256:5bf969c41bc5d00ae98a094c205a263bb417e9cb88bf62a5be49be28ca39b820",
-    "verification/manifest-types/generated-test/test_ac_man_005.py": "sha256:7c977f30c3d00b6d44c0d0cb2b5c26ed128dc4a22096ec8f0b735390ce64a570",
-    "verification/manifest-types/generated-test/test_ac_man_006.py": "sha256:f243affe40a610a977f3b30850723ca795e9b464d8adf518bdbee92488ce1e7b",
-    "verification/manifest-types/generated-test/test_ac_man_007.py": "sha256:d66d0a70784b49e622e73185c958b92b17970de18909f16d85917641c12ca57b",
-    "verification/manifest-types/generated-test/test_ac_man_008.py": "sha256:e6307b6fcc2a9ca458469116a7b7f200a5d78d83dca07b12495d23fcd51a0555"
+    "gen/manifest-types/manifest_types.py": "sha256:f330c71fe90eef7b54946ca020840c28494439cb07c512bd6844e3c208c87dca",
+    "verification/manifest-types/generated-test/test_ac_man_001.py": "sha256:c5757a7780880a629a74e55c7ac26b228a95513b4d10f2524977484c3bbec42a",
+    "verification/manifest-types/generated-test/test_ac_man_002.py": "sha256:633fcd97a18ca55e6104e63bc6fcf75d1aaccb63b38f37eb9172ac8b1136e4b5",
+    "verification/manifest-types/generated-test/test_ac_man_003.py": "sha256:a87a66e6d4fcc5e9d6e52125b564f73e61269821cf64071d8f3b6b31e77c816a",
+    "verification/manifest-types/generated-test/test_ac_man_004.py": "sha256:bb5abaed8659145262ea492ff338a65eacdcdb247638fa32d976df3aa2c2ad05",
+    "verification/manifest-types/generated-test/test_ac_man_005.py": "sha256:72aa5eac0b3c43f76336dc8fde6fab3d3da13a7befd5b16af4f0b1e456e6714c",
+    "verification/manifest-types/generated-test/test_ac_man_006.py": "sha256:3ac22a23557428f9c731564ed3352030e911355f62d805101b809b9a73e2338c",
+    "verification/manifest-types/generated-test/test_ac_man_007.py": "sha256:e859d33927427b508b99f4274f94658fe4e1907b28fc4a933ab2245bd836708a",
+    "verification/manifest-types/generated-test/test_ac_man_008.py": "sha256:fb2d6cccac9c6ae2f330e52dcd739774b04d6ab90fd756a5ecaa8b37e7008180",
+    "verification/manifest-types/generated-test/test_ac_man_009.py": "sha256:1ebf36c5d6def8561b790991b67a18ab87cf24c906dbcdb9406a3241ec4213f5"
   }
 }

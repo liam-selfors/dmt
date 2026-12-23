@@ -1,8 +1,4 @@
-# hotdocs-criterion: sha256:556ebff3d989fcaf12740be0f117337d2ba4bb8e3b6a1b84d33e1e44e8899c8e
-"""AC-SCH-009: empty column lists, unknown keys on nested items and a
-foreign key without columns each give an issue at or under the changed item,
-with plainly named messages (R-SCH-004)."""
-
+# hotdocs-criterion: sha256:8fd799058709a0cf92f5cf11ea37db9ab0dac76544da4309bb06f63a5156938c
 import copy
 
 import pytest
@@ -25,35 +21,36 @@ def base_document():
         ],
         "sources": [
             {
-                "name": "raw",
+                "name": "raw_src",
                 "schema": "raw",
                 "tables": [
-                    {"name": "people", "columns": [{"name": "id", "type": "integer"}]},
+                    {
+                        "name": "src_table",
+                        "columns": [{"name": "id", "type": "integer"}],
+                    }
                 ],
-            },
+            }
         ],
         "entities": [
             {
-                "name": "customer",
+                "name": "parent",
                 "columns": [{"name": "id", "type": "integer"}],
                 "primary_key": ["id"],
             },
             {
-                "name": "orders",
-                "templates": ["t_audit"],
+                "name": "child",
                 "columns": [
                     {"name": "id", "type": "integer"},
-                    {"name": "customer_id", "type": "integer"},
-                    {"name": "amount", "domain": "d_amount"},
+                    {"name": "parent_id", "type": "integer"},
                 ],
                 "primary_key": ["id"],
-                "unique_keys": [{"name": "uq_orders_cid", "columns": ["customer_id"]}],
+                "unique_keys": [{"name": "uq_child_parent_id", "columns": ["parent_id"]}],
                 "foreign_keys": [
-                    {"columns": ["customer_id"], "references": "ref('customer')"},
+                    {"columns": ["parent_id"], "references": "ref('parent')"}
                 ],
-                "checks": [{"expression": "amount >= 0"}],
-                "indexes": [{"columns": ["customer_id"]}],
-                "grants": [{"privilege": "select", "to": ["analyst"]}],
+                "checks": [{"expression": "id > 0"}],
+                "indexes": [{"columns": ["parent_id"]}],
+                "grants": [{"privilege": "select", "to": ["reader"]}],
             },
         ],
     }
@@ -67,96 +64,85 @@ def get_at(doc, path):
 
 
 def pointer_of(path):
-    return "".join("/" + str(p) for p in path)
+    return "".join("/" + str(p).replace("~", "~0").replace("/", "~1") for p in path)
 
 
-def at_or_under(pointer, item_pointer):
-    return pointer == item_pointer or pointer.startswith(item_pointer + "/")
+def at_or_under(pointer, prefix):
+    return pointer == prefix or pointer.startswith(prefix + "/")
 
 
-def issues_of(doc):
-    issues = model_schema.validate(doc)
-    return [(field(i, "pointer"), field(i, "message")) for i in issues]
+UNIQUE_KEY = ("entities", 1, "unique_keys", 0)
+FOREIGN_KEY = ("entities", 1, "foreign_keys", 0)
+CHECK = ("entities", 1, "checks", 0)
+INDEX = ("entities", 1, "indexes", 0)
+GRANT = ("entities", 1, "grants", 0)
+DOMAIN = ("domains", 0)
+TEMPLATE = ("templates", 0)
+SOURCE = ("sources", 0)
+SOURCE_TABLE = ("sources", 0, "tables", 0)
 
 
 def test_base_document_is_valid():
-    assert issues_of(base_document()) == []
+    assert list(model_schema.validate(base_document())) == []
 
 
-def set_empty_columns(doc, path):
+def _set_empty_columns(doc, path):
     get_at(doc, path)["columns"] = []
 
 
-def add_colour(doc, path):
+def _add_colour(doc, path):
     get_at(doc, path)["colour"] = "red"
 
 
-def drop_columns(doc, path):
+def _drop_columns(doc, path):
     del get_at(doc, path)["columns"]
 
 
-EMPTY_COLUMNS_CASES = [
-    ("unique_key_empty_columns", ["entities", 1, "unique_keys", 0]),
-    ("template_empty_columns", ["templates", 0]),
-]
-
-UNKNOWN_KEY_CASES = [
-    ("unique_key", ["entities", 1, "unique_keys", 0]),
-    ("foreign_key", ["entities", 1, "foreign_keys", 0]),
-    ("check", ["entities", 1, "checks", 0]),
-    ("index", ["entities", 1, "indexes", 0]),
-    ("grant", ["entities", 1, "grants", 0]),
-    ("domain", ["domains", 0]),
-    ("template", ["templates", 0]),
-    ("source", ["sources", 0]),
-    ("source_table", ["sources", 0, "tables", 0]),
+CASES = [
+    ("unique_key_empty_columns", UNIQUE_KEY, _set_empty_columns, None),
+    ("template_empty_columns", TEMPLATE, _set_empty_columns, None),
+    ("unique_key_colour", UNIQUE_KEY, _add_colour, "unknown key colour"),
+    ("foreign_key_colour", FOREIGN_KEY, _add_colour, "unknown key colour"),
+    ("check_colour", CHECK, _add_colour, "unknown key colour"),
+    ("index_colour", INDEX, _add_colour, "unknown key colour"),
+    ("grant_colour", GRANT, _add_colour, "unknown key colour"),
+    ("domain_colour", DOMAIN, _add_colour, "unknown key colour"),
+    ("template_colour", TEMPLATE, _add_colour, "unknown key colour"),
+    ("source_colour", SOURCE, _add_colour, "unknown key colour"),
+    ("source_table_colour", SOURCE_TABLE, _add_colour, "unknown key colour"),
+    ("foreign_key_without_columns", FOREIGN_KEY, _drop_columns, "missing required key columns"),
 ]
 
 
 @pytest.mark.parametrize(
-    "path", [c[1] for c in EMPTY_COLUMNS_CASES], ids=[c[0] for c in EMPTY_COLUMNS_CASES]
+    "path,mutate,expected_message",
+    [(c[1], c[2], c[3]) for c in CASES],
+    ids=[c[0] for c in CASES],
 )
-def test_empty_columns_gives_issue_at_or_under_item(path):
+def test_ac_sch_009(path, mutate, expected_message):
     doc = base_document()
-    set_empty_columns(doc, path)
-    issues = issues_of(doc)
-    item = pointer_of(path)
-    assert issues, "expected at least one issue for " + item
-    assert any(at_or_under(p, item) for p, _ in issues), issues
+    mutated = copy.deepcopy(doc)
+    mutate(mutated, path)
 
+    issues = list(model_schema.validate(mutated))
+    assert len(issues) >= 1, "expected at least one issue"
 
-@pytest.mark.parametrize(
-    "path", [c[1] for c in UNKNOWN_KEY_CASES], ids=[c[0] for c in UNKNOWN_KEY_CASES]
-)
-def test_unknown_key_colour(path):
-    doc = base_document()
-    add_colour(doc, path)
-    issues = issues_of(doc)
-    item = pointer_of(path)
-    assert issues, "expected at least one issue for " + item
-    matching = [
-        (p, m) for p, m in issues if m == "unknown key colour" and at_or_under(p, item)
-    ]
-    assert matching, issues
+    prefix = pointer_of(path)
+    pointers = [field(i, "pointer") for i in issues]
+    messages = [field(i, "message") for i in issues]
 
+    for p in pointers:
+        assert at_or_under(p, prefix), (
+            "issue pointer " + repr(p) + " is not at or under " + repr(prefix)
+            + "; issues: " + repr(list(zip(pointers, messages)))
+        )
 
-def test_foreign_key_without_columns():
-    path = ["entities", 1, "foreign_keys", 0]
-    doc = base_document()
-    drop_columns(doc, path)
-    issues = issues_of(doc)
-    item = pointer_of(path)
-    assert issues
-    matching = [
-        (p, m)
-        for p, m in issues
-        if m == "missing required key columns" and at_or_under(p, item)
-    ]
-    assert matching, issues
-
-
-def test_base_document_not_mutated_between_cases():
-    doc = base_document()
-    snapshot = copy.deepcopy(doc)
-    model_schema.validate(doc)
-    assert doc == snapshot
+    if expected_message is not None:
+        matching = [
+            (p, m) for p, m in zip(pointers, messages)
+            if m == expected_message and at_or_under(p, prefix)
+        ]
+        assert matching, (
+            "expected message " + repr(expected_message) + " under " + repr(prefix)
+            + "; got: " + repr(list(zip(pointers, messages)))
+        )
