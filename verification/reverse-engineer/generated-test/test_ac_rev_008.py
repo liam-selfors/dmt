@@ -1,8 +1,10 @@
-# hotdocs-criterion: sha256:24e7a77d7807bcf53d0f802a255ae5af88269e9cde01220c1e3c9abb0f7e5c20
-"""AC-REV-008: entity key order and constraint naming in reverse-engineered model files."""
+# hotdocs-criterion: sha256:9a66e55b9200a12b61038958ad8f0dff6e13d83fe8fc66f264b44ba52dc017dc
+"""AC-REV-008: reverse-engineered entity key order and constraint names.
+
+Covers: R-REV-001
+"""
 
 import importlib.util
-import json
 import re
 import sys
 from pathlib import Path
@@ -11,8 +13,13 @@ import reverse_engineer
 
 
 # ---------------------------------------------------------------------------
-# Module loading helpers
+# Helpers
 # ---------------------------------------------------------------------------
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
 
 def load_module(path, module_name):
     spec = importlib.util.spec_from_file_location(module_name, path)
@@ -22,295 +29,313 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
+def _gen_dirs():
+    dirs = []
     for p in Path(reverse_engineer.__file__).resolve().parents:
         if p.name == "gen":
-            return p
-    return Path.cwd() / "gen"
+            dirs.append(p)
+            break
+    cwd_gen = Path.cwd() / "gen"
+    if cwd_gen.is_dir() and cwd_gen not in dirs:
+        dirs.append(cwd_gen)
+    return dirs
 
 
-def _manifest_types():
-    base = _gen_dir() / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), "manifest_types")
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _load_dependency(slug):
+    module_name = slug.replace("-", "_")
+    for gen in _gen_dirs():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        pkg = base / module_name / "__init__.py"
+        path = flat if flat.is_file() else pkg
+        if not path.is_file():
+            continue
+        existing = sys.modules.get(module_name)
+        if existing is not None:
+            existing_file = getattr(existing, "__file__", None)
+            if existing_file and Path(existing_file).resolve() == path.resolve():
+                return existing
+        return load_module(path, module_name)
+    raise AssertionError("dependency " + slug + " not found under any gen directory")
 
 
 # ---------------------------------------------------------------------------
-# Minimal YAML reader (block mappings/sequences, flow collections, scalars)
+# Minimal YAML reader (no third-party packages)
 # ---------------------------------------------------------------------------
 
 _INT_RE = re.compile(r"^[-+]?[0-9]+$")
 _FLOAT_RE = re.compile(r"^[-+]?([0-9]+\.[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$")
-
-
-def _unquote(s):
-    if s.startswith('"'):
-        return json.loads(s)
-    if s.startswith("'"):
-        return s[1:-1].replace("''", "'")
-    return s
-
-
-def _parse_scalar(s):
-    s = s.strip()
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'":
-        return _unquote(s)
-    if s in ("", "~", "null", "Null", "NULL"):
-        return None
-    if s in ("true", "True", "TRUE"):
-        return True
-    if s in ("false", "False", "FALSE"):
-        return False
-    if _INT_RE.match(s):
-        return int(s)
-    if _FLOAT_RE.match(s):
-        return float(s)
-    return s
-
-
-def _read_quoted(s, pos):
-    q = s[pos]
-    j = pos + 1
-    while j < len(s):
-        c = s[j]
-        if q == '"' and c == "\\":
-            j += 2
-            continue
-        if c == q:
-            if q == "'" and j + 1 < len(s) and s[j + 1] == "'":
-                j += 2
-                continue
-            return _unquote(s[pos:j + 1]), j + 1
-        j += 1
-    raise ValueError("unterminated quoted scalar: " + repr(s))
-
-
-def _parse_flow(s):
-    state = {"pos": 0}
-
-    def ws():
-        while state["pos"] < len(s) and s[state["pos"]] in " \t":
-            state["pos"] += 1
-
-    def scalar(stops, is_key):
-        ws()
-        if s[state["pos"]] in "\"'":
-            v, state["pos"] = _read_quoted(s, state["pos"])
-            return v
-        start = state["pos"]
-        while state["pos"] < len(s):
-            c = s[state["pos"]]
-            if c in stops:
-                break
-            if is_key and c == ":" and (
-                state["pos"] + 1 >= len(s) or s[state["pos"] + 1] in " ,}]"
-            ):
-                break
-            state["pos"] += 1
-        return _parse_scalar(s[start:state["pos"]])
-
-    def value():
-        ws()
-        c = s[state["pos"]]
-        if c == "[":
-            state["pos"] += 1
-            items = []
-            ws()
-            if s[state["pos"]] == "]":
-                state["pos"] += 1
-                return items
-            while True:
-                items.append(value())
-                ws()
-                c2 = s[state["pos"]]
-                state["pos"] += 1
-                if c2 == "]":
-                    return items
-                if c2 != ",":
-                    raise ValueError("bad flow sequence: " + repr(s))
-                ws()
-                if s[state["pos"]] == "]":
-                    state["pos"] += 1
-                    return items
-        if c == "{":
-            state["pos"] += 1
-            d = {}
-            ws()
-            if s[state["pos"]] == "}":
-                state["pos"] += 1
-                return d
-            while True:
-                k = scalar(",}", True)
-                ws()
-                if s[state["pos"]] != ":":
-                    raise ValueError("bad flow mapping: " + repr(s))
-                state["pos"] += 1
-                d[k] = value()
-                ws()
-                c2 = s[state["pos"]]
-                state["pos"] += 1
-                if c2 == "}":
-                    return d
-                if c2 != ",":
-                    raise ValueError("bad flow mapping: " + repr(s))
-                ws()
-                if s[state["pos"]] == "}":
-                    state["pos"] += 1
-                    return d
-        return scalar(",]}", False)
-
-    return value()
-
-
-def _parse_value(s):
-    s = s.strip()
-    if s and s[0] in "[{":
-        return _parse_flow(s)
-    return _parse_scalar(s)
+_ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "/": "/", "r": "\r", "0": "\0"}
 
 
 def _strip_comment(s):
-    out = []
-    q = None
-    i = 0
-    while i < len(s):
-        c = s[i]
-        if q:
-            if q == '"' and c == "\\" and i + 1 < len(s):
-                out.append(s[i:i + 2])
-                i += 2
-                continue
-            if c == q:
-                if q == "'" and i + 1 < len(s) and s[i + 1] == "'":
-                    out.append("''")
-                    i += 2
+    quote = None
+    for k, ch in enumerate(s):
+        if quote:
+            if ch == quote:
+                quote = None
+            continue
+        if ch in "'\"" and (k == 0 or s[k - 1] in " [{,:"):
+            quote = ch
+            continue
+        if ch == "#" and (k == 0 or s[k - 1] in " \t"):
+            return s[:k]
+    return s
+
+
+def _plain(tok):
+    tok = tok.strip()
+    low = tok.lower()
+    if low in ("", "null", "~"):
+        return None
+    if low == "true":
+        return True
+    if low == "false":
+        return False
+    if _INT_RE.match(tok):
+        return int(tok)
+    if _FLOAT_RE.match(tok):
+        return float(tok)
+    return tok
+
+
+class _Flow:
+    def __init__(self, s):
+        self.s = s
+        self.p = 0
+
+    def ws(self):
+        while self.p < len(self.s) and self.s[self.p] in " \t\n":
+            self.p += 1
+
+    def value(self, stops=",]}"):
+        self.ws()
+        s = self.s
+        ch = s[self.p]
+        if ch == "[":
+            self.p += 1
+            out = []
+            while True:
+                self.ws()
+                if s[self.p] == "]":
+                    self.p += 1
+                    return out
+                out.append(self.value())
+                self.ws()
+                if s[self.p] == ",":
+                    self.p += 1
+        if ch == "{":
+            self.p += 1
+            out = {}
+            while True:
+                self.ws()
+                if s[self.p] == "}":
+                    self.p += 1
+                    return out
+                k = self.value(stops=":,}")
+                self.ws()
+                if s[self.p] == ":":
+                    self.p += 1
+                    v = self.value()
+                else:
+                    v = None
+                out[k] = v
+                self.ws()
+                if s[self.p] == ",":
+                    self.p += 1
+        if ch in "'\"":
+            q = ch
+            j = self.p + 1
+            buf = []
+            while j < len(s):
+                c = s[j]
+                if c == q:
+                    if q == "'" and j + 1 < len(s) and s[j + 1] == "'":
+                        buf.append("'")
+                        j += 2
+                        continue
+                    break
+                if q == '"' and c == "\\" and j + 1 < len(s):
+                    buf.append(_ESCAPES.get(s[j + 1], s[j + 1]))
+                    j += 2
                     continue
-                q = None
-        else:
-            if c in "\"'" and (i == 0 or s[i - 1] in " [{,:-"):
-                q = c
-            elif c == "#" and (i == 0 or s[i - 1] in " \t"):
-                break
-        out.append(c)
-        i += 1
-    return "".join(out).rstrip()
+                buf.append(c)
+                j += 1
+            self.p = j + 1
+            return "".join(buf)
+        j = self.p
+        while j < len(s) and s[j] not in stops:
+            j += 1
+        tok = s[self.p:j]
+        self.p = j
+        return _plain(tok)
 
 
-def _find_colon(s):
-    q = None
-    depth = 0
-    i = 0
-    while i < len(s):
-        c = s[i]
-        if q:
-            if q == '"' and c == "\\":
-                i += 2
-                continue
-            if c == q:
-                q = None
-        elif c in "\"'" and (i == 0 or s[i - 1] in " [{,"):
-            q = c
-        elif c in "[{":
-            depth += 1
-        elif c in "]}":
-            depth -= 1
-        elif c == ":" and depth == 0 and (i + 1 == len(s) or s[i + 1] in " \t"):
-            return i
-        i += 1
+def _scalar(s):
+    s = _strip_comment(s).strip()
+    if s and s[0] in "[{'\"":
+        return _Flow(s).value()
+    return _plain(s)
+
+
+def _split_key(c):
+    if not c or c[0] in "[{":
+        return None
+    quote = None
+    for k, ch in enumerate(c):
+        if quote:
+            if ch == quote:
+                quote = None
+            continue
+        if ch in "'\"" and k == 0:
+            quote = ch
+            continue
+        if ch == ":" and (k + 1 == len(c) or c[k + 1] in " \t"):
+            return c[:k].strip(), c[k + 1:]
     return None
 
 
-def _is_seq_item(content):
-    return content == "-" or content.startswith("- ")
+def _balanced(s):
+    depth = 0
+    quote = None
+    for ch in s:
+        if quote:
+            if ch == quote:
+                quote = None
+            continue
+        if ch in "'\"":
+            quote = ch
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth -= 1
+    return depth <= 0
 
 
-def _parse_node(lines, i):
-    ind, content = lines[i]
-    if _is_seq_item(content):
-        items = []
-        while i < len(lines) and lines[i][0] == ind and _is_seq_item(lines[i][1]):
-            rest = lines[i][1][1:].lstrip(" ")
-            if rest == "":
-                if i + 1 < len(lines) and lines[i + 1][0] > ind:
-                    v, i = _parse_node(lines, i + 1)
+def _is_seq(c):
+    return c == "-" or c.startswith("- ")
+
+
+class _Yaml:
+    def __init__(self, text):
+        self.lines = []
+        for raw in text.splitlines():
+            stripped = raw.strip()
+            if not stripped or stripped.startswith("#") or stripped in ("---", "..."):
+                continue
+            indent = len(raw) - len(raw.lstrip(" "))
+            self.lines.append((indent, raw.rstrip()[indent:]))
+        self.i = 0
+
+    def parse(self):
+        if not self.lines:
+            return None
+        return self.block(self.lines[0][0])
+
+    def block(self, indent):
+        ind, c = self.lines[self.i]
+        if _is_seq(c):
+            return self.seq(ind)
+        if _split_key(c) is not None:
+            return self.mapping(ind)
+        text = c
+        self.i += 1
+        if text.lstrip()[:1] in "[{":
+            while not _balanced(text) and self.i < len(self.lines):
+                text += " " + self.lines[self.i][1]
+                self.i += 1
+        return _scalar(text)
+
+    def seq(self, indent):
+        out = []
+        while self.i < len(self.lines):
+            ind, c = self.lines[self.i]
+            if ind != indent or not _is_seq(c):
+                break
+            rest = c[1:].lstrip()
+            if not rest:
+                self.i += 1
+                if self.i < len(self.lines) and self.lines[self.i][0] > indent:
+                    out.append(self.block(self.lines[self.i][0]))
                 else:
-                    v = None
-                    i += 1
+                    out.append(None)
             else:
-                lines[i] = (ind + len(lines[i][1]) - len(rest), rest)
-                v, i = _parse_node(lines, i)
-            items.append(v)
-        return items, i
-    if content[0] in "[{" or _find_colon(content) is None:
-        return _parse_value(content), i + 1
-    d = {}
-    while i < len(lines) and lines[i][0] == ind:
-        content = lines[i][1]
-        if _is_seq_item(content):
-            break
-        k = _find_colon(content)
-        if k is None:
-            raise ValueError("expected a mapping key: " + repr(content))
-        key = _parse_scalar(content[:k])
-        val = content[k + 1:].strip()
-        i += 1
-        if val == "":
-            if i < len(lines) and (
-                lines[i][0] > ind or (lines[i][0] == ind and _is_seq_item(lines[i][1]))
-            ):
-                v, i = _parse_node(lines, i)
+                new_ind = indent + (len(c) - len(rest))
+                self.lines[self.i] = (new_ind, rest)
+                out.append(self.block(new_ind))
+        return out
+
+    def mapping(self, indent):
+        out = {}
+        while self.i < len(self.lines):
+            ind, c = self.lines[self.i]
+            if ind != indent or _is_seq(c):
+                break
+            kv = _split_key(c)
+            if kv is None:
+                break
+            key, rest = kv
+            key = _scalar(key) if key[:1] in "'\"" else key
+            rest = _strip_comment(rest).strip()
+            self.i += 1
+            if rest == "":
+                if self.i < len(self.lines) and self.lines[self.i][0] > indent:
+                    val = self.block(self.lines[self.i][0])
+                elif (
+                    self.i < len(self.lines)
+                    and self.lines[self.i][0] == indent
+                    and _is_seq(self.lines[self.i][1])
+                ):
+                    val = self.seq(indent)
+                else:
+                    val = None
+            elif rest[0] in "|>":
+                parts = []
+                while self.i < len(self.lines) and self.lines[self.i][0] > indent:
+                    parts.append(self.lines[self.i][1])
+                    self.i += 1
+                sep = "\n" if rest[0] == "|" else " "
+                val = sep.join(parts)
+                if not rest.endswith("-") and parts:
+                    val += "\n"
             else:
-                v = None
-        elif val[0] in "|>":
-            raise ValueError("block scalars are not supported by this reader")
-        else:
-            v = _parse_value(val)
-        d[key] = v
-    return d, i
+                text = rest
+                if text[0] in "[{":
+                    while not _balanced(text) and self.i < len(self.lines):
+                        text += " " + self.lines[self.i][1]
+                        self.i += 1
+                val = _scalar(text)
+            out[key] = val
+        return out
 
 
 def parse_yaml(text):
-    if text.lstrip().startswith("{"):
-        return json.loads(text)
-    lines = []
-    for raw in text.splitlines():
-        if raw.strip() in ("", "---", "..."):
-            continue
-        stripped = _strip_comment(raw)
-        if stripped.strip() == "":
-            continue
-        indent = len(stripped) - len(stripped.lstrip(" "))
-        lines.append((indent, stripped.strip()))
-    if not lines:
-        return None
-    value, _ = _parse_node(lines, 0)
-    return value
+    return _Yaml(text).parse()
 
 
 # ---------------------------------------------------------------------------
 # Fixture
 # ---------------------------------------------------------------------------
 
-def _column(name, type_):
+
+def _column(name, type_text):
     return {
-        "name": name, "type": type_, "nullable": True, "default": None,
-        "identity": False, "description": "", "classification": None,
-        "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None,
+        "name": name,
+        "type": type_text,
+        "nullable": True,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
     }
 
 
 def _catalog():
-    mt = _manifest_types()
+    manifest_types = _load_dependency("manifest-types")
     node = {
         "unique_id": "table.core.customer",
         "resource_type": "table",
@@ -331,11 +356,11 @@ def _catalog():
         ],
         "primary_key": None,
         "unique_keys": [
-            {"name": "uq_email", "columns": ["email"], "enforcement": "auto"},
+            {"name": "uq_email", "columns": ["email"], "enforcement": "auto"}
         ],
         "foreign_keys": [],
         "checks": [
-            {"name": "ck_age", "expression": "age > 0", "enforcement": "auto"},
+            {"name": "ck_age", "expression": "age > 0", "enforcement": "auto"}
         ],
         "indexes": [
             {"name": "ix_u", "columns": ["email"], "unique": True},
@@ -347,19 +372,19 @@ def _catalog():
         "original_file_path": None,
     }
     data = {
-        "metadata": mt.new_metadata(),
+        "metadata": manifest_types.new_metadata(),
         "project_name": None,
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {"table.core.customer": node},
     }
-    return mt.manifest_from_dict(data)
+    return manifest_types.manifest_from_dict(data)
 
 
 def _entity(files):
     assert isinstance(files, dict)
-    assert "core/customer.yml" in files, sorted(files)
+    assert list(files.keys()) == ["core/customer.yml"]
     doc = parse_yaml(files["core/customer.yml"])
     assert isinstance(doc, dict)
     assert doc.get("version") == 1
@@ -372,15 +397,24 @@ def _entity(files):
 # Test
 # ---------------------------------------------------------------------------
 
-def test_ac_rev_008_key_order_and_constraint_names():
+
+def test_ac_rev_008_constraint_keys_order_and_names():
     catalog = _catalog()
 
     entity = _entity(reverse_engineer.to_model_files(catalog))
     assert list(entity.keys()) == [
-        "name", "schema", "columns", "unique_keys", "checks", "indexes",
+        "name",
+        "schema",
+        "columns",
+        "unique_keys",
+        "checks",
+        "indexes",
     ]
     assert entity["name"] == "customer"
     assert entity["schema"] == "core"
+    assert [c["name"] for c in entity["columns"]] == ["id", "email", "age"]
+    for col in entity["columns"]:
+        assert "nullable" not in col
     assert entity["unique_keys"] == [{"name": "uq_email", "columns": ["email"]}]
     assert entity["checks"] == [{"name": "ck_age", "expression": "age > 0"}]
     assert entity["indexes"] == [
