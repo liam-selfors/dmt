@@ -6,7 +6,7 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
-## Unreleased
+## 0.1.0a10 (2026-12-22)
 
 ### Fixed
 - On DuckDB, rebuilding a table that has an identity column kept the old
