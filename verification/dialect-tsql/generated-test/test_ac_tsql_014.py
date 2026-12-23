@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:6ae1eaca4487cc7418e66ebb58171db86d4db97d98db0c6e3aed4470cabd2071
-"""AC-TSQL-014: sqlserver alter_column_default drops and/or adds the named default constraint."""
-
+# hotdocs-criterion: sha256:a5b3124a55250df87f05c664389de72487fa24c10191308f1be51628ca390552
 import importlib.util
 import os
 import sys
@@ -24,63 +22,32 @@ def _manifest_types():
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        f = getattr(existing, "__file__", None)
+        if f and os.path.realpath(f) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _column(mt, default):
-    return mt.Column(
-        name="status",
-        type="string(10)",
-        nullable=True,
-        default=default,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
-    )
-
-
-def _orders(mt, column):
-    return mt.Node(
+def _fixture():
+    mt = _manifest_types()
+    st = mt.Column(name="status", type="string(10)", default="'new'")
+    st0 = mt.Column(name="status", type="string(10)", default=None)
+    st2 = mt.Column(name="status", type="string(10)", default="'old'")
+    o = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
-        database=None,
         schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=[column],
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
+        columns=[st],
         original_file_path="models/orders.yml",
     )
+    return o, st, st0, st2
 
 
-def test_ac_tsql_014_alter_column_default():
-    mt = _manifest_types()
+def test_ac_tsql_014_alter_column_default_drop_add_constraint():
     s = dialect_tsql.dialect("sqlserver")
-
-    st = _column(mt, "'new'")
-    st0 = _column(mt, None)
-    st2 = _column(mt, "'old'")
-    o = _orders(mt, st)
+    o, st, st0, st2 = _fixture()
 
     first = s.alter_column_default(o, st0, old=st)
     second = s.alter_column_default(o, st, old=st0)

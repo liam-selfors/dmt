@@ -1,6 +1,8 @@
-# hotdocs-criterion: sha256:7ba10a3f599567944d3530bd83e8a2bc912da15de849976192e9e7ec5209407e
+# hotdocs-criterion: sha256:03a32fa25f52ad1a4839e316d542624ab1b0d69a8b702700be9e37a3fb29fb0d
+"""AC-TSQL-003: T-SQL create_table renders identity, named defaults, explicit
+NULL/NOT NULL, a native primary key and a native foreign key with ON DELETE."""
+
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -19,19 +21,31 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_manifest_types():
-    gen = next(
-        p for p in Path(dialect_tsql.__file__).resolve().parents if p.name == "gen"
-    )
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
+def _gen_dir():
+    return next(p for p in Path(dialect_tsql.__file__).resolve().parents if p.name == "gen")
+
+
+def _load_dependency(slug):
+    module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
-    return load_module(str(path), "manifest_types")
+    return load_module(str(path), module_name)
+
+
+class _Modes(dict):
+    """A name -> mode mapping that also exposes ResolvedEnforcement fields."""
+
+    def __init__(self, modes, kinds):
+        super().__init__(modes)
+        self.modes = dict(modes)
+        self.kinds = dict(kinds)
+        self.errors = []
 
 
 def _column(name, type_, nullable=True, default=None, identity=False):
@@ -77,14 +91,16 @@ def _node(name, columns, primary_key=None, foreign_keys=None):
     }
 
 
-def _manifest_dict():
+def test_ac_tsql_003_create_table_native():
+    mt = _load_dependency("manifest-types")
+
     customer = _node("customer", [_column("id", "bigint")])
     orders = _node(
         "orders",
         [
             _column("id", "bigint", nullable=False, identity=True),
-            _column("flag", "boolean", nullable=True, default="true"),
-            _column("customer_id", "bigint", nullable=True),
+            _column("flag", "boolean", default="true"),
+            _column("customer_id", "bigint"),
         ],
         primary_key={"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
         foreign_keys=[
@@ -101,13 +117,9 @@ def _manifest_dict():
             }
         ],
     )
-    return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.1.0a1",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
-        },
+
+    manifest_dict = {
+        "metadata": mt.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "sqlserver",
@@ -117,22 +129,23 @@ def _manifest_dict():
             "entity.shop.orders": orders,
         },
     }
-
-
-def test_ac_tsql_003_create_table_sqlserver_native():
-    manifest_types = _load_manifest_types()
-    manifest = manifest_types.manifest_from_dict(_manifest_dict())
+    manifest = mt.manifest_from_dict(manifest_dict)
     nodes = field(manifest, "nodes")
-    orders = nodes["entity.shop.orders"]
+    orders_node = nodes["entity.shop.orders"]
 
     d = dialect_tsql.dialect()
     bound = d.bind(manifest)
-    if bound is not None:
-        d = bound
+    assert bound is d
 
-    modes = {"pk_orders": "native", "fk_orders_customer": "native"}
-    statements = d.create_table(orders, modes)
+    modes = _Modes(
+        {"pk_orders": "native", "fk_orders_customer": "native"},
+        {"pk_orders": "primary_key", "fk_orders_customer": "foreign_key"},
+    )
 
+    statements = d.create_table(orders_node, modes)
+
+    assert isinstance(statements, list)
+    assert len(statements) >= 1
     expected = (
         "CREATE TABLE core.orders (\n"
         "  id BIGINT IDENTITY(1,1) NOT NULL,\n"
@@ -143,6 +156,4 @@ def test_ac_tsql_003_create_table_sqlserver_native():
         "REFERENCES core.customer (id) ON DELETE CASCADE\n"
         ")"
     )
-    assert isinstance(statements, list)
-    assert len(statements) >= 1
     assert statements[0] == expected

@@ -1,15 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:ba0ca68a65d4752a6f380332a0a65703d2107173334d228f57829e0224828b57",
+  "spec_bundle_hash": "sha256:4a53b55fc8c0e65b61d46ea7ba7d7e851f3a32d936ad77cdf525d60de684e470",
   "spec_bundle_parts": {
-    "spec": "sha256:672c6f67fdc40244adc81fcc0b9bee8bd1be6aaeaecdfebc212796f78cb81ec3",
-    "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
+    "spec": "sha256:5e493dc52276e7a994891e9827d699be4e75e0a5bc5df956e05a4e07232520d0",
+    "dependency_code": "sha256:17f8bace749cdd2fc6dd44976ce8ea96ce38590b5d0aaa27baee5d4a470d09ef"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-TSQL-003",
-    "R-TSQL-005"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -18,34 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 12,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "surface_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-TSQL-003",
-        "R-TSQL-005"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 3,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-TSQL-003",
-        "R-TSQL-005"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -61,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T06:23:07Z",
-  "verification_run_id": "dialect-tsql-attempt-12",
+  "generated_at": "2026-12-23T22:22:27Z",
+  "verification_run_id": "dialect-tsql-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-tsql",
     "criteria": [
@@ -149,6 +124,12 @@
         "covers": "R-TSQL-003",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-TSQL-015",
+        "covers": "R-TSQL-009",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -159,23 +140,43 @@
       "R-TSQL-005": "pass",
       "R-TSQL-006": "pass",
       "R-TSQL-007": "pass",
-      "R-TSQL-008": "pass"
+      "R-TSQL-008": "pass",
+      "R-TSQL-009": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9473684210526315,
+    "mutation_score": 0.8673469387755102,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 133,
-    "mutation_killed": 126,
+    "mutation_mutants": 196,
+    "mutation_killed": 170,
     "mutation_survivors": [
-      "dialect_tsql.py:248: False -> True",
-      "dialect_tsql.py:34: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
-      "dialect_tsql.py:219: 'CLUSTERED INDEX (%s)' % dialect._cols(index) -> 'CLUSTERED INDEX (%s)' // dialect._cols(index)",
-      "dialect_tsql.py:241: text.startswith('(') and text.endswith(')') -> text.startswith('(') or text.endswith(')')",
-      "dialect_tsql.py:371: False -> True",
-      "dialect_tsql.py:195: isinstance(v, list) or v in ('clustered_columnstore', 'heap') -> isinstance(v, list) and v in ('clustered_columnstore', 'heap')",
-      "dialect_tsql.py:504: default is None -> default is not None"
+      "dialect_tsql.py:44: path == pkg -> path != pkg",
+      "dialect_tsql.py:161: rest.startswith('(') and rest.endswith(')') -> rest.startswith('(') or rest.endswith(')')",
+      "dialect_tsql.py:170: False -> True",
+      "dialect_tsql.py:547: name == 'TSQLDialect' -> name != 'TSQLDialect'",
+      "dialect_tsql.py:33: Path(repo_root) / 'gen' / _CORE_SLUG -> Path(repo_root) / 'gen' * _CORE_SLUG",
+      "dialect_tsql.py:41: existing is not None -> existing is None",
+      "dialect_tsql.py:42: Path(existing_file).resolve() == path.resolve() -> Path(existing_file).resolve() != path.resolve()",
+      "dialect_tsql.py:137: True -> False",
+      "dialect_tsql.py:138: len(v) > 0 -> len(v) <= 0",
+      "dialect_tsql.py:549: 'module %r has no attribute %r' % (__name__, name) -> 'module %r has no attribute %r' // (__name__, name)",
+      "dialect_tsql.py:33: Path(repo_root) / 'gen' -> Path(repo_root) * 'gen'",
+      "dialect_tsql.py:174: ch == \"'\" -> ch != \"'\"",
+      "dialect_tsql.py:176: ch == \"'\" -> ch != \"'\"",
+      "dialect_tsql.py:195: False -> True",
+      "dialect_tsql.py:298: True -> False",
+      "dialect_tsql.py:175: False -> True",
+      "dialect_tsql.py:177: True -> False",
+      "dialect_tsql.py:178: ch == '(' -> ch != '('",
+      "dialect_tsql.py:265: False -> True",
+      "dialect_tsql.py:280: False -> True",
+      "dialect_tsql.py:425: 'CLUSTERED INDEX (%s)' % ', '.join((self.quote_identifier(x) for x in idx)) -> 'CLUSTERED INDEX (%s)' // ', '.join((self.quote_identifier(x) for x in idx))",
+      "dialect_tsql.py:287: 'DEFAULT %s' % d -> 'DEFAULT %s' // d",
+      "dialect_tsql.py:288: True -> False",
+      "dialect_tsql.py:183: False -> True",
+      "dialect_tsql.py:219: '%s is not supported by tsql (%s)' % (type_text, v) -> '%s is not supported by tsql (%s)' // (type_text, v)",
+      "dialect_tsql.py:318: True -> False"
     ],
     "assets": [
       {
@@ -231,7 +232,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -308,20 +309,21 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/dialect-tsql/dialect_tsql.py": "sha256:a8b5069265fc5862f73fbd0c8a7562ddc0fe49fb1972b38e44d06dcd290647e9",
+    "gen/dialect-tsql/dialect_tsql.py": "sha256:bed3b12bb73a62e166179b16cd7607945a4fac74d6488db2366f71acc6b1cfec",
     "verification/dialect-tsql/generated-test/test_ac_tsql_001.py": "sha256:c8439c01dfdae13aa102f91b0de620bdaaa45cd81581d0a91b75fdb432b5c680",
     "verification/dialect-tsql/generated-test/test_ac_tsql_002.py": "sha256:2297eab55a6023a8b875257e0a64e9c41d6ab6e28dca166a62d28cfcf40ab92b",
-    "verification/dialect-tsql/generated-test/test_ac_tsql_003.py": "sha256:67027cd47ca69ad98fe31f389daaf1f140aab5f171c0bc3641d2a3f08635b5dd",
-    "verification/dialect-tsql/generated-test/test_ac_tsql_004.py": "sha256:db8093d59f1073968a611b727289a9fbda5e13f7b11d2b059dcc9a626e50ca74",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_003.py": "sha256:8f573a78b511176f3c27bd9c4f190d2aa416e57fc462b7b5511c20e0a68f31fc",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_004.py": "sha256:a6cc437794b35e2ad877d6b240cab4ff01ad834b210fefe9c6920fc66eef4633",
     "verification/dialect-tsql/generated-test/test_ac_tsql_005.py": "sha256:b7a90a217101e98dbfadae1ed590989e483b3ca1c484da04d06aa04dc36de75b",
     "verification/dialect-tsql/generated-test/test_ac_tsql_006.py": "sha256:c2bd0576021a3eee573a93023efd470ac15a6a57bb4fbda37051f18a487957d2",
     "verification/dialect-tsql/generated-test/test_ac_tsql_007.py": "sha256:448d397bc53563e92ae14121d262460095c019736026f53574429150cd71d9cb",
     "verification/dialect-tsql/generated-test/test_ac_tsql_008.py": "sha256:ba86d50b51a947b61212d11f23d5996cfc2caedb1909956e93941abafc6b9d76",
     "verification/dialect-tsql/generated-test/test_ac_tsql_009.py": "sha256:0c6a54c32a14e2c1be49bce512b71b71dd9d7df3f047d136b752906d9efa74ff",
     "verification/dialect-tsql/generated-test/test_ac_tsql_010.py": "sha256:ad8d41337c8647749b9c4036c8d25263c0c4c2a00f4cfeab8ffc310f515efe16",
-    "verification/dialect-tsql/generated-test/test_ac_tsql_011.py": "sha256:27619295bdf559912658714fe2eb0c4d168247f6a37268d7b7bbe27313757c7c",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_011.py": "sha256:5250e6445f5e82671310b06881e0a337fccc5854fea8da9eba0f99d165826622",
     "verification/dialect-tsql/generated-test/test_ac_tsql_012.py": "sha256:861f582d6546f988dba6d079d42af2374c7c7c77d4eba67c90fba6b62502348a",
     "verification/dialect-tsql/generated-test/test_ac_tsql_013.py": "sha256:44292cfc11575ef145ecd57df85b1c577c3d264b6f1cf20af6e3ac47eb01176d",
-    "verification/dialect-tsql/generated-test/test_ac_tsql_014.py": "sha256:c8b8e2056c103ef68532ef1116220507aff0b26c28f70818a5461fd9cd4a3f46"
+    "verification/dialect-tsql/generated-test/test_ac_tsql_014.py": "sha256:784ba5bec4ae379505c1a5464ad7700f6671b164d6f57d9b97161c42df9acc08",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_015.py": "sha256:b01de3bce05296c1218d0483b0ea2d1452690e3632c1d8e508823e3d7e894f37"
   }
 }
