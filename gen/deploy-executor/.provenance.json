@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:3d2d4b01cb43c6da14680980eb9623a9b8176fb44ba0daae9f7f51d3d9ab3419",
+  "spec_bundle_hash": "sha256:1ce80d8b2b7cf2c301fa93c7fdbd076c1d12cbc0e22a339e4491f8933c8eea94",
   "spec_bundle_parts": {
     "spec": "sha256:6427a00c2c182cfa9d5abde1cded9770cab18cfdd4203e110e353ffc7e2604b9",
-    "dependency_code": "sha256:952e78e3107153f92da6c4353ddbde865d85d6fb2eb253b836d26f777bad7c91"
+    "dependency_code": "sha256:ba50b42891398d8a2b439d1c9c22e7b60543bfaf347b8c97ab285c84ca6688bd"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T23:31:46Z",
+  "generated_at": "2026-12-23T02:02:19Z",
   "verification_run_id": "deploy-executor-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-executor",
@@ -114,15 +114,18 @@
       "R-EXEC-009": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.926829268292683,
+    "mutation_score": 0.9117647058823529,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 41,
-    "mutation_killed": 38,
+    "mutation_mutants": 68,
+    "mutation_killed": 62,
     "mutation_survivors": [
-      "deploy_executor.py:42: existing_file and os.path.realpath(existing_file) == path -> existing_file or os.path.realpath(existing_file) == path",
-      "deploy_executor.py:269: (time.monotonic() - before) * 1000 -> (time.monotonic() - before) / 1000",
-      "deploy_executor.py:269: time.monotonic() - before -> time.monotonic() + before"
+      "deploy_executor.py:43: existing_file and os.path.realpath(existing_file) == path -> existing_file or os.path.realpath(existing_file) == path",
+      "deploy_executor.py:123: getattr(exc, 'message', None) or str(exc) -> getattr(exc, 'message', None) and str(exc)",
+      "deploy_executor.py:412: transactional and ok -> transactional or ok",
+      "deploy_executor.py:289: False -> True",
+      "deploy_executor.py:304: (time.monotonic() - before) * 1000 -> (time.monotonic() - before) / 1000",
+      "deploy_executor.py:304: time.monotonic() - before -> time.monotonic() + before"
     ],
     "assets": [
       {
@@ -178,7 +181,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

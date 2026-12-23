@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:698d6cf3b61ce069798ebf361ac666624ed9e1eaec1110fb953e4f50c3efb524",
+  "spec_bundle_hash": "sha256:1788b8c6cd0936227f9846e4cce4241ff214ae1b211d7a085b2703c05973fc10",
   "spec_bundle_parts": {
     "spec": "sha256:37c74949aa4cc98534bc26ae12c7a2a0cce1df854c52f60902c17aca0b661136",
-    "dependency_code": "sha256:bb76d989e714db61a591466e089be182a61d5032efee8beb4336d7081ec0afa2"
+    "dependency_code": "sha256:2034c966a9fa47114fb888eca91d7935b46a9fa0d62e2a049c4b55f9384d9414"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T23:42:24Z",
+  "generated_at": "2026-12-23T02:12:21Z",
   "verification_run_id": "docs-task-attempt-22",
   "verification_report": {
     "component_id": "comp-docs-task",
