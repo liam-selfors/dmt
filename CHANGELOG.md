@@ -6,7 +6,7 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
-## 0.1.0a13 (2026-12-23)
+## Unreleased
 
 ### Fixed
 - `dmt import warehouse` no longer imports dmt's own `dmt_audit` and
@@ -14,6 +14,10 @@ below.
   left out with the constraint names DuckDB doesn't keep), so importing a
   database dmt deployed and planning again shows no changes. With
   `--no-constraint-names`, index names are left out too (#73).
+
+## 0.1.0a13 (2026-12-23)
+
+### Fixed
 - On DuckDB, a native foreign key whose enforcement is set to `test`, or
   that is removed from the model, is now removed: the referencing table
   is rebuilt without it, its rows copied, and the plan says so and names
