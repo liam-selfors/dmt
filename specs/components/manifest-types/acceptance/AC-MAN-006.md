@@ -9,6 +9,5 @@ When new_metadata() is called twice on the copy under a, and dmt_version() on ea
 Then both metadata have dmt_schema_version 1 and dmt_version "9.9.9a1", generated_at matches "^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$",
   and the two invocation_id values are different valid UUID4 strings
 And the copy under a returns "9.9.9a1"; the copy under b returns importlib.metadata.version("biform-dmt") when that distribution is installed and "0+unknown" when it is not
-And after the copy under a has returned "9.9.9a1", changing <tmp>/a/pyproject.toml to version "9.9.9a2" leaves its dmt_version() and new_metadata()["dmt_version"] at "9.9.9a1": the version is worked out once per process (#59)
 And the text of the module under test has no match for the regular expression "\d+\.\d+\.\d+(a|b|rc)\d+"
 ```

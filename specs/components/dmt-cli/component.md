@@ -60,4 +60,3 @@ None.
 - Version 0.1.0a7.
 - The `export` verb (D11, liam-selfors/dmt#32).
 - The version is read from pyproject.toml or the installed distribution, not written into the code (D14, liam-selfors/dmt#52).
-- The version is worked out on the first call and kept (liam-selfors/dmt#59).

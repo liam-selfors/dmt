@@ -1,16 +1,14 @@
-# hotdocs-criterion: sha256:14e6ab0e434c581e6c37cecbe3e536f1313f39c286ad860e5aba9dac0e7dc783
+# hotdocs-criterion: sha256:9393f257832bc4da3b68fc0279fde88df0fde9501d213c06c0877d3e9abfd658
 import importlib.util
 import re
 import shutil
 import sys
 from pathlib import Path
 
-import pytest
-
 import dmt_cli
 
 
-MODULE_NAME = "dmt_cli"
+COPY_MODULE_NAME = "dmt_cli_ac_cli_002_copy"
 
 
 def load_module(path, module_name):
@@ -21,102 +19,89 @@ def load_module(path, module_name):
     return module
 
 
-def write_pyproject(root, version):
-    text = (
+def _verb_parts(entry):
+    if isinstance(entry, dict):
+        return entry["verb"], entry["description"]
+    if isinstance(entry, (tuple, list)):
+        return entry[0], entry[2]
+    return getattr(entry, "verb"), getattr(entry, "description")
+
+
+def _make_copy(tmp_path):
+    src = Path(dmt_cli.__file__).resolve()
+    dest_dir = tmp_path / "gen" / "dmt-cli"
+    dest_dir.mkdir(parents=True)
+    dest = dest_dir / "dmt_cli.py"
+    shutil.copyfile(str(src), str(dest))
+    pyproject = (
         "[project]\n"
-        + "name = " + '"biform-dmt"' + "\n"
-        + "version = " + '"' + version + '"' + "\n"
+        + "name = " + '"' + "biform-dmt" + '"' + "\n"
+        + "version = " + '"' + "9.9.9a1" + '"' + "\n"
     )
-    (root / "pyproject.toml").write_text(text, encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+    return dest
 
 
-@pytest.fixture
-def copied_cli(tmp_path):
-    original = Path(dmt_cli.__file__).resolve()
-    target_dir = tmp_path / "gen" / "dmt-cli"
-    target_dir.mkdir(parents=True)
-    if original.name == "__init__.py":
-        dest_pkg = target_dir / MODULE_NAME
-        shutil.copytree(str(original.parent), str(dest_pkg),
-                        ignore=shutil.ignore_patterns("__pycache__"))
-        dest = dest_pkg / "__init__.py"
-    else:
-        dest = target_dir / (MODULE_NAME + ".py")
-        shutil.copyfile(str(original), str(dest))
-    write_pyproject(tmp_path, "9.9.9a1")
-
-    saved = sys.modules.get(MODULE_NAME)
+def test_ac_cli_002_version_help_and_unknown_verb(tmp_path, capsys):
+    dest = _make_copy(tmp_path)
+    previous = sys.modules.get(COPY_MODULE_NAME)
     try:
-        module = load_module(str(dest), MODULE_NAME)
-        yield module, tmp_path
+        copy = load_module(str(dest), COPY_MODULE_NAME)
+        tool_root = str(tmp_path)
+
+        verb_entries = [_verb_parts(v) for v in copy.verbs()]
+        assert verb_entries, "verbs() returned no verbs"
+
+        # --version and -V
+        for argv in (["--version"], ["-V"]):
+            capsys.readouterr()
+            rc = copy.main(list(argv), tool_root=tool_root)
+            out, err = capsys.readouterr()
+            assert rc == 0, (argv, rc, out, err)
+            lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+            assert "dmt 9.9.9a1" in lines, (argv, out, err)
+
+        # help forms
+        for argv in ([], ["help"], ["--help"], ["-h"]):
+            capsys.readouterr()
+            rc = copy.main(list(argv), tool_root=tool_root)
+            out, err = capsys.readouterr()
+            assert rc == 0, (argv, rc, out, err)
+            lines = out.splitlines()
+            assert any(
+                ln.strip() == "usage: dmt <verb> [args]" for ln in lines
+            ), (argv, out)
+            for verb, description in verb_entries:
+                matching = [
+                    ln
+                    for ln in lines
+                    if ln.startswith("  ")
+                    and ln.split(None, 1) == [verb, description]
+                ]
+                assert matching, (argv, verb, description, out)
+                line = matching[0]
+                assert line[2:].startswith(verb.ljust(12)), (argv, line)
+
+        # unknown verb / option
+        for argv, bad in ((["frobnicate"], "frobnicate"), (["--nope"], "--nope")):
+            capsys.readouterr()
+            rc = copy.main(list(argv), tool_root=tool_root)
+            out, err = capsys.readouterr()
+            assert rc == 3, (argv, rc, out, err)
+            assert "dmt: unknown verb" in err, (argv, out, err)
+            assert ("dmt: unknown verb " + bad) in err, (argv, err)
+            assert "usage: dmt <verb> [args]" in err, (argv, err)
     finally:
-        if saved is not None:
-            sys.modules[MODULE_NAME] = saved
+        if previous is None:
+            sys.modules.pop(COPY_MODULE_NAME, None)
         else:
-            sys.modules.pop(MODULE_NAME, None)
+            sys.modules[COPY_MODULE_NAME] = previous
 
 
-def _lines(text):
-    return [line.rstrip() for line in text.splitlines()]
-
-
-def test_ac_cli_002_version_help_and_unknown(copied_cli, capsys):
-    module, root = copied_cli
-
-    # --version and -V
-    for argv in (["--version"], ["-V"]):
-        rc = module.main(list(argv))
-        out, err = capsys.readouterr()
-        assert rc == 0, (argv, rc, out, err)
-        assert "dmt 9.9.9a1" in _lines(out), (argv, out, err)
-
-    # help forms
-    verb_list = list(module.verbs())
-    assert verb_list, "verbs() returned no verbs"
-    for argv in ([], ["help"], ["--help"], ["-h"]):
-        rc = module.main(list(argv))
-        out, err = capsys.readouterr()
-        assert rc == 0, (argv, rc, out, err)
-        lines = _lines(out)
-        assert any(l.strip().startswith("usage: dmt <verb> [args]") for l in lines), (argv, out)
-        for entry in verb_list:
-            verb = entry[0]
-            description = entry[2]
-            matching = [
-                l for l in lines
-                if l.startswith("  ") and l.split() and l.split()[0] == verb
-                and description in l
-            ]
-            assert matching, (argv, verb, description, out)
-
-    # unknown verb / option
-    for argv in (["frobnicate"], ["--nope"]):
-        rc = module.main(list(argv))
-        out, err = capsys.readouterr()
-        assert rc == 3, (argv, rc, out, err)
-        assert "dmt: unknown verb" in err, (argv, out, err)
-        assert ("dmt: unknown verb " + argv[0]) in err, (argv, err)
-        assert "usage: dmt <verb> [args]" in err, (argv, err)
-
-
-def test_ac_cli_002_version_is_kept_after_first_call(copied_cli, capsys):
-    module, root = copied_cli
-
-    rc = module.main(["--version"])
-    out, err = capsys.readouterr()
-    assert rc == 0, (rc, out, err)
-    assert "dmt 9.9.9a1" in _lines(out), (out, err)
-
-    write_pyproject(root, "9.9.9a2")
-
-    rc = module.main(["--version"])
-    out, err = capsys.readouterr()
-    assert rc == 0, (rc, out, err)
-    assert "dmt 9.9.9a1" in _lines(out), (out, err)
-    assert "9.9.9a2" not in out
-
-
-def test_ac_cli_002_no_release_version_in_code():
+def test_ac_cli_002_release_version_not_in_code():
     text = Path(dmt_cli.__file__).resolve().read_text(encoding="utf-8")
-    match = re.search(r"\d+\.\d+\.\d+(a|b|rc)\d+", text)
-    assert match is None, match.group(0) if match else None
+    pattern = re.compile(r"\d+\.\d+\.\d+(a|b|rc)\d+")
+    match = pattern.search(text)
+    assert match is None, "release version literal found: " + repr(
+        match.group(0) if match else None
+    )
