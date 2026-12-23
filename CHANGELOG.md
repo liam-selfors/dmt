@@ -6,7 +6,7 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
-## Unreleased
+## 0.1.0a12 (2026-12-23)
 
 ### Fixed
 - On DuckDB, a plan that changes a table a native foreign key depends on
