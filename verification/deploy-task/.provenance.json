@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:4719218c71b1ae7f4dd3edcffa7b6f5da61b4516c795c28c88524472144c01d1",
+  "spec_bundle_hash": "sha256:83247e77396ff988e4b69b19eb40eb9733053da384984d932583db0d47da02a9",
   "spec_bundle_parts": {
     "spec": "sha256:d63b05de643e0b611c19f3683d7afccc7ce42223f9207320549b357abbe6f55d",
-    "dependency_code": "sha256:c49b512d34e5cf5ccad6733314dc821624ebf6996b68bf99b18cbecfd8cf4603"
+    "dependency_code": "sha256:963209dc330331238047b8eed2bfdd768d1257449881def8601fd6f4f135e74f"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T00:29:57Z",
+  "generated_at": "2026-12-23T02:29:36Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -153,13 +153,7 @@
         "id": "AC-DTASK-019",
         "covers": "R-DTASK-010",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DTASK-020",

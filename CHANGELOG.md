@@ -6,6 +6,17 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Fixed
+- On DuckDB, adding a NOT NULL column (with or without a default) to a
+  table that has an index no longer fails at apply. DuckDB refuses that
+  ALTER while a `CREATE INDEX` index depends on the table, so the plan now
+  drops the table's indexes before it and recreates them after, as it
+  already did for renames, drops, type changes and nullability changes.
+  The steps are in the plan, the table's rows are not copied, and a
+  failure rolls the dropped indexes back (#62).
+
 ## 0.1.0a10 (2026-12-22)
 
 ### Fixed
