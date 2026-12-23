@@ -1,20 +1,11 @@
-# hotdocs-criterion: sha256:d233474108e63a4464932ae7de2681557295de691e1f56b91a37cf0e224f8d5f
-"""AC-LOAD-004: load_file records positions and reports YAML syntax errors with a line.
-
-Covers: R-LOAD-004
-"""
+# hotdocs-criterion: sha256:d008ed3491e66d97193f25ca033d3e3d4be234765475fdca01fcf49841b9c989
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
 import pytest
 
 import model_file_loader
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -25,62 +16,59 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _project_config_module():
     gen = next(
         p for p in Path(model_file_loader.__file__).resolve().parents if p.name == "gen"
     )
     base = gen / "project-config"
-    if (base / "project_config.py").is_file():
-        path = base / "project_config.py"
-    else:
-        path = base / "project_config" / "__init__.py"
+    flat = base / "project_config.py"
+    path = flat if flat.is_file() else base / "project_config" / "__init__.py"
     existing = sys.modules.get("project_config")
-    existing_file = getattr(existing, "__file__", None) if existing is not None else None
-    if existing_file:
-        try:
-            if Path(existing_file).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "project_config")
 
 
-def _make_project(root, file_name, text):
-    project_dir = root
-    models_dir = project_dir / "models"
-    models_dir.mkdir(parents=True)
+def _make_project(project_dir, model_text):
+    project_dir.mkdir(parents=True)
     (project_dir / "dmt_project.yml").write_text(
         "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    (models_dir / file_name).write_text(text, encoding="utf-8")
-    project_config = _project_config_module()
-    project = project_config.load_project(str(project_dir))
-    refs = model_file_loader.discover(project)
-    matching = [
-        ref
-        for ref in refs
-        if os.path.basename(str(field(ref, "path"))) == file_name
-    ]
-    assert len(matching) == 1, "discover should find the one model file written"
-    return project, matching[0]
+    models = project_dir / "models"
+    models.mkdir()
+    (models / "customer.yml").write_text(model_text, encoding="utf-8")
+    pc = _project_config_module()
+    return pc.load_project(str(project_dir))
 
 
-GOOD_LINES = [
-    "version: 1",
-    "entities:",
-    "  - name: customer",
-    "    columns:",
-    "      - name: id",
-    "        type: bigint",
-]
+def _only_ref(project, repo_root):
+    refs = model_file_loader.discover(project, repo_root=repo_root)
+    matches = [r for r in refs if str(field(r, "path")).endswith("customer.yml")]
+    assert len(matches) == 1
+    return matches[0]
 
 
-def test_positions_record_one_based_start_lines(tmp_path):
-    project, ref = _make_project(
-        tmp_path / "good", "customer.yml", "\n".join(GOOD_LINES) + "\n"
+def test_ac_load_004_positions_and_syntax_error(tmp_path):
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    repo_root_s = str(repo_root)
+
+    text = (
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
     )
-
-    doc = model_file_loader.load_file(ref, project)
+    project = _make_project(tmp_path / "proj_ok", text)
+    ref = _only_ref(project, repo_root_s)
+    doc = model_file_loader.load_file(ref, project, repo_root=repo_root_s)
 
     positions = field(doc, "positions")
     assert positions["/version"] == 1
@@ -88,15 +76,13 @@ def test_positions_record_one_based_start_lines(tmp_path):
     assert positions["/entities/0/columns/0/type"] == 6
     assert positions[""] == 1
 
-
-def test_yaml_syntax_error_raises_load_error_with_line(tmp_path):
-    project, ref = _make_project(
-        tmp_path / "bad", "broken.yml", "entities: [unclosed\n"
-    )
-
+    bad_project = _make_project(tmp_path / "proj_bad", "entities: [unclosed\n")
+    bad_ref = _only_ref(bad_project, repo_root_s)
     with pytest.raises(model_file_loader.LoadError) as excinfo:
-        model_file_loader.load_file(ref, project)
-
-    line = excinfo.value.line
-    assert isinstance(line, int) and not isinstance(line, bool)
-    assert line >= 1
+        model_file_loader.load_file(bad_ref, bad_project, repo_root=repo_root_s)
+    err = excinfo.value
+    assert isinstance(err.line, int)
+    assert not isinstance(err.line, bool)
+    assert err.line >= 1
+    assert err.message
+    assert (":" + str(err.line) + ": ") in str(err)

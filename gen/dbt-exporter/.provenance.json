@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:ea241907b1e99eaa1f0705e431408f31f87e1adf4e48e06c8ec7a588837e4a6a",
+  "spec_bundle_hash": "sha256:9c9b90c1917cc5fff5b73ccad91be188e1f98a304ed17213976954f671a2f7aa",
   "spec_bundle_parts": {
-    "spec": "sha256:fbd79dddeaa2e606a1b89ad1ee7bf83e59f85794b49e35ed18ee32d0329c61bf",
-    "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
+    "spec": "sha256:bda2756c51c8f28e6873a744ea3e4aff7fee96a957ff2ec966bf0ac73039d594",
+    "dependency_code": "sha256:17f8bace749cdd2fc6dd44976ce8ea96ce38590b5d0aaa27baee5d4a470d09ef"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T06:38:03Z",
+  "generated_at": "2026-12-23T23:07:00Z",
   "verification_run_id": "dbt-exporter-attempt-1",
   "verification_report": {
     "component_id": "comp-dbt-exporter",

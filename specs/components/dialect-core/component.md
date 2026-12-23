@@ -57,3 +57,4 @@ None.
 - `build_catalog` keeps every constraint when several share a name, one check for each row, and reads an optional `constraint_id` (R-DCORE-011, AC-DCORE-018, liam-selfors/dmt#41).
 - The check of `accepted_values` quotes a column name that needs it, such as a reserved word; it used to render invalid SQL (R-DCORE-003, AC-DCORE-019, liam-selfors/dmt#44).
 - A raw SQL default (`default_sql`) is rendered as given on every dialect (D16, R-DCORE-012, AC-DCORE-020).
+- `capabilities` stays a class attribute, so a subclass can override it with a property (R-DCORE-013, AC-DCORE-021).
