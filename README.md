@@ -100,6 +100,16 @@ pip install 'biform-dmt[snowflake]'     # plus a cloud driver: snowflake, bigque
 pip install 'biform-dmt[fastapi]'       # plus what an exported FastAPI app runs on
 ```
 
+On macOS, with Homebrew:
+
+```
+brew install liam-selfors/dmt/dmt
+```
+
+The formula installs the same PyPI release into its own virtual
+environment and uses Homebrew's `libpq` for PostgreSQL. It follows each
+new release on PyPI.
+
 From a checkout or git:
 
 ```
