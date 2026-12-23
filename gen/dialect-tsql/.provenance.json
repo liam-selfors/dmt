@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:c2900167bfb0b75463951fc65516178985fa68d650e78b474154a5bd971e92eb",
+  "spec_bundle_hash": "sha256:ba0ca68a65d4752a6f380332a0a65703d2107173334d228f57829e0224828b57",
   "spec_bundle_parts": {
-    "spec": "sha256:dcae6faee70614196a0f1a77fe8bcde1df2c2b10900f45f5f1573e8533a44ac5",
+    "spec": "sha256:672c6f67fdc40244adc81fcc0b9bee8bd1be6aaeaecdfebc212796f78cb81ec3",
     "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -61,7 +61,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T19:47:00Z",
+  "generated_at": "2026-12-23T06:23:07Z",
   "verification_run_id": "dialect-tsql-attempt-12",
   "verification_report": {
     "component_id": "comp-dialect-tsql",
@@ -162,6 +162,7 @@
       "R-TSQL-008": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9473684210526315,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -181,7 +182,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -270,7 +271,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -305,5 +306,22 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dialect-tsql/dialect_tsql.py": "sha256:a8b5069265fc5862f73fbd0c8a7562ddc0fe49fb1972b38e44d06dcd290647e9",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_001.py": "sha256:c8439c01dfdae13aa102f91b0de620bdaaa45cd81581d0a91b75fdb432b5c680",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_002.py": "sha256:2297eab55a6023a8b875257e0a64e9c41d6ab6e28dca166a62d28cfcf40ab92b",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_003.py": "sha256:67027cd47ca69ad98fe31f389daaf1f140aab5f171c0bc3641d2a3f08635b5dd",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_004.py": "sha256:db8093d59f1073968a611b727289a9fbda5e13f7b11d2b059dcc9a626e50ca74",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_005.py": "sha256:b7a90a217101e98dbfadae1ed590989e483b3ca1c484da04d06aa04dc36de75b",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_006.py": "sha256:c2bd0576021a3eee573a93023efd470ac15a6a57bb4fbda37051f18a487957d2",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_007.py": "sha256:448d397bc53563e92ae14121d262460095c019736026f53574429150cd71d9cb",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_008.py": "sha256:ba86d50b51a947b61212d11f23d5996cfc2caedb1909956e93941abafc6b9d76",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_009.py": "sha256:0c6a54c32a14e2c1be49bce512b71b71dd9d7df3f047d136b752906d9efa74ff",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_010.py": "sha256:ad8d41337c8647749b9c4036c8d25263c0c4c2a00f4cfeab8ffc310f515efe16",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_011.py": "sha256:27619295bdf559912658714fe2eb0c4d168247f6a37268d7b7bbe27313757c7c",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_012.py": "sha256:861f582d6546f988dba6d079d42af2374c7c7c77d4eba67c90fba6b62502348a",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_013.py": "sha256:44292cfc11575ef145ecd57df85b1c577c3d264b6f1cf20af6e3ac47eb01176d",
+    "verification/dialect-tsql/generated-test/test_ac_tsql_014.py": "sha256:c8b8e2056c103ef68532ef1116220507aff0b26c28f70818a5461fd9cd4a3f46"
+  }
 }

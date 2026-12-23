@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:0f511e48b1dbcd1cd38d6500b831203a6cdca1f4bbadb7b1814e13fcab29867b",
+  "spec_bundle_hash": "sha256:ecc5547a5aadb51da38c1626a21c88047397d997e7d91d54a0f1247cfae88cdf",
   "spec_bundle_parts": {
-    "spec": "sha256:eabaaf0c29b75618408be6478dc8a086bc80c264b1641e8cf39acc442a3116e2",
+    "spec": "sha256:f4c0c4eeb48dd94439ef11dc26e041c94783930051a4c1d5fbb554d7839ad3fb",
     "dependency_code": "sha256:c81ec9e7f9915537196829a3ef9b476d1cd999d95580d015d621e227e6f19bd4"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T19:52:05Z",
+  "generated_at": "2026-12-23T06:28:58Z",
   "verification_run_id": "fastapi-models-attempt-1",
   "verification_report": {
     "component_id": "comp-fastapi-models",
@@ -87,6 +87,7 @@
       "R-FMOD-006": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9012345679012346,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -107,7 +108,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -196,7 +197,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -231,5 +232,14 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/fastapi-models/fastapi_models.py": "sha256:86a26f33fe1735d78f71dccaefcb60c2c142c658e78dc356a57792ad380333a4",
+    "verification/fastapi-models/generated-test/test_ac_fmod_001.py": "sha256:35905f61a2cf3674264f90698ebca2e667261a6640607f43fbe2d4558f191352",
+    "verification/fastapi-models/generated-test/test_ac_fmod_002.py": "sha256:c9d4323e33cd73d2a937f591133d23a7392c8ac5341874d1c280945cdba13a8c",
+    "verification/fastapi-models/generated-test/test_ac_fmod_003.py": "sha256:4d5ff6344179d0a7154f3af3ae1a7c155bda34de63417e655aa34e8ad0236c1d",
+    "verification/fastapi-models/generated-test/test_ac_fmod_004.py": "sha256:b25fc3cc4176a00dc90ba3d7a10e5f4396d1440d8e6cad9f65d14793ba81bffa",
+    "verification/fastapi-models/generated-test/test_ac_fmod_005.py": "sha256:375d15e52766e05557ffebd8d3b5bc18832b7c020042b06c4aeafd44c2268b5f",
+    "verification/fastapi-models/generated-test/test_ac_fmod_006.py": "sha256:b3707f8dac51f856fc5c5b8191fcdce29c7390cf53568210eb6e7d774003065d"
+  }
 }

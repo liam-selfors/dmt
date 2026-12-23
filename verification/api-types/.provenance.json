@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:82c3c2512bd8c0d51c6cbe6a6bd4d51b55c64206733e713f545376aefa908fa6",
+  "spec_bundle_hash": "sha256:4b5dd5cde901bc35357faa9e9c66e6394808c469d992d614b43d23c8eaa26c0c",
   "spec_bundle_parts": {
-    "spec": "sha256:82c3c2512bd8c0d51c6cbe6a6bd4d51b55c64206733e713f545376aefa908fa6",
+    "spec": "sha256:4b5dd5cde901bc35357faa9e9c66e6394808c469d992d614b43d23c8eaa26c0c",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T14:48:46Z",
+  "generated_at": "2026-12-23T05:59:18Z",
   "verification_run_id": "api-types-attempt-1",
   "verification_report": {
     "component_id": "comp-api-types",
@@ -59,6 +59,7 @@
       "R-APIT-002": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -70,7 +71,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -159,7 +160,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -194,5 +195,10 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/api-types/api_types.py": "sha256:e064b74608eb6bab39236588b175f5fc28ffe9fa6da18a0f3c1026f7c2efa19b",
+    "verification/api-types/generated-test/test_ac_apit_001.py": "sha256:1e5fa3fb2f02d5ed6f993552068bec8f8ebddca80a9ff3c8f5e4cfa18bcb542b",
+    "verification/api-types/generated-test/test_ac_apit_002.py": "sha256:caf45385202d4772bae143bd274307aa7f0b6683b899087dfcd89f9be3c25705"
+  }
 }

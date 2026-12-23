@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:90bdec31f4bd68f75fec6b76cdbc037e22ef975f37c0c51a2d23dde25712ac44",
+  "spec_bundle_hash": "sha256:8aeec22eb31c5e51fc5be0b4527831cf55f6cdf50a7acd733441c0408c21ab3e",
   "spec_bundle_parts": {
-    "spec": "sha256:4c69b6cc2dc6cea3c98e60d1419272292b4acc7522d39085d581981405608c3b",
+    "spec": "sha256:5e99b094bea0f48e44ca4fd131c00df2388fe0703c3f73094e1e335af05f3fd4",
     "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-opus-5-5",
@@ -62,7 +62,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T00:10:50Z",
+  "generated_at": "2026-12-23T06:25:12Z",
   "verification_run_id": "dialect-duckdb-attempt-2",
   "verification_report": {
     "component_id": "comp-dialect-duckdb",
@@ -161,6 +161,7 @@
       "R-DUCK-012": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8829787234042553,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -184,7 +185,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -273,7 +274,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -308,5 +309,21 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dialect-duckdb/dialect_duckdb.py": "sha256:f16a6d35170e6dc32e02181af86f4c26e1d5885a0ef7108e8270d2ae6ae8516d",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_001.py": "sha256:5355e5813df3e643af68cad52bc485de214a1ae19adb75720e2cb3290a644497",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_002.py": "sha256:4405bc533b88e3218a00b42f8e5d14fee1a08b4e2223597f4f3a4123bfd2106a",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_003.py": "sha256:16d917804951046f5aaf47c6991514eb67a9d3b4ecc6db4c4e723ef05b7967a1",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_004.py": "sha256:b8dd91fc607b5fa7186b6cf5db929b3baeb8bb6b2ec338ae56d8ee26b932c435",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_005.py": "sha256:135c56cf8b983485309a8214015ce9c0fed5a2f54f3547a5f7c57effc54876ec",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_006.py": "sha256:80cfe6176c819238231ebc1c845d7c33abbdca8d355e0be9f4562e02f8038280",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_007.py": "sha256:0117f6af423a7afcfd920ac419fbf1e8d251f6e23bb7154cfb9da33557c9afc2",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_008.py": "sha256:cb3d66f3058788dd93f3758f4eb1ec55a7c4384e53b20c0c243e18346eb76f6b",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_009.py": "sha256:9133e07b1f1aaec2a9e024f44ec8160c272f6c40cfc8fe0aa934be30843cd5ba",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_010.py": "sha256:6bf5064e6dc07892657c24ca783bbef6520c1928496db9303e7aff9eabb1c694",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_011.py": "sha256:5543e9a686be924074cf435120cea79e13dd36e8653de65d283fe16f14b97c4c",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_012.py": "sha256:4a4ef70c1463714eaa70ffb2a5c5203c1dc9fa6d29f640cd7c9e3c6dcfb6777a",
+    "verification/dialect-duckdb/generated-test/test_ac_duck_013.py": "sha256:5bb3cdd0fcfc22c1a2dd2383f2c2d26637a1d9fd124a57566e58c7adf1dcf4cc"
+  }
 }

@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:94f62779f766b4bcedfc97410d349c0d85fd7db718d37ae5de45398e4a993456",
+  "spec_bundle_hash": "sha256:0811ab6f056f9394b340e6b9a576366719ee1021d64768fd6e989dbbec5ffed2",
   "spec_bundle_parts": {
-    "spec": "sha256:5acd2a9e1a86d96b773d437c9068b1fdeae0d736d7ed80d424f6c0184719aafc",
+    "spec": "sha256:3e6e0e56516f849945c1325914f69005a820d8abc457bdd85fa87fad19d2eb98",
     "dependency_code": "sha256:bd7ed6e47c7f4d9e9f136561b94fadd63e5cfb558cb6a0a0b283cded9d336c54"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T19:38:05Z",
+  "generated_at": "2026-12-23T06:10:42Z",
   "verification_run_id": "erd-graph-attempt-7",
   "verification_report": {
     "component_id": "comp-erd-graph",
@@ -73,6 +73,7 @@
       "R-ERDG-004": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9523809523809523,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -86,7 +87,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -175,7 +176,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -210,5 +211,12 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/erd-graph/erd_graph.py": "sha256:b30a287b67a95cb4cf8d618b5bf8eed8705afc416ca59a1c24312ca70f9a89cf",
+    "verification/erd-graph/generated-test/test_ac_erdg_001.py": "sha256:67fc2012ae64af7b7353740398e51db03ec93a1d6f330518aa2618b7839d0276",
+    "verification/erd-graph/generated-test/test_ac_erdg_002.py": "sha256:eb7c59cd159b20558d4973e78ddcbed0128f9bc7410a20af4304828e0e916d96",
+    "verification/erd-graph/generated-test/test_ac_erdg_003.py": "sha256:26c781deb8ac366ed68a084ecbfda7f7e5782af881c88779231cc4d4dbf31b77",
+    "verification/erd-graph/generated-test/test_ac_erdg_004.py": "sha256:26c543bc71dd69d88e504bc47077afc8721fd680327e399cfb70bea433e4cb3b"
+  }
 }

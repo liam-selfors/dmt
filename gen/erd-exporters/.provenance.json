@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:129e3d403b8aaf4ab1e8a7602ca7cff4b36b06691464d35280b6442fc06ed46c",
+  "spec_bundle_hash": "sha256:c1efcdab5dac8135a222109793f73503475485b594de9ab5225058e6ad5f87d7",
   "spec_bundle_parts": {
-    "spec": "sha256:97549731fd4d430f69948c078c4592d1d5ce172934e582a1f569e177e155535f",
+    "spec": "sha256:f7d3f1769336166dcace35f04f05eb463212bb8df67177a9ed7d8ebde5fe144b",
     "dependency_code": "sha256:6d541781d021aa749cb767d9a10b7770f63b357ec491a35747dd1c0f10600ff5"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T16:22:07Z",
+  "generated_at": "2026-12-23T06:57:15Z",
   "verification_run_id": "erd-exporters-attempt-9",
   "verification_report": {
     "component_id": "comp-erd-exporters",
@@ -91,6 +91,7 @@
       "R-ERDX-004": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9345794392523364,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -110,7 +111,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -159,7 +160,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -199,7 +200,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -234,5 +235,15 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/erd-exporters/erd_exporters.py": "sha256:25677d2b63a2987702f009335f44883244227368b6d0d618c013e615ef830033",
+    "verification/erd-exporters/generated-test/test_ac_erdx_001.py": "sha256:f286289e69d9abd80e23b127a7682d39423f9ced409591de212eb1ded5505223",
+    "verification/erd-exporters/generated-test/test_ac_erdx_002.py": "sha256:da33bcc6f482e4d434dc2ac5ab459fefef04ab7e2b8b77c6540257a127dd46f8",
+    "verification/erd-exporters/generated-test/test_ac_erdx_003.py": "sha256:2a6bafbf333a97211615b49aea3e02daaa766d128dc2e5d266909fbe8bd951b4",
+    "verification/erd-exporters/generated-test/test_ac_erdx_004.py": "sha256:83e1b024c07ecf049b209df81bd61fa454b5bd501a7a7c73390800e0d8b49bb6",
+    "verification/erd-exporters/generated-test/test_ac_erdx_005.py": "sha256:ded81ebda57eb17850c991405cdd6136c3c1a8b166e54752695b209b777e9f4d",
+    "verification/erd-exporters/generated-test/test_ac_erdx_006.py": "sha256:80484509c0811ba747e02a8cc2a5d06e8b454cdd635990d6488e36d68366d42e",
+    "verification/erd-exporters/generated-test/test_ac_erdx_007.py": "sha256:ea948eefdea0b32861af7f8fae72387157fc101718ea98023b2af07788abda51"
+  }
 }

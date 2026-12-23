@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:3048bd82e92b83b90802fb6ed21724d740bb2bf23ddf8c38aafb8ba524800f26",
+  "spec_bundle_hash": "sha256:da4ed0b296d50160867fcfe0bfb2ded4bc55d8c723e22a9b28b42f9fb8d3b41c",
   "spec_bundle_parts": {
-    "spec": "sha256:3d27278ff5f6e1fb07e319bff1b6ea98240fc041e5739f4560beb747741de37e",
+    "spec": "sha256:94e4e9175430d5004ed6fd792ae38b182c9e612447e27e31b3761d45da970efd",
     "dependency_code": "sha256:af1a57fa01ee92e169c9d771059f9786f6a37f15f2b72923de794910219590a9"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T15:05:20Z",
+  "generated_at": "2026-12-23T06:20:08Z",
   "verification_run_id": "erd-layout-attempt-1",
   "verification_report": {
     "component_id": "comp-erd-layout",
@@ -123,6 +123,7 @@
       "R-LAY-006": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8823529411764706,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -151,7 +152,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -200,7 +201,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -240,7 +241,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -275,5 +276,20 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/erd-layout/erd_layout.py": "sha256:3a47e9e8013572e6fa097a104281662d9f90fefd1f77646e1990c3fd0021ee1a",
+    "verification/erd-layout/generated-test/test_ac_lay_001.py": "sha256:90f1a3808c67cf217a9186142637e0c62d0a6cb507751a2501fc7c2e8c2d7c31",
+    "verification/erd-layout/generated-test/test_ac_lay_002.py": "sha256:fe1fd0bbdecdbf1db35de76ee60bef26dcce415d387c5e192e99c3f249161f2f",
+    "verification/erd-layout/generated-test/test_ac_lay_003.py": "sha256:f86394bba948a0c638a90d66e5204f6f0b8f7e5a4a8e869b2781c7bbdff10919",
+    "verification/erd-layout/generated-test/test_ac_lay_004.py": "sha256:8cc346fca8f7f003c5d54b544e1f90a7a68715ce0d958f96028bb15bb450d7bf",
+    "verification/erd-layout/generated-test/test_ac_lay_005.py": "sha256:6e25d7f5102ac354536557b8ed6b7de9760f317c440436dfc371bfc18917fd50",
+    "verification/erd-layout/generated-test/test_ac_lay_006.py": "sha256:63821d57b3aa0c91cc7e95c78ba671406a4f489f3d32ccbc4df51128e3d7cfb2",
+    "verification/erd-layout/generated-test/test_ac_lay_007.py": "sha256:3d8deb84eaf2c908e708729fda35c0a5b5c576eca7d2eaa5f10fc4837e4fb2f5",
+    "verification/erd-layout/generated-test/test_ac_lay_008.py": "sha256:13152c5fad2f4d0e2e79ff4193ddf1328aa9c6a00357e512b2f3558338b9861d",
+    "verification/erd-layout/generated-test/test_ac_lay_009.py": "sha256:dd80772d799cc2751d5e9a7190b49aaf1aa4c03f3c83244e5139140e815ee896",
+    "verification/erd-layout/generated-test/test_ac_lay_010.py": "sha256:3244ac963e6dcc45248a0382ea15befa1dbab242d74a7de9b690d6e70c3bf26e",
+    "verification/erd-layout/generated-test/test_ac_lay_011.py": "sha256:19e969c6255b161301145561ffec9d9d69ec058ffdc56c1eb72adafe62edc90b",
+    "verification/erd-layout/generated-test/test_ac_lay_012.py": "sha256:9e2235438b87d6bac56672e41cdca5d7cb63be22a7e08b5258a0510d47f7f023"
+  }
 }

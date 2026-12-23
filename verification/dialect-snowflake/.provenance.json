@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:69daee132fb06364d664b9fb89cf06a91fb64622f66843ece59764780fe44679",
+  "spec_bundle_hash": "sha256:58ea8fe8047fdfc37304e2a6bcd745f1f0d7d8b7fb97b49f25679098db0d4cd3",
   "spec_bundle_parts": {
-    "spec": "sha256:000a0c20dd312248eda823a0ba0dcfe70d7581e3485bb5c42bf600abc09ee15c",
+    "spec": "sha256:1a259444630eadfd619c276082f07a35c8a5293607f7676a395370c837bcc6a8",
     "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T19:55:38Z",
+  "generated_at": "2026-12-23T06:32:40Z",
   "verification_run_id": "dialect-snowflake-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-snowflake",
@@ -138,6 +138,7 @@
       "R-SNOW-009": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9090909090909091,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -156,7 +157,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -245,7 +246,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -280,5 +281,22 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dialect-snowflake/dialect_snowflake.py": "sha256:036027e31a628f1d62f584065047d8c5c23aeb9127c2fd7d61499b0b487d02ef",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_001.py": "sha256:aa04a85c1881890320e08430a2b6410bfb71e164f227238cc82a1fdc5d872ea2",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_002.py": "sha256:48e97cbc80a5fdb43a55a81adace49a85ba32c1bc55d83087dd132dc615021c3",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_003.py": "sha256:d29e197f0639c07b07bb9a66868ef6bef69a348627ba0fb72f041725d90af294",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_004.py": "sha256:6cad0b698753fbdcbee752b2b2a9641221e2b9180fbd7dbc41fc6f55098daae8",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_005.py": "sha256:efa404f7595bda2855ae4b6025c9b405aa7ae639226848b2bdb88d73cec5e468",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_006.py": "sha256:cb29303a281105ef9d9fc8649aeb444adbaacde96587b7704a8739dab1eb8615",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_007.py": "sha256:759d1d5e6b0c92395904de72da925d9f0751cb190d7e2ce3858dd309eea92ea1",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_008.py": "sha256:de382b71b22a42f6d6a9262bb9ac0a9c99b5ea205b98920da3f59b06c969bde6",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_009.py": "sha256:1bef191cafccbb85bf4910dba01992a152275f5d1128724f3540193be3f7baaa",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_010.py": "sha256:8eb324133f9d2c9ce50bc9218d8cffbddc31baaa081651072666c7ebb2e8236c",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_011.py": "sha256:05ee91b64e1626924b4cc3fbe53e3ebafd30f306212fdbcdb0c0cf8b9bf0db09",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_012.py": "sha256:f143d33ee7d7d054c0706ac4282676686f842ac4002378f612a384001fe52191",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_013.py": "sha256:e60ac2bf627390e3a4289d3b495d64f3e765f4db2d4dc9cdb07a0d1aae4ab7ac",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_014.py": "sha256:064fa85de500764c7eaa05f24bb966c8cd63d9b54ee5c31b8c50c0ad34eb0793"
+  }
 }

@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:fb18305f079d58efe3bb32c8c04220d40e9e87e0e63417b2f327e3cf86682e7e",
+  "spec_bundle_hash": "sha256:4cebc4e732462da6cbdeb4bf71bf00ccb5d5b2930bb2bd2f819802d7c7a84bb8",
   "spec_bundle_parts": {
-    "spec": "sha256:b16836b5d7bf7bae387528180b15e460220dee2f9d01456017819cde7b926805",
+    "spec": "sha256:ed705ed716145b16b87cb9f47c26d00bf115193763dc92b86a502fd16d0ba453",
     "dependency_code": "sha256:43364536ab3cfc0922757cf8435035962b9ff72ad3304e39220c5c6920a91860"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T18:17:09Z",
+  "generated_at": "2026-12-23T07:11:33Z",
   "verification_run_id": "erd-viewer-interact-attempt-6",
   "verification_report": {
     "component_id": "comp-erd-viewer-interact",
@@ -94,7 +94,7 @@
         "covers": "R-VINT-005",
         "kind": "llm-judge",
         "result": "pass",
-        "rationale": "`init(document)` wires the page as the `init` paragraph of `interface/assets/explorer.js.md` states.\n\n**Data:** it reads `JSON.parse(document.querySelector(\"#dmt-data\").textContent)` and uses `.graph`.\n\n**Events fed to `reduce`, each from its stated source:**\n- `load`, with `location.hash`, fed once after all listeners are installed.\n- `search`, from `input` on `#dmt-search`, passing its value.\n- `choose`, from `click` listeners attached by the `results` handler. The handler sets `#dmt-results` innerHTML, then attaches a listener to every rendered `.dmt-result`, passing `getAttribute(\"data-id\")`. This runs after every results effect, including one emitted by `load`.\n- `select`, from `dmt:select` events' `detail`, passing `id` and `shift`.\n- `key`, from `keydown`, passing `ev.key` and `ev.target.tagName`.\n- `filters`, from `change` on `#dmt-filters`, passing `filtersFrom` of the checked checkboxes mapped to `[data-filter, value]`.\n- `columnMode`, from `change` on `#dmt-column-mode`, passing its value.\n\n**Effects:** they are applied in order via the object table `apply[e.type](e)`:\n- `viewer` dispatches `new CustomEvent(\"dmt:viewer\", {detail: e.event})` on `document`.\n- `detail` and `results` set the innerHTML of `#dmt-detail` and `#dmt-results`.\n- `searchText` sets `#dmt-search`.value.\n- `hash` calls `history.replaceState(null, \"\", e.value)`.\n- `focusSearch` calls `searchBox.focus()`.\n\n**No decisions:** the body of `init` and its nested closures contain no comparison, logical or arithmetic operator, no boolean literal, and no `if`, ternary, `??`, `?.`, `!` or conditional loop.\n- `=` is used only for assignment and `=>` only for arrow functions.\n- The `=` in `input[type=\"checkbox\"]:checked` sits inside a string literal.\n- `forEach` and `Array.from` iterate without branching.\n\nAll decisions are delegated to `reduce`."
+        "rationale": "`init(document)` wires the page as the `init` paragraph states.\n\n**Data:** it reads `JSON.parse(document.querySelector(\"#dmt-data\").textContent)` and uses `.graph`.\n\n**Events fed to `reduce`, each from its stated source:**\n- `load`, with `location.hash`, fed once after all listeners are installed, so a `results` effect from `load` also gets click wiring.\n- `search`, from `input` on `#dmt-search`, passing its value.\n- `choose`, from `click` listeners that the `results` effect handler attaches to every rendered `.dmt-result` after setting `#dmt-results` innerHTML, passing `getAttribute(\"data-id\")`. This runs on every `results` effect.\n- `select`, from `dmt:select` on `document`, passing the event detail's `id` and `shift`.\n- `key`, from `keydown`, passing `ev.key` and `ev.target.tagName`.\n- `filters`, from `change` on `#dmt-filters`, passing `filtersFrom` of the checked checkboxes mapped to `[data-filter, value]`.\n- `columnMode`, from `change` on `#dmt-column-mode`, passing its value.\n\n**Effects:** they are applied in order through the object table `apply[e.type](e)`:\n- `viewer` dispatches `new CustomEvent(\"dmt:viewer\", {detail: e.event})` on `document`.\n- `detail` and `results` set the innerHTML of `#dmt-detail` and `#dmt-results`.\n- `searchText` sets the `#dmt-search` value.\n- `hash` calls `history.replaceState(null, \"\", e.value)`.\n- `focusSearch` calls `searchBox.focus()`.\n\n**No decisions:** the body of `init`, its nested `feed` and its closures contain no comparison, logical or arithmetic operator, no boolean literal, and no `if`, ternary, `??`, `?.`, `!` or conditional loop.\n- `=` is used only for assignment and `=>` only for arrow functions.\n- The `=` in `input[type=\"checkbox\"]:checked` is inside a string literal.\n- `forEach` and `Array.from` iterate without branching.\n\nEvery decision is delegated to `reduce`."
       }
     ],
     "requirement_results": {
@@ -105,6 +105,7 @@
       "R-VINT-005": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9333333333333333,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -121,7 +122,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -180,7 +181,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -220,7 +221,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -265,5 +266,17 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/erd-viewer-interact/erd_viewer_interact.py": "sha256:67038ae57ef72db8edb65f7a0870a4ca8fb837ebcb43d32e72b366957ad9e28d",
+    "gen/erd-viewer-interact/static/explorer.js": "sha256:5561a90ec404be3b0414d4b1f2724974eab857f9af05b1ce4dd3393a6f49aec4",
+    "verification/erd-viewer-interact/generated-test/test_ac_vint_001.py": "sha256:944a491d6390afd3a5451553cfa56e7e9d2eb75783f514743dbf626ab150208c",
+    "verification/erd-viewer-interact/generated-test/test_ac_vint_002.py": "sha256:395465d15f899edbf5b8a0159ac0d02e807f1fb5fcf9a19bac6e2993331a8917",
+    "verification/erd-viewer-interact/generated-test/test_ac_vint_003.py": "sha256:575293eb77b4d638f0d884e95054736b7aa47af7b10fd0765438b998401b3781",
+    "verification/erd-viewer-interact/generated-test/test_ac_vint_004.py": "sha256:2c1738084131bd35a4568a87907c485d4b1039d21e15fcefc847d3957cf44a98",
+    "verification/erd-viewer-interact/generated-test/test_ac_vint_005.py": "sha256:fcc13ac0f555ff1c4e6abd91faac1b9dd56c4cfcc21bb4bedf6173812a7c0ac5",
+    "verification/erd-viewer-interact/generated-test/test_ac_vint_006.py": "sha256:3b54a3c7badab92428e8201f377015c4a7203ecf8474b266971ebbc646c7a427",
+    "verification/erd-viewer-interact/generated-test/test_ac_vint_007.py": "sha256:15030918f0de89ad11f92b8b68b335fe82bd3f2b0a32befbab31c00e0faa8928",
+    "verification/erd-viewer-interact/generated-test/test_ac_vint_008.py": "sha256:92db6909423e6ffe6a7aa2e728ea06c4bdf4df1fd91683cf5a5506c5384ee5de"
+  }
 }

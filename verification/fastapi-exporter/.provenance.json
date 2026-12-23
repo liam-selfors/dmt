@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:87d1a10a9aa5037c7790776be771481a062ee56ce5bd7bc663ec3a2f10a4659c",
+  "spec_bundle_hash": "sha256:2dca04fed8d68e7c3b045d456f618cb1fa1636f43daa1251aef74f55ac5943b1",
   "spec_bundle_parts": {
-    "spec": "sha256:c473ee26c01530abaa37c4efc6e7e768ddf14c7f9006cf2cc0f88df66616d63f",
+    "spec": "sha256:23de95fc73f63b7880f3e54440dc788c2b7450c342b7d6bd76794e7beaef9ed1",
     "dependency_code": "sha256:da18577c7f54f9dc5e6ed70f7f35df2430d2ac8af042698e475152c397e2a1e5"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T23:30:25Z",
+  "generated_at": "2026-12-23T07:11:52Z",
   "verification_run_id": "fastapi-exporter-attempt-1",
   "verification_report": {
     "component_id": "comp-fastapi-exporter",
@@ -59,6 +59,7 @@
       "R-FEXP-002": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9230769230769231,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -72,7 +73,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -121,7 +122,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -161,7 +162,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -196,5 +197,10 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/fastapi-exporter/fastapi_exporter.py": "sha256:451a95aa288787a474af3fa53a68199d547886dd480cca234ba20f949772ef35",
+    "verification/fastapi-exporter/generated-test/test_ac_fexp_001.py": "sha256:feec80450d435f4d2a2b4d5bf162a6e8ca1ca8ba62ddbe5e851050cb4dbe333f",
+    "verification/fastapi-exporter/generated-test/test_ac_fexp_002.py": "sha256:1569d69d1aedcbb019bf4fa98d09bca5839345af1a7a8c8e7087f77af0bec0e2"
+  }
 }

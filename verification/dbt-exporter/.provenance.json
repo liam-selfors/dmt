@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:07d4203e132b731692814925120dcf6ac27589ac0a8b98d2bede6b7c71949466",
+  "spec_bundle_hash": "sha256:ea241907b1e99eaa1f0705e431408f31f87e1adf4e48e06c8ec7a588837e4a6a",
   "spec_bundle_parts": {
-    "spec": "sha256:139fead49884f8ac92de11430cedebd351af1e218eb89f91b14ddfd85f00b68d",
+    "spec": "sha256:fbd79dddeaa2e606a1b89ad1ee7bf83e59f85794b49e35ed18ee32d0329c61bf",
     "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T20:00:55Z",
+  "generated_at": "2026-12-23T06:38:03Z",
   "verification_run_id": "dbt-exporter-attempt-1",
   "verification_report": {
     "component_id": "comp-dbt-exporter",
@@ -86,6 +86,7 @@
       "R-DBTX-005": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.9818181818181818,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -99,7 +100,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -188,7 +189,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -223,5 +224,14 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dbt-exporter/dbt_exporter.py": "sha256:e73f3768ff7080d077fd974e36fc19fff5d65687e6c59a2ce91af122ad8bff4e",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_001.py": "sha256:8426819ad79aed484ca2c3710a44889456ed9800299bd8443ce05ce5a05559a9",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_002.py": "sha256:df4e4d0302f3e6554ab30959bf9cbd6f85a7131ccba589e5f41e9a1dcffcf6fc",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_003.py": "sha256:ff5f1739663800aab55b907bde5a3fcfa9257bc75ce351f485817b587b9b5733",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_004.py": "sha256:9c1fe731149c6b1e361310bc14be612ca57ed73d75e3f76f5d18bdeeb48e5895",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_005.py": "sha256:65bf6e98b91ff8f60794a8ad892c1b2587bdd6b29293e8918bcee1d1b30f01e6",
+    "verification/dbt-exporter/generated-test/test_ac_dbtx_006.py": "sha256:a0851774d076bab529b7f48a4897d973aa12d684226e9e8bf81f1d7e318304cb"
+  }
 }

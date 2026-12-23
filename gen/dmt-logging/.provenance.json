@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:1ec62f6d4609a3b19ecaa06891ab5b7f01681d00417272e3055deb171f4c1015",
+  "spec_bundle_hash": "sha256:4579501e988443d26b8defb26708944d89e015b183d1b9e8dffd7405a4046fc8",
   "spec_bundle_parts": {
-    "spec": "sha256:1ec62f6d4609a3b19ecaa06891ab5b7f01681d00417272e3055deb171f4c1015",
+    "spec": "sha256:4579501e988443d26b8defb26708944d89e015b183d1b9e8dffd7405a4046fc8",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T14:54:23Z",
+  "generated_at": "2026-12-23T06:03:58Z",
   "verification_run_id": "dmt-logging-attempt-7",
   "verification_report": {
     "component_id": "comp-dmt-logging",
@@ -94,6 +94,7 @@
       "R-LOG-007": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8260869565217391,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -110,7 +111,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -199,7 +200,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -234,5 +235,15 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/dmt-logging/dmt_logging.py": "sha256:7d430337724287a59e804016b02becf0257479fd9255b01329af862af4b421ec",
+    "verification/dmt-logging/generated-test/test_ac_log_001.py": "sha256:c026353b620825c77874971d2ef816d73bd5c7164a70c23a8a8df0eeb1a813ff",
+    "verification/dmt-logging/generated-test/test_ac_log_002.py": "sha256:bbf36e12a1a2eea02d7821e80308edd7673c1829b132753ffdfdcb328f9d35b9",
+    "verification/dmt-logging/generated-test/test_ac_log_003.py": "sha256:43b9ebcae5344cb13e331252c2bd1af5bd0ff7b073fbf027b633fbdea23e3ce2",
+    "verification/dmt-logging/generated-test/test_ac_log_004.py": "sha256:fa5b6fb0106cdc2ff6afebfc4ca7e8178c475f790a0efeb71cc9cc267fe1ab96",
+    "verification/dmt-logging/generated-test/test_ac_log_005.py": "sha256:772846a36d75675757fe577a05dcbdf8e2427d8f716d128fa44a3afcc7f5455f",
+    "verification/dmt-logging/generated-test/test_ac_log_006.py": "sha256:0f4b7caa011c69aec8d9b48254ecd702594a0ee3719aa7be6ea4a73c1737c135",
+    "verification/dmt-logging/generated-test/test_ac_log_007.py": "sha256:6b56737fdee1afc51b9ae185882689b68feb61483e7b5ce6483354a9561cd02f"
+  }
 }

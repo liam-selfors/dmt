@@ -17,6 +17,11 @@ below.
   The steps are in the plan, the table's rows are not copied, and a
   failure rolls the dropped indexes back (#62).
 
+### Changed
+- Development now uses hotdocs 0.1.0a5. Every component was re-verified
+  under it with no change to generated code or tests; only the provenance
+  records moved to its hash formula.
+
 ## 0.1.0a10 (2026-12-22)
 
 ### Fixed

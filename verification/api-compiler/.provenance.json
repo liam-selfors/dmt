@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:18dd43e671c7ed0eca16d98053244f89bad000fa72cccec6eaaa8cc05357648f",
+  "spec_bundle_hash": "sha256:d8c14c3b79260b26770401d535777ffc82bbf92a81cb00df13aa2ceb5fca2827",
   "spec_bundle_parts": {
-    "spec": "sha256:5d80161369bb82dbfac57dda7a16f368a002136d81758074227f1153fe241cff",
+    "spec": "sha256:558ee17398b78981deef1be9d448a0b1165547390438d970f1a7b1bd4a7470cc",
     "dependency_code": "sha256:418a55deb8cd4affbbc9d103e4215ad053c93525a907df3ba817d2e8672bb5d7"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T19:42:09Z",
+  "generated_at": "2026-12-23T06:15:01Z",
   "verification_run_id": "api-compiler-attempt-1",
   "verification_report": {
     "component_id": "comp-api-compiler",
@@ -129,6 +129,7 @@
       "R-APIC-012": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8728323699421965,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -163,7 +164,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -252,7 +253,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -287,5 +288,20 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/api-compiler/api_compiler.py": "sha256:b9bb8adc9f58379391aadea34829c86e1a743009c799342ec9431e474ffb65a8",
+    "verification/api-compiler/generated-test/test_ac_apic_001.py": "sha256:714e1288f732696d493cab1d781ead003bd2691bf365f8b194b813775c834bcb",
+    "verification/api-compiler/generated-test/test_ac_apic_002.py": "sha256:01029c253bfec97d1708cf9fbabe9e0632876c57c650d9c1cc2effa9adfcedc5",
+    "verification/api-compiler/generated-test/test_ac_apic_003.py": "sha256:88a2dc12395085ec5d3299ca9c887c4a3f5ab46c545d8b0d3bdda3ab669d9c00",
+    "verification/api-compiler/generated-test/test_ac_apic_004.py": "sha256:f6bf08a88e3394b5fe447eb0ac11d9460e454144d85ee70244e7d374604d7d68",
+    "verification/api-compiler/generated-test/test_ac_apic_005.py": "sha256:04a7f9f33833b6f5ac10b992b03e16cf2937f094ee627778a8ddafe1b6134237",
+    "verification/api-compiler/generated-test/test_ac_apic_006.py": "sha256:f9ce447a3e4e0be5dc98c0ac430b0de26e623dc853cdb74c18230df77ed1c02d",
+    "verification/api-compiler/generated-test/test_ac_apic_007.py": "sha256:3e164d2edaf7e44eadd1714888b41aa3e9c05f80d6c0767e4cf03e1c75516f6f",
+    "verification/api-compiler/generated-test/test_ac_apic_008.py": "sha256:b2be5a0bc1a41b6ae0da0032ac1f85dedf0259562fa76fcbaeb24ea76eaa9fdf",
+    "verification/api-compiler/generated-test/test_ac_apic_009.py": "sha256:8a0e7caa9f889716eb64ee3850307c65bec1a42174815c2b360c62564d5b9601",
+    "verification/api-compiler/generated-test/test_ac_apic_010.py": "sha256:546eb2f37db58c8fd26678a92457cb3be5a6b1f0c2570fbee782caba6cd9be25",
+    "verification/api-compiler/generated-test/test_ac_apic_011.py": "sha256:9c750b949eb7bb6846ea04f9fd572184d1c861b6d4e0bcc6b931db0e8bd12239",
+    "verification/api-compiler/generated-test/test_ac_apic_012.py": "sha256:e6698ef44ec62bfbf81cfc8ac864fd17df3b7c807d02ea04051feee550b62b4e"
+  }
 }

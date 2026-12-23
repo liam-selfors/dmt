@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:d8d4dccb257b47855f3ee2ab5046ff9d5e2aca07224273d2328cb0d2e49bc016",
+  "spec_bundle_hash": "sha256:cd655ba66dee0aa6d94cedd476fa96a39af2a16d19c32c0bc0068d671357d3ad",
   "spec_bundle_parts": {
-    "spec": "sha256:05963dadcd63b8c5be5daceb98ccb837f7d02da22592b3d52f6f41cab5814a76",
+    "spec": "sha256:ef4fa7886ef7e6db5b3e7725e0d549d2448a4174a81565068e7e2c3455da75c7",
     "dependency_code": "sha256:467fb2947470311a1c2cc311711b6cf995bc51bbb786ea0ff4c6d01a86a6f822"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-22T19:11:10Z",
+  "generated_at": "2026-12-23T07:25:11Z",
   "verification_run_id": "interop-task-attempt-11",
   "verification_report": {
     "component_id": "comp-interop-task",
@@ -124,6 +124,7 @@
       "R-ITASK-007": "pass"
     },
     "interface_drift": false,
+    "interface_drift_findings": [],
     "mutation_score": 0.8461538461538461,
     "mutation_error": null,
     "mutation_threshold": 0.8,
@@ -146,7 +147,7 @@
         "kind": "python",
         "path": ".",
         "definition_sha256": null,
-        "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+        "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
         "versions": {
           "python": "3.14.10",
           "packages": {
@@ -195,7 +196,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -235,7 +236,7 @@
       "kind": "python",
       "path": ".",
       "definition_sha256": null,
-      "adapter_sha256": "sha256:a67ce371db7fa5db0dec0056515f357d67cc7859162525b1f77827ec807f5d34",
+      "adapter_sha256": "sha256:07b892d9a363e8ab59dc88ecc4728f870fa171596ba6cf06be6727d3abef3c47",
       "versions": {
         "python": "3.14.10",
         "packages": {
@@ -270,5 +271,20 @@
       "lockfile_sha256": null
     }
   ],
-  "drivers": []
+  "drivers": [],
+  "code_files": {
+    "gen/interop-task/interop_task.py": "sha256:2d879f8739b4b8f0b22db97ce7e5ea793301d1edad27bb2b14a6193a8f765aa4",
+    "verification/interop-task/generated-test/test_ac_itask_001.py": "sha256:94c7bce42ede4d706cf0db0150abab5f99882bf508f9ebb8fa1560941c3a82c4",
+    "verification/interop-task/generated-test/test_ac_itask_002.py": "sha256:00cb9aade03c71e9b1cc4bb061d716a33430830d89cfe231e591d5556bff8d18",
+    "verification/interop-task/generated-test/test_ac_itask_003.py": "sha256:7437b319d13355553af2e0d8ac782c931866d74caa08e0abec451aa6b47c533b",
+    "verification/interop-task/generated-test/test_ac_itask_004.py": "sha256:fd6ba3c6449b9ddb0cbe4acbfd51cded05a67050828108d262ed219e8bf39bc0",
+    "verification/interop-task/generated-test/test_ac_itask_005.py": "sha256:8fd9a425bca2f4f6a88c30a6058057b8c6b11e027f05bc8c9789c882d26eb872",
+    "verification/interop-task/generated-test/test_ac_itask_006.py": "sha256:8e11174bebf838d497f7a16224138ba189602a96814edaa0a4fb79e461c61d66",
+    "verification/interop-task/generated-test/test_ac_itask_007.py": "sha256:7e489e31e0ebab1612d1dd84a4644d181fdc42815cadcc7dc3061233bcc477cf",
+    "verification/interop-task/generated-test/test_ac_itask_008.py": "sha256:782db23435977f6ba644e12643de33a3ddb98ea756a3951c9a7eff93610a41ee",
+    "verification/interop-task/generated-test/test_ac_itask_009.py": "sha256:ece6a3b74069bfbbb82446b3b5c6fb52e62c8762784961061475bb73998d81ed",
+    "verification/interop-task/generated-test/test_ac_itask_010.py": "sha256:5cf2c6aa856a4fd32da8764a1cea7deab8c76ee7e72d9f1ff3b3ce2e0197e92a",
+    "verification/interop-task/generated-test/test_ac_itask_011.py": "sha256:28bedef96693c55eb1d60466f55fbdea8881713b1d2f29ef64766506396e8509",
+    "verification/interop-task/generated-test/test_ac_itask_012.py": "sha256:72cbbd1e849c3289f09e14612471c2c11e53303b3bcc8f5fc9d587edea1ef12d"
+  }
 }
