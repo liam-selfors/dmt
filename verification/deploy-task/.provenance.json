@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:9a8be735f65ac7804d1b16c988eedc81d10f9bf076c7dc9c0988c96d15935faa",
+  "spec_bundle_hash": "sha256:fd88134706041a596efbe7a137caecc930186a79cc68512f2e11977842de4a04",
   "spec_bundle_parts": {
-    "spec": "sha256:d506e5c05baaae09aa968c600a1b35291c8b288892f9af90c6756c983b8a43e0",
+    "spec": "sha256:2181f908355a0141efea336b1035b77e5a544f22efaff1a08eb815e9cd47069a",
     "dependency_code": "sha256:963209dc330331238047b8eed2bfdd768d1257449881def8601fd6f4f135e74f"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T04:13:37Z",
+  "generated_at": "2026-12-23T04:45:21Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -235,24 +235,29 @@
       "R-DTASK-016": "pass"
     },
     "interface_drift": false,
-    "mutation_score": 0.8956521739130435,
+    "mutation_score": 0.8896103896103896,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 115,
-    "mutation_killed": 103,
+    "mutation_mutants": 154,
+    "mutation_killed": 137,
     "mutation_survivors": [
-      "deploy_task.py:237: args.state or conn is None -> args.state and conn is None",
-      "deploy_task.py:334: _g(s, 'kind') == 'drop_table' -> _g(s, 'kind') != 'drop_table'",
-      "deploy_task.py:343: node is not None -> node is None",
-      "deploy_task.py:352: [str(c).lower() for c in _g(dfk, 'columns')] == cols and desired_by_key.get(ref_key(fk)) == _g(dfk, 'ref_unique_id') -> [str(c).lower() for c in _g(dfk, 'columns')] == cols or desired_by_key.get(ref_key(fk)) == _g(dfk, 'ref_unique_id')",
-      "deploy_task.py:484: status == 'error' -> status != 'error'",
-      "deploy_task.py:713: _g(node, 'resource_type') == 'entity' and (selection is None or uid in selection) -> _g(node, 'resource_type') == 'entity' or (selection is None or uid in selection)",
-      "deploy_task.py:378: okey == ckey or okey in dropped -> okey == ckey and okey in dropped",
-      "deploy_task.py:710: False -> True",
-      "deploy_task.py:714: uid in selection -> uid not in selection",
-      "deploy_task.py:459: mode == 'native' -> mode != 'native'",
-      "deploy_task.py:460: False -> True",
-      "deploy_task.py:463: True -> False"
+      "deploy_task.py:263: 'error %s: %s' % (_get(r, 'code'), _get(r, 'message')) -> 'error %s: %s' // (_get(r, 'code'), _get(r, 'message'))",
+      "deploy_task.py:492: d and os.path.isfile(os.path.join(d, 'profiles.yml')) -> d or os.path.isfile(os.path.join(d, 'profiles.yml'))",
+      "deploy_task.py:326: _get(s, 'kind') == 'drop_table' -> _get(s, 'kind') != 'drop_table'",
+      "deploy_task.py:333: dcols == cols and 'table.' + key(catalog_named(_get(dfk, 'ref_unique_id'))) == ref -> dcols == cols or 'table.' + key(catalog_named(_get(dfk, 'ref_unique_id'))) == ref",
+      "deploy_task.py:350: desired is not None -> desired is None",
+      "deploy_task.py:470: status == 'error' -> status != 'error'",
+      "deploy_task.py:722: _get(node, 'resource_type') == 'entity' and (chosen is None or uid in chosen) -> _get(node, 'resource_type') == 'entity' or (chosen is None or uid in chosen)",
+      "deploy_task.py:364: other_key == table_key or other_key in dropped -> other_key == table_key and other_key in dropped",
+      "deploy_task.py:444: kind == 'rebuild_table' -> kind != 'rebuild_table'",
+      "deploy_task.py:471: 'Preflight: could not check %s on %s: %s' % (_get(r, 'constraint'), rk, _get(r, 'message')) -> 'Preflight: could not check %s on %s: %s' // (_get(r, 'constraint'), rk, _get(r, 'message'))",
+      "deploy_task.py:720: False -> True",
+      "deploy_task.py:722: uid in chosen -> uid not in chosen",
+      "deploy_task.py:742: 'ERROR %s: %s' % (_get(r, 'name'), _get(r, 'message')) -> 'ERROR %s: %s' // (_get(r, 'name'), _get(r, 'message'))",
+      "deploy_task.py:778: 'ERROR %s: %s' % (_get(r, 'name'), _get(r, 'message')) -> 'ERROR %s: %s' // (_get(r, 'name'), _get(r, 'message'))",
+      "deploy_task.py:446: mode == 'native' -> mode != 'native'",
+      "deploy_task.py:447: False -> True",
+      "deploy_task.py:450: True -> False"
     ],
     "assets": [
       {
