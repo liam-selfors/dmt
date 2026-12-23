@@ -1,34 +1,29 @@
-# hotdocs-criterion: sha256:2e101cb14a43c123706e1bba336f2ee409c29aaf15c08612c01b98f56509ef36
-import os
+# hotdocs-criterion: sha256:8b6a6a2e8b941caa1078f751c384b6457e2a3975f9553fe491a12811e1b45db4
 import re
+from pathlib import Path
 
 import pytest
 
 import interop_task
 
 
-def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
 def _make_project(tmp_path):
     duckdb = pytest.importorskip("duckdb")
-    project_dir = tmp_path / "shop"
-    project_dir.mkdir()
-    _write(str(project_dir / "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
-
-    db_path = str(project_dir / "warehouse.duckdb")
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    db_path = str(project / "warehouse.duckdb")
     con = duckdb.connect(database=db_path)
     try:
         con.execute("CREATE TABLE main.customer (id BIGINT PRIMARY KEY)")
         con.execute(
             "CREATE TABLE main.orders (id BIGINT PRIMARY KEY, "
-            "customer_id BIGINT REFERENCES customer(id))"
+            "customer_id BIGINT REFERENCES main.customer(id))"
         )
     finally:
         con.close()
-
     profiles = (
         "shop:\n"
         "  target: dev\n"
@@ -37,67 +32,52 @@ def _make_project(tmp_path):
         "      type: duckdb\n"
         "      path: " + repr(db_path) + "\n"
         "      schema: main\n"
-        "      threads: 1\n"
     )
-    _write(str(project_dir / "profiles.yml"), profiles)
-    return str(project_dir)
+    (project / "profiles.yml").write_text(profiles, encoding="utf-8")
+    return project
 
 
-def _argv(project_dir, extra=None):
-    argv = [
+def _argv(project, *extra):
+    return [
         "import",
         "warehouse",
         "--project-dir",
-        project_dir,
+        str(project),
         "--profiles-dir",
-        project_dir,
+        str(project),
         "--schema",
         "main",
         "--out",
         "models/imported",
-    ]
-    if extra:
-        argv.extend(extra)
-    return argv
+    ] + list(extra)
 
 
-def _read(path):
-    with open(path, "r", encoding="utf-8") as fh:
-        return fh.read()
+def _check_files(project):
+    out = project / "models" / "imported" / "main"
+    customer = out / "customer.yml"
+    orders = out / "orders.yml"
+    assert customer.is_file()
+    assert orders.is_file()
+    orders_text = orders.read_text(encoding="utf-8")
+    customer_text = customer.read_text(encoding="utf-8")
+    assert re.search(r"enforcement:\s*['\"]?native['\"]?\s*$", orders_text, re.M), orders_text
+    assert "enforcement" not in customer_text, customer_text
 
 
-def test_ac_itask_002_import_warehouse_writes_files_and_native_fk(tmp_path, capsys, monkeypatch):
-    project_dir = _make_project(tmp_path)
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
+def test_ac_itask_002_import_warehouse_duckdb(tmp_path, capsys):
+    project = _make_project(tmp_path)
 
-    out_main = os.path.join(project_dir, "models", "imported", "main")
-    customer_path = os.path.join(out_main, "customer.yml")
-    orders_path = os.path.join(out_main, "orders.yml")
-
-    # First run: succeeds and writes both files
-    rc1 = interop_task.main(_argv(project_dir))
+    rc1 = interop_task.main(_argv(project))
     out1 = capsys.readouterr().out
     assert rc1 == 0, out1
-    assert os.path.isfile(customer_path)
-    assert os.path.isfile(orders_path)
     assert "Imported 2 table(s)" in out1
+    _check_files(project)
 
-    # Second run: files exist, no --overwrite -> 1
-    rc2 = interop_task.main(_argv(project_dir))
+    rc2 = interop_task.main(_argv(project))
     capsys.readouterr()
     assert rc2 == 1
 
-    # Third run with --overwrite -> 0
-    rc3 = interop_task.main(_argv(project_dir, ["--overwrite"]))
+    rc3 = interop_task.main(_argv(project, "--overwrite"))
     out3 = capsys.readouterr().out
     assert rc3 == 0, out3
-    assert os.path.isfile(customer_path)
-    assert os.path.isfile(orders_path)
-
-    orders_text = _read(orders_path)
-    customer_text = _read(customer_path)
-
-    assert "foreign_keys" in orders_text
-    assert re.search(r"""["']?enforcement["']?\s*:\s*["']?native["']?""", orders_text), orders_text
-    assert "enforcement" not in customer_text, customer_text
+    _check_files(project)

@@ -1,142 +1,140 @@
-# hotdocs-criterion: sha256:280087220ac58155a718bd6caca21bb581b734b2406a3b7fb4b2d947b33812d8
+# hotdocs-criterion: sha256:ea3eb7b21470dc7e696adf4d385ca4ef8797364725471d6d559a7a16047091c2
 import os
 from pathlib import Path
-
-import pytest
 
 import interop_task
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 PROJECT_YML = "name: shop\nconfig-version: 1\n"
 
-PROFILES_YML = (
-    "shop:\n"
-    "  target: dev\n"
-    "  outputs:\n"
-    "    dev:\n"
-    "      type: duckdb\n"
-    "      schema: main\n"
-    "      path: dev.duckdb\n"
-)
 
-CUSTOMER_YML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: customer_id\n"
-    "        type: integer\n"
-    "        primary_key: true\n"
-    "      - name: name\n"
-    "        type: string\n"
-)
+def profiles_yml(db_path):
+    return (
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      schema: main\n"
+        "      path: " + repr(str(db_path)) + "\n"
+    )
 
-CUSTOMER_WITH_NOTE_YML = CUSTOMER_YML + (
-    "      - name: note\n"
-    "        type: string\n"
-    "        description: A note\n"
-)
 
-ORDERS_YML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: order_id\n"
-    "        type: integer\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: integer\n"
-    "        references: ref('customer')\n"
-)
+def model_yml(with_note):
+    text = (
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    schema: main\n"
+        "    columns:\n"
+        "      - name: customer_id\n"
+        "        type: integer\n"
+        "        primary_key: true\n"
+        "      - name: name\n"
+        "        type: string\n"
+    )
+    if with_note:
+        text += (
+            "      - name: note\n"
+            "        type: string\n"
+            "        description: " + repr("A note") + "\n"
+        )
+    text += (
+        "  - name: orders\n"
+        "    schema: main\n"
+        "    columns:\n"
+        "      - name: order_id\n"
+        "        type: integer\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: integer\n"
+        "        references: " + repr("ref('customer')") + "\n"
+    )
+    return text
 
 
 def snapshot(root):
+    root = Path(root)
     result = {}
-    for p in sorted(Path(root).rglob("*")):
+    if not root.exists():
+        return result
+    for p in sorted(root.rglob("*")):
         if p.is_file():
-            result[str(p.relative_to(root))] = p.read_bytes()
+            result[p.relative_to(root).as_posix()] = p.read_bytes()
     return result
 
 
-@pytest.fixture
-def project(tmp_path, monkeypatch):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+def make_project(tmp_path, monkeypatch):
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text(PROJECT_YML, encoding="utf-8")
+    (project / "profiles.yml").write_text(
+        profiles_yml(tmp_path / "dev.duckdb"), encoding="utf-8"
+    )
+    (project / "models").mkdir()
+    (project / "models" / "shop.yml").write_text(model_yml(False), encoding="utf-8")
+    monkeypatch.setenv("DMT_PROFILES_DIR", str(project))
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    d = tmp_path / "shop"
-    d.mkdir()
-    (d / "dmt_project.yml").write_text(PROJECT_YML, encoding="utf-8")
-    (d / "profiles.yml").write_text(PROFILES_YML, encoding="utf-8")
-    models = d / "models"
-    models.mkdir()
-    (models / "customer.yml").write_text(CUSTOMER_YML, encoding="utf-8")
-    (models / "orders.yml").write_text(ORDERS_YML, encoding="utf-8")
-    monkeypatch.chdir(d)
-    return d
+    monkeypatch.chdir(project)
+    return project
 
 
-def find_customer_sources_file(dbt_dir):
-    candidates = []
-    for p in sorted((dbt_dir / "sources").glob("*.yml")):
-        text = p.read_text(encoding="utf-8")
-        if "name: customer" in text:
-            candidates.append(p)
-    assert len(candidates) == 1, candidates
-    return candidates[0]
-
-
-def test_ac_itask_012_dbt_export_check(project, capsys):
+def test_ac_itask_012_check(tmp_path, monkeypatch, capsys):
+    project = make_project(tmp_path, monkeypatch)
     d = str(project)
     dbt_dir = project / "dbt"
 
     rc = interop_task.main(["dbt", "export", "--project-dir", d, "--out", "dbt"])
-    assert rc == 0
     capsys.readouterr()
-    assert dbt_dir.is_dir()
-
-    # Part 1: up-to-date check
+    assert rc == 0
     before = snapshot(dbt_dir)
-    assert before
+    assert any(k.endswith("sources/main.yml") for k in before), before.keys()
+
+    # Scenario 1: up to date
     rc = interop_task.main(
         ["dbt", "export", "--project-dir", d, "--out", "dbt", "--check"]
     )
-    captured = capsys.readouterr()
+    out = capsys.readouterr()
     assert rc == 0
-    assert "dbt files are up to date" in captured.out
+    assert "dbt files are up to date" in out.out
     assert snapshot(dbt_dir) == before
 
-    # Part 2: add a column and a hand-written file
-    sources_file = find_customer_sources_file(dbt_dir)
-    sources_rel = sources_file.relative_to(project).as_posix()
-    (project / "models" / "customer.yml").write_text(
-        CUSTOMER_WITH_NOTE_YML, encoding="utf-8"
-    )
+    # Scenario 2: model changed, extra file added by hand
+    (project / "models" / "shop.yml").write_text(model_yml(True), encoding="utf-8")
     (dbt_dir / "extra.yml").write_text("version: 2\n", encoding="utf-8")
-    before = snapshot(dbt_dir)
+    before2 = snapshot(dbt_dir)
 
-    for extra in ([], ["--overwrite"]):
-        argv = ["dbt", "export", "--project-dir", d, "--out", "dbt", "--check"] + extra
-        rc = interop_task.main(argv)
-        captured = capsys.readouterr()
-        assert rc == 1, (extra, captured.out, captured.err)
+    for extra_args in ([], ["--overwrite"]):
+        rc = interop_task.main(
+            ["dbt", "export", "--project-dir", d, "--out", "dbt", "--check"]
+            + extra_args
+        )
+        out = capsys.readouterr()
+        assert rc == 1, extra_args
 
-        out_lines = captured.out.splitlines()
-        from_lines = [
-            line for line in out_lines
-            if line.startswith("--- ") and line.replace("\\", "/").rstrip().endswith(sources_rel)
+        lines = out.out.splitlines()
+        from_lines = [ln for ln in lines if ln.startswith("--- ")]
+        sources_from = [
+            ln for ln in from_lines
+            if ln[4:].rstrip().replace(os.sep, "/").endswith("sources/main.yml")
         ]
-        assert from_lines, captured.out
-        path = from_lines[0][len("--- "):].split("\t")[0].rstrip("\n")
-        assert path.replace("\\", "/").endswith(sources_rel)
+        assert sources_from, out.out
+        path = sources_from[0][4:].rstrip("\n")
+        if "\t" in path:
+            path = path.split("\t")[0]
 
         added = [
-            line for line in out_lines
-            if line.startswith("+") and not line.startswith("+++") and "note" in line
+            ln for ln in lines
+            if ln.startswith("+") and not ln.startswith("+++") and "note" in ln
         ]
-        assert added, captured.out
+        assert added, out.out
 
-        assert path + " is out of date" in captured.err
-        assert "run dmt dbt export --overwrite to regenerate" in captured.err
-        assert "extra.yml" not in captured.err
+        assert path + " is out of date" in out.err, out.err
+        assert "run dmt dbt export --overwrite to regenerate" in out.err
+        assert "extra.yml" not in out.err
 
-        assert snapshot(dbt_dir) == before
+        assert snapshot(dbt_dir) == before2

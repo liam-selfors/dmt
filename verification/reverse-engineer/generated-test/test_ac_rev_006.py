@@ -1,11 +1,11 @@
-# hotdocs-criterion: sha256:97a8599a7563c5fc8b71392b9e1b1697db5197f086b0884f8e098e677148f393
-"""AC-REV-006: every file to_model_files produces validates with model-schema."""
+# hotdocs-criterion: sha256:0178d9daa5a28e690444af32fe5fd46ef3fa8e99bd0b4efb91674bea70f2d5c1
+"""AC-REV-006: every file produced by to_model_files validates with model-schema."""
 
 import importlib.util
 import sys
 from pathlib import Path
 
-import yaml
+import pytest
 
 import reverse_engineer
 
@@ -16,6 +16,10 @@ def load_module(path, module_name):
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _gen_dir():
@@ -29,129 +33,94 @@ def _load_dependency(slug):
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
-    resolved = str(path.resolve())
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and str(Path(existing_file).resolve()) == resolved:
-            return existing
-    return load_module(str(path), module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(path, module_name)
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _build_catalog(mt):
+    customer_uid = "table.core.customer"
+    orders_uid = "table.core.orders"
 
-
-def _column(name, type_, nullable):
-    return {
-        "name": name,
-        "type": type_,
-        "nullable": nullable,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
-
-
-def _node(unique_id, name, columns, primary_key, unique_keys, foreign_keys, checks, indexes):
-    return {
-        "unique_id": unique_id,
-        "resource_type": "table",
-        "package": "main",
-        "name": name,
-        "database": None,
-        "schema": "main",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": primary_key,
-        "unique_keys": unique_keys,
-        "foreign_keys": foreign_keys,
-        "checks": checks,
-        "indexes": indexes,
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": None,
-    }
-
-
-def _catalog(manifest_types):
-    customer_id = "table.main.customer"
-    orders_id = "table.main.orders"
-    customer = _node(
-        customer_id,
-        "customer",
-        [
-            _column("customer_id", "bigint", False),
-            _column("email", "varchar(100)", True),
+    customer = mt.Node(
+        unique_id=customer_uid,
+        resource_type="table",
+        package=None,
+        name="customer",
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        columns=[
+            mt.Column(name="customer_id", type="bigint", nullable=False),
+            mt.Column(name="customer_code", type="integer", nullable=False),
         ],
-        {"name": "pk_customer", "columns": ["customer_id"], "enforcement": "auto"},
-        [{"name": "uq_customer_email", "columns": ["email"], "enforcement": "auto"}],
-        [],
-        [],
-        [],
+        primary_key=mt.KeyConstraint(name="pk_customer", columns=["customer_id"]),
+        unique_keys=[
+            mt.KeyConstraint(name="uq_customer_customer_code", columns=["customer_code"])
+        ],
+        original_file_path=None,
     )
-    orders = _node(
-        orders_id,
-        "orders",
-        [
-            _column("order_id", "bigint", False),
-            _column("customer_id", "bigint", False),
-            _column("amount", "integer", True),
+
+    orders = mt.Node(
+        unique_id=orders_uid,
+        resource_type="table",
+        package=None,
+        name="orders",
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        columns=[
+            mt.Column(name="order_id", type="bigint", nullable=False),
+            mt.Column(name="customer_id", type="bigint", nullable=False),
+            mt.Column(name="amount", type="integer", nullable=True),
         ],
-        {"name": "pk_orders", "columns": ["order_id"], "enforcement": "auto"},
-        [],
-        [
-            {
-                "name": "fk_orders_customer",
-                "columns": ["customer_id"],
-                "ref_unique_id": customer_id,
-                "referenced_columns": ["customer_id"],
-                "on_delete": "no_action",
-                "on_update": "no_action",
-                "cardinality": "many_to_one",
-                "optional": False,
-                "enforcement": "auto",
-            }
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["order_id"]),
+        foreign_keys=[
+            mt.ForeignKey(
+                name="fk_orders_customer",
+                columns=["customer_id"],
+                ref_unique_id=customer_uid,
+                referenced_columns=["customer_id"],
+            )
         ],
-        [{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
-        [{"name": "ix_orders_customer_id", "columns": ["customer_id"], "unique": False}],
+        checks=[mt.Check(name="ck_orders_1", expression="amount >= 0")],
+        indexes=[
+            mt.Index(name="ix_orders_customer_id", columns=["customer_id"], unique=False)
+        ],
+        original_file_path=None,
     )
-    data = {
-        "metadata": manifest_types.new_metadata(),
-        "project_name": None,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {customer_id: customer, orders_id: orders},
-    }
-    return manifest_types.manifest_from_dict(data)
+
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=None,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={customer_uid: customer, orders_uid: orders},
+    )
 
 
 def test_ac_rev_006_every_file_validates_with_model_schema():
-    manifest_types = _load_dependency("manifest-types")
-    model_schema = _load_dependency("model-schema")
+    yaml = pytest.importorskip("yaml")
+    mt = _load_dependency("manifest-types")
+    ms = _load_dependency("model-schema")
 
-    catalog = _catalog(manifest_types)
+    catalog = _build_catalog(mt)
     files = reverse_engineer.to_model_files(catalog)
 
     assert isinstance(files, dict)
     assert len(files) == 2
-
     for rel_path, text in files.items():
         data = yaml.safe_load(text)
-        issues = model_schema.validate(data)
+        issues = ms.validate(data)
         rendered = [
-            (field(issue, "pointer"), field(issue, "message")) for issue in issues
+            (field(i, "pointer"), field(i, "message")) for i in issues
         ]
-        assert issues == [], (rel_path, rendered)
+        assert list(issues) == [], (rel_path, rendered)

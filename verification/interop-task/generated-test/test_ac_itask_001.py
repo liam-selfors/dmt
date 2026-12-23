@@ -1,74 +1,80 @@
-# hotdocs-criterion: sha256:34bd37bc4fcd55cf1529b865e35a69217241499044a32e6f98479f5056ffb9ff
+# hotdocs-criterion: sha256:51b348e9a4452051adf5cc6eb3464d8cb1a870dc4dd344eaa87b4d75531c706d
+"""AC-ITASK-001: usage errors make interop_task.main return 3 with usage on stderr."""
+
 import pytest
 
 import interop_task
 
 
-def _make_project(base):
-    project = base / "shop"
-    project.mkdir()
-    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    (project / "profiles.yml").write_text(
+DIR = object()  # placeholder replaced by the project directory
+
+
+CASES = [
+    ("import-only", ["import"]),
+    ("warehouse-missing-schema",
+     ["import", "warehouse", "--project-dir", DIR, "--out", "m"]),
+    ("ddl-unknown-dialect",
+     ["import", "ddl", "--project-dir", DIR, "--dialect", "mysql", "--out", "m", "a.sql"]),
+    ("export-missing-out", ["dbt", "export", "--project-dir", DIR]),
+    ("dbt-unknown-subcommand", ["dbt", "fly"]),
+    ("empty-argv", []),
+    ("dbt-only", ["dbt"]),
+    ("warehouse-missing-out",
+     ["import", "warehouse", "--project-dir", DIR, "--schema", "main"]),
+    ("ddl-missing-dialect",
+     ["import", "ddl", "--project-dir", DIR, "--out", "x", "a.sql"]),
+    ("ddl-missing-out",
+     ["import", "ddl", "--project-dir", DIR, "--dialect", "postgres", "a.sql"]),
+    ("lineage-missing-manifest", ["dbt", "lineage", "--project-dir", DIR]),
+    ("abbrev-overwrite",
+     ["import", "warehouse", "--project-dir", DIR, "--schema", "main",
+      "--out", "w", "--overw"]),
+    ("abbrev-default-schema",
+     ["import", "ddl", "--project-dir", DIR, "--dialect", "postgres",
+      "--out", "q", "--default-sch", "x", "a.sql"]),
+    ("abbrev-contracts",
+     ["dbt", "export", "--project-dir", DIR, "--out", "d", "--contr"]),
+    ("abbrev-dbt-manifest",
+     ["dbt", "lineage", "--project-dir", DIR, "--dbt-man", "m.json"]),
+]
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    project_dir = tmp_path / "shop"
+    project_dir.mkdir()
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      schema: main\n"
         "      path: dev.duckdb\n"
+        "      schema: main\n",
+        encoding="utf-8",
     )
-    return project
-
-
-def _write_inputs(directory):
-    (directory / "a.sql").write_text("create table t (id integer primary key);\n")
-    (directory / "m.json").write_text('{"metadata": {}, "nodes": {}, "sources": {}}\n')
-
-
-def _cases(d):
-    return [
-        ["import"],
-        ["import", "warehouse", "--project-dir", d, "--out", "m"],
-        ["import", "ddl", "--project-dir", d, "--dialect", "mysql", "--out", "m", "a.sql"],
-        ["dbt", "export", "--project-dir", d],
-        ["dbt", "fly"],
-        [],
-        ["dbt"],
-        ["import", "warehouse", "--project-dir", d, "--schema", "main"],
-        ["import", "ddl", "--project-dir", d, "--out", "x", "a.sql"],
-        ["import", "ddl", "--project-dir", d, "--dialect", "postgres", "a.sql"],
-        ["dbt", "lineage", "--project-dir", d],
-        ["import", "warehouse", "--project-dir", d, "--schema", "main", "--out", "w", "--overw"],
-        ["import", "ddl", "--project-dir", d, "--dialect", "postgres", "--out", "q",
-         "--default-sch", "x", "a.sql"],
-        ["dbt", "export", "--project-dir", d, "--out", "d", "--contr"],
-        ["dbt", "lineage", "--project-dir", d, "--dbt-man", "m.json"],
-    ]
-
-
-@pytest.mark.parametrize("index", list(range(15)))
-def test_usage_errors_return_3_with_usage_on_stderr(tmp_path, monkeypatch, capsys, index):
-    project = _make_project(tmp_path)
-    work = tmp_path / "work"
-    work.mkdir()
-    _write_inputs(work)
-    _write_inputs(project)
-    monkeypatch.chdir(work)
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    (project_dir / "a.sql").write_text(
+        "CREATE TABLE t (id INTEGER PRIMARY KEY);\n", encoding="utf-8"
+    )
+    (project_dir / "m.json").write_text(
+        '{"metadata": {"project_name": "analytics"}, "nodes": {}, "sources": {}}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("DMT_PROFILES_DIR", str(project_dir))
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(project_dir)
+    return project_dir
 
-    argv = _cases(str(project))[index]
-    capsys.readouterr()
-    try:
-        rc = interop_task.main(list(argv))
-    except SystemExit as exc:  # pragma: no cover - failure path
-        pytest.fail("main let SystemExit escape for " + repr(argv) + ": " + repr(exc.code))
+
+@pytest.mark.parametrize("argv_template", [c[1] for c in CASES], ids=[c[0] for c in CASES])
+def test_usage_errors_return_3_with_usage_on_stderr(project, capsys, argv_template):
+    argv = [str(project) if a is DIR else a for a in argv_template]
+
+    rc = interop_task.main(argv)
+
     captured = capsys.readouterr()
-
-    assert rc == 3, "argv " + repr(argv) + " returned " + repr(rc) + "; stderr: " + repr(captured.err)
-    assert "usage" in captured.err.lower(), (
-        "argv " + repr(argv) + " printed no usage message on stderr: " + repr(captured.err)
-    )
-    # Nothing should have been written by a refused invocation.
-    for name in ("m", "w", "q", "x", "d"):
-        assert not (project / name).exists(), "argv " + repr(argv) + " created " + repr(name)
+    assert rc == 3, (argv, rc, captured.err)
+    assert "usage" in captured.err.lower(), (argv, captured.err)

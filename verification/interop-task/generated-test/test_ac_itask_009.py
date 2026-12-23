@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:e50026785cbff73ad8149808f3dedace7140513c271ef62fc6da172ce2e0a91d
+# hotdocs-criterion: sha256:1866b2fb4f0a49b39dc8ce7a3e6565367437f2a8fe189a30c86fadb17636ab73
+"""AC-ITASK-009: `dmt dbt export` returns 1 on a compile failure, reports it
+on stderr, and writes nothing."""
+
 import os
 
 import interop_task
@@ -10,14 +13,11 @@ def _write(path, text):
         handle.write(text)
 
 
-def _build_project(root):
-    project_dir = os.path.join(root, "shop")
-    os.makedirs(project_dir, exist_ok=True)
+def _make_project(project_dir):
     _write(
         os.path.join(project_dir, "dmt_project.yml"),
         "name: shop\n" + "config-version: 1\n",
     )
-    db_path = os.path.join(root, "dev.duckdb")
     _write(
         os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
@@ -25,7 +25,7 @@ def _build_project(root):
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
+        + "      path: ':memory:'\n"
         + "      schema: main\n",
     )
     _write(
@@ -36,42 +36,34 @@ def _build_project(root):
         + "    columns:\n"
         + "      - name: order_id\n"
         + "        type: integer\n"
-        + "        primary_key: true\n"
         + "      - name: customer_id\n"
         + "        type: integer\n"
+        + "    primary_key: [order_id]\n"
         + "    foreign_keys:\n"
         + "      - columns: [customer_id]\n"
-        + "        references: \"ref('missing_entity')\"\n",
+        + "        references: ref('missing_entity')\n",
     )
-    return project_dir
 
 
-def test_ac_itask_009_unresolved_ref_fails_and_writes_nothing(tmp_path, monkeypatch, capfd):
+def test_ac_itask_009_dbt_export_compile_failure(tmp_path, monkeypatch, capfd):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    root = str(tmp_path)
-    project_dir = _build_project(root)
-    work_dir = os.path.join(root, "work")
-    os.makedirs(work_dir, exist_ok=True)
-    monkeypatch.chdir(work_dir)
+    project_dir = str(tmp_path / "shop")
+    _make_project(project_dir)
+
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    monkeypatch.chdir(str(work_dir))
 
     rc = interop_task.main(
-        [
-            "dbt",
-            "export",
-            "--project-dir",
-            project_dir,
-            "--profiles-dir",
-            project_dir,
-            "--out",
-            "dbt",
-        ]
+        ["dbt", "export", "--project-dir", project_dir, "--out", "dbt"]
     )
-
     captured = capfd.readouterr()
 
-    assert rc == 1, "expected exit code 1, got " + repr(rc) + "; stderr=" + repr(captured.err)
-    assert "missing_entity" in captured.err, "stderr was " + repr(captured.err)
-    assert not os.path.exists(os.path.join(work_dir, "dbt"))
+    assert rc == 1
+    assert "missing_entity" in captured.err
+    # --out is taken relative to the current directory; nothing must exist
+    # there, nor (defensively) under the project directory.
+    assert not (work_dir / "dbt").exists()
     assert not os.path.exists(os.path.join(project_dir, "dbt"))

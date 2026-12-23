@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:e138bc65120e48aaad817ffc0d871c071157d25e70a69e326b918b2dcceede20
+# hotdocs-criterion: sha256:30de16ff25e2ecc8ccc9a0a363353a0c227d52ab7d161af662c0ba7a4986d44c
 import importlib.util
 import os
 import sys
@@ -28,72 +28,67 @@ def _dep_path(slug):
     return base / module_name / "__init__.py"
 
 
-def _same_file(module, path):
-    f = getattr(module, "__file__", None)
-    if not f:
-        return False
-    try:
-        return os.path.realpath(f) == os.path.realpath(str(path))
-    except Exception:
-        return False
-
-
-def _get_or_load(monkeypatch, slug):
+def _shared_module(slug):
     module_name = slug.replace("-", "_")
-    path = _dep_path(slug)
+    path = _dep_path(slug).resolve()
     existing = sys.modules.get(module_name)
-    if existing is not None and _same_file(existing, path):
-        # Record the current entry so it is restored after the test.
-        monkeypatch.setitem(sys.modules, module_name, existing)
-        return existing
-    # Record the prior state (restored or removed on undo), then load.
-    monkeypatch.setitem(sys.modules, module_name, existing)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path:
+            return existing
     return load_module(str(path), module_name)
 
 
-def test_import_warehouse_query_error_returns_1(tmp_path, monkeypatch, capsys):
-    project = tmp_path / "proj"
-    project.mkdir()
-    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    db_path = str(project / "dev.duckdb")
+def _write_project(project_dir):
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+    )
+    db_path = str(project_dir / "dev.duckdb")
     profiles = (
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + repr(db_path) + "\n"
+        + "      schema: main\n"
     )
-    (project / "profiles.yml").write_text(profiles)
+    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
 
-    monkeypatch.chdir(project)
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
 
-    connectors = _get_or_load(monkeypatch, "connectors")
-    catalog_introspector = _get_or_load(monkeypatch, "catalog-introspector")
+def test_ac_itask_010_query_error_from_introspection_returns_1(tmp_path, monkeypatch, capsys):
+    project_dir = tmp_path / "shop"
+    _write_project(project_dir)
 
-    log_path = tmp_path / "introspect_calls.log"
+    connectors = _shared_module("connectors")
+    catalog_introspector = _shared_module("catalog-introspector")
 
-    def fake_introspect(connection, dialect, schemas, *, database=None, repo_root=None):
-        with open(str(log_path), "a") as fh:
-            fh.write("called\n")
-        raise connectors.QueryError("SELECT 1", "boom")
+    query_error_cls = connectors.QueryError
 
-    monkeypatch.setattr(catalog_introspector, "introspect", fake_introspect)
+    def failing_introspect(connection, dialect, schemas, *, database=None, repo_root=None):
+        raise query_error_cls("SELECT 1", "boom")
 
-    d = str(project)
-    rc = interop_task.main([
-        "import", "warehouse",
-        "--schema", "main",
-        "--out", "models/imported",
-        "--project-dir", d,
-        "--profiles-dir", d,
-    ])
+    monkeypatch.setattr(catalog_introspector, "introspect", failing_introspect)
+
+    d = str(project_dir)
+    result = interop_task.main(
+        [
+            "import",
+            "warehouse",
+            "--schema",
+            "main",
+            "--out",
+            "models/imported",
+            "--project-dir",
+            d,
+            "--profiles-dir",
+            d,
+        ]
+    )
 
     captured = capsys.readouterr()
-    assert rc == 1, (rc, captured.err)
+    assert result == 1
     assert "error: " in captured.err
     assert "boom" in captured.err
-    assert not (project / "models" / "imported").exists()
+    assert not os.path.exists(os.path.join(d, "models", "imported"))
