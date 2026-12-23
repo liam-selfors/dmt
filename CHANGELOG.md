@@ -6,15 +6,9 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
-## 0.1.0a12 (2026-12-23)
+## Unreleased
 
 ### Fixed
-- On DuckDB, a plan that changes a table a native foreign key depends on
-  (such as adding a NOT NULL column to, or rebuilding, the referenced
-  table, or dropping a column of the referencing one) is now refused at
-  plan time with `E502`, a `refusals` entry in `plan.json` and exit 2,
-  instead of failing partway through `dmt apply`. The message names the
-  key and the referencing table and says how to get past it (#63).
 - On DuckDB, a native foreign key whose enforcement is set to `test`, or
   that is removed from the model, is now removed: the referencing table
   is rebuilt without it, its rows copied, and the plan says so and names
@@ -27,6 +21,16 @@ below.
   it. `dmt import warehouse` on DuckDB now writes `enforcement: native`
   on the foreign keys it finds, so a fresh import plans no change (#65,
   D15).
+
+## 0.1.0a12 (2026-12-23)
+
+### Fixed
+- On DuckDB, a plan that changes a table a native foreign key depends on
+  (such as adding a NOT NULL column to, or rebuilding, the referenced
+  table, or dropping a column of the referencing one) is now refused at
+  plan time with `E502`, a `refusals` entry in `plan.json` and exit 2,
+  instead of failing partway through `dmt apply`. The message names the
+  key and the referencing table and says how to get past it (#63).
 
 ### Changed
 - Development now uses hotdocs 0.1.0a5. Every component was re-verified
