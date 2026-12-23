@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:e9523567c0e1f6f99fb5de02111467395a4c7bd6dce0a86c2994f4f349dee7a8",
+  "spec_bundle_hash": "sha256:5427746cbf5786ad6338551d325f2ea48fc70c994b177395c834270592b3c44a",
   "spec_bundle_parts": {
-    "spec": "sha256:fe05e159263d383817044f63299fe8ce344a39d7e4ca8c156b011f9a58321f5a",
+    "spec": "sha256:db958c902df8922839a476431b38c8c02954021f2f59208ee2ddd2488c8a88ed",
     "dependency_code": "sha256:963209dc330331238047b8eed2bfdd768d1257449881def8601fd6f4f135e74f"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T05:29:41Z",
+  "generated_at": "2026-12-23T05:54:25Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -51,7 +51,13 @@
         "id": "AC-DTASK-002",
         "covers": "R-DTASK-002",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DTASK-003",
@@ -308,20 +314,13 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
-      {
-        "rule_id": "Basic Auth Credentials",
-        "risk_tier": "high",
-        "file": "specs/components/deploy-task/acceptance/AC-DTASK-002.md",
-        "line": 9
-      }
-    ],
+    "flagged": false,
+    "matches": [],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
