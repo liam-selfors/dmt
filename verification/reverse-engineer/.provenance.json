@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:95161709eec7465d9152d5a0fee34ebeca417654bd715d011dfbd1ee8a8b3be6",
+  "spec_bundle_hash": "sha256:caaed268d597b64a141cf1c33bba77ab6eb3ab6846e33f6ea3a2fa86b3f1c4c9",
   "spec_bundle_parts": {
-    "spec": "sha256:418accf059fba961d1406e7fe2fcd0322ff2c037fe0bbc71afd70aadae9939ee",
+    "spec": "sha256:e4dbc1b9c11c3b8e1652aeda7b4700b8410c1ebd0fb88c45bb6f84377c1f4a4a",
     "dependency_code": "sha256:3ad5510439dcf7f0e438beb3dd08f625fb30e7c13f84c6be1dc9123794c8112c"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T06:39:10Z",
+  "generated_at": "2026-12-24T11:30:16Z",
   "verification_run_id": "reverse-engineer-attempt-1",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
@@ -94,6 +94,12 @@
         "covers": "R-REV-008",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-REV-010",
+        "covers": "R-REV-009",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -104,21 +110,23 @@
       "R-REV-005": "pass",
       "R-REV-006": "pass",
       "R-REV-007": "pass",
-      "R-REV-008": "pass"
+      "R-REV-008": "pass",
+      "R-REV-009": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8936170212765957,
+    "mutation_score": 0.8846153846153846,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 47,
-    "mutation_killed": 42,
+    "mutation_mutants": 52,
+    "mutation_killed": 46,
     "mutation_survivors": [
-      "reverse_engineer.py:79: keep_names and fk_name -> keep_names or fk_name",
-      "reverse_engineer.py:48: False -> True",
-      "reverse_engineer.py:122: False -> True",
-      "reverse_engineer.py:169: True -> False",
-      "reverse_engineer.py:43: True -> False"
+      "reverse_engineer.py:62: pk is not None and pk_columns -> pk is not None or pk_columns",
+      "reverse_engineer.py:82: keep_names and _g(fk, 'name') -> keep_names or _g(fk, 'name')",
+      "reverse_engineer.py:54: False -> True",
+      "reverse_engineer.py:123: False -> True",
+      "reverse_engineer.py:180: True -> False",
+      "reverse_engineer.py:50: True -> False"
     ],
     "assets": [
       {
@@ -174,53 +182,40 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
-      {
-        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
-        "line": 7,
-        "risk_tier": "low",
-        "rule_id": "Hex High Entropy String"
-      },
-      {
-        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
-        "line": 72,
-        "risk_tier": "low",
-        "rule_id": "Hex High Entropy String"
-      }
-    ],
+    "flagged": false,
+    "matches": [],
     "allowed": [
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 61,
-        "rule_id": "Basic Auth Credentials"
+        "line": 61
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 49,
-        "rule_id": "Basic Auth Credentials"
+        "line": 49
       }
     ],
     "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "assets": [
     {
@@ -264,15 +259,16 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/reverse-engineer/reverse_engineer.py": "sha256:46c2fd8617e0ecd00328925ff290ad970e8d4f986719cc504fbfe999dfb04ed7",
-    "verification/reverse-engineer/generated-test/test_ac_rev_001.py": "sha256:443a0b847c357ff76bbf08eb0a94cc528ca67348beb669d28c4e1af0fc997e8f",
-    "verification/reverse-engineer/generated-test/test_ac_rev_002.py": "sha256:0ecc62bdd245616a2afd625dee8b50d0f3be6e983f0f6577a2b67bb724a503bd",
-    "verification/reverse-engineer/generated-test/test_ac_rev_003.py": "sha256:5016802cec56c3c189d8f007bfac351efa57fdd20c546323529d5e89cf87d206",
-    "verification/reverse-engineer/generated-test/test_ac_rev_004.py": "sha256:09a7d517f65df3e46d80576ed56674289a0d908f65a2b26f13cfc0b635fae217",
-    "verification/reverse-engineer/generated-test/test_ac_rev_005.py": "sha256:5245681686687d855b74a18d58054c0bc2fbec7500f44635dfc40de37f35679c",
-    "verification/reverse-engineer/generated-test/test_ac_rev_006.py": "sha256:5a4799c7d13bb78257bb00d2cf381907c430ac315c7b9cbcb640206edb47f41f",
-    "verification/reverse-engineer/generated-test/test_ac_rev_007.py": "sha256:01fd6fee4f68f95532decc942aa696cc181b2ef43551742a531e55f21f7f14f3",
-    "verification/reverse-engineer/generated-test/test_ac_rev_008.py": "sha256:e425ef1e2ff20084b08768f77e2bb196ed22412cbc212b2de9357d3329030ccd",
-    "verification/reverse-engineer/generated-test/test_ac_rev_009.py": "sha256:02a1a0580d3cf5abe17ad97136a264e75e0b053ba57d1883b076b26a46bd3214"
+    "gen/reverse-engineer/reverse_engineer.py": "sha256:4c17ae660c5d1bfea8ebfe1ac0888a104ae2b0c2c70a8dcbb9018cb2e37935da",
+    "verification/reverse-engineer/generated-test/test_ac_rev_001.py": "sha256:3d56b2c0b03e3ab3e9548e4ca97c53298347dd3e4332c7c2c8927726d2219ecd",
+    "verification/reverse-engineer/generated-test/test_ac_rev_002.py": "sha256:b0aaaddeaf5977d125636f1be9754b97ee3ce1ab4dbba5af4a03ebdb0abdce2c",
+    "verification/reverse-engineer/generated-test/test_ac_rev_003.py": "sha256:fe326e103a71e10ab4f6ff1698bf5f1c15eedda7b91083d336b166f3a250cdbb",
+    "verification/reverse-engineer/generated-test/test_ac_rev_004.py": "sha256:f36a3cb9b45b9bc5bcb273cb7a72c0f76a238bf514d03c48f111b6b37a390d32",
+    "verification/reverse-engineer/generated-test/test_ac_rev_005.py": "sha256:fd7b52b2b66d6956f1469d1f5e7be4bd0565012f9787b99697db31783d21dcae",
+    "verification/reverse-engineer/generated-test/test_ac_rev_006.py": "sha256:18682c9cc2489aa540a460c95d10beda2c9422b2c769fdcdf2bcf0322568dc14",
+    "verification/reverse-engineer/generated-test/test_ac_rev_007.py": "sha256:bedacf02722238c1f6cad6471408165ec9f25eee226d252dd89bb2a5005a4799",
+    "verification/reverse-engineer/generated-test/test_ac_rev_008.py": "sha256:2a38fdbc058f9c41ea7d46712f23c83ec00bb977568f508488b87df79dd7970a",
+    "verification/reverse-engineer/generated-test/test_ac_rev_009.py": "sha256:290d0d283aed8237b69ac8af85b01ccc7e417fcb661d77354bf7ec0d1f9dbf99",
+    "verification/reverse-engineer/generated-test/test_ac_rev_010.py": "sha256:4af0f6dba8d4ab69d625b811ebb8973052e8842c65cd2b6900f5d00d0213ce63"
   }
 }

@@ -1,8 +1,4 @@
-# hotdocs-criterion: sha256:9377b67c4aa937c026a61f0833051e095b708ef7e0a5e51979ee7d6eae326738
-"""AC-REV-005: two tables whose names fold to the same name, even in
-different schemas, make to_model_files raise ReverseEngineerError naming
-both tables."""
-
+# hotdocs-criterion: sha256:2bd8757170d21f7e70c659c37c2657313426a0e4b516497d1a8d8046f4b589dd
 import importlib.util
 import sys
 from pathlib import Path
@@ -20,37 +16,27 @@ def load_module(path, module_name):
     return module
 
 
-def _find_gen_dir():
-    here = Path(reverse_engineer.__file__).resolve()
-    for p in here.parents:
-        if p.name == "gen":
-            return p
-    for p in here.parents:
-        if (p / "gen").is_dir():
-            return p / "gen"
-    cwd_gen = Path.cwd() / "gen"
-    if cwd_gen.is_dir():
-        return cwd_gen
-    raise RuntimeError("cannot locate gen directory")
-
-
-def _load_manifest_types():
-    module_name = "manifest_types"
-    base = _find_gen_dir() / "manifest-types"
+def _manifest_types():
+    gen = next(
+        p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
+    )
+    base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), module_name)
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(path, "manifest_types")
 
 
-def _column(name, type_text, nullable):
+def _column(name, type_, nullable):
     return {
         "name": name,
-        "type": type_text,
+        "type": type_,
         "nullable": nullable,
         "default": None,
         "identity": False,
@@ -63,9 +49,9 @@ def _column(name, type_text, nullable):
     }
 
 
-def _table_node(unique_id, schema, name):
+def _table_node(schema, name):
     return {
-        "unique_id": unique_id,
+        "unique_id": "table." + schema + "." + name,
         "resource_type": "table",
         "package": None,
         "name": name,
@@ -79,9 +65,13 @@ def _table_node(unique_id, schema, name):
         "meta": {},
         "columns": [
             _column("order_id", "bigint", False),
-            _column("amount", "integer", True),
+            _column("amount", "decimal(10,2)", True),
         ],
-        "primary_key": None,
+        "primary_key": {
+            "name": "pk_" + name,
+            "columns": ["order_id"],
+            "enforcement": "auto",
+        },
         "unique_keys": [],
         "foreign_keys": [],
         "checks": [],
@@ -93,25 +83,22 @@ def _table_node(unique_id, schema, name):
     }
 
 
-def _catalog(mt):
-    nodes = {
-        "table.core.orders": _table_node("table.core.orders", "core", "orders"),
-        "table.sales.orders": _table_node("table.sales.orders", "sales", "orders"),
-    }
-    data = {
+def test_ac_rev_005_same_name_in_two_schemas_raises():
+    mt = _manifest_types()
+    core = _table_node("core", "orders")
+    sales = _table_node("sales", "orders")
+    catalog_dict = {
         "metadata": mt.new_metadata(),
         "project_name": None,
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": nodes,
+        "nodes": {
+            core["unique_id"]: core,
+            sales["unique_id"]: sales,
+        },
     }
-    return mt.manifest_from_dict(data)
-
-
-def test_ac_rev_005_same_name_in_two_schemas_raises():
-    mt = _load_manifest_types()
-    catalog = _catalog(mt)
+    catalog = mt.manifest_from_dict(catalog_dict)
 
     with pytest.raises(reverse_engineer.ReverseEngineerError) as excinfo:
         reverse_engineer.to_model_files(catalog)
