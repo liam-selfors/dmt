@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:17e2a4479fbd6f3c82f65c993212044bed2333ba481a38d21920332231ffd12c",
+  "spec_bundle_hash": "sha256:65182b939c28d4f644f25f6d18d4c7ce5e5c9a4264058dd21e27b290ad403241",
   "spec_bundle_parts": {
-    "spec": "sha256:9a9a947b167c7e0765c76cf39d5b3a9a70cb54c907db37ed994ff3c886658ca4",
+    "spec": "sha256:0bf8296ff257f488d6b170154933a6b256529008a28f70717758950845bb9c14",
     "dependency_code": "sha256:ac10d6959f86bd0a1c70dfe112494fdf86b609ef6bfb4f84bf695c756b908ebf"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T06:11:18Z",
+  "generated_at": "2026-12-24T07:14:48Z",
   "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -213,7 +213,13 @@
         "id": "AC-DIFF-029",
         "covers": "R-DIFF-005",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -319,26 +325,13 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
-      {
-        "rule_id": "Hex High Entropy String",
-        "risk_tier": "low",
-        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
-        "line": 7
-      },
-      {
-        "rule_id": "Hex High Entropy String",
-        "risk_tier": "low",
-        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
-        "line": 72
-      }
-    ],
+    "flagged": false,
+    "matches": [],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
@@ -438,6 +431,6 @@
     "verification/diff-engine/generated-test/test_ac_diff_026.py": "sha256:f01f0fb61b554ac0367b0da654c6ad70e40fc87816913acb129fcf9173af3f03",
     "verification/diff-engine/generated-test/test_ac_diff_027.py": "sha256:3b5fc67b6452c36ac8204bc70b61a67335bf0a2ca5f8179deea2854c4dd1a415",
     "verification/diff-engine/generated-test/test_ac_diff_028.py": "sha256:39d48d1097273833f8b618ec364367c9f31ef45a727d3c11981e7a2feb911d47",
-    "verification/diff-engine/generated-test/test_ac_diff_029.py": "sha256:35bd8c3db44cb699f2449e8e0e1450b4453abbdc35282f115df35e7c1f283646"
+    "verification/diff-engine/generated-test/test_ac_diff_029.py": "sha256:7b7c590772712a45b5f858b68117fc82c698bbf1be162e3efd6c06a9043d469b"
   }
 }
