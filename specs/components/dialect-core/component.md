@@ -60,3 +60,4 @@ None.
 - `capabilities` stays a class attribute, so a subclass can override it with a property (R-DCORE-013, AC-DCORE-021).
 - Catalog columns keep the default as the database prints it in `default_printed` (D16, R-DCORE-014, AC-DCORE-022).
 - `fold_identifier`, `with_stored_names` and `align_names` (R-DCORE-015, R-DCORE-016, #81).
+- `build_catalog` refuses tables whose names differ only in case (R-DCORE-017, AC-DCORE-025, #81).

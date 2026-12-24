@@ -35,9 +35,10 @@ below.
   database stores differently from its unquoted form, such as
   PostgreSQL's `"Customer"`, is now quoted wherever dmt writes it: plans,
   foreign keys, indexes, renames, `dmt test` and the row checks before an
-  apply. Other names render as before. When two stored names differ only
-  in case and the model's spelling matches neither exactly, the plan
-  refuses and names both (#81).
+  apply. Other names render as before. Two columns, constraints or
+  indexes whose names differ only in case are told apart by exact
+  spelling, and the plan refuses a model name that matches neither
+  exactly. Two tables whose names differ only in case are refused (#81).
 
 ## 0.1.0a13 (2026-12-23)
 
