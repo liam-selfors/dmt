@@ -65,3 +65,4 @@ None.
 - A raw SQL default is compared with the catalog's as an expression, never through `render_default` (D16, R-DIFF-005, AC-DIFF-028).
 - A raw default is compared with the catalog's printed default, casts included (D16, R-DIFF-005, AC-DIFF-028).
 - `default: null` means no default, a leading-zero number is refused, and numeric literal defaults compare by exact decimal value (D16).
+- An exact-spelling name match wins over a case-insensitive one (R-DIFF-017, AC-DIFF-030, #81).

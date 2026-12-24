@@ -1,0 +1,3 @@
+# R-DTASK-018
+
+**R-DTASK-018** — Every command that runs SQL it renders itself against an introspected target, namely `dmt test` (integrity tests and their row samples) and the has-rows check of `dmt plan` and `dmt apply` (R-DTASK-015's empty-table refusal) and any row check of R-DTASK-016, MUST render it with the manifest and dialect that `dialect-core` `align_names(manifest, catalog, dialect)` gives for that target's catalog, so it addresses tables and columns stored with a name the platform would fold differently; `dmt test` introspects the selected entities' schemas for this. A `ValueError` from `align_names` MUST be printed as `error: <message>` and exit 1 (liam-selfors/dmt#81).

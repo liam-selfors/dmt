@@ -140,9 +140,10 @@ Given a postgres target (`{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>,
   id bigint primary key and "Email" text
 When "dmt import warehouse --schema <schema> --out models" runs, a column
   phone (string) is added to the imported Customer entity, a new entity
-  Order_Line (id bigint primary key) is added, and "dmt apply" runs
+  Order_Line (id bigint primary key, customer_id bigint with a native
+  foreign key to Customer's id) is added, and "dmt apply" runs
 Then the import exits 0, the apply exits 0 with "Converged: a fresh plan
   has no changes.", the table "Customer" has columns id, Email and
-  phone, a table order_line exists, and "dmt plan --detailed-exitcode"
-  exits 0 (liam-selfors/dmt#81)
+  phone, a table order_line exists, "dmt plan --detailed-exitcode"
+  exits 0, and "dmt test" exits 0 (liam-selfors/dmt#81)
 ```

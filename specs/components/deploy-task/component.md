@@ -60,3 +60,4 @@ None.
 - A plan that changes a table a native foreign key depends on is refused with E502 on DuckDB (R-DTASK-016, AC-DTASK-030, liam-selfors/dmt#63).
 - E502's advice is now a step dmt can do: set the key to test and apply the referencing entity with `--select`; self-referencing keys are never refused (R-DTASK-016, AC-DTASK-030, AC-DTASK-031, D15, liam-selfors/dmt#65).
 - An apply that doesn't converge on a raw default prints the exact `default: {sql: ...}` line to write (D16, R-DTASK-017, AC-DTASK-032).
+- `dmt test` and the has-rows check use `align_names` (R-DTASK-018, AC-DTASK-033, #81).

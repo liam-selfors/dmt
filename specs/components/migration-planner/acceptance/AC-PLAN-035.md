@@ -4,9 +4,9 @@ Covers: R-PLAN-018
 Kind: generated-test
 
 ```gherkin
-Given a Pg subclass of `dialect-core` BaseDialect named "postgres" whose fold_identifier lower-cases, with quoting off, and a catalog with table shop."Customer" (columns id bigint and "Email" string, primary key on id)
-And a manifest with entity Customer in schema shop (columns id bigint primary key, Email string, and a new column Phone string) and a new entity Order_Line in schema shop (id bigint primary key)
+Given Pg, a `dialect-core` BaseDialect subclass named "postgres" whose fold_identifier lower-cases, with quoting off, and a catalog with tables shop."Customer" (columns id bigint primary key and "Email" string) and shop.customer_note (column id bigint primary key)
+And a manifest with entity Customer in schema shop (columns id bigint primary key, Email string, and a new column Phone string), entity customer_note unchanged, and a new entity Order_Line (id bigint primary key, customer_id bigint with a native foreign key to Customer's id)
 When plan is called
-Then the plan adds column phone to shop."Customer" with SQL containing "\"shop\".\"Customer\"" and "\"phone\"", creates table "shop"."order_line", has no step on column Email, and the caller's manifest still names its entity Customer with column Email and Phone
-And with the same manifest and a catalog whose table is shop.customer (column email), the plan's SQL contains no double quote
+Then the plan adds column Phone to shop."Customer" with SQL "ALTER TABLE shop.\"Customer\" ADD COLUMN Phone VARCHAR", creates table shop.Order_Line whose foreign key references shop."Customer" ("id" or id), has no step on column Email or on customer_note, and the caller's manifest is unchanged
+And with a catalog that also holds shop."CUSTOMER", plan with a model entity named CUSTOMER plans against shop."CUSTOMER", and with a model entity named customer raises PlanError naming "Customer" and "CUSTOMER"
 ```

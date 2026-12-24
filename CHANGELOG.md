@@ -31,11 +31,13 @@ below.
   left out with the constraint names DuckDB doesn't keep), so importing a
   database dmt deployed and planning again shows no changes. With
   `--no-constraint-names`, index names are left out too (#73).
-- With quoting off, a plan against a table created with a name the
-  database folds differently, such as PostgreSQL's `"Customer"`, now
-  quotes every name and uses the database's spelling, so the steps reach
-  that table. New objects are still created as their unquoted names
-  would have been (#81).
+- With quoting off, a table, column or index created with a name the
+  database stores differently from its unquoted form, such as
+  PostgreSQL's `"Customer"`, is now quoted wherever dmt writes it: plans,
+  foreign keys, indexes, renames, `dmt test` and the row checks before an
+  apply. Other names render as before. When two stored names differ only
+  in case and the model's spelling matches neither exactly, the plan
+  refuses and names both (#81).
 
 ## 0.1.0a13 (2026-12-23)
 
