@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:3b5bc87b15e933aab4c46113193ed663e84be7bc22be1ac1a5a1e27be22fd3cc
-"""AC-MAN-004: node_checksum ignores original_file_path, reflects any other change,
-and always has the form "sha256:<64 lowercase hex digits>"."""
+# hotdocs-criterion: sha256:8312dda205346e07fde82b220ea0cf3f282855eb2cce60119cd06084030f45fd
+"""AC-MAN-004: node_checksum ignores original_file_path, reflects any other change."""
 
 import copy
 import re
@@ -15,11 +14,11 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _column(name, type_, nullable, description):
+def _column_dict(name, type_, description):
     return {
         "name": name,
         "type": type_,
-        "nullable": nullable,
+        "nullable": False,
         "default": None,
         "identity": False,
         "description": description,
@@ -31,7 +30,7 @@ def _column(name, type_, nullable, description):
     }
 
 
-def _node_dict():
+def _node_dict(original_file_path, customer_description):
     return {
         "unique_id": "entity.shop.orders",
         "resource_type": "entity",
@@ -40,15 +39,14 @@ def _node_dict():
         "database": None,
         "schema": "core",
         "source_name": None,
-        "description": "Customer orders",
+        "description": "",
         "subject_area": None,
         "tags": [],
         "owner": None,
         "meta": {},
         "columns": [
-            _column("order_id", "bigint", False, "The order id"),
-            _column("customer_id", "bigint", False, "The customer"),
-            _column("amount", "decimal(18,2)", True, "Order amount"),
+            _column_dict("order_id", "bigint", "Order identifier"),
+            _column_dict("customer_id", "bigint", customer_description),
         ],
         "primary_key": {
             "name": "pk_orders",
@@ -57,16 +55,12 @@ def _node_dict():
         },
         "unique_keys": [],
         "foreign_keys": [],
-        "checks": [
-            {"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}
-        ],
-        "indexes": [
-            {"name": "ix_orders_customer_id", "columns": ["customer_id"], "unique": False}
-        ],
+        "checks": [],
+        "indexes": [],
         "physical": {},
         "grants": [],
         "renamed_from": None,
-        "original_file_path": "models/orders.yml",
+        "original_file_path": original_file_path,
     }
 
 
@@ -82,28 +76,20 @@ def _manifest_dict(node):
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {node["unique_id"]: node},
+        "nodes": {node["unique_id"]: copy.deepcopy(node)},
     }
 
 
-def _build_node(node_dict):
-    manifest = manifest_types.manifest_from_dict(_manifest_dict(copy.deepcopy(node_dict)))
+def _load_node(node):
+    manifest = manifest_types.manifest_from_dict(_manifest_dict(node))
     nodes = field(manifest, "nodes")
-    return nodes[node_dict["unique_id"]]
+    return nodes[node["unique_id"]]
 
 
-def test_ac_man_004_node_checksum():
-    a_dict = _node_dict()
-
-    b_dict = copy.deepcopy(a_dict)
-    b_dict["original_file_path"] = "models/elsewhere/orders_moved.yml"
-
-    c_dict = copy.deepcopy(a_dict)
-    c_dict["columns"][1]["description"] = "The customer who placed the order"
-
-    node_a = _build_node(a_dict)
-    node_b = _build_node(b_dict)
-    node_c = _build_node(c_dict)
+def test_ac_man_004_checksum_ignores_original_file_path_only():
+    node_a = _load_node(_node_dict("models/orders.yml", "Customer reference"))
+    node_b = _load_node(_node_dict("models/other/orders_moved.yml", "Customer reference"))
+    node_c = _load_node(_node_dict("models/orders.yml", "The ordering customer"))
 
     checksum_a = manifest_types.node_checksum(node_a)
     checksum_b = manifest_types.node_checksum(node_b)

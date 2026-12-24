@@ -1,6 +1,4 @@
 # hotdocs-criterion: sha256:d3fd985795c5e4648ac19eab10914cb66c1143e7ea67b3aef8091814c821a066
-import json
-import os
 import re
 
 import pytest
@@ -23,7 +21,7 @@ def _write_project(tmp_path):
     project_dir = tmp_path / "shop"
     project_dir.mkdir()
     (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+        "name: shop\n" + "config-version: 1\n"
     )
     db_path = str(tmp_path / "conformance.duckdb")
     profiles = (
@@ -32,43 +30,36 @@ def _write_project(tmp_path):
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      path: " + json.dumps(db_path) + "\n"
+        + "      path: " + repr(db_path) + "\n"
         + "      schema: main\n"
-        + "      threads: 1\n"
     )
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
-    return project_dir, db_path
+    (project_dir / "profiles.yml").write_text(profiles)
+    return str(project_dir), db_path
 
 
-def test_ac_conf_003_conformance_passes_on_duckdb(tmp_path, monkeypatch, capsys):
+def test_conformance_all_checks_pass_on_duckdb(tmp_path, capsys):
     duckdb = pytest.importorskip("duckdb")
-
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
 
     project_dir, db_path = _write_project(tmp_path)
 
-    rc = conformance_task.main(["conformance", "--project-dir", str(project_dir)])
+    rc = conformance_task.main(
+        ["conformance", "--project-dir", project_dir, "--profiles-dir", project_dir]
+    )
     captured = capsys.readouterr()
-    output = captured.out + "\n" + captured.err
+    out = captured.out
 
-    assert rc == 0, output
+    assert rc == 0, "stdout:\n" + out + "\nstderr:\n" + captured.err
 
-    lines = [line.strip() for line in output.splitlines()]
+    lines = [line.strip() for line in out.splitlines()]
     for check in CHECKS:
-        pattern = re.compile(r"^PASS " + re.escape(check) + r"(\s|$|:)")
+        pattern = re.compile(r"^PASS " + re.escape(check) + r"\b")
         assert any(pattern.match(line) for line in lines), (
-            "missing PASS line for " + check + "\n" + output
+            "missing PASS line for " + check + " in:\n" + out
         )
-        fail_pattern = re.compile(r"^FAIL " + re.escape(check) + r"(\s|$|:)")
-        assert not any(fail_pattern.match(line) for line in lines), output
+    assert not any(line.startswith("FAIL ") for line in lines), out
 
-    assert "Conformance: 7/7 checks passed on duckdb" in output, output
+    assert "Conformance: 7/7 checks passed on duckdb" in out, out
 
-    assert os.path.exists(db_path), "the duckdb database file was not created"
     con = duckdb.connect(database=db_path, read_only=True)
     try:
         rows = con.execute(
@@ -77,7 +68,6 @@ def test_ac_conf_003_conformance_passes_on_duckdb(tmp_path, monkeypatch, capsys)
     finally:
         con.close()
     leftover = [
-        r[0] for r in rows
-        if r[0] is not None and str(r[0]).lower().startswith("dmt_conformance_")
+        r[0] for r in rows if str(r[0]).lower().startswith("dmt_conformance_")
     ]
     assert leftover == [], "scratch schemas left behind: " + repr(leftover)

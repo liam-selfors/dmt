@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:ef48976507c1c63eba10cf50e4392de961d9a6a22fe4810ef9bc91d5bf67cb05",
+  "spec_bundle_hash": "sha256:f56e7f87763b963730a34d3ac48dde03834ffc363f93616dff60c2fb74ae9e83",
   "spec_bundle_parts": {
-    "spec": "sha256:ac111608cdf11304d18cdffb4225e533654a64865684534c4f214c85533a2613",
-    "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
+    "spec": "sha256:6a0bdf8a688ff55647aa6a578044330a15f69f9b672a9dee7f5c8401b8a084e2",
+    "dependency_code": "sha256:76ab4fc273f64ddafc74b69c4b046a9a1dc5aeb5e529b69d43348edbd1ad2b63"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T06:27:04Z",
+  "generated_at": "2026-12-24T03:50:03Z",
   "verification_run_id": "dialect-bigquery-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-bigquery",

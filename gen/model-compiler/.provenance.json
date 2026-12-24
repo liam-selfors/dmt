@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:081080f53d478c8992a29b091f1ac71d975eb49e94433f9acad6319b073627c2",
+  "spec_bundle_hash": "sha256:8351a904c8ef18cff6a87e6156c42a86b921ce0a747c92e437ba629226d37192",
   "spec_bundle_parts": {
-    "spec": "sha256:6baa25e4a3f6c6387d7c6381ddd773ac73a1d3cd728b9dc0e01ade67555d6e64",
-    "dependency_code": "sha256:fabc12340b4ae9bb504c069bbca306f49e39895980cca93e6eb55ef1f7e3a2b0"
+    "spec": "sha256:4333e52abd4fe6ba097ec96a3d95c3b185e5efb38c9a88827b7dc2dc53479493",
+    "dependency_code": "sha256:7e5e4b4a53622b5cc20903173283b2c02b57da68a37ff6cd7fe77fc196736ac6"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T07:06:24Z",
+  "generated_at": "2026-12-24T06:36:45Z",
   "verification_run_id": "model-compiler-attempt-1",
   "verification_report": {
     "component_id": "comp-model-compiler",
@@ -202,6 +202,30 @@
         "covers": "R-COMP-022",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-COMP-028",
+        "covers": "R-COMP-016",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-029",
+        "covers": "R-COMP-023",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-030",
+        "covers": "R-COMP-002",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-031",
+        "covers": "R-COMP-016",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -226,28 +250,51 @@
       "R-COMP-019": "pass",
       "R-COMP-020": "pass",
       "R-COMP-021": "pass",
-      "R-COMP-022": "pass"
+      "R-COMP-022": "pass",
+      "R-COMP-023": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9178082191780822,
+    "mutation_score": 0.8763636363636363,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 146,
-    "mutation_killed": 134,
+    "mutation_mutants": 275,
+    "mutation_killed": 241,
     "mutation_survivors": [
-      "model_compiler.py:35: os.path.realpath(cur_file) == os.path.realpath(path) -> os.path.realpath(cur_file) != os.path.realpath(path)",
-      "model_compiler.py:54: True -> False",
-      "model_compiler.py:249: False -> True",
-      "model_compiler.py:373: True -> False",
-      "model_compiler.py:510: False -> True",
-      "model_compiler.py:544: cc is None or pc is None or cc.ltype is None or (pc.ltype is None) -> cc is None and pc is None and (cc.ltype is None) and (pc.ltype is None)",
-      "model_compiler.py:582: n.base + '/name' -> n.base - '/name'",
-      "model_compiler.py:231: d.path or '' -> d.path and ''",
-      "model_compiler.py:231: d.line or 0 -> d.line and 0",
-      "model_compiler.py:455: False -> True",
-      "model_compiler.py:592: False -> True",
-      "model_compiler.py:362: m - 1 -> m + 1"
+      "model_compiler.py:59: existing is not None -> existing is None",
+      "model_compiler.py:63: os.path.basename(path) == '__init__.py' -> os.path.basename(path) != '__init__.py'",
+      "model_compiler.py:139: ch.isalnum() or ch in '_$' -> ch.isalnum() and ch in '_$'",
+      "model_compiler.py:61: f and os.path.realpath(f) == path -> f or os.path.realpath(f) == path",
+      "model_compiler.py:89: True -> False",
+      "model_compiler.py:139: ch in '_$' -> ch not in '_$'",
+      "model_compiler.py:576: _get(self.project, 'defaults') or {} -> _get(self.project, 'defaults') and {}",
+      "model_compiler.py:61: os.path.realpath(f) == path -> os.path.realpath(f) != path",
+      "model_compiler.py:169: i == 0 or not _is_ident(text[i - 1]) -> i == 0 and (not _is_ident(text[i - 1]))",
+      "model_compiler.py:534: True -> False",
+      "model_compiler.py:830: path is not None and os.path.isabs(path) -> path is not None or os.path.isabs(path)",
+      "model_compiler.py:169: i + 1 -> i - 1",
+      "model_compiler.py:169: i == 0 -> i != 0",
+      "model_compiler.py:353: 'type' not in c -> 'type' in c",
+      "model_compiler.py:394: False -> True",
+      "model_compiler.py:417: m.get('description') or '' -> m.get('description') and ''",
+      "model_compiler.py:583: e.get('description') or '' -> e.get('description') and ''",
+      "model_compiler.py:599: 'entity %s has the same relation as entity %s, first declared in %s' % (uid, first[0], first[1]) -> 'entity %s has the same relation as entity %s, first declared in %s' // (uid, first[0], first[1])",
+      "model_compiler.py:619: t.get('description') or '' -> t.get('description') and ''",
+      "model_compiler.py:175: ch == '$' and _DOLLAR.match(text, i) -> ch == '$' or _DOLLAR.match(text, i)",
+      "model_compiler.py:402: False -> True",
+      "model_compiler.py:471: True -> False",
+      "model_compiler.py:523: 'unknown template %s' % tname -> 'unknown template %s' // tname",
+      "model_compiler.py:584: sa is None -> sa is not None",
+      "model_compiler.py:585: owner is None -> owner is not None",
+      "model_compiler.py:678: 'foreign key %s of %s references %s, a source table that declares no columns, so it must give referenced_columns' % (nm, name, tuid) -> 'foreign key %s of %s references %s, a source table that declares no columns, so it must give referenced_columns' // (nm, name, tuid)",
+      "model_compiler.py:768: p == '' -> p != ''",
+      "model_compiler.py:153: j + 1 -> j - 1",
+      "model_compiler.py:174: i + 1 -> i - 1",
+      "model_compiler.py:704: cr is None or pr is None or cr['lt'] is None or (pr['lt'] is None) -> cr is None and pr is None and (cr['lt'] is None) and (pr['lt'] is None)",
+      "model_compiler.py:812: d.path or '' -> d.path and ''",
+      "model_compiler.py:812: d.line or 0 -> d.line and 0",
+      "model_compiler.py:169: i - 1 -> i + 1",
+      "model_compiler.py:358: n - 1 -> n + 1"
     ],
     "assets": [
       {
@@ -303,13 +350,26 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": false,
-    "matches": [],
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Hex High Entropy String",
+        "risk_tier": "low",
+        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Hex High Entropy String",
+        "risk_tier": "low",
+        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
+        "line": 72
+      }
+    ],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
@@ -380,9 +440,9 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/model-compiler/model_compiler.py": "sha256:b003c350ee22e663be4884d74412a45e19f7a3ef6d59d0c4c504b77fbad756da",
+    "gen/model-compiler/model_compiler.py": "sha256:3c12eb4c031c6afbb7fa397680d738cc3d9671f8ade610eed36883978fd02ebf",
     "verification/model-compiler/generated-test/test_ac_comp_001.py": "sha256:329b44ddbad4886f5ccbd34740db4b155acc1ecba809c072e130fbaab3e8bf93",
-    "verification/model-compiler/generated-test/test_ac_comp_002.py": "sha256:cda57e3aec73d878beec180e0db80ea57b8eedbe2a6e99c403a6fd925ba2972f",
+    "verification/model-compiler/generated-test/test_ac_comp_002.py": "sha256:954ce38579f2c1863227410c0091b1acc28d3197f32b283cf664e613b4efc7ac",
     "verification/model-compiler/generated-test/test_ac_comp_003.py": "sha256:8a4644b00e5201fa54bc1cb0d245f118a5beeee3dcbe8f907315cc3da34ed411",
     "verification/model-compiler/generated-test/test_ac_comp_004.py": "sha256:d5d0f9b963842ab8d96048959d0fb891fc837e5ed90ee03700ff02832a05bcf7",
     "verification/model-compiler/generated-test/test_ac_comp_005.py": "sha256:a5e36068929bbfce2b824720fd7ac02b27e1f0c20e78994c17e78455e5f50067",
@@ -396,7 +456,7 @@
     "verification/model-compiler/generated-test/test_ac_comp_013.py": "sha256:16271ebcf32361b2552af087e2493820950d37732f2383692cf792d60799cef6",
     "verification/model-compiler/generated-test/test_ac_comp_014.py": "sha256:ece7526fa440d84cbe99622e5213b32b6c1bdcddf822a2aa7e599220fea801b6",
     "verification/model-compiler/generated-test/test_ac_comp_015.py": "sha256:6abde9f9f7545b3738bade09deaad97e62f7cdd7418a9553de825cc03f1dd114",
-    "verification/model-compiler/generated-test/test_ac_comp_016.py": "sha256:e083f9027960b59505552c386ce3c7b752c68e8027d8ed8c0773335eea9c1f03",
+    "verification/model-compiler/generated-test/test_ac_comp_016.py": "sha256:d4638e78a1385d249d26cbbad5bfafbf7e5039ec65b427debde67cb9a2a98f47",
     "verification/model-compiler/generated-test/test_ac_comp_017.py": "sha256:ab146cbbfbcd27fba7cba0f7bca3d7a0f52f8436716035285c380f7943d9615a",
     "verification/model-compiler/generated-test/test_ac_comp_018.py": "sha256:e378fc8bc72ec2ef13bd934717829ee276458b1e9e66811dfd0401f3bca58af3",
     "verification/model-compiler/generated-test/test_ac_comp_019.py": "sha256:03b3652949654b864dc7ac5ff877122132b2e9ed418b51e74d78518563393b55",
@@ -407,6 +467,10 @@
     "verification/model-compiler/generated-test/test_ac_comp_024.py": "sha256:df91864ee0b0d7bfde62116ff1727b61d4234a3c58815e52a0a117c4a9d1e6a1",
     "verification/model-compiler/generated-test/test_ac_comp_025.py": "sha256:f77f7594fbb803d00925a60524addbc9a3a3bc182cb12718d228b0aa18620150",
     "verification/model-compiler/generated-test/test_ac_comp_026.py": "sha256:5236678ef3bf2fb7aceb32419f5c079498b6c6e154375aa4e25016b525542f3a",
-    "verification/model-compiler/generated-test/test_ac_comp_027.py": "sha256:ba05a607533580ff345a4f1ac504d100d0eaf7c1a0fed14b561a70ba98071b48"
+    "verification/model-compiler/generated-test/test_ac_comp_027.py": "sha256:ba05a607533580ff345a4f1ac504d100d0eaf7c1a0fed14b561a70ba98071b48",
+    "verification/model-compiler/generated-test/test_ac_comp_028.py": "sha256:42e79c8f59b77e5315ccd22bb29b7ee76fae7bbf1be698b73fb3e8e69d1936de",
+    "verification/model-compiler/generated-test/test_ac_comp_029.py": "sha256:24d4197411524ad39d6991f84f3f976d4505dfdedaa9d795f66109559934511d",
+    "verification/model-compiler/generated-test/test_ac_comp_030.py": "sha256:e8d7846e93cf5c08d70e3a2bb2c6752eca33cf7a6c2a34d2513751234e662043",
+    "verification/model-compiler/generated-test/test_ac_comp_031.py": "sha256:50eba750d32361d768535ee29badb3217f5a6779420d4490fdaa5a770a398e71"
   }
 }

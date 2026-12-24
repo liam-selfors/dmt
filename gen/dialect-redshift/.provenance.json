@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:504d9b2de329f89dff4c128258a6986d84100361607d968b91e10ad893ebe89f",
+  "spec_bundle_hash": "sha256:8abbc9f9883269f5c8c0522c00efde9a0783393f20848858097d17016199b16e",
   "spec_bundle_parts": {
-    "spec": "sha256:7064440520fdcce2f3eb15eaf574ea2f7a86573088b50b79803574a004c7b177",
-    "dependency_code": "sha256:aada7a699aa1fb669023553d482607891dfebb0f019c71639c187d898c7f19a1"
+    "spec": "sha256:9708f9ffb34c670932dc40988d9df4ba69dbf5e0df8a9e5f375758294b00fdd4",
+    "dependency_code": "sha256:76ab4fc273f64ddafc74b69c4b046a9a1dc5aeb5e529b69d43348edbd1ad2b63"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T06:31:26Z",
+  "generated_at": "2026-12-24T03:54:05Z",
   "verification_run_id": "dialect-redshift-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-redshift",

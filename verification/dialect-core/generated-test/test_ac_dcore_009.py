@@ -1,12 +1,15 @@
-# hotdocs-criterion: sha256:b55d5bba8cda34b724cb3d56da98a0313ea848cac16d0eb8f5a70499fb3270c5
+# hotdocs-criterion: sha256:c43036b32f76a5f604ebafd45944d8a859c76d263a5dd0503abb872d5fe4c2f9
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
 import sqlglot
 
 import dialect_core
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -17,35 +20,18 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _gen_dir():
-    here = Path(dialect_core.__file__).resolve()
-    for p in here.parents:
-        if p.name == "gen":
-            return p
-    for p in Path(__file__).resolve().parents:
-        cand = p / "gen"
-        if cand.is_dir():
-            return cand
-    raise RuntimeError("cannot locate gen directory")
-
-
 def _manifest_types():
-    gen = _gen_dir()
-    base = gen / "manifest-types"
-    path = base / "manifest_types.py"
-    if not path.is_file():
-        path = base / "manifest_types" / "__init__.py"
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    repo_root = gen.parent
+    base = repo_root / "gen" / "manifest-types"
+    if not base.is_dir():
+        base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "manifest_types")
 
 
@@ -96,17 +82,17 @@ def _build_manifest(mt):
     customer = _node(
         "entity.shop.customer",
         "customer",
-        [_column("id", "bigint", nullable=False)],
+        [_column("id", "bigint", False)],
         primary_key={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
     )
     orders = _node(
         "entity.shop.orders",
         "orders",
         [
-            _column("id", "bigint", nullable=False),
-            _column("line", "integer", nullable=False),
-            _column("customer_id", "bigint"),
-            _column("amount", "decimal(18,2)"),
+            _column("id", "bigint", False),
+            _column("line", "integer", False),
+            _column("customer_id", "bigint", True),
+            _column("amount", "decimal(18,2)", True),
         ],
         primary_key={"name": "pk_orders", "columns": ["id", "line"], "enforcement": "auto"},
         foreign_keys=[
@@ -138,8 +124,12 @@ def _build_manifest(mt):
     return mt.manifest_from_dict(d)
 
 
-def _norm(s):
-    return " ".join(s.split())
+def _as_sql(value):
+    if isinstance(value, (list, tuple)):
+        assert len(value) == 1, value
+        value = value[0]
+    assert isinstance(value, str), value
+    return value
 
 
 def test_ac_dcore_009_integrity_queries():
@@ -147,35 +137,30 @@ def test_ac_dcore_009_integrity_queries():
     manifest = _build_manifest(mt)
     dialect = dialect_core.BaseDialect()
     bound = dialect.bind(manifest)
-    if bound is not None:
-        dialect = bound
+    assert bound is dialect
 
     nodes = field(manifest, "nodes")
     orders = nodes["entity.shop.orders"]
-
     pk = field(orders, "primary_key")
     fk = field(orders, "foreign_keys")[0]
     ck = field(orders, "checks")[0]
-    amount = [c for c in field(orders, "columns") if field(c, "name") == "amount"][0]
+    amount = next(c for c in field(orders, "columns") if field(c, "name") == "amount")
 
-    pk_q = dialect.integrity_query(orders, "primary_key", pk)
-    fk_q = dialect.integrity_query(orders, "foreign_key", fk)
-    ck_q = dialect.integrity_query(orders, "check", ck)
-    nn_q = dialect.integrity_query(orders, "not_null", amount)
+    pk_q = _as_sql(dialect.integrity_query(orders, "primary_key", pk))
+    fk_q = _as_sql(dialect.integrity_query(orders, "foreign_key", fk))
+    ck_q = _as_sql(dialect.integrity_query(orders, "check", ck))
+    nn_q = _as_sql(dialect.integrity_query(orders, "not_null", amount))
 
     for q in (pk_q, fk_q, ck_q, nn_q):
-        assert isinstance(q, str)
         parsed = sqlglot.parse_one(q)
-        assert parsed is not None
+        assert parsed is not None, q
 
-    pk_n = _norm(pk_q)
-    assert "GROUP BY id, line" in pk_n
-    assert "HAVING COUNT(*) > 1" in pk_n
-    assert "IS NULL" in pk_n
+    assert "GROUP BY id, line" in pk_q
+    assert "HAVING COUNT(*) > 1" in pk_q
+    assert "IS NULL" in pk_q
 
-    fk_n = _norm(fk_q)
-    assert "NOT EXISTS" in fk_n
-    assert "core.customer" in fk_n
+    assert "NOT EXISTS" in fk_q
+    assert "core.customer" in fk_q
 
     assert ck_q == "SELECT * FROM core.orders WHERE NOT (amount >= 0)"
     assert nn_q == "SELECT * FROM core.orders WHERE amount IS NULL"

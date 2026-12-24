@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:9215c058ff234b3abd864b130ebfd9845331e13fe1eed4f3370b953d29b74bfa
+# hotdocs-criterion: sha256:7a4e2cc94d33e98a98b41f3d173702c1ab747477da7ee5b84c86626639d44bf7
+"""CS-MPD-002: on a synapse target, an offline plan renders no FOREIGN KEY
+and lists the orders-to-customer foreign key with enforcement mode "test"."""
+
 import json
 from pathlib import Path
 
@@ -34,48 +37,49 @@ MODEL = (
 )
 
 
-def _write_project(project_dir):
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
-    )
-    (project_dir / "profiles.yml").write_text(
+def make_project(root: Path) -> Path:
+    project = root / "project"
+    project.mkdir()
+    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    duckdb_path = str((project / "dev.duckdb").resolve())
+    profiles = (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + json.dumps(duckdb_path) + "\n"
+        "      schema: main\n"
+        "    synapse:\n"
         "      type: synapse\n"
-        "      schema: main\n",
-        encoding="utf-8",
+        "      schema: main\n"
     )
-    models = project_dir / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(MODEL, encoding="utf-8")
+    (project / "profiles.yml").write_text(profiles)
+    (project / "models").mkdir()
+    (project / "models" / "shop.yml").write_text(MODEL)
+    return project
 
 
 def test_cs_mpd_002_synapse_foreign_key_is_test_mode(tmp_path, capsys):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    _write_project(project_dir)
-
-    code = deploy_task.main(
-        [
-            "plan",
-            "--offline",
-            "--project-dir",
-            str(project_dir),
-            "--profiles-dir",
-            str(project_dir),
-        ]
-    )
+    project = make_project(tmp_path)
+    argv = [
+        "plan",
+        "--offline",
+        "--target",
+        "synapse",
+        "--project-dir",
+        str(project),
+        "--profiles-dir",
+        str(project),
+    ]
+    code = deploy_task.main(argv)
     captured = capsys.readouterr()
     output = captured.out + captured.err
     assert code == 0, output
 
-    plan_path = project_dir / "target" / "plan.json"
+    plan_path = project / "target" / "plan.json"
     assert plan_path.is_file(), output
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-
-    assert field(plan, "adapter_type") == "synapse"
+    plan = json.loads(plan_path.read_text())
 
     steps = field(plan, "steps")
     assert steps, "plan has no steps"
@@ -83,19 +87,21 @@ def test_cs_mpd_002_synapse_foreign_key_is_test_mode(tmp_path, capsys):
         sql = field(step, "sql") or ""
         assert "FOREIGN KEY" not in sql.upper(), sql
 
-    plan_sql = project_dir / "target" / "plan.sql"
-    if plan_sql.is_file():
-        assert "FOREIGN KEY" not in plan_sql.read_text(encoding="utf-8").upper()
+    sql_path = project / "target" / "plan.sql"
+    if sql_path.is_file():
+        assert "FOREIGN KEY" not in sql_path.read_text().upper()
 
     enforcement = field(plan, "enforcement")
-    orders_ids = [uid for uid in enforcement if uid.split(".")[-1] == "orders"]
-    assert orders_ids, enforcement
-    orders_modes = enforcement[orders_ids[0]]
-
+    orders_keys = [
+        k for k in enforcement
+        if k == "entity.shop.orders" or k.endswith(".orders")
+    ]
+    assert orders_keys, enforcement
+    orders_modes = enforcement[orders_keys[0]]
     fk_entries = {
         name: mode
         for name, mode in orders_modes.items()
-        if "customer" in name.lower() and not name.lower().startswith("pk")
+        if "customer" in name.lower() or name.lower().startswith("fk")
     }
     assert fk_entries, orders_modes
-    assert "test" in fk_entries.values(), orders_modes
+    assert any(mode == "test" for mode in fk_entries.values()), orders_modes

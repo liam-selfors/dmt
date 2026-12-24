@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:8ff27114d40f2f60e7586495b55c8fee67aff0a17afbb031b5ac73f9bd1b0b13",
+  "spec_bundle_hash": "sha256:071d99f8a34bea6ebfef51b8585207f5f7b9614dbc05babb69838f5325db1619",
   "spec_bundle_parts": {
-    "spec": "sha256:13b6ccbccb9993107cebc52903d85d1c0b6aa22bb037648a6bad0122162bc5d5",
-    "dependency_code": "sha256:584a6e18ea8a0f4045d124ce506ffe893f4999aacfd93755b2a6ec9f6863190d"
+    "spec": "sha256:160b30ad391a71b005473463e1c1e7a33b3d0c4d860222578245558d8cc7f96b",
+    "dependency_code": "sha256:412c0e76fc7121304904a8d0690aac4542ce450f9a385a22167e7d21440dbefd"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T18:04:25Z",
+  "generated_at": "2026-12-24T06:45:37Z",
   "verification_run_id": "migration-planner-attempt-1",
   "verification_report": {
     "component_id": "comp-migration-planner",
@@ -243,13 +243,7 @@
         "id": "AC-PLAN-034",
         "covers": "R-PLAN-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -360,8 +354,21 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": false,
-    "matches": [],
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Hex High Entropy String",
+        "risk_tier": "low",
+        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Hex High Entropy String",
+        "risk_tier": "low",
+        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
+        "line": 72
+      }
+    ],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",

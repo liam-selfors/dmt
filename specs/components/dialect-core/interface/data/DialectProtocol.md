@@ -39,7 +39,7 @@ Renderers (`n` a node, `c` a column, `k` a constraint, `m` a mode):
 | Method | Base SQL |
 | --- | --- |
 | `create_schema(schema, database=None)` | `CREATE SCHEMA IF NOT EXISTS [<database>.]<schema>`, each part through `quote_identifier`; the `<database>.` prefix only when `database` is given |
-| `column_definition(c)` | `<c> <type>[ <identity>][ DEFAULT <d>][ NOT NULL]` |
+| `column_definition(c)` | `<c> <type>[ <identity>][ DEFAULT <d>][ NOT NULL]`; `<d>` is `render_default(default)`, or the text as given when `default_sql` (R-DCORE-012) |
 | `constraint_body(kind, k, mode="native")` | `PRIMARY KEY (<cols>)`, `UNIQUE (<cols>)`, `CHECK (<expr>)`, `FOREIGN KEY (<cols>) REFERENCES <ref> (<cols>)[ ON DELETE <a>][ ON UPDATE <a>]` (actions only when `fk_actions`, mode native and not `no_action`; `set_null` → `SET NULL`, etc.) |
 | `create_table(n, modes, *, foreign_keys=True, indexes=True)` | `CREATE TABLE` with every column, then `CONSTRAINT <name> <body><suffix>` items for constraints whose mode is `native` or `informational` and whose kind is `inline`; foreign keys only when `foreign_keys`; followed by `add_constraint` statements for declared constraints whose kind is not `inline`, then `comment_table`/`comment_column` statements, then `create_index` statements when `indexes` |
 | `drop_table(n)` | `DROP TABLE <rel>` |

@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:6026e213969f7061b6149ba40d7a0070ce3711284f08463b86c43fdf85b4a72e
-"""AC-SCH-003: columns need exactly one of type or domain; entity columns must not be empty."""
+# hotdocs-criterion: sha256:344e96171be276aa9028aa23e55fac37c2ff55510abfb5ba576dd589a168dcf2
+"""AC-SCH-003: validate reports columns with both or neither of type/domain,
+and entities with an empty columns list and no templates (R-SCH-003)."""
 
 import model_schema
 
@@ -28,43 +29,32 @@ def _document():
 
 
 def _pairs(issues):
-    return {(field(i, "pointer"), field(i, "message")) for i in issues}
+    return [(field(issue, "pointer"), field(issue, "message")) for issue in issues]
 
 
-def test_column_with_neither_type_nor_domain_is_reported():
+def test_ac_sch_003_type_domain_and_empty_columns_reported():
     issues = model_schema.validate(_document())
+
     assert isinstance(issues, list)
     pairs = _pairs(issues)
+
     assert (
         "/entities/0/columns/0",
         "exactly one of type or domain is required",
     ) in pairs, pairs
-
-
-def test_column_with_both_type_and_domain_is_reported():
-    issues = model_schema.validate(_document())
-    pairs = _pairs(issues)
     assert (
         "/entities/0/columns/1",
         "exactly one of type or domain is required",
     ) in pairs, pairs
-
-
-def test_entity_with_empty_columns_and_no_templates_is_reported():
-    issues = model_schema.validate(_document())
-    pairs = _pairs(issues)
     assert (
         "/entities/1/columns",
         "columns must not be empty",
     ) in pairs, pairs
 
 
-def test_all_three_issues_reported_together():
+def test_ac_sch_003_issues_are_schema_issues_with_string_fields():
     issues = model_schema.validate(_document())
-    pairs = _pairs(issues)
-    expected = {
-        ("/entities/0/columns/0", "exactly one of type or domain is required"),
-        ("/entities/0/columns/1", "exactly one of type or domain is required"),
-        ("/entities/1/columns", "columns must not be empty"),
-    }
-    assert expected <= pairs, pairs
+    assert issues, "expected at least one issue"
+    for issue in issues:
+        assert isinstance(field(issue, "pointer"), str)
+        assert isinstance(field(issue, "message"), str)

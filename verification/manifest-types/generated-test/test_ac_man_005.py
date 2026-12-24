@@ -1,33 +1,24 @@
-# hotdocs-criterion: sha256:f53fbe803d263a45eeefe29c238dd6583aae8067a9b03d6e1c730e3b42828cd6
+# hotdocs-criterion: sha256:c06336cd7f494f7af040f9da6b053d875d6fe472cb42fe9f66a78673679cc408
 import manifest_types
 
 
-def _node(**kwargs):
-    base = {
-        "unique_id": "entity.shop.orders",
-        "resource_type": "entity",
-        "package": "shop",
-        "name": "orders",
-        "database": None,
-        "schema": "core",
-        "original_file_path": "models/orders.yml",
-    }
-    base.update(kwargs)
-    return manifest_types.Node(**base)
+def _make_node(name, schema, database=None):
+    return manifest_types.Node(
+        unique_id="entity.shop." + name.lower(),
+        resource_type="entity",
+        package="shop",
+        name=name,
+        database=database,
+        schema=schema,
+        source_name=None,
+        description="",
+        original_file_path="models/orders.yml",
+    )
 
 
-def test_ac_man_005_relation_key_without_database():
-    n = _node(schema="Core", name="Orders", database=None)
-    assert manifest_types.relation_key(n) == "core.orders"
+def test_ac_man_005_relation_key_lowercased_with_optional_database():
+    without_db = _make_node("Orders", "Core")
+    with_db = _make_node("Orders", "Core", database="DW")
 
-
-def test_ac_man_005_relation_key_with_database():
-    n = _node(database="DW", schema="Core", name="Orders")
-    assert manifest_types.relation_key(n) == "dw.core.orders"
-
-
-def test_ac_man_005_both_results():
-    a = _node(schema="Core", name="Orders", database=None)
-    b = _node(database="DW", schema="Core", name="Orders")
-    results = [manifest_types.relation_key(a), manifest_types.relation_key(b)]
-    assert results == ["core.orders", "dw.core.orders"]
+    assert manifest_types.relation_key(without_db) == "core.orders"
+    assert manifest_types.relation_key(with_db) == "dw.core.orders"

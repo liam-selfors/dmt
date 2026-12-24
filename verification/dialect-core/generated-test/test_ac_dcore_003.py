@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8c953221cc968c481c4f410ea790278f153c79ec2ecfb2f4a59fd23b426b3781
+# hotdocs-criterion: sha256:6f74837c204e4ac1a6f76dbe3d828e10daf8b82c6b2ad2e15698456229a57ba1
 import importlib.util
 import os
 import sys
@@ -20,23 +20,27 @@ def field(value, name):
 
 
 def _manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    gen = next(
+        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
+            str(path)
+        ):
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _orders_node():
+def _node():
     mt = _manifest_types()
     columns = [
         mt.Column(name="status", type="string", accepted_values=["new", "it's"]),
-        mt.Column(name="qty", type="float64", accepted_values=[1, 2.5]),
+        mt.Column(name="qty", type="decimal(10,2)", accepted_values=[1, 2.5]),
         mt.Column(name="flag", type="boolean", accepted_values=[True]),
         mt.Column(name="note", type="string", accepted_values=None),
     ]
@@ -52,11 +56,16 @@ def _orders_node():
 
 
 def test_ac_dcore_003_accepted_value_checks():
-    node = _orders_node()
+    node = _node()
     checks = dialect_core.accepted_value_checks(node)
+    checks = list(checks)
 
     got = [
-        (field(c, "name"), field(c, "expression"), field(c, "enforcement"))
+        (
+            field(c, "name"),
+            field(c, "expression"),
+            field(c, "enforcement"),
+        )
         for c in checks
     ]
     assert got == [

@@ -47,3 +47,70 @@ When "dmt compile" runs
 Then it exits 1, writes no manifest, and the error names the model file,
   its line, and "missing_entity"
 ```
+
+### CS-MAC-003
+Covers: P-MODEL-AS-CODE
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target (a postgres
+  output is `{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>, schema: <a
+  fresh schema>}`), a project whose entity item has the columns id
+  bigint primary key, qty integer with the unquoted default 0, rate
+  decimal(5,2) with the unquoted default 0.10, active boolean with the
+  unquoted default false, and token uuid with the default
+  {sql: "gen_random_uuid()"} on postgres and {sql: "uuid()"} on duckdb
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 and prints "Converged: a fresh plan has no
+  changes.", the plan exits 0, and a row inserted with only id gets qty
+  0, rate 0.10, active false and a non-null token (liam-selfors/dmt#82)
+```
+
+### CS-MAC-004
+Covers: P-MODEL-AS-CODE
+Kind: generated-test
+
+```gherkin
+Given a postgres target (`{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>,
+  schema: <a fresh schema>}`) and entity cast_t with id bigint primary
+  key, d date with default {sql: "'2020-01-01'::date + 1"}, n integer
+  with default {sql: "('1' || '2')::integer"}, and r decimal(10,2) with
+  default {sql: "'5'::numeric / 2"}
+When "dmt apply" runs (a column's hint being the "write in the model:"
+  line printed right after the group line naming that column, whatever
+  the hint's text)
+Then it exits 1 with "Apply did not converge" and a "write in the
+  model:" line for n and for r (PostgreSQL prints both with more casts),
+  and none for d
+When the whole `default: ...` entry of n and of r in the model file is
+  replaced by the text after "write in the model: " on its line (which is
+  itself a complete `default: {sql: "..."}` entry), and "dmt plan
+  --detailed-exitcode" runs
+Then the plan exits 0, and a row inserted with only id has d 2020-01-02,
+  n 12 and r 2.50
+When r's default is changed to {sql: "'5'::integer / 2"}
+Then "dmt plan --detailed-exitcode" exits 2 with a change of r's default,
+  "dmt apply" exits 1 printing a "write in the model:" line for r, and a
+  new row's r is 2.00
+```
+
+### CS-MAC-005
+Covers: P-MODEL-AS-CODE
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target (a postgres
+  output is `{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>, schema: <a
+  fresh schema>}`), entity num_t with id bigint primary key and columns
+  with these unquoted defaults: a integer 0, b integer -3, c
+  decimal(5,2) 1.50, d float64 1e-7, e float64 1E+3, f decimal(38,0)
+  99999999999999999999999999999999999999, g decimal(38,10)
+  -9999999999999999999999999999.0000000001, and h string with
+  default: null
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 with "Converged: a fresh plan has no changes.",
+  the plan exits 0, and a row inserted with only id has those values
+  and h null
+And with c's default written 010 instead, "dmt compile" exits 1 with an
+  E215 that says to write 10
+```

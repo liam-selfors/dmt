@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:c67298ce70cc84779baa958a33c4429ef8d29288ae96145446f6a3c026b7c173",
+  "spec_bundle_hash": "sha256:2c8925eacd3d277dfa44f84365e58a62fc2d4e30a2f1c65953eed7d806e30394",
   "spec_bundle_parts": {
-    "spec": "sha256:51f2ebf87cbad9f08b7237d14fe73624bffa26b9e819e6219f9993154b76dcb8",
-    "dependency_code": "sha256:6d02a7594684baf5e2e1670df2a5ad7e108ab40b544eb5f6303e562157d86db9"
+    "spec": "sha256:08796e697941ae9cb4d7ba49f68a234c288f1aa357e9a88734206ad243fe0ef0",
+    "dependency_code": "sha256:671c4dc07cdf224e690988657cb9ddcbeb45903e8eafe312577e18dc25c0518b"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T18:27:50Z",
+  "generated_at": "2026-12-24T06:59:46Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -213,17 +213,17 @@
         "id": "AC-DTASK-030",
         "covers": "R-DTASK-016",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-DTASK-031",
         "covers": "R-DTASK-016",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-032",
+        "covers": "R-DTASK-017",
         "kind": "generated-test",
         "result": "pass"
       }
@@ -244,42 +244,31 @@
       "R-DTASK-013": "pass",
       "R-DTASK-014": "pass",
       "R-DTASK-015": "pass",
-      "R-DTASK-016": "pass"
+      "R-DTASK-016": "pass",
+      "R-DTASK-017": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8790697674418605,
+    "mutation_score": 0.8833333333333333,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 215,
-    "mutation_killed": 189,
+    "mutation_mutants": 120,
+    "mutation_killed": 106,
     "mutation_survivors": [
-      "deploy_task.py:34: dataclasses.is_dataclass(obj) and (not isinstance(obj, type)) -> dataclasses.is_dataclass(obj) or not isinstance(obj, type)",
-      "deploy_task.py:59: False -> True",
-      "deploy_task.py:62: True -> False",
-      "deploy_task.py:919: time.monotonic() - start -> time.monotonic() + start",
-      "deploy_task.py:211: False -> True",
-      "deploy_task.py:469: rnode is not None and ref_key in _keys(mt, rnode) -> rnode is not None or ref_key in _keys(mt, rnode)",
-      "deploy_task.py:498: desired is not None -> desired is None",
-      "deploy_task.py:633: status == 'error' -> status != 'error'",
-      "deploy_task.py:732: time.monotonic() - start -> time.monotonic() + start",
-      "deploy_task.py:269: _get(outcome, 'diagnostics') or [] -> _get(outcome, 'diagnostics') and []",
-      "deploy_task.py:298: uid not in sel -> uid in sel",
-      "deploy_task.py:437: col is not None -> col is None",
-      "deploy_task.py:607: kind == 'rebuild_table' -> kind != 'rebuild_table'",
-      "deploy_task.py:300: False -> True",
-      "deploy_task.py:483: _get(s, 'relation_key') or '' -> _get(s, 'relation_key') and ''",
-      "deploy_task.py:611: _get(node, 'columns') or [] -> _get(node, 'columns') and []",
-      "deploy_task.py:634: 'Preflight: could not check %s on %s: %s' % (_get(res, 'constraint'), rkey, _get(res, 'message')) -> 'Preflight: could not check %s on %s: %s' // (_get(res, 'constraint'), rkey, _get(res, 'message'))",
-      "deploy_task.py:686: sql + '\\n' -> sql - '\\n'",
-      "deploy_task.py:755: _get(saved, 'steps') or [] -> _get(saved, 'steps') and []",
-      "deploy_task.py:825: True -> False",
-      "deploy_task.py:875: 'ERROR %s: %s' % (name, _get(res, 'message')) -> 'ERROR %s: %s' // (name, _get(res, 'message'))",
-      "deploy_task.py:913: 'ERROR %s: %s' % (name, message) -> 'ERROR %s: %s' // (name, message)",
-      "deploy_task.py:609: mode == 'native' -> mode != 'native'",
-      "deploy_task.py:493: _get(step, 'relation_key') or '' -> _get(step, 'relation_key') and ''",
-      "deploy_task.py:525: holder is not None -> holder is None",
-      "deploy_task.py:526: holder is not None -> holder is None"
+      "deploy_task.py:129: getattr(args, 'profiles_dir', None) or os.environ.get('DMT_PROFILES_DIR') -> getattr(args, 'profiles_dir', None) and os.environ.get('DMT_PROFILES_DIR')",
+      "deploy_task.py:113: \"{{ '\" + m.group(0) + \"' }}\" -> \"{{ '\" + m.group(0) - \"' }}\"",
+      "deploy_task.py:531: status == 'error' -> status != 'error'",
+      "deploy_task.py:618: _get(reason, 'kind') == 'alter_column_default' and _get(detail, 'sql') is True and (_get(detail, 'from') is not None) -> _get(reason, 'kind') == 'alter_column_default' or _get(detail, 'sql') is True or _get(detail, 'from') is not None",
+      "deploy_task.py:797: _get(node, 'resource_type') == 'entity' and (select is None or uid in select) -> _get(node, 'resource_type') == 'entity' or (select is None or uid in select)",
+      "deploy_task.py:859: False -> True",
+      "deploy_task.py:113: \"{{ '\" + m.group(0) -> \"{{ '\" - m.group(0)",
+      "deploy_task.py:424: [c.lower() for c in _get(dfk, 'columns')] == cols and _get(cat_of(nodes.get(_get(dfk, 'ref_unique_id'))), 'unique_id') == t_uid -> [c.lower() for c in _get(dfk, 'columns')] == cols or _get(cat_of(nodes.get(_get(dfk, 'ref_unique_id'))), 'unique_id') == t_uid",
+      "deploy_task.py:444: desired is not None -> desired is None",
+      "deploy_task.py:795: False -> True",
+      "deploy_task.py:797: uid in select -> uid not in select",
+      "deploy_task.py:454: d_ref is not None -> d_ref is None",
+      "deploy_task.py:506: mode == 'native' -> mode != 'native'",
+      "deploy_task.py:620: False -> True"
     ],
     "assets": [
       {
@@ -340,8 +329,21 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": false,
-    "matches": [],
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Hex High Entropy String",
+        "risk_tier": "low",
+        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Hex High Entropy String",
+        "risk_tier": "low",
+        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
+        "line": 72
+      }
+    ],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
@@ -412,7 +414,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/deploy-task/deploy_task.py": "sha256:81afbaf75cf47566b46a55370ee37f47f0c96ff8ecb0c3353e7ee011629117a4",
+    "gen/deploy-task/deploy_task.py": "sha256:6ebafd7f039eb0f185c4d227e3a41eda95ae58956685d54b6434007c2543812c",
     "verification/deploy-task/generated-test/test_ac_dtask_001.py": "sha256:0df5543352c91447ca4e3a9aaab8b342fb016bf78f827367d2633c72bb206ba7",
     "verification/deploy-task/generated-test/test_ac_dtask_002.py": "sha256:eb831f1a623b4668eb9e555e5873211eb7635a0772059ed827d39be03eac4c13",
     "verification/deploy-task/generated-test/test_ac_dtask_003.py": "sha256:34a9c428a9b181d7dffc10fbc64819812ed4f9e95c650185cb8a9d56008a0ebe",
@@ -442,6 +444,7 @@
     "verification/deploy-task/generated-test/test_ac_dtask_027.py": "sha256:251badc6d274f53ba55ac6713d1655990a90c0fd169883e8cd76d20774ae3df2",
     "verification/deploy-task/generated-test/test_ac_dtask_028.py": "sha256:8a96dc79c950d6d85cab46286c08220f19c819169543a438269c640f00d5e93c",
     "verification/deploy-task/generated-test/test_ac_dtask_030.py": "sha256:f81eedd8f0451dbd55c48fe0b02e0c794c4f2aac599dda802f2f4a073dfb2a09",
-    "verification/deploy-task/generated-test/test_ac_dtask_031.py": "sha256:db0ebdfb4a7dd89b719f6890b3ca354228e0f5fe57dc1536a5d963ffc73712dd"
+    "verification/deploy-task/generated-test/test_ac_dtask_031.py": "sha256:db0ebdfb4a7dd89b719f6890b3ca354228e0f5fe57dc1536a5d963ffc73712dd",
+    "verification/deploy-task/generated-test/test_ac_dtask_032.py": "sha256:11ff381090817dee9d2962d55c2b3aee7cb69f7cdc1a0ad2387fef503a9818ac"
   }
 }

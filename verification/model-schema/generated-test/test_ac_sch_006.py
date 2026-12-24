@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:9ccd3cfbd19851984caed8e189af38f063c6df44cd044715f47e58992bd7e52a
+# hotdocs-criterion: sha256:10cfe10f4608f1f18f9fe6693ee501a7fca4c6238d12602768714e45f5aeac75
 import copy
 
 import pytest
@@ -25,7 +25,11 @@ BASE = {
                 "columns": ["slug", "name"],
                 "access": "public",
                 "operations": {
-                    "list": {"filters": ["kind"], "sort": ["-name", "slug"], "page_size": 20},
+                    "list": {
+                        "filters": ["kind"],
+                        "sort": ["-name", "slug"],
+                        "page_size": 20,
+                    },
                     "get": {},
                     "create": {
                         "columns": ["slug"],
@@ -52,7 +56,11 @@ BASE = {
         ],
         "shapes": {
             "NewOrder": {"n": {"type": "integer", "min": 1, "max": 9}},
-            "Order": {"p": {"column": "product.slug"}, "lines": ["NewOrder"], "on": "date"},
+            "Order": {
+                "p": {"column": "product.slug"},
+                "lines": ["NewOrder"],
+                "on": "date",
+            },
         },
     },
 }
@@ -94,16 +102,16 @@ def _method(d):
     d["api"]["routes"][0]["method"] = "GET"
 
 
-def _operations_empty(d):
+def _operations(d):
     d["api"]["resources"][0]["operations"] = {}
 
 
-def _response_two(d):
+def _response(d):
     d["api"]["routes"][0]["response"] = ["Order", "Order"]
 
 
 def _extra_shape(d):
-    d["api"]["shapes"]["order"] = {"n": {"type": "integer"}}
+    d["api"]["shapes"]["order"] = {"n": {"type": "integer", "min": 1, "max": 9}}
 
 
 def _no_entity(d):
@@ -111,7 +119,7 @@ def _no_entity(d):
 
 
 def _column_ref(d):
-    d["api"]["shapes"]["Order"]["p"]["column"] = "slug"
+    d["api"]["shapes"]["Order"]["p"] = {"column": "slug"}
 
 
 CASES = [
@@ -124,25 +132,23 @@ CASES = [
     (_page_size, "must be between 1 and 200"),
     (_max_body, "must be at least 1"),
     (_method, "must be one of get, post, put, patch, delete"),
-    (_operations_empty, "must not be empty"),
-    (_response_two, "must have exactly one item"),
+    (_operations, "must not be empty"),
+    (_response, "must have exactly one item"),
     (_extra_shape, "invalid name order"),
     (_no_entity, "missing required key entity"),
     (_column_ref, "invalid column reference slug"),
 ]
 
 
-def test_valid_api_document_has_no_issues():
+def test_base_document_is_valid():
     issues = model_schema.validate(copy.deepcopy(BASE))
     assert list(issues) == []
 
 
 @pytest.mark.parametrize(
-    "mutate,message",
-    CASES,
-    ids=[m.__name__.lstrip("_") for m, _ in CASES],
+    "mutate, message", CASES, ids=[c[1] for c in CASES]
 )
-def test_each_violation_gives_exactly_one_issue(mutate, message):
+def test_single_violation_gives_one_issue(mutate, message):
     doc = copy.deepcopy(BASE)
     mutate(doc)
     issues = list(model_schema.validate(doc))
