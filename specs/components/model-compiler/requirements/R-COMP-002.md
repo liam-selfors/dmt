@@ -1,3 +1,3 @@
 # R-COMP-002
 
-**R-COMP-002** — Unique ids MUST follow the glossary's "Unique id" using the document's `ref.package`. Two entities, two domains, two templates or two source tables with the same unique id (names compared case-insensitively) MUST be `E201` at the second declaration. Two enabled entities with equal `relation_key` MUST be `E201` too.
+**R-COMP-002** — Unique ids MUST follow the glossary's "Unique id" using the document's `ref.package`. Two entities, two domains, two templates or two source tables with the same unique id (names compared case-insensitively) MUST be `E201` at the second declaration. Its message MUST be `duplicate <kind> <unique id>, first declared in <path>:<line>`, `<kind>` one of `entity`, `domain`, `template`, `source table`, and `<path>:<line>` the first declaration's file (relative to the project, as in diagnostics) and line, so the author can find both. Two enabled entities with equal `relation_key` MUST be `E201` too.
