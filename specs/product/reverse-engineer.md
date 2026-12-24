@@ -128,3 +128,21 @@ Then the import exits 0 and writes exactly subject.yml, owner.yml and
   stake.yml, stake.yml names its index ix_q, and the plan exits 0 with
   no changes (liam-selfors/dmt#73)
 ```
+
+### CS-REV-006
+Covers: P-REVERSE-ENGINEER
+Kind: generated-test
+
+```gherkin
+Given a postgres target (`{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>,
+  schema: <a fresh schema>}`) with the project's default quoting (off),
+  and in that schema a table created by hand as "Customer" with columns
+  id bigint primary key and "Email" text
+When "dmt import warehouse --schema <schema> --out models" runs, a column
+  phone (string) is added to the imported Customer entity, a new entity
+  Order_Line (id bigint primary key) is added, and "dmt apply" runs
+Then the import exits 0, the apply exits 0 with "Converged: a fresh plan
+  has no changes.", the table "Customer" has columns id, Email and
+  phone, a table order_line exists, and "dmt plan --detailed-exitcode"
+  exits 0 (liam-selfors/dmt#81)
+```

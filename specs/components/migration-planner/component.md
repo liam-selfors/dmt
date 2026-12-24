@@ -63,3 +63,4 @@ None.
 - A rebuild that only adds identity columns is safe (R-PLAN-016, AC-PLAN-031, liam-selfors/dmt#48).
 - Indexes are also dropped and recreated around adding a NOT NULL column (R-PLAN-010, AC-PLAN-032, liam-selfors/dmt#62).
 - On a dialect that can't drop constraints, a rebuild no longer drops the table's foreign keys first, a rebuild that removes a foreign key is `safe` and its reason names the key (R-PLAN-005, R-PLAN-016, AC-PLAN-033, D15, liam-selfors/dmt#65).
+- A catalog name the platform would fold makes the plan quote every name, with desired names respelled (R-PLAN-018, AC-PLAN-035, #81).

@@ -52,3 +52,4 @@ None.
 
 - Initial draft.
 - A raw SQL default is rendered as given (D16, dialect-core R-DCORE-012, R-ORA-008, AC-ORA-010).
+- `fold_identifier` upper-cases (R-ORA-009, AC-ORA-011, #81).
