@@ -80,8 +80,10 @@ When "dmt apply" runs
 Then it exits 1 with "Apply did not converge" and a "write in the
   model:" line for n and for r (PostgreSQL prints both with more casts),
   and none for d
-When the default of n and of r is replaced by the text after "write in
-  the model: " on its line, and "dmt plan --detailed-exitcode" runs
+When the whole `default: ...` entry of n and of r in the model file is
+  replaced by the text after "write in the model: " on its line (which is
+  itself a complete `default: {sql: "..."}` entry), and "dmt plan
+  --detailed-exitcode" runs
 Then the plan exits 0, and a row inserted with only id has d 2020-01-02,
   n 12 and r 2.50
 When r's default is changed to {sql: "'5'::integer / 2"}
