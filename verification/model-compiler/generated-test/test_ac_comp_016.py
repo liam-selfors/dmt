@@ -1,8 +1,10 @@
-# hotdocs-criterion: sha256:fe526ade1e1391711392d6389ee0dce68e1b5f1729d731ed8514bb510daf71fa
+# hotdocs-criterion: sha256:a6f97266b0e7b6dd960524ecb41f58d66db4c790a8f109223479efa0dd34e46c
+import dataclasses
 import importlib.util
-import os
 import sys
 from pathlib import Path
+
+import pytest
 
 import model_compiler
 
@@ -19,28 +21,114 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
+def _find_gen():
+    try:
+        here = Path(model_compiler.__file__).resolve()
+    except Exception:
+        here = None
+    if here is not None:
+        for p in here.parents:
+            if p.name == "gen":
+                return p
+    for start in [Path.cwd().resolve()] + list(Path.cwd().resolve().parents):
+        cand = start / "gen"
+        if cand.is_dir():
+            return cand
+    return None
 
 
-def _dependency(slug):
+def _dep(slug):
+    gen = _find_gen()
+    if gen is None:
+        return None
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
+    if not path.is_file():
+        return None
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    try:
+        return load_module(str(path), module_name)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        return None
+
+
+@dataclasses.dataclass
+class _ProjectConfig:
+    name: str
+    version: str
+    project_dir: str
+    profile: str
+    model_paths: list
+    fixture_paths: list
+    target_path: str
+    packages_install_path: str
+    vars: dict
+    cli_vars: dict
+    defaults: dict
+    models: dict
+    lint: dict
+    quoting: dict
+    on_apply_start: list
+    on_apply_end: list
+
+
+@dataclasses.dataclass
+class _TargetConfig:
+    profile_name: str
+    target_name: str
+    type: str
+    schema: str
+    database: object
+    threads: int
+    credentials: dict
+
+
+@dataclasses.dataclass(frozen=True)
+class _ModelFileRef:
+    package: str
+    path: str
+    rel_path: str
+    model_path: str
+    rel_dir: str
+
+
+@dataclasses.dataclass
+class _RawDocument:
+    ref: object
+    data: object
+    positions: dict
+    scalar_texts: dict = dataclasses.field(default_factory=dict)
+
+
+_CACHE = {}
+
+
+def _mods():
+    if not _CACHE:
+        _CACHE["mfl"] = _dep("model-file-loader")
+        _CACHE["pc"] = _dep("project-config")
+    return _CACHE["mfl"], _CACHE["pc"]
+
+
+def _cls(module, name, fallback):
+    if module is not None and hasattr(module, name):
+        return getattr(module, name)
+    return fallback
 
 
 def _project(tmp_path):
-    pc = _dependency("project-config")
-    project = pc.ProjectConfig(
+    _mfl, pc = _mods()
+    cls = _cls(pc, "ProjectConfig", _ProjectConfig)
+    return cls(
         name="shop",
         version="0.1.0",
         project_dir=str(tmp_path),
@@ -64,7 +152,12 @@ def _project(tmp_path):
         on_apply_start=[],
         on_apply_end=[],
     )
-    target = pc.TargetConfig(
+
+
+def _target():
+    _mfl, pc = _mods()
+    cls = _cls(pc, "TargetConfig", _TargetConfig)
+    return cls(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
@@ -73,126 +166,95 @@ def _project(tmp_path):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
-    return project, target
 
 
-def _doc(tmp_path, entity_name, columns, scalar_texts):
-    mfl = _dependency("model-file-loader")
+def _positions(value, pointer, acc, counter):
+    counter[0] += 1
+    acc[pointer] = counter[0]
+    if isinstance(value, dict):
+        for k, v in value.items():
+            key = str(k).replace("~", "~0").replace("/", "~1")
+            _positions(v, pointer + "/" + key, acc, counter)
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            _positions(v, pointer + "/" + str(i), acc, counter)
+
+
+ACCEPTED = [
+    ("c_zero", {"name": "c_zero", "type": "integer", "default": 0}, "0"),
+    ("c_neg", {"name": "c_neg", "type": "decimal(10,2)", "default": -1.5}, "-1.5"),
+    ("c_str", {"name": "c_str", "type": "string", "default": "'it''s'"}, None),
+    ("c_ts", {"name": "c_ts", "type": "timestamp", "default": "CURRENT_TIMESTAMP"}, None),
+    ("c_bool", {"name": "c_bool", "type": "boolean", "default": "true"}, None),
+]
+NOW_COL = ("c_now", {"name": "c_now", "type": "timestamp", "default": "now()"}, None)
+IDENT_COL = ("c_ident", {"name": "c_ident", "type": "string", "identity": True}, None)
+
+
+def _doc(tmp_path, cols):
+    mfl, _pc = _mods()
+    columns = [{"name": "id", "type": "bigint", "primary_key": True}]
+    scalar_texts = {}
+    for _name, spec, text in cols:
+        idx = len(columns)
+        columns.append(dict(spec))
+        if text is not None:
+            scalar_texts["/entities/0/columns/" + str(idx) + "/default"] = text
+    data = {"version": 1, "entities": [{"name": "things", "columns": columns}]}
+    positions = {}
+    _positions(data, "", positions, [0])
     models = tmp_path / "models"
     models.mkdir(exist_ok=True)
-    file_path = models / (entity_name + ".yml")
-    file_path.write_text("version: 1\n")
-    ref = mfl.ModelFileRef(
+    abs_path = models / "things.yml"
+    abs_path.write_text("version: 1\n")
+    ref_cls = _cls(mfl, "ModelFileRef", _ModelFileRef)
+    doc_cls = _cls(mfl, "RawDocument", _RawDocument)
+    ref = ref_cls(
         package="shop",
-        path=str(file_path),
-        rel_path="models/" + entity_name + ".yml",
+        path=str(abs_path),
+        rel_path="models/things.yml",
         model_path="models",
         rel_dir="",
     )
-    data = {"version": 1, "entities": [{"name": entity_name, "columns": columns}]}
-    positions = {
-        "": 1,
-        "/version": 1,
-        "/entities": 2,
-        "/entities/0": 3,
-        "/entities/0/name": 3,
-        "/entities/0/columns": 4,
-    }
-    line = 5
-    for i, col in enumerate(columns):
-        base = "/entities/0/columns/" + str(i)
-        positions[base] = line
-        for key in col:
-            positions[base + "/" + key] = line
-            line += 1
-    return mfl.RawDocument(
-        ref=ref, data=data, positions=positions, scalar_texts=dict(scalar_texts)
-    )
+    return doc_cls(ref=ref, data=data, positions=positions, scalar_texts=scalar_texts)
 
 
-def _accepted_columns():
-    return [
-        {"name": "id", "type": "bigint", "primary_key": True},
-        {"name": "qty", "type": "integer", "default": 0},
-        {"name": "delta", "type": "decimal(10,2)", "default": -1.5},
-        {"name": "label", "type": "string", "default": "'it''s'"},
-        {"name": "created_at", "type": "timestamp", "default": "CURRENT_TIMESTAMP"},
-        {"name": "active", "type": "boolean", "default": "true"},
-    ]
+def _compile(tmp_path, cols):
+    doc = _doc(tmp_path, cols)
+    return model_compiler.compile_documents([doc], _project(tmp_path), _target())
 
 
-def _accepted_texts():
-    return {
-        "/entities/0/columns/1/default": "0",
-        "/entities/0/columns/2/default": "-1.5",
-    }
-
-
-def _diags(result):
-    return list(field(result, "diagnostics"))
-
-
-def _errors(result, code):
-    return [
-        d for d in _diags(result)
-        if field(d, "code") == code and field(d, "severity") == "error"
-    ]
+def _errors(result):
+    return [d for d in field(result, "diagnostics") if field(d, "severity") == "error"]
 
 
 def test_first_five_defaults_are_accepted(tmp_path):
-    project, target = _project(tmp_path)
-    doc = _doc(tmp_path, "orders", _accepted_columns(), _accepted_texts())
-    result = model_compiler.compile_documents([doc], project, target, repo_root=None)
-    diags = _diags(result)
-    assert not [d for d in diags if field(d, "code") in ("E215", "E213")], [
-        str(d) for d in diags
-    ]
-    assert field(result, "ok") is True, [str(d) for d in diags]
+    result = _compile(tmp_path, ACCEPTED)
+    errs = _errors(result)
+    assert errs == [], [str(d) for d in errs]
+    assert field(result, "ok") is True
     assert field(result, "manifest") is not None
 
 
-def test_now_function_default_gives_e215(tmp_path):
-    project, target = _project(tmp_path)
-    columns = [
-        {"name": "id", "type": "bigint", "primary_key": True},
-        {"name": "seen_at", "type": "timestamp", "default": "now()"},
-    ]
-    doc = _doc(tmp_path, "events", columns, {})
-    result = model_compiler.compile_documents([doc], project, target, repo_root=None)
-    e215 = _errors(result, "E215")
-    assert len(e215) == 1, [str(d) for d in _diags(result)]
-    assert "now()" in field(e215[0], "message")
+def test_now_default_gives_e215(tmp_path):
+    result = _compile(tmp_path, [NOW_COL])
+    codes = [field(d, "code") for d in _errors(result)]
+    assert codes == ["E215"], [str(d) for d in _errors(result)]
     assert field(result, "ok") is False
     assert field(result, "manifest") is None
 
 
 def test_identity_on_string_column_gives_e213(tmp_path):
-    project, target = _project(tmp_path)
-    columns = [
-        {"name": "id", "type": "bigint", "primary_key": True},
-        {"name": "code", "type": "string", "identity": True},
-    ]
-    doc = _doc(tmp_path, "codes", columns, {})
-    result = model_compiler.compile_documents([doc], project, target, repo_root=None)
-    e213 = _errors(result, "E213")
-    assert len(e213) >= 1, [str(d) for d in _diags(result)]
+    result = _compile(tmp_path, [IDENT_COL])
+    codes = [field(d, "code") for d in _errors(result)]
+    assert codes == ["E213"], [str(d) for d in _errors(result)]
     assert field(result, "ok") is False
     assert field(result, "manifest") is None
 
 
 def test_all_together(tmp_path):
-    project, target = _project(tmp_path)
-    columns = _accepted_columns() + [
-        {"name": "seen_at", "type": "timestamp", "default": "now()"},
-        {"name": "code", "type": "string", "identity": True},
-    ]
-    doc = _doc(tmp_path, "mixed", columns, _accepted_texts())
-    result = model_compiler.compile_documents([doc], project, target, repo_root=None)
-    e215 = _errors(result, "E215")
-    assert len(e215) == 1, [str(d) for d in _diags(result)]
-    assert "now()" in field(e215[0], "message")
-    for accepted in ("'it''s'", "CURRENT_TIMESTAMP", "-1.5"):
-        assert accepted not in field(e215[0], "message")
-    assert len(_errors(result, "E213")) >= 1, [str(d) for d in _diags(result)]
+    result = _compile(tmp_path, ACCEPTED + [NOW_COL, IDENT_COL])
+    codes = sorted(field(d, "code") for d in _errors(result))
+    assert codes == ["E213", "E215"], [str(d) for d in _errors(result)]
     assert field(result, "ok") is False
     assert field(result, "manifest") is None

@@ -1,7 +1,10 @@
-# hotdocs-criterion: sha256:739754197e0a5e46f48b66f92148f6aa6e14421952280c3464da63cba59b16b5
-"""AC-SCH-010: column default may be a string, number, boolean or {sql: string} (R-SCH-007)."""
+# hotdocs-criterion: sha256:11e49e7cc7da76fc76f7c4621c4fc6a2967f8cf701089d7410eb2cedf63d87d1
+"""AC-SCH-010: column default accepts null, string, number, boolean or {sql: string}."""
+
+import pytest
 
 import model_schema
+
 
 DEFAULT_PTR = "/entities/0/columns/0/default"
 
@@ -10,7 +13,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def make_doc(default):
+def model_with_default(default):
     return {
         "version": 1,
         "entities": [
@@ -25,13 +28,17 @@ def make_doc(default):
 
 
 def issues_of(default):
-    result = model_schema.validate(make_doc(default))
+    result = model_schema.validate(model_with_default(default))
     return [(field(i, "pointer"), field(i, "message")) for i in result]
 
 
-def test_valid_defaults_give_no_issues():
-    for default in ["x", 0, 1.5, False, {"sql": "now()"}]:
-        assert issues_of(default) == [], default
+@pytest.mark.parametrize(
+    "default",
+    ["x", 0, 1.5, False, {"sql": "now()"}, None],
+    ids=["string", "int", "float", "bool", "sql-mapping", "null"],
+)
+def test_valid_defaults_give_no_issues(default):
+    assert issues_of(default) == []
 
 
 def test_list_default_gives_exactly_one_issue():
@@ -40,27 +47,24 @@ def test_list_default_gives_exactly_one_issue():
     ]
 
 
-def test_non_string_sql_gives_must_be_a_string():
+def test_sql_not_a_string():
     issues = issues_of({"sql": 1})
     assert (DEFAULT_PTR + "/sql", "must be a string") in issues
-    for pointer, _ in issues:
-        assert pointer.startswith(DEFAULT_PTR)
+    assert all(p.startswith(DEFAULT_PTR) for p, _ in issues)
 
 
-def test_empty_mapping_gives_missing_required_key_sql():
+def test_empty_mapping_missing_sql():
     issues = issues_of({})
+    assert any(m == "missing required key sql" for _, m in issues)
     assert (DEFAULT_PTR, "missing required key sql") in issues
-    for pointer, _ in issues:
-        assert pointer.startswith(DEFAULT_PTR)
+    assert all(p.startswith(DEFAULT_PTR) for p, _ in issues)
 
 
-def test_extra_key_gives_unknown_key():
+def test_extra_key_unknown():
     issues = issues_of({"sql": "a", "kind": "b"})
-    messages = [m for _, m in issues]
-    assert "unknown key kind" in messages
+    assert any(m == "unknown key kind" for _, m in issues)
     assert (DEFAULT_PTR + "/kind", "unknown key kind") in issues
-    for pointer, _ in issues:
-        assert pointer.startswith(DEFAULT_PTR)
+    assert all(p.startswith(DEFAULT_PTR) for p, _ in issues)
 
 
 def test_json_schema_id():

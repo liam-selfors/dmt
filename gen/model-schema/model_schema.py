@@ -1,45 +1,65 @@
-"""Model schema: structural validation of version-1 model files.
+"""Structural validation of dmt model files (format version 1).
 
-Checks one parsed model file against the version-1 JSON Schema and reports
-every violation with the JSON Pointer of the offending value; also publishes
-that schema for editors.
+``json_schema()`` publishes the version-1 model file structure as a JSON
+Schema (Draft 2020-12) document; ``validate(data)`` checks one parsed model
+file against it and reports every violation as a ``SchemaIssue``.
 """
+from __future__ import annotations
 
 from dataclasses import dataclass
 
 import jsonschema
 
+__all__ = ["SchemaIssue", "json_schema", "validate"]
 
 SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 SCHEMA_ID = "https://github.com/liam-selfors/dmt/schemas/model-file/v1.json"
 
-NAME = r"^[A-Za-z_][A-Za-z0-9_$]*$"
-REF = (
-    r"^\s*(ref\(\s*['\"][A-Za-z_][A-Za-z0-9_$]*['\"]\s*"
-    r"(,\s*['\"][A-Za-z_][A-Za-z0-9_$]*['\"]\s*)?\)"
-    r"|source\(\s*['\"][A-Za-z_][A-Za-z0-9_$]*['\"]\s*,"
-    r"\s*['\"][A-Za-z_][A-Za-z0-9_$]*['\"]\s*\))\s*$"
+NAME_RE = r"^[A-Za-z_][A-Za-z0-9_$]*$"
+REF_RE = (
+    r"""^\s*(ref\(\s*['"][A-Za-z_][A-Za-z0-9_$]*['"]\s*(,\s*['"][A-Za-z_][A-Za-z0-9_$]*['"]\s*)?\)"""
+    r"""|source\(\s*['"][A-Za-z_][A-Za-z0-9_$]*['"]\s*,\s*['"][A-Za-z_][A-Za-z0-9_$]*['"]\s*\))\s*$"""
 )
-CODE = r"^[a-z][a-z0-9_]*$"
-IMPORT_PATH = (
-    r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$"
-)
-PATH = (
-    r"^(/([A-Za-z0-9._~-]+|\{[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\}))+$"
-)
-SHAPE_NAME = r"^[A-Z][A-Za-z0-9]*$"
-FIELD_NAME = r"^[A-Za-z][A-Za-z0-9_]*$"
-COLUMN_REF = r"^[A-Za-z_][A-Za-z0-9_$]*\.[A-Za-z_][A-Za-z0-9_$]*$"
-SORT_NAME = r"^-?[A-Za-z_][A-Za-z0-9_$]*$"
+CODE_RE = r"^[a-z][a-z0-9_]*$"
+# Same language as CODE_RE; the distinct text lets a failure be worded as a name.
+ROUTE_NAME_RE = r"^[a-z][0-9a-z_]*$"
+IMPORT_RE = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$"
+PATH_RE = r"^(/([A-Za-z0-9._~-]+|\{[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\}))+$"
+SHAPE_RE = r"^[A-Z][A-Za-z0-9]*$"
+FIELD_RE = r"^[A-Za-z][A-Za-z0-9_]*$"
+SORT_RE = r"^-?[A-Za-z_][A-Za-z0-9_$]*$"
+COLUMN_REF_RE = r"^[A-Za-z_][A-Za-z0-9_$]*\.[A-Za-z_][A-Za-z0-9_$]*$"
+
+_PATTERN_WORDS = {
+    NAME_RE: "invalid name",
+    REF_RE: "invalid reference",
+    CODE_RE: "invalid code",
+    ROUTE_NAME_RE: "invalid name",
+    IMPORT_RE: "invalid import path",
+    PATH_RE: "invalid path",
+    SHAPE_RE: "invalid name",
+    FIELD_RE: "invalid name",
+    SORT_RE: "invalid name",
+    COLUMN_REF_RE: "invalid column reference",
+}
 
 CLASSIFICATIONS = ["public", "internal", "confidential", "restricted", "pii"]
-REFERENTIAL_ACTIONS = ["no_action", "restrict", "cascade", "set_null", "set_default"]
+FK_ACTIONS = ["no_action", "restrict", "cascade", "set_null", "set_default"]
 CARDINALITIES = ["many_to_one", "one_to_one"]
 ENFORCEMENTS = ["auto", "native", "informational", "test"]
 PRIVILEGES = ["select", "insert", "update", "delete", "all"]
 RESOURCE_ACCESS = ["public", "signed_in", "owner"]
 ROUTE_ACCESS = ["public", "signed_in"]
 METHODS = ["get", "post", "put", "patch", "delete"]
+
+_TYPE_WORDS = {
+    "string": "string",
+    "integer": "integer",
+    "number": "number",
+    "boolean": "boolean",
+    "array": "list",
+    "object": "mapping",
+}
 
 
 @dataclass(frozen=True)
@@ -48,16 +68,7 @@ class SchemaIssue:
     message: str
 
 
-# ---------------------------------------------------------------------------
-# Schema construction
-# ---------------------------------------------------------------------------
-
-
-def _obj(properties, required=()):
-    schema = {"type": "object", "properties": properties, "additionalProperties": False}
-    if required:
-        schema["required"] = list(required)
-    return schema
+# ---------------------------------------------------------------- schema
 
 
 def _string():
@@ -68,70 +79,77 @@ def _boolean():
     return {"type": "boolean"}
 
 
+def _integer(minimum, maximum=None):
+    schema = {"type": "integer", "minimum": minimum}
+    if maximum is not None:
+        schema["maximum"] = maximum
+    return schema
+
+
 def _mapping():
     return {"type": "object"}
 
 
-def _string_list():
-    return {"type": "array", "items": _string()}
+def _pattern(regex):
+    return {"type": "string", "pattern": regex}
 
 
 def _name():
-    return {"type": "string", "pattern": NAME, "maxLength": 128}
-
-
-def _name_list():
-    return {"type": "array", "items": _name()}
-
-
-def _non_empty_name_list():
-    return {"type": "array", "items": _name(), "minItems": 1}
+    return {"type": "string", "pattern": NAME_RE, "maxLength": 128}
 
 
 def _ref():
-    return {"type": "string", "pattern": REF}
+    return _pattern(REF_RE)
 
 
-def _code():
-    return {"type": "string", "pattern": CODE}
+def _enum(values):
+    return {"enum": list(values)}
 
 
-def _import_path():
-    return {"type": "string", "pattern": IMPORT_PATH}
+def _list(items):
+    return {"type": "array", "items": items}
 
 
-def _path():
-    return {"type": "string", "pattern": PATH}
+def _nonempty_list(items):
+    return {"type": "array", "minItems": 1, "items": items}
 
 
-def _scalar_list():
+def _object(properties, required=()):
+    schema = {"type": "object", "properties": properties, "additionalProperties": False}
+    if required:
+        schema["required"] = list(required)
+    return schema
+
+
+def _scalar():
+    return {"type": ["string", "number", "boolean", "null"]}
+
+
+def _default():
     return {
-        "type": "array",
-        "items": {"type": ["string", "number", "boolean", "null"]},
+        "type": ["null", "string", "number", "boolean", "object"],
+        "properties": {"sql": _string()},
+        "required": ["sql"],
+        "additionalProperties": False,
     }
 
 
 def _column():
-    return _obj(
+    return _object(
         {
             "name": _name(),
             "type": _string(),
             "domain": _name(),
             "nullable": _boolean(),
-            "default": {
-                "type": ["string", "number", "boolean", "object"],
-                "properties": {"sql": _string()},
-                "required": ["sql"],
-                "additionalProperties": False,
-            },
+            "default": _default(),
             "identity": _boolean(),
             "primary_key": _boolean(),
             "unique": _boolean(),
             "references": _ref(),
             "description": _string(),
-            "classification": {"enum": list(CLASSIFICATIONS)},
-            "tags": _string_list(),
-            "accepted_values": _scalar_list(),
+            "classification": _enum(CLASSIFICATIONS),
+            "tags": _list(_string()),
+            "accepted_values": _list(_scalar()),
             "meta": _mapping(),
             "renamed_from": _name(),
         },
@@ -139,17 +157,13 @@ def _column():
     )
 
 
-def _columns():
-    return {"type": "array", "items": _column()}
-
-
 def _primary_key():
     return {
         "type": ["array", "object"],
         "items": _name(),
         "properties": {
-            "columns": _name_list(),
-            "enforcement": {"enum": list(ENFORCEMENTS)},
+            "columns": _list(_name()),
+            "enforcement": _enum(ENFORCEMENTS),
             "name": _name(),
         },
         "required": ["columns"],
@@ -157,96 +171,74 @@ def _primary_key():
     }
 
 
-def _unique_keys():
-    return {
-        "type": "array",
-        "items": _obj(
-            {
-                "name": _name(),
-                "columns": _non_empty_name_list(),
-                "enforcement": {"enum": list(ENFORCEMENTS)},
-            },
-            ["columns"],
-        ),
-    }
+def _unique_key():
+    return _object(
+        {
+            "name": _name(),
+            "columns": _nonempty_list(_name()),
+            "enforcement": _enum(ENFORCEMENTS),
+        },
+        ["columns"],
+    )
 
 
-def _foreign_keys():
-    return {
-        "type": "array",
-        "items": _obj(
-            {
-                "name": _name(),
-                "columns": _name_list(),
-                "references": _ref(),
-                "referenced_columns": _name_list(),
-                "on_delete": {"enum": list(REFERENTIAL_ACTIONS)},
-                "on_update": {"enum": list(REFERENTIAL_ACTIONS)},
-                "cardinality": {"enum": list(CARDINALITIES)},
-                "optional": _boolean(),
-                "enforcement": {"enum": list(ENFORCEMENTS)},
-            },
-            ["columns", "references"],
-        ),
-    }
+def _foreign_key():
+    return _object(
+        {
+            "name": _name(),
+            "columns": _list(_name()),
+            "references": _ref(),
+            "referenced_columns": _list(_name()),
+            "on_delete": _enum(FK_ACTIONS),
+            "on_update": _enum(FK_ACTIONS),
+            "cardinality": _enum(CARDINALITIES),
+            "optional": _boolean(),
+            "enforcement": _enum(ENFORCEMENTS),
+        },
+        ["columns", "references"],
+    )
 
 
-def _checks():
-    return {
-        "type": "array",
-        "items": _obj(
-            {
-                "name": _name(),
-                "expression": _string(),
-                "enforcement": {"enum": list(ENFORCEMENTS)},
-            },
-            ["expression"],
-        ),
-    }
+def _check():
+    return _object(
+        {"name": _name(), "expression": _string(), "enforcement": _enum(ENFORCEMENTS)},
+        ["expression"],
+    )
 
 
-def _indexes():
-    return {
-        "type": "array",
-        "items": _obj(
-            {"name": _name(), "columns": _name_list(), "unique": _boolean()},
-            ["columns"],
-        ),
-    }
+def _index():
+    return _object(
+        {"name": _name(), "columns": _list(_name()), "unique": _boolean()},
+        ["columns"],
+    )
 
 
-def _grants():
-    return {
-        "type": "array",
-        "items": _obj(
-            {
-                "privilege": {"enum": list(PRIVILEGES)},
-                "to": {"type": "array", "items": _string(), "minItems": 1},
-            },
-            ["privilege", "to"],
-        ),
-    }
+def _grant():
+    return _object(
+        {"privilege": _enum(PRIVILEGES), "to": _nonempty_list(_string())},
+        ["privilege", "to"],
+    )
 
 
 def _entity():
-    return _obj(
+    return _object(
         {
             "name": _name(),
             "schema": _name(),
             "description": _string(),
             "subject_area": _string(),
-            "tags": _string_list(),
+            "tags": _list(_string()),
             "owner": _string(),
             "meta": _mapping(),
-            "templates": _name_list(),
-            "columns": _columns(),
+            "templates": _list(_name()),
+            "columns": _list(_column()),
             "primary_key": _primary_key(),
-            "unique_keys": _unique_keys(),
-            "foreign_keys": _foreign_keys(),
-            "checks": _checks(),
-            "indexes": _indexes(),
+            "unique_keys": _list(_unique_key()),
+            "foreign_keys": _list(_foreign_key()),
+            "checks": _list(_check()),
+            "indexes": _list(_index()),
             "physical": {"type": "object", "additionalProperties": _mapping()},
-            "grants": _grants(),
+            "grants": _list(_grant()),
             "renamed_from": _name(),
             "enabled": _boolean(),
         },
@@ -255,77 +247,73 @@ def _entity():
 
 
 def _domain():
-    return _obj(
+    return _object(
         {
             "name": _name(),
             "type": _string(),
             "nullable": _boolean(),
             "description": _string(),
-            "classification": {"enum": list(CLASSIFICATIONS)},
-            "tags": _string_list(),
-            "accepted_values": _scalar_list(),
-            "checks": _string_list(),
+            "classification": _enum(CLASSIFICATIONS),
+            "tags": _list(_string()),
+            "accepted_values": _list(_scalar()),
+            "checks": _list(_string()),
         },
         ["name", "type"],
     )
 
 
 def _template():
-    return _obj(
-        {
-            "name": _name(),
-            "columns": {"type": "array", "items": _column(), "minItems": 1},
-        },
+    return _object(
+        {"name": _name(), "columns": _nonempty_list(_column())},
         ["name", "columns"],
     )
 
 
+def _source_table():
+    return _object(
+        {
+            "name": _name(),
+            "description": _string(),
+            "columns": _list(_column()),
+            "primary_key": _primary_key(),
+            "unique_keys": _list(_unique_key()),
+        },
+        ["name"],
+    )
+
+
 def _source():
-    return _obj(
+    return _object(
         {
             "name": _name(),
             "database": _string(),
             "schema": _string(),
             "description": _string(),
-            "tables": {
-                "type": "array",
-                "items": _obj(
-                    {
-                        "name": _name(),
-                        "description": _string(),
-                        "columns": _columns(),
-                        "primary_key": _primary_key(),
-                        "unique_keys": _unique_keys(),
-                    },
-                    ["name"],
-                ),
-            },
+            "tables": _list(_source_table()),
         },
         ["name", "schema"],
     )
 
 
+# ------------------------------------------------------------------- api
+
+
+def _field_type():
+    return {"type": ["string", "array"], "minItems": 1, "maxItems": 1, "items": _string()}
+
+
 def _field():
     return {
         "type": ["string", "array", "object"],
-        "items": _string(),
         "minItems": 1,
         "maxItems": 1,
+        "items": _string(),
         "properties": {
-            "type": {
-                "type": ["string", "array"],
-                "items": _string(),
-                "minItems": 1,
-                "maxItems": 1,
-            },
-            "column": {"type": "string", "pattern": COLUMN_REF},
+            "type": _field_type(),
+            "column": _pattern(COLUMN_REF_RE),
             "nullable": _boolean(),
             "required": _boolean(),
-            "accepted_values": {
-                "type": "array",
-                "items": {"type": ["string", "number", "boolean"]},
-                "minItems": 1,
-            },
+            "accepted_values": _nonempty_list({"type": ["string", "number", "boolean"]}),
             "min": {"type": "number"},
             "max": {"type": "number"},
         },
@@ -333,30 +321,35 @@ def _field():
     }
 
 
-def _operation(extra, required=()):
-    properties = {
-        "access": {"enum": list(RESOURCE_ACCESS)},
-        "guard": _import_path(),
+def _fields():
+    return {
+        "type": "object",
+        "propertyNames": {"pattern": FIELD_RE},
+        "additionalProperties": _field(),
     }
-    properties.update(extra)
-    return _obj(properties, required)
+
+
+def _operation(extra=None, required=()):
+    properties = {"access": _enum(RESOURCE_ACCESS), "guard": _pattern(IMPORT_RE)}
+    properties.update(extra or {})
+    return _object(properties, required)
 
 
 def _resource():
-    return _obj(
+    return _object(
         {
             "entity": _ref(),
-            "path": _path(),
+            "path": _pattern(PATH_RE),
             "key": {
                 "type": ["string", "array"],
-                "pattern": NAME,
+                "pattern": NAME_RE,
                 "maxLength": 128,
-                "items": _name(),
                 "minItems": 1,
+                "items": _name(),
             },
-            "columns": _non_empty_name_list(),
-            "access": {"enum": list(RESOURCE_ACCESS)},
-            "guard": _import_path(),
+            "columns": _nonempty_list(_name()),
+            "access": _enum(RESOURCE_ACCESS),
+            "guard": _pattern(IMPORT_RE),
             "owner": _name(),
             "operations": {
                 "type": "object",
@@ -364,31 +357,18 @@ def _resource():
                 "properties": {
                     "list": _operation(
                         {
-                            "filters": _name_list(),
-                            "sort": {
-                                "type": "array",
-                                "items": {
-                                    "type": "string",
-                                    "pattern": SORT_NAME,
-                                    "maxLength": 129,
-                                },
-                            },
-                            "page_size": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "maximum": 200,
-                            },
+                            "filters": _list(_name()),
+                            "sort": _list(_pattern(SORT_RE)),
+                            "page_size": _integer(1, 200),
                         }
                     ),
-                    "get": _operation({}),
+                    "get": _operation(),
                     "create": _operation(
-                        {"columns": _non_empty_name_list(), "conflict": _code()},
+                        {"columns": _nonempty_list(_name()), "conflict": _pattern(CODE_RE)},
                         ["columns"],
                     ),
-                    "update": _operation(
-                        {"columns": _non_empty_name_list()}, ["columns"]
-                    ),
-                    "delete": _operation({}),
+                    "update": _operation({"columns": _nonempty_list(_name())}, ["columns"]),
+                    "delete": _operation(),
                 },
                 "additionalProperties": False,
             },
@@ -398,37 +378,29 @@ def _resource():
 
 
 def _route():
-    return _obj(
+    return _object(
         {
-            "name": _code(),
-            "method": {"enum": list(METHODS)},
-            "path": _path(),
-            "handler": _import_path(),
-            "access": {"enum": list(ROUTE_ACCESS)},
-            "guard": _import_path(),
+            "name": _pattern(ROUTE_NAME_RE),
+            "method": _enum(METHODS),
+            "path": _pattern(PATH_RE),
+            "handler": _pattern(IMPORT_RE),
+            "access": _enum(ROUTE_ACCESS),
+            "guard": _pattern(IMPORT_RE),
             "lock": _ref(),
-            "body": {"type": "string", "pattern": SHAPE_NAME},
-            "query": {
-                "type": "object",
-                "propertyNames": {"pattern": FIELD_NAME},
-                "additionalProperties": _field(),
-            },
+            "body": _pattern(SHAPE_RE),
+            "query": _fields(),
             "response": {
                 "type": ["string", "array"],
-                "pattern": SHAPE_NAME,
-                "items": {"type": "string", "pattern": SHAPE_NAME},
+                "pattern": SHAPE_RE,
                 "minItems": 1,
                 "maxItems": 1,
+                "items": _pattern(SHAPE_RE),
             },
-            "status": {"type": "integer", "minimum": 200, "maximum": 299},
+            "status": _integer(200, 299),
             "refusals": {
                 "type": "object",
-                "propertyNames": {"pattern": CODE},
-                "additionalProperties": {
-                    "type": "integer",
-                    "minimum": 400,
-                    "maximum": 499,
-                },
+                "propertyNames": {"pattern": CODE_RE},
+                "additionalProperties": _integer(400, 499),
             },
         },
         ["name", "method", "path", "handler"],
@@ -436,244 +408,158 @@ def _route():
 
 
 def _api():
-    return _obj(
+    shape = _fields()
+    shape["minProperties"] = 1
+    return _object(
         {
             "title": _string(),
-            "current_user": _obj({"entity": _ref()}, ["entity"]),
+            "current_user": _object({"entity": _ref()}, ["entity"]),
             "not_found": {
                 "type": "object",
-                "propertyNames": {"pattern": NAME, "maxLength": 128},
-                "additionalProperties": _code(),
+                "propertyNames": {"pattern": NAME_RE, "maxLength": 128},
+                "additionalProperties": _pattern(CODE_RE),
             },
-            "max_body_bytes": {"type": "integer", "minimum": 1},
-            "resources": {"type": "array", "items": _resource()},
-            "routes": {"type": "array", "items": _route()},
+            "max_body_bytes": _integer(1),
+            "resources": _list(_resource()),
+            "routes": _list(_route()),
             "shapes": {
                 "type": "object",
-                "propertyNames": {"pattern": SHAPE_NAME},
-                "additionalProperties": {
-                    "type": "object",
-                    "minProperties": 1,
-                    "propertyNames": {"pattern": FIELD_NAME},
-                    "additionalProperties": _field(),
-                },
+                "propertyNames": {"pattern": SHAPE_RE},
+                "additionalProperties": shape,
             },
         }
     )
 
 
-def json_schema():
-    return {
-        "$schema": SCHEMA_DIALECT,
-        "$id": SCHEMA_ID,
-        "type": "object",
-        "properties": {
-            "version": {"const": 1},
-            "entities": {"type": "array", "items": _entity()},
-            "domains": {"type": "array", "items": _domain()},
-            "templates": {"type": "array", "items": _template()},
-            "sources": {"type": "array", "items": _source()},
-            "api": _api(),
-        },
-        "required": ["version"],
-        "additionalProperties": False,
-    }
+def json_schema() -> dict:
+    schema = {"$schema": SCHEMA_DIALECT, "$id": SCHEMA_ID}
+    schema.update(
+        _object(
+            {
+                "version": {"const": 1},
+                "entities": _list(_entity()),
+                "domains": _list(_domain()),
+                "templates": _list(_template()),
+                "sources": _list(_source()),
+                "api": _api(),
+            },
+            ["version"],
+        )
+    )
+    return schema
 
 
-# ---------------------------------------------------------------------------
-# Error translation
-# ---------------------------------------------------------------------------
-
-_TYPE_WORDS = {
-    "string": "a string",
-    "integer": "a integer",
-    "number": "a number",
-    "boolean": "a boolean",
-    "array": "a list",
-    "object": "a mapping",
-    "null": "null",
-}
-
-_PATTERN_WORDS = {
-    NAME: "invalid name",
-    REF: "invalid reference",
-    PATH: "invalid path",
-    IMPORT_PATH: "invalid import path",
-    CODE: "invalid code",
-    SHAPE_NAME: "invalid name",
-    FIELD_NAME: "invalid name",
-    COLUMN_REF: "invalid column reference",
-    SORT_NAME: "invalid name",
-}
+# -------------------------------------------------------------- validate
 
 
-def _type_issue(error, path):
-    expected = error.validator_value
-    kinds = [expected] if isinstance(expected, str) else list(expected)
-    words = [_TYPE_WORDS[kind] for kind in kinds]
-    if len(words) == 1:
-        return [(path, "must be " + words[0])]
-    return [(path, "must be " + ", ".join(words[:-1]) + " or " + words[-1])]
-
-
-def _additional_issue(error, path):
-    known = error.schema["properties"]
-    return [
-        (path + [key], f"unknown key {key}")
-        for key in error.instance
-        if key not in known
-    ]
-
-
-def _required_issue(error, path):
-    return [
-        (path, f"missing required key {key}")
-        for key in error.validator_value
-        if key not in error.instance
-    ]
-
-
-def _enum_issue(error, path):
-    values = ", ".join(str(value) for value in error.validator_value)
-    return [(path, f"must be one of {values}")]
-
-
-def _const_issue(error, path):
-    return [(path, "version must be 1")]
-
-
-def _pattern_issue(error, path):
-    words = _PATTERN_WORDS[error.validator_value]
-    if error.validator_value == CODE and list(error.absolute_path)[-1:] == ["name"]:
-        words = "invalid name"
-    return [(path, f"{words} {error.instance}")]
-
-
-def _max_length_issue(error, path):
-    return [(path, f"invalid name {error.instance}")]
-
-
-def _range_issue(error, path):
-    schema = error.schema
-    if "maximum" in schema:
-        return [(path, f"must be between {schema['minimum']} and {schema['maximum']}")]
-    return [(path, f"must be at least {schema['minimum']}")]
-
-
-def _items_issue(error, path):
-    if error.schema.get("maxItems") == 1:
-        return [(path, "must have exactly one item")]
-    return [(path, "must not be empty")]
-
-
-def _min_properties_issue(error, path):
-    return [(path, "must not be empty")]
-
-
-_HANDLERS = {
-    "type": _type_issue,
-    "additionalProperties": _additional_issue,
-    "required": _required_issue,
-    "enum": _enum_issue,
-    "const": _const_issue,
-    "pattern": _pattern_issue,
-    "maxLength": _max_length_issue,
-    "minimum": _range_issue,
-    "maximum": _range_issue,
-    "minItems": _items_issue,
-    "maxItems": _items_issue,
-    "minProperties": _min_properties_issue,
-}
-
-
-def _pointer(parts):
+def _pointer(path) -> str:
     return "".join(
-        "/" + str(part).replace("~", "~0").replace("/", "~1") for part in parts
+        "/" + str(part).replace("~", "~0").replace("/", "~1") for part in path
     )
 
 
-# ---------------------------------------------------------------------------
-# Checks beyond the schema
-# ---------------------------------------------------------------------------
+def _type_message(types) -> str:
+    if isinstance(types, str):
+        types = [types]
+    words = ["a " + _TYPE_WORDS[t] for t in types if t != "null"]
+    if len(words) == 1:
+        return "must be " + words[0]
+    return "must be " + ", ".join(words[:-1]) + " or " + words[-1]
 
 
-def _items(value):
-    if isinstance(value, list):
-        return list(enumerate(value))
-    return []
+def _translate(error):
+    path = list(error.absolute_path)
+    keyword = error.validator
+    schema = error.schema
+    instance = error.instance
+    if keyword == "additionalProperties":
+        known = schema.get("properties", {})
+        return [
+            SchemaIssue(_pointer(path + [key]), f"unknown key {key}")
+            for key in instance
+            if key not in known
+        ]
+    if keyword == "required":
+        return [
+            SchemaIssue(_pointer(path), f"missing required key {key}")
+            for key in error.validator_value
+            if key not in instance
+        ]
+    if keyword == "type":
+        message = _type_message(error.validator_value)
+    elif keyword == "enum":
+        message = "must be one of " + ", ".join(str(v) for v in error.validator_value)
+    elif keyword == "const":
+        message = "version must be 1"
+    elif keyword in ("pattern", "maxLength"):
+        if list(error.relative_schema_path)[-2:-1] == ["propertyNames"]:
+            path.append(instance)
+        message = f"{_PATTERN_WORDS[schema['pattern']]} {instance}"
+    elif keyword in ("minimum", "maximum"):
+        if "maximum" in schema:
+            message = f"must be between {schema['minimum']} and {schema['maximum']}"
+        else:
+            message = f"must be at least {schema['minimum']}"
+    elif keyword in ("minItems", "maxItems"):
+        if schema.get("maxItems") == 1:
+            message = "must have exactly one item"
+        else:
+            message = "must not be empty"
+    else:  # minProperties
+        message = "must not be empty"
+    return [SchemaIssue(_pointer(path), message)]
 
 
-def _check_columns(columns, base, found):
-    for index, column in _items(columns):
-        if isinstance(column, dict) and (("type" in column) == ("domain" in column)):
-            found.append(
-                (base + [index], "exactly one of type or domain is required")
+def _list_items(value):
+    return [(i, item) for i, item in enumerate(value) if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _mapping_items(value):
+    return [(k, item) for k, item in value.items() if isinstance(item, dict)] if isinstance(value, dict) else []
+
+
+def _check_columns(columns, path, issues):
+    for i, column in _list_items(columns):
+        if ("type" in column) == ("domain" in column):
+            issues.add(
+                SchemaIssue(_pointer(path + [i]), "exactly one of type or domain is required")
             )
 
 
-def _check_fields(fields, base, found):
-    if isinstance(fields, dict):
-        for field_name, field in fields.items():
-            if isinstance(field, dict) and (("type" in field) == ("column" in field)):
-                found.append(
-                    (base + [field_name], "exactly one of type or column is required")
-                )
+def _check_fields(fields, path, issues):
+    for key, field in _mapping_items(fields):
+        if ("type" in field) == ("column" in field):
+            issues.add(
+                SchemaIssue(_pointer(path + [key]), "exactly one of type or column is required")
+            )
 
 
-def _extra_issues(data):
-    found = []
-    if not isinstance(data, dict):
-        return found
-    for i, entity in _items(data.get("entities")):
-        if isinstance(entity, dict):
-            columns = entity.get("columns")
-            base = ["entities", i, "columns"]
-            if columns == [] and not entity.get("templates"):
-                found.append((base, "columns must not be empty"))
-            _check_columns(columns, base, found)
-    for i, template in _items(data.get("templates")):
-        if isinstance(template, dict):
-            _check_columns(template.get("columns"), ["templates", i, "columns"], found)
-    for i, source in _items(data.get("sources")):
-        if isinstance(source, dict):
-            for k, table in _items(source.get("tables")):
-                if isinstance(table, dict):
-                    _check_columns(
-                        table.get("columns"),
-                        ["sources", i, "tables", k, "columns"],
-                        found,
-                    )
-    api = data.get("api")
-    if isinstance(api, dict):
-        shapes = api.get("shapes")
-        if isinstance(shapes, dict):
-            for shape_name, fields in shapes.items():
-                _check_fields(fields, ["api", "shapes", shape_name], found)
-        for r, route in _items(api.get("routes")):
-            if isinstance(route, dict):
-                _check_fields(route.get("query"), ["api", "routes", r, "query"], found)
-    return found
+def _additional_checks(data, issues):
+    doc = data if isinstance(data, dict) else {}
+    for i, entity in _list_items(doc.get("entities")):
+        path = ["entities", i, "columns"]
+        _check_columns(entity.get("columns"), path, issues)
+        if entity.get("columns") == [] and not entity.get("templates"):
+            issues.add(SchemaIssue(_pointer(path), "columns must not be empty"))
+    for i, template in _list_items(doc.get("templates")):
+        _check_columns(template.get("columns"), ["templates", i, "columns"], issues)
+    for i, source in _list_items(doc.get("sources")):
+        for k, table in _list_items(source.get("tables")):
+            _check_columns(table.get("columns"), ["sources", i, "tables", k, "columns"], issues)
+    api = doc.get("api")
+    api = api if isinstance(api, dict) else {}
+    for name, shape in _mapping_items(api.get("shapes")):
+        _check_fields(shape, ["api", "shapes", name], issues)
+    for i, route in _list_items(api.get("routes")):
+        _check_fields(route.get("query"), ["api", "routes", i, "query"], issues)
 
 
-# ---------------------------------------------------------------------------
-# Public entry point
-# ---------------------------------------------------------------------------
-
-
-def validate(data):
+def validate(data) -> list:
     if data is None:
-        return [SchemaIssue(pointer="", message="file is empty")]
+        return [SchemaIssue("", "file is empty")]
     validator = jsonschema.Draft202012Validator(json_schema())
-    found = []
+    issues = set()
     for error in validator.iter_errors(data):
-        path = list(error.absolute_path)
-        schema_path = list(error.relative_schema_path)
-        if schema_path[-2:-1] == ["propertyNames"]:
-            path.append(error.instance)
-        found.extend(_HANDLERS[error.validator](error, path))
-    found.extend(_extra_issues(data))
-    unique = {(_pointer(parts), message) for parts, message in found}
-    return [
-        SchemaIssue(pointer=pointer, message=message)
-        for pointer, message in sorted(unique)
-    ]
+        issues.update(_translate(error))
+    _additional_checks(data, issues)
+    return sorted(issues, key=lambda issue: (issue.pointer, issue.message))
