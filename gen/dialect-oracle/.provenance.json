@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:587ab2219f81989cda1e9b6ea396bb2b43e7c37ae98ab07bc30ca22d77c1a5a8",
+  "spec_bundle_hash": "sha256:0c1d28ea3c742e032b6d41c8c423c337ed1292ab5ae916ce86e81c70d2f20b93",
   "spec_bundle_parts": {
     "spec": "sha256:303f34913be8eb79e43a5c6a75497f80e6cf76b0982ee68f2c6b451b95969481",
-    "dependency_code": "sha256:17f8bace749cdd2fc6dd44976ce8ea96ce38590b5d0aaa27baee5d4a470d09ef"
+    "dependency_code": "sha256:4b5407f3ec12aed52f0084ac9bcc7efef92640feb03c2f4134325bdd254091a9"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -60,7 +60,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T22:50:49Z",
+  "generated_at": "2026-12-24T00:54:13Z",
   "verification_run_id": "dialect-oracle-attempt-3",
   "verification_report": {
     "component_id": "comp-dialect-oracle",
@@ -203,7 +203,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",

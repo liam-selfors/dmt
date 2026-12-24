@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:a6d4c7b18d81c1bb321f44e26898b4cb6e313cd28e9ce75a6233620452bb6c92
+# hotdocs-criterion: sha256:fe526ade1e1391711392d6389ee0dce68e1b5f1729d731ed8514bb510daf71fa
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -24,88 +25,25 @@ def _gen_dir():
     )
 
 
-def _dep(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and Path(f).resolve() == path.resolve():
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-CASES = [
-    ("t_zero", {"name": "val", "type": "integer", "default": "0"}),
-    ("t_neg", {"name": "val", "type": "decimal(10,2)", "default": "-1.5"}),
-    ("t_str", {"name": "val", "type": "string", "default": "'it''s'"}),
-    ("t_ts", {"name": "val", "type": "timestamp", "default": "CURRENT_TIMESTAMP"}),
-    ("t_bool", {"name": "val", "type": "boolean", "default": "true"}),
-    ("t_now", {"name": "val", "type": "timestamp", "default": "now()"}),
-    ("t_ident", {"name": "val", "type": "string", "identity": True}),
-]
-
-
-def _doc(mfl, project_dir, entity_name, column):
-    rel_path = "models/" + entity_name + ".yml"
-    ref = mfl.ModelFileRef(
-        package="shop",
-        path=str(Path(project_dir) / rel_path),
-        rel_path=rel_path,
-        model_path="models",
-        rel_dir="",
-    )
-    data = {
-        "version": 1,
-        "entities": [
-            {
-                "name": entity_name,
-                "columns": [
-                    {"name": "id", "type": "integer", "primary_key": True},
-                    dict(column),
-                ],
-            }
-        ],
-    }
-    positions = {
-        "": 1,
-        "/version": 1,
-        "/entities": 2,
-        "/entities/0": 3,
-        "/entities/0/name": 3,
-        "/entities/0/columns": 4,
-        "/entities/0/columns/0": 5,
-        "/entities/0/columns/0/name": 5,
-        "/entities/0/columns/0/type": 6,
-        "/entities/0/columns/0/primary_key": 7,
-        "/entities/0/columns/1": 8,
-        "/entities/0/columns/1/name": 8,
-    }
-    line = 9
-    for key in column:
-        if key == "name":
-            continue
-        positions["/entities/0/columns/1/" + key] = line
-        line += 1
-    return mfl.RawDocument(ref=ref, data=data, positions=positions)
-
-
-def test_ac_comp_016_column_defaults_and_identity(tmp_path):
-    mfl = _dep("model-file-loader")
-    pc = _dep("project-config")
-
-    project_dir = tmp_path / "proj"
-    (project_dir / "models").mkdir(parents=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n"
-    )
-
+def _project(tmp_path):
+    pc = _dependency("project-config")
     project = pc.ProjectConfig(
         name="shop",
         version="0.1.0",
-        project_dir=str(project_dir),
+        project_dir=str(tmp_path),
         profile="shop",
         model_paths=["models"],
         fixture_paths=["fixtures"],
@@ -135,38 +73,126 @@ def test_ac_comp_016_column_defaults_and_identity(tmp_path):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
+    return project, target
 
-    docs = [_doc(mfl, str(project_dir), name, col) for name, col in CASES]
 
-    result = model_compiler.compile_documents(docs, project, target)
-    diagnostics = list(field(result, "diagnostics"))
+def _doc(tmp_path, entity_name, columns, scalar_texts):
+    mfl = _dependency("model-file-loader")
+    models = tmp_path / "models"
+    models.mkdir(exist_ok=True)
+    file_path = models / (entity_name + ".yml")
+    file_path.write_text("version: 1\n")
+    ref = mfl.ModelFileRef(
+        package="shop",
+        path=str(file_path),
+        rel_path="models/" + entity_name + ".yml",
+        model_path="models",
+        rel_dir="",
+    )
+    data = {"version": 1, "entities": [{"name": entity_name, "columns": columns}]}
+    positions = {
+        "": 1,
+        "/version": 1,
+        "/entities": 2,
+        "/entities/0": 3,
+        "/entities/0/name": 3,
+        "/entities/0/columns": 4,
+    }
+    line = 5
+    for i, col in enumerate(columns):
+        base = "/entities/0/columns/" + str(i)
+        positions[base] = line
+        for key in col:
+            positions[base + "/" + key] = line
+            line += 1
+    return mfl.RawDocument(
+        ref=ref, data=data, positions=positions, scalar_texts=dict(scalar_texts)
+    )
 
-    errors_by_path = {}
-    for d in diagnostics:
-        if field(d, "severity") == "error":
-            errors_by_path.setdefault(field(d, "path"), []).append(field(d, "code"))
 
-    # The first five defaults are accepted: no errors in their files.
-    for name in ("t_zero", "t_neg", "t_str", "t_ts", "t_bool"):
-        rel = "models/" + name + ".yml"
-        assert rel not in errors_by_path, (rel, errors_by_path.get(rel), [str(d) for d in diagnostics])
+def _accepted_columns():
+    return [
+        {"name": "id", "type": "bigint", "primary_key": True},
+        {"name": "qty", "type": "integer", "default": 0},
+        {"name": "delta", "type": "decimal(10,2)", "default": -1.5},
+        {"name": "label", "type": "string", "default": "'it''s'"},
+        {"name": "created_at", "type": "timestamp", "default": "CURRENT_TIMESTAMP"},
+        {"name": "active", "type": "boolean", "default": "true"},
+    ]
 
-    # "now()" gives E215.
-    now_codes = errors_by_path.get("models/t_now.yml", [])
-    assert "E215" in now_codes, [str(d) for d in diagnostics]
-    assert "E213" not in now_codes
 
-    # The identity string column gives E213.
-    ident_codes = errors_by_path.get("models/t_ident.yml", [])
-    assert "E213" in ident_codes, [str(d) for d in diagnostics]
-    assert "E215" not in ident_codes
+def _accepted_texts():
+    return {
+        "/entities/0/columns/1/default": "0",
+        "/entities/0/columns/2/default": "-1.5",
+    }
 
-    # E215 / E213 appear nowhere else.
-    for path, codes in errors_by_path.items():
-        if path != "models/t_now.yml":
-            assert "E215" not in codes, (path, codes)
-        if path != "models/t_ident.yml":
-            assert "E213" not in codes, (path, codes)
 
+def _diags(result):
+    return list(field(result, "diagnostics"))
+
+
+def _errors(result, code):
+    return [
+        d for d in _diags(result)
+        if field(d, "code") == code and field(d, "severity") == "error"
+    ]
+
+
+def test_first_five_defaults_are_accepted(tmp_path):
+    project, target = _project(tmp_path)
+    doc = _doc(tmp_path, "orders", _accepted_columns(), _accepted_texts())
+    result = model_compiler.compile_documents([doc], project, target, repo_root=None)
+    diags = _diags(result)
+    assert not [d for d in diags if field(d, "code") in ("E215", "E213")], [
+        str(d) for d in diags
+    ]
+    assert field(result, "ok") is True, [str(d) for d in diags]
+    assert field(result, "manifest") is not None
+
+
+def test_now_function_default_gives_e215(tmp_path):
+    project, target = _project(tmp_path)
+    columns = [
+        {"name": "id", "type": "bigint", "primary_key": True},
+        {"name": "seen_at", "type": "timestamp", "default": "now()"},
+    ]
+    doc = _doc(tmp_path, "events", columns, {})
+    result = model_compiler.compile_documents([doc], project, target, repo_root=None)
+    e215 = _errors(result, "E215")
+    assert len(e215) == 1, [str(d) for d in _diags(result)]
+    assert "now()" in field(e215[0], "message")
+    assert field(result, "ok") is False
+    assert field(result, "manifest") is None
+
+
+def test_identity_on_string_column_gives_e213(tmp_path):
+    project, target = _project(tmp_path)
+    columns = [
+        {"name": "id", "type": "bigint", "primary_key": True},
+        {"name": "code", "type": "string", "identity": True},
+    ]
+    doc = _doc(tmp_path, "codes", columns, {})
+    result = model_compiler.compile_documents([doc], project, target, repo_root=None)
+    e213 = _errors(result, "E213")
+    assert len(e213) >= 1, [str(d) for d in _diags(result)]
+    assert field(result, "ok") is False
+    assert field(result, "manifest") is None
+
+
+def test_all_together(tmp_path):
+    project, target = _project(tmp_path)
+    columns = _accepted_columns() + [
+        {"name": "seen_at", "type": "timestamp", "default": "now()"},
+        {"name": "code", "type": "string", "identity": True},
+    ]
+    doc = _doc(tmp_path, "mixed", columns, _accepted_texts())
+    result = model_compiler.compile_documents([doc], project, target, repo_root=None)
+    e215 = _errors(result, "E215")
+    assert len(e215) == 1, [str(d) for d in _diags(result)]
+    assert "now()" in field(e215[0], "message")
+    for accepted in ("'it''s'", "CURRENT_TIMESTAMP", "-1.5"):
+        assert accepted not in field(e215[0], "message")
+    assert len(_errors(result, "E213")) >= 1, [str(d) for d in _diags(result)]
     assert field(result, "ok") is False
     assert field(result, "manifest") is None

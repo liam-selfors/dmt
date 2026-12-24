@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:081080f53d478c8992a29b091f1ac71d975eb49e94433f9acad6319b073627c2",
+  "spec_bundle_hash": "sha256:621f1c8951e4d8e26814d835a04ff19fe1af6d47ba74aa84d499b4774fc73122",
   "spec_bundle_parts": {
-    "spec": "sha256:6baa25e4a3f6c6387d7c6381ddd773ac73a1d3cd728b9dc0e01ade67555d6e64",
-    "dependency_code": "sha256:fabc12340b4ae9bb504c069bbca306f49e39895980cca93e6eb55ef1f7e3a2b0"
+    "spec": "sha256:642613a531bc4cde610b6ef13b3a551c146e5ba60fad15c0c0452f2e90903470",
+    "dependency_code": "sha256:1424fcc1bbcff8095295b429a49f2905fb2889fc1cd9f70042c9b8d9735bfc14"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T07:06:24Z",
+  "generated_at": "2026-12-24T01:23:05Z",
   "verification_run_id": "model-compiler-attempt-1",
   "verification_report": {
     "component_id": "comp-model-compiler",
@@ -202,6 +202,18 @@
         "covers": "R-COMP-022",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-COMP-028",
+        "covers": "R-COMP-016",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-COMP-029",
+        "covers": "R-COMP-023",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -226,28 +238,43 @@
       "R-COMP-019": "pass",
       "R-COMP-020": "pass",
       "R-COMP-021": "pass",
-      "R-COMP-022": "pass"
+      "R-COMP-022": "pass",
+      "R-COMP-023": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9178082191780822,
+    "mutation_score": 0.8488372093023255,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 146,
-    "mutation_killed": 134,
+    "mutation_mutants": 172,
+    "mutation_killed": 146,
     "mutation_survivors": [
-      "model_compiler.py:35: os.path.realpath(cur_file) == os.path.realpath(path) -> os.path.realpath(cur_file) != os.path.realpath(path)",
-      "model_compiler.py:54: True -> False",
-      "model_compiler.py:249: False -> True",
-      "model_compiler.py:373: True -> False",
-      "model_compiler.py:510: False -> True",
-      "model_compiler.py:544: cc is None or pc is None or cc.ltype is None or (pc.ltype is None) -> cc is None and pc is None and (cc.ltype is None) and (pc.ltype is None)",
-      "model_compiler.py:582: n.base + '/name' -> n.base - '/name'",
-      "model_compiler.py:231: d.path or '' -> d.path and ''",
-      "model_compiler.py:231: d.line or 0 -> d.line and 0",
-      "model_compiler.py:455: False -> True",
-      "model_compiler.py:592: False -> True",
-      "model_compiler.py:362: m - 1 -> m + 1"
+      "model_compiler.py:38: mod is not None and os.path.realpath(getattr(mod, '__file__', None) or '') == real -> mod is not None or os.path.realpath(getattr(mod, '__file__', None) or '') == real",
+      "model_compiler.py:38: mod is not None -> mod is None",
+      "model_compiler.py:38: os.path.realpath(getattr(mod, '__file__', None) or '') == real -> os.path.realpath(getattr(mod, '__file__', None) or '') != real",
+      "model_compiler.py:57: True -> False",
+      "model_compiler.py:168: False -> True",
+      "model_compiler.py:266: False -> True",
+      "model_compiler.py:631: ok and (not missing) and tgt.cols -> ok or not missing or tgt.cols",
+      "model_compiler.py:730: path is not None and os.path.isabs(path) -> path is not None or os.path.isabs(path)",
+      "model_compiler.py:38: getattr(mod, '__file__', None) or '' -> getattr(mod, '__file__', None) and ''",
+      "model_compiler.py:113: j + 1 -> j - 1",
+      "model_compiler.py:129: i + 1 -> i - 1",
+      "model_compiler.py:372: False -> True",
+      "model_compiler.py:399: False -> True",
+      "model_compiler.py:405: value != 'auto' -> value == 'auto'",
+      "model_compiler.py:579: False -> True",
+      "model_compiler.py:594: False -> True",
+      "model_compiler.py:361: True -> False",
+      "model_compiler.py:380: False -> True",
+      "model_compiler.py:388: False -> True",
+      "model_compiler.py:589: False -> True",
+      "model_compiler.py:625: True -> False",
+      "model_compiler.py:658: info.ptr + '/name' -> info.ptr - '/name'",
+      "model_compiler.py:134: i + 1 -> i - 1",
+      "model_compiler.py:248: d.path or '' -> d.path and ''",
+      "model_compiler.py:248: d.line is not None -> d.line is None",
+      "model_compiler.py:511: False -> True"
     ],
     "assets": [
       {
@@ -303,7 +330,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -380,7 +407,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/model-compiler/model_compiler.py": "sha256:b003c350ee22e663be4884d74412a45e19f7a3ef6d59d0c4c504b77fbad756da",
+    "gen/model-compiler/model_compiler.py": "sha256:6f81ce91dc83871cffdefac476cab28455c348ede1548b2441b682e938c77deb",
     "verification/model-compiler/generated-test/test_ac_comp_001.py": "sha256:329b44ddbad4886f5ccbd34740db4b155acc1ecba809c072e130fbaab3e8bf93",
     "verification/model-compiler/generated-test/test_ac_comp_002.py": "sha256:cda57e3aec73d878beec180e0db80ea57b8eedbe2a6e99c403a6fd925ba2972f",
     "verification/model-compiler/generated-test/test_ac_comp_003.py": "sha256:8a4644b00e5201fa54bc1cb0d245f118a5beeee3dcbe8f907315cc3da34ed411",
@@ -396,7 +423,7 @@
     "verification/model-compiler/generated-test/test_ac_comp_013.py": "sha256:16271ebcf32361b2552af087e2493820950d37732f2383692cf792d60799cef6",
     "verification/model-compiler/generated-test/test_ac_comp_014.py": "sha256:ece7526fa440d84cbe99622e5213b32b6c1bdcddf822a2aa7e599220fea801b6",
     "verification/model-compiler/generated-test/test_ac_comp_015.py": "sha256:6abde9f9f7545b3738bade09deaad97e62f7cdd7418a9553de825cc03f1dd114",
-    "verification/model-compiler/generated-test/test_ac_comp_016.py": "sha256:e083f9027960b59505552c386ce3c7b752c68e8027d8ed8c0773335eea9c1f03",
+    "verification/model-compiler/generated-test/test_ac_comp_016.py": "sha256:497482184432aa16963faf52282bfde9c10ee7fc9fdfba3883b7653b700743d2",
     "verification/model-compiler/generated-test/test_ac_comp_017.py": "sha256:ab146cbbfbcd27fba7cba0f7bca3d7a0f52f8436716035285c380f7943d9615a",
     "verification/model-compiler/generated-test/test_ac_comp_018.py": "sha256:e378fc8bc72ec2ef13bd934717829ee276458b1e9e66811dfd0401f3bca58af3",
     "verification/model-compiler/generated-test/test_ac_comp_019.py": "sha256:03b3652949654b864dc7ac5ff877122132b2e9ed418b51e74d78518563393b55",
@@ -407,6 +434,8 @@
     "verification/model-compiler/generated-test/test_ac_comp_024.py": "sha256:df91864ee0b0d7bfde62116ff1727b61d4234a3c58815e52a0a117c4a9d1e6a1",
     "verification/model-compiler/generated-test/test_ac_comp_025.py": "sha256:f77f7594fbb803d00925a60524addbc9a3a3bc182cb12718d228b0aa18620150",
     "verification/model-compiler/generated-test/test_ac_comp_026.py": "sha256:5236678ef3bf2fb7aceb32419f5c079498b6c6e154375aa4e25016b525542f3a",
-    "verification/model-compiler/generated-test/test_ac_comp_027.py": "sha256:ba05a607533580ff345a4f1ac504d100d0eaf7c1a0fed14b561a70ba98071b48"
+    "verification/model-compiler/generated-test/test_ac_comp_027.py": "sha256:ba05a607533580ff345a4f1ac504d100d0eaf7c1a0fed14b561a70ba98071b48",
+    "verification/model-compiler/generated-test/test_ac_comp_028.py": "sha256:5c9eb15737b7fe7436ab78d3ae4529d79f19caf1adeeae9d910d912fe7c9bf70",
+    "verification/model-compiler/generated-test/test_ac_comp_029.py": "sha256:24d4197411524ad39d6991f84f3f976d4505dfdedaa9d795f66109559934511d"
   }
 }
