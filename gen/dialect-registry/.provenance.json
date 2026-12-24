@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:9bcf22b8457d5478900d982afea2bd2fb226f8a1b5aaf6ccc7cee22c6aa4871b",
+  "spec_bundle_hash": "sha256:e7f2b7aa7bff207e81b93c9272b2e15590c7ef72fbfb4d7b27379ea67cffd594",
   "spec_bundle_parts": {
     "spec": "sha256:addc17cf2d47df756722a1cac12d7037af06cf08191c6b5cd14e498b476538c9",
-    "dependency_code": "sha256:ac53e6214a9cd2a9027e2c99534272461f028b1aa7dd075517c2a56f203fad46"
+    "dependency_code": "sha256:3f0229cf0126509e190c30e3282d8a91d6ec543776bc09f66645b258d88ef1b4"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T18:30:10Z",
+  "generated_at": "2026-12-23T23:57:07Z",
   "verification_run_id": "dialect-registry-attempt-7",
   "verification_report": {
     "component_id": "comp-dialect-registry",
@@ -135,31 +135,31 @@
     "matches": [],
     "allowed": [
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 61,
-        "rule_id": "Basic Auth Credentials"
+        "line": 61
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 49,
-        "rule_id": "Basic Auth Credentials"
+        "line": 49
       }
     ],
     "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "assets": [
     {
