@@ -1,12 +1,14 @@
 {
-  "spec_bundle_hash": "sha256:3fb363de255d422cf8912f2a07f2b9fd9744f2341f0222166d822a1785d2609b",
+  "spec_bundle_hash": "sha256:1763cc4628414a313586dfb81524228b199226f38d2e96d4e162d2fa0ad4c91a",
   "spec_bundle_parts": {
-    "spec": "sha256:531d1727fd8e2c69abf8b503305970d8b7e393c6834c6c5e5a282e85057c802b",
-    "dependency_code": "sha256:76ab4fc273f64ddafc74b69c4b046a9a1dc5aeb5e529b69d43348edbd1ad2b63"
+    "spec": "sha256:8a0ece014d1a65e58963e94a01c136e449b3cbe1b2ec06b5bc5b8517caca0d37",
+    "dependency_code": "sha256:289708d28996533b76a8b9375228f4e4dba32cacf3b22d9634c4ff22dcb1f8c5"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-PG-008"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +17,24 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
       "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-PG-008"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-PG-008"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +50,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T03:53:03Z",
-  "verification_run_id": "dialect-postgres-attempt-1",
+  "generated_at": "2026-12-24T07:50:20Z",
+  "verification_run_id": "dialect-postgres-attempt-2",
   "verification_report": {
     "component_id": "comp-dialect-postgres",
     "criteria": [
@@ -130,6 +144,12 @@
         "covers": "R-PG-006",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-PG-016",
+        "covers": "R-PG-012",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -143,23 +163,30 @@
       "R-PG-008": "pass",
       "R-PG-009": "pass",
       "R-PG-010": "pass",
-      "R-PG-011": "pass"
+      "R-PG-011": "pass",
+      "R-PG-012": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8478260869565217,
+    "mutation_score": 0.8992248062015504,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 46,
-    "mutation_killed": 39,
+    "mutation_mutants": 129,
+    "mutation_killed": 116,
     "mutation_survivors": [
-      "dialect_postgres.py:31: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == real -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == real",
-      "dialect_postgres.py:126: False -> True",
-      "dialect_postgres.py:362: name == 'PostgresDialect' -> name != 'PostgresDialect'",
-      "dialect_postgres.py:31: existing is not None -> existing is None",
-      "dialect_postgres.py:31: os.path.realpath(getattr(existing, '__file__', None) or '') == real -> os.path.realpath(getattr(existing, '__file__', None) or '') != real",
-      "dialect_postgres.py:148: False -> True",
-      "dialect_postgres.py:31: getattr(existing, '__file__', None) or '' -> getattr(existing, '__file__', None) and ''"
+      "dialect_postgres.py:47: existing is not None -> existing is None",
+      "dialect_postgres.py:416: name == 'PostgresDialect' -> name != 'PostgresDialect'",
+      "dialect_postgres.py:35: True -> False",
+      "dialect_postgres.py:49: existing_file and os.path.realpath(existing_file) == real -> existing_file or os.path.realpath(existing_file) == real",
+      "dialect_postgres.py:402: cached[0] is not core -> cached[0] is core",
+      "dialect_postgres.py:34: False -> True",
+      "dialect_postgres.py:49: os.path.realpath(existing_file) == real -> os.path.realpath(existing_file) != real",
+      "dialect_postgres.py:172: False -> True",
+      "dialect_postgres.py:116: i < last and text[i + 1] == quote -> i < last or text[i + 1] == quote",
+      "dialect_postgres.py:116: i < last -> i >= last",
+      "dialect_postgres.py:116: text[i + 1] == quote -> text[i + 1] != quote",
+      "dialect_postgres.py:116: i + 1 -> i - 1",
+      "dialect_postgres.py:143: i + 1 -> i - 1"
     ],
     "assets": [
       {
@@ -215,7 +242,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -292,7 +319,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/dialect-postgres/dialect_postgres.py": "sha256:b93a5ac5467a391c309d137b3a3619e57f46cd9a53fdaa19b72f4a0a36344313",
+    "gen/dialect-postgres/dialect_postgres.py": "sha256:e5532eb7592d531bb48a4b578f3f9bc65221470df9a715faa5faa751ca2aa69a",
     "verification/dialect-postgres/generated-test/test_ac_pg_001.py": "sha256:56e5b1cbd15a848425414f88792872d82435db4b413f7362941f2162949c4a0f",
     "verification/dialect-postgres/generated-test/test_ac_pg_002.py": "sha256:95fd28200f0770a3d059bbdbab126015fa0c4e133ef9b5d4582b5675150ee19e",
     "verification/dialect-postgres/generated-test/test_ac_pg_003.py": "sha256:1f08ddf11160d7c7188275b88aa41d32f3987031c3ee78f42cb00cf5b07e2642",
@@ -307,6 +334,7 @@
     "verification/dialect-postgres/generated-test/test_ac_pg_012.py": "sha256:5c86eac28af1ca698e1e96b748c98290c0116d7d633122d712d59060dc28bf11",
     "verification/dialect-postgres/generated-test/test_ac_pg_013.py": "sha256:16257652b8bf79225d130e812f0d1b120a8c5f7f9c481f492f02e409b3d099a0",
     "verification/dialect-postgres/generated-test/test_ac_pg_014.py": "sha256:8e8862da03438a06fef589a6b6623a07061a68226c345e12aec9976a05a1f887",
-    "verification/dialect-postgres/generated-test/test_ac_pg_015.py": "sha256:a0ff2fbee900aaf9938b4c78047fc258d7bb3f4fe95d2e1c310071c42b8cd9cb"
+    "verification/dialect-postgres/generated-test/test_ac_pg_015.py": "sha256:a0ff2fbee900aaf9938b4c78047fc258d7bb3f4fe95d2e1c310071c42b8cd9cb",
+    "verification/dialect-postgres/generated-test/test_ac_pg_016.py": "sha256:20cacf7168bdc2e6ec3cf38de0a0d2f56f95da6e114f51badda813c3758178ae"
   }
 }

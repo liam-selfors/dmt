@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:f57b6387b1e1dab591294c5e4138b02a34f3d4e9b65b0a407483a29e7ed32322",
+  "spec_bundle_hash": "sha256:f276d8727fd7ce0f8ae9c9dd9ae8edf8c9d38f4e584240e176cf8f207081df0f",
   "spec_bundle_parts": {
-    "spec": "sha256:fe68586482366c9ac1c12dd4f641eed87f3b3689253061ec431b43e0de408660",
-    "dependency_code": "sha256:76ab4fc273f64ddafc74b69c4b046a9a1dc5aeb5e529b69d43348edbd1ad2b63"
+    "spec": "sha256:3e6129e886836848fca1e5191f9c868fa7112bedbbe59faee9cc528242b04588",
+    "dependency_code": "sha256:289708d28996533b76a8b9375228f4e4dba32cacf3b22d9634c4ff22dcb1f8c5"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -15,10 +15,26 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 1,
+  "attempts": 3,
   "attempt_history": [
     {
       "number": 1,
+      "outcome": "generation_failed",
+      "retry_feedback": [],
+      "error_category": "empty_response",
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "generation_failed",
+      "retry_feedback": [],
+      "error_category": "empty_response",
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 3,
       "outcome": "passed",
       "retry_feedback": [],
       "error_category": null,
@@ -36,8 +52,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T03:55:16Z",
-  "verification_run_id": "dialect-snowflake-attempt-1",
+  "generated_at": "2026-12-24T08:09:53Z",
+  "verification_run_id": "dialect-snowflake-attempt-3",
   "verification_report": {
     "component_id": "comp-dialect-snowflake",
     "criteria": [
@@ -124,6 +140,12 @@
         "covers": "R-SNOW-005",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-SNOW-015",
+        "covers": "R-SNOW-010",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -135,22 +157,22 @@
       "R-SNOW-006": "pass",
       "R-SNOW-007": "pass",
       "R-SNOW-008": "pass",
-      "R-SNOW-009": "pass"
+      "R-SNOW-009": "pass",
+      "R-SNOW-010": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9090909090909091,
+    "mutation_score": 0.9523809523809523,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 66,
-    "mutation_killed": 60,
+    "mutation_mutants": 105,
+    "mutation_killed": 100,
     "mutation_survivors": [
-      "dialect_snowflake.py:415: name == 'SnowflakeDialect' -> name != 'SnowflakeDialect'",
-      "dialect_snowflake.py:41: existing_file and os.path.realpath(existing_file) == os.path.realpath(path) -> existing_file or os.path.realpath(existing_file) == os.path.realpath(path)",
-      "dialect_snowflake.py:167: False -> True",
-      "dialect_snowflake.py:257: True -> False",
-      "dialect_snowflake.py:297: kind == 'check' and m == 'native' -> kind == 'check' or m == 'native'",
-      "dialect_snowflake.py:24: 'no gen directory above ' + os.path.abspath(__file__) -> 'no gen directory above ' - os.path.abspath(__file__)"
+      "dialect_snowflake.py:48: package_dir is None -> package_dir is not None",
+      "dialect_snowflake.py:46: existing_file and os.path.realpath(existing_file) == path -> existing_file or os.path.realpath(existing_file) == path",
+      "dialect_snowflake.py:146: False -> True",
+      "dialect_snowflake.py:247: True -> False",
+      "dialect_snowflake.py:268: kind == 'check' and m == 'native' -> kind == 'check' or m == 'native'"
     ],
     "assets": [
       {
@@ -206,7 +228,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -283,7 +305,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/dialect-snowflake/dialect_snowflake.py": "sha256:036027e31a628f1d62f584065047d8c5c23aeb9127c2fd7d61499b0b487d02ef",
+    "gen/dialect-snowflake/dialect_snowflake.py": "sha256:0e7ca755032f807de7b492f760c701639f9a67aca0bba7e0f1724f3a47c259c6",
     "verification/dialect-snowflake/generated-test/test_ac_snow_001.py": "sha256:aa04a85c1881890320e08430a2b6410bfb71e164f227238cc82a1fdc5d872ea2",
     "verification/dialect-snowflake/generated-test/test_ac_snow_002.py": "sha256:48e97cbc80a5fdb43a55a81adace49a85ba32c1bc55d83087dd132dc615021c3",
     "verification/dialect-snowflake/generated-test/test_ac_snow_003.py": "sha256:d29e197f0639c07b07bb9a66868ef6bef69a348627ba0fb72f041725d90af294",
@@ -297,6 +319,7 @@
     "verification/dialect-snowflake/generated-test/test_ac_snow_011.py": "sha256:05ee91b64e1626924b4cc3fbe53e3ebafd30f306212fdbcdb0c0cf8b9bf0db09",
     "verification/dialect-snowflake/generated-test/test_ac_snow_012.py": "sha256:f143d33ee7d7d054c0706ac4282676686f842ac4002378f612a384001fe52191",
     "verification/dialect-snowflake/generated-test/test_ac_snow_013.py": "sha256:e60ac2bf627390e3a4289d3b495d64f3e765f4db2d4dc9cdb07a0d1aae4ab7ac",
-    "verification/dialect-snowflake/generated-test/test_ac_snow_014.py": "sha256:064fa85de500764c7eaa05f24bb966c8cd63d9b54ee5c31b8c50c0ad34eb0793"
+    "verification/dialect-snowflake/generated-test/test_ac_snow_014.py": "sha256:064fa85de500764c7eaa05f24bb966c8cd63d9b54ee5c31b8c50c0ad34eb0793",
+    "verification/dialect-snowflake/generated-test/test_ac_snow_015.py": "sha256:f5b9389cf3c25f674fb75c82bcdfc3b122c803de94434b6f37960f22bcbcf322"
   }
 }
