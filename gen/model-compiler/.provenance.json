@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:621f1c8951e4d8e26814d835a04ff19fe1af6d47ba74aa84d499b4774fc73122",
+  "spec_bundle_hash": "sha256:0d2465b92169851c21e88c3068632efff7e7d7771a77856d06aa5b70da4feeb8",
   "spec_bundle_parts": {
-    "spec": "sha256:642613a531bc4cde610b6ef13b3a551c146e5ba60fad15c0c0452f2e90903470",
+    "spec": "sha256:33ef52703ae834a5e55d79514e98a75781e159dd33a6c951c927d61629cf55ae",
     "dependency_code": "sha256:1424fcc1bbcff8095295b429a49f2905fb2889fc1cd9f70042c9b8d9735bfc14"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T01:23:05Z",
+  "generated_at": "2026-12-24T03:10:03Z",
   "verification_run_id": "model-compiler-attempt-1",
   "verification_report": {
     "component_id": "comp-model-compiler",
@@ -214,6 +214,12 @@
         "covers": "R-COMP-023",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-COMP-030",
+        "covers": "R-COMP-002",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -243,38 +249,30 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8488372093023255,
+    "mutation_score": 0.8971428571428571,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 172,
-    "mutation_killed": 146,
+    "mutation_mutants": 175,
+    "mutation_killed": 157,
     "mutation_survivors": [
-      "model_compiler.py:38: mod is not None and os.path.realpath(getattr(mod, '__file__', None) or '') == real -> mod is not None or os.path.realpath(getattr(mod, '__file__', None) or '') == real",
-      "model_compiler.py:38: mod is not None -> mod is None",
-      "model_compiler.py:38: os.path.realpath(getattr(mod, '__file__', None) or '') == real -> os.path.realpath(getattr(mod, '__file__', None) or '') != real",
-      "model_compiler.py:57: True -> False",
-      "model_compiler.py:168: False -> True",
-      "model_compiler.py:266: False -> True",
-      "model_compiler.py:631: ok and (not missing) and tgt.cols -> ok or not missing or tgt.cols",
-      "model_compiler.py:730: path is not None and os.path.isabs(path) -> path is not None or os.path.isabs(path)",
-      "model_compiler.py:38: getattr(mod, '__file__', None) or '' -> getattr(mod, '__file__', None) and ''",
-      "model_compiler.py:113: j + 1 -> j - 1",
-      "model_compiler.py:129: i + 1 -> i - 1",
-      "model_compiler.py:372: False -> True",
-      "model_compiler.py:399: False -> True",
-      "model_compiler.py:405: value != 'auto' -> value == 'auto'",
-      "model_compiler.py:579: False -> True",
-      "model_compiler.py:594: False -> True",
-      "model_compiler.py:361: True -> False",
-      "model_compiler.py:380: False -> True",
-      "model_compiler.py:388: False -> True",
-      "model_compiler.py:589: False -> True",
-      "model_compiler.py:625: True -> False",
-      "model_compiler.py:658: info.ptr + '/name' -> info.ptr - '/name'",
-      "model_compiler.py:134: i + 1 -> i - 1",
-      "model_compiler.py:248: d.path or '' -> d.path and ''",
-      "model_compiler.py:248: d.line is not None -> d.line is None",
-      "model_compiler.py:511: False -> True"
+      "model_compiler.py:42: os.path.realpath(mod_file) == path -> os.path.realpath(mod_file) != path",
+      "model_compiler.py:61: True -> False",
+      "model_compiler.py:127: ch == \"'\" -> ch != \"'\"",
+      "model_compiler.py:371: code == 'E202' -> code != 'E202'",
+      "model_compiler.py:486: True -> False",
+      "model_compiler.py:736: path is not None and os.path.isabs(path) -> path is not None or os.path.isabs(path)",
+      "model_compiler.py:209: pointer == '' -> pointer != ''",
+      "model_compiler.py:304: False -> True",
+      "model_compiler.py:320: False -> True",
+      "model_compiler.py:612: True -> False",
+      "model_compiler.py:359: True -> False",
+      "model_compiler.py:112: j + 1 -> j - 1",
+      "model_compiler.py:112: j + 2 -> j - 2",
+      "model_compiler.py:151: i + 1 -> i - 1",
+      "model_compiler.py:151: False -> True",
+      "model_compiler.py:715: d.path or '' -> d.path and ''",
+      "model_compiler.py:715: d.line or 0 -> d.line and 0",
+      "model_compiler.py:513: False -> True"
     ],
     "assets": [
       {
@@ -407,9 +405,9 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/model-compiler/model_compiler.py": "sha256:6f81ce91dc83871cffdefac476cab28455c348ede1548b2441b682e938c77deb",
+    "gen/model-compiler/model_compiler.py": "sha256:87aa70d3076356b285b88bcf6935fb6f20a3bf13e844d3d73e7fcf52f2ea6b47",
     "verification/model-compiler/generated-test/test_ac_comp_001.py": "sha256:329b44ddbad4886f5ccbd34740db4b155acc1ecba809c072e130fbaab3e8bf93",
-    "verification/model-compiler/generated-test/test_ac_comp_002.py": "sha256:cda57e3aec73d878beec180e0db80ea57b8eedbe2a6e99c403a6fd925ba2972f",
+    "verification/model-compiler/generated-test/test_ac_comp_002.py": "sha256:954ce38579f2c1863227410c0091b1acc28d3197f32b283cf664e613b4efc7ac",
     "verification/model-compiler/generated-test/test_ac_comp_003.py": "sha256:8a4644b00e5201fa54bc1cb0d245f118a5beeee3dcbe8f907315cc3da34ed411",
     "verification/model-compiler/generated-test/test_ac_comp_004.py": "sha256:d5d0f9b963842ab8d96048959d0fb891fc837e5ed90ee03700ff02832a05bcf7",
     "verification/model-compiler/generated-test/test_ac_comp_005.py": "sha256:a5e36068929bbfce2b824720fd7ac02b27e1f0c20e78994c17e78455e5f50067",
@@ -436,6 +434,7 @@
     "verification/model-compiler/generated-test/test_ac_comp_026.py": "sha256:5236678ef3bf2fb7aceb32419f5c079498b6c6e154375aa4e25016b525542f3a",
     "verification/model-compiler/generated-test/test_ac_comp_027.py": "sha256:ba05a607533580ff345a4f1ac504d100d0eaf7c1a0fed14b561a70ba98071b48",
     "verification/model-compiler/generated-test/test_ac_comp_028.py": "sha256:5c9eb15737b7fe7436ab78d3ae4529d79f19caf1adeeae9d910d912fe7c9bf70",
-    "verification/model-compiler/generated-test/test_ac_comp_029.py": "sha256:24d4197411524ad39d6991f84f3f976d4505dfdedaa9d795f66109559934511d"
+    "verification/model-compiler/generated-test/test_ac_comp_029.py": "sha256:24d4197411524ad39d6991f84f3f976d4505dfdedaa9d795f66109559934511d",
+    "verification/model-compiler/generated-test/test_ac_comp_030.py": "sha256:e8d7846e93cf5c08d70e3a2bb2c6752eca33cf7a6c2a34d2513751234e662043"
   }
 }
