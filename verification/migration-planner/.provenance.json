@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:247657b177a032c0272e123bb708c9c61ee772b8c0ea4a62805e6141fc0f7abf",
+  "spec_bundle_hash": "sha256:071d99f8a34bea6ebfef51b8585207f5f7b9614dbc05babb69838f5325db1619",
   "spec_bundle_parts": {
     "spec": "sha256:160b30ad391a71b005473463e1c1e7a33b3d0c4d860222578245558d8cc7f96b",
-    "dependency_code": "sha256:2df7e88d7c7caf12aef9562d90b193a14630fb6720194f6107c1002894afe1b5"
+    "dependency_code": "sha256:412c0e76fc7121304904a8d0690aac4542ce450f9a385a22167e7d21440dbefd"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T04:56:00Z",
+  "generated_at": "2026-12-24T06:45:37Z",
   "verification_run_id": "migration-planner-attempt-1",
   "verification_report": {
     "component_id": "comp-migration-planner",
@@ -354,8 +354,21 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": false,
-    "matches": [],
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Hex High Entropy String",
+        "risk_tier": "low",
+        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Hex High Entropy String",
+        "risk_tier": "low",
+        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
+        "line": 72
+      }
+    ],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",

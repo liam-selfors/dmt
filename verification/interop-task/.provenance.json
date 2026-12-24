@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:1c24addd148d5798176ac94542923619426aea65d91f4adf05ce1988eb7175c2",
+  "spec_bundle_hash": "sha256:33b3faf51b7fa379520256666969c6bc8f89a64c4b5f3461adec053e1492bf2f",
   "spec_bundle_parts": {
     "spec": "sha256:8e1efcdce958b2bc05b1ad534a5baaeaedb4071a626006f2a0991ec5c0a50ac4",
-    "dependency_code": "sha256:990d80b84845eb56932499628acced5b6852d065ef129afcb0fb35412e281214"
+    "dependency_code": "sha256:32f223c8d899807e2bdd0cccada81c836d73c002860dae69174bfd58d0d4ac89"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -50,7 +50,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T01:47:41Z",
+  "generated_at": "2026-12-24T06:50:35Z",
   "verification_run_id": "interop-task-attempt-2",
   "verification_report": {
     "component_id": "comp-interop-task",
@@ -218,8 +218,21 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": false,
-    "matches": [],
+    "flagged": true,
+    "matches": [
+      {
+        "rule_id": "Hex High Entropy String",
+        "risk_tier": "low",
+        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
+        "line": 7
+      },
+      {
+        "rule_id": "Hex High Entropy String",
+        "risk_tier": "low",
+        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
+        "line": 72
+      }
+    ],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
