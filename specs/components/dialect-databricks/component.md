@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- AC-DBX-009: dialect-core is loaded from repo_root's gen, once (R-DBX-001).
