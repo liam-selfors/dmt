@@ -1,10 +1,12 @@
-# hotdocs-criterion: sha256:6134ada6b1402b9726007929e26ca20da965bb0abd803e9fe1abd911bb7700b0
-"""CS-MAC-001: `dmt compile` resolves ref('customer') into a foreign key in target/manifest.json."""
-
+# hotdocs-criterion: sha256:1e8bb3111734238991b331c07cea405bcfd19a0252a2fb92258a89d715d3eae5
 import json
 import os
 
 import compile_task
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 PROJECT_YML = "name: shop\nconfig-version: 1\n"
@@ -15,8 +17,8 @@ PROFILES_YML = (
     "  outputs:\n"
     "    dev:\n"
     "      type: duckdb\n"
-    "      schema: main\n"
     "      path: shop.duckdb\n"
+    "      schema: main\n"
 )
 
 MODEL_YML = (
@@ -28,10 +30,10 @@ MODEL_YML = (
     "        type: bigint\n"
     "        primary_key: true\n"
     "      - name: email\n"
-    "        type: string\n"
+    "        type: string(320)\n"
     "  - name: orders\n"
     "    columns:\n"
-    "      - name: order_id\n"
+    "      - name: id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
     "      - name: customer_id\n"
@@ -41,48 +43,52 @@ MODEL_YML = (
 )
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
 
-def _build_project(root):
-    project_dir = os.path.join(str(root), "shop")
-    _write(os.path.join(project_dir, "dmt_project.yml"), PROJECT_YML)
-    _write(os.path.join(project_dir, "profiles.yml"), PROFILES_YML)
-    _write(os.path.join(project_dir, "models", "shop.yml"), MODEL_YML)
-    return project_dir
-
-
-def test_cs_mac_001_compile_writes_manifest_with_fk(tmp_path, monkeypatch):
+def test_cs_mac_001_compile_writes_manifest_with_entities_and_foreign_key(tmp_path, monkeypatch):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project_dir = _build_project(tmp_path)
-    monkeypatch.chdir(project_dir)
+
+    project_dir = tmp_path / "shop"
+    project_dir.mkdir()
+    _write(str(project_dir / "dmt_project.yml"), PROJECT_YML)
+    _write(str(project_dir / "profiles.yml"), PROFILES_YML)
+    _write(str(project_dir / "models" / "shop.yml"), MODEL_YML)
+
+    monkeypatch.chdir(str(project_dir))
 
     code = compile_task.main(
-        ["compile", "--project-dir", project_dir, "--profiles-dir", project_dir]
+        [
+            "compile",
+            "--project-dir",
+            str(project_dir),
+            "--profiles-dir",
+            str(project_dir),
+        ]
     )
     assert code == 0
 
-    manifest_path = os.path.join(project_dir, "target", "manifest.json")
-    assert os.path.isfile(manifest_path)
-    with open(manifest_path, "r", encoding="utf-8") as fh:
+    manifest_path = project_dir / "target" / "manifest.json"
+    assert manifest_path.is_file()
+    with open(str(manifest_path), encoding="utf-8") as fh:
         manifest = json.load(fh)
 
     nodes = field(manifest, "nodes")
-    assert "entity.shop.customer" in nodes
-    assert "entity.shop.orders" in nodes
+    customer_id = "entity.shop.customer"
+    orders_id = "entity.shop.orders"
+    assert customer_id in nodes
+    assert orders_id in nodes
 
-    customer = nodes["entity.shop.customer"]
-    orders = nodes["entity.shop.orders"]
+    customer = nodes[customer_id]
+    orders = nodes[orders_id]
     assert field(customer, "name") == "customer"
     assert field(orders, "name") == "orders"
+    assert field(customer, "resource_type") == "entity"
+    assert field(orders, "resource_type") == "entity"
 
     pk = field(customer, "primary_key")
     assert pk is not None
@@ -93,7 +99,7 @@ def test_cs_mac_001_compile_writes_manifest_with_fk(tmp_path, monkeypatch):
         fk
         for fk in fks
         if list(field(fk, "columns")) == ["customer_id"]
-        and field(fk, "ref_unique_id") == "entity.shop.customer"
+        and field(fk, "ref_unique_id") == customer_id
         and list(field(fk, "referenced_columns")) == ["customer_id"]
     ]
     assert len(matching) == 1, fks
