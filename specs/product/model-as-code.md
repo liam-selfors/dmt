@@ -76,12 +76,16 @@ Given a postgres target (`{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>,
   key, d date with default {sql: "'2020-01-01'::date + 1"}, n integer
   with default {sql: "('1' || '2')::integer"}, and r decimal(10,2) with
   default {sql: "'5'::numeric / 2"}
-When "dmt apply" runs, each "write in the model:" line it prints (if
-  any) is put in the model, and "dmt plan --detailed-exitcode" runs
+When "dmt apply" runs
+Then it exits 1 with "Apply did not converge" and a "write in the
+  model:" line for n and for r (PostgreSQL prints both with more casts),
+  and none for d
+When the default of n and of r is replaced by the text after "write in
+  the model: " on its line, and "dmt plan --detailed-exitcode" runs
 Then the plan exits 0, and a row inserted with only id has d 2020-01-02,
   n 12 and r 2.50
 When r's default is changed to {sql: "'5'::integer / 2"}
 Then "dmt plan --detailed-exitcode" exits 2 with a change of r's default,
-  and after "dmt apply" and putting in the line it prints, a new row's r
-  is 2.00
+  "dmt apply" exits 1 printing a "write in the model:" line for r, and a
+  new row's r is 2.00
 ```

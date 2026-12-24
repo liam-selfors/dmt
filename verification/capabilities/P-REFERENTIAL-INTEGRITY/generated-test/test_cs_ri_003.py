@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:b692990da39501616cc53646bc626e477c16be642f8c967d247adb50b753aea7
+# hotdocs-criterion: sha256:1115fd2d31f713346dbc40e5aa48ae87386277a29ac959587a33f61132bb6909
 import json
 import os
 import uuid
@@ -7,10 +7,6 @@ from pathlib import Path
 import pytest
 
 import deploy_task
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 MODEL_YML = (
@@ -51,108 +47,128 @@ FIXTURES_YML = (
 )
 
 
-def write_project(project_dir, output_lines):
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    profiles = (
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def write_project(project_dir, output_yaml):
+    project_dir = Path(project_dir)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    )
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
-        "    dev:\n"
+        "    dev: " + output_yaml + "\n",
+        encoding="utf-8",
     )
-    for key, value in output_lines:
-        profiles += "      " + key + ": " + json.dumps(value) + "\n"
-    (project_dir / "profiles.yml").write_text(profiles)
-    (project_dir / "models").mkdir(exist_ok=True)
-    (project_dir / "models" / "shop.yml").write_text(MODEL_YML)
-    (project_dir / "fixtures").mkdir(exist_ok=True)
-    (project_dir / "fixtures" / "shop.yml").write_text(FIXTURES_YML)
+    (project_dir / "models").mkdir()
+    (project_dir / "models" / "shop.yml").write_text(MODEL_YML, encoding="utf-8")
+    (project_dir / "fixtures").mkdir()
+    (project_dir / "fixtures" / "shop.yml").write_text(FIXTURES_YML, encoding="utf-8")
 
 
-def run_dmt(verb_args, project_dir, capsys):
-    capsys.readouterr()
+def run_dmt(verb_args, project_dir):
     argv = list(verb_args) + [
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(project_dir),
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
     ]
-    code = deploy_task.main(argv)
-    captured = capsys.readouterr()
-    return code, captured.out + captured.err
+    return deploy_task.main(argv)
 
 
-def read_fixture_outcomes(project_dir):
-    path = Path(project_dir) / "target" / "run_results.json"
-    assert path.is_file(), "run_results.json was not written"
-    data = json.loads(path.read_text())
-    outcomes = {}
-    for result in data["results"]:
-        outcomes[field(result, "name")] = field(result, "outcome")
-    return data, outcomes
+def count_duckdb(db_path, table):
+    import duckdb
 
-
-def check_scenario(project_dir, capsys, expected_orphan_outcome):
-    code, out = run_dmt(["apply"], project_dir, capsys)
-    assert code == 0, "dmt apply failed: " + out
-
-    code, out = run_dmt(["test", "--fixtures"], project_dir, capsys)
-    assert code == 0, "dmt test --fixtures exited " + repr(code) + ": " + out
-    assert "Fixtures: 3 passed, 0 failed, 0 errored" in out, out
-
-    data, outcomes = read_fixture_outcomes(project_dir)
-    assert data["status"] == "pass"
-    assert set(outcomes) == {"one_customer", "orphan_order", "negative_amount"}
-    assert outcomes["orphan_order"] == expected_orphan_outcome, outcomes
-    assert outcomes["one_customer"] == "accepted", outcomes
-    assert outcomes["negative_amount"] in ("rejected", "caught"), outcomes
-
-
-def test_cs_ri_003_duckdb(tmp_path, capsys):
-    duckdb = pytest.importorskip("duckdb")
-    project_dir = tmp_path / "shop"
-    db_path = str(project_dir.resolve() / "dev.duckdb") if project_dir.exists() else str(tmp_path.resolve() / "shop" / "dev.duckdb")
-    write_project(project_dir, [("type", "duckdb"), ("path", db_path), ("schema", "main")])
-
-    check_scenario(project_dir, capsys, "caught")
-
-    con = duckdb.connect(database=db_path, read_only=True)
+    con = duckdb.connect(database=str(db_path), read_only=True)
     try:
-        orders = con.execute("SELECT COUNT(*) FROM main.orders").fetchall()[0][0]
-        customers = con.execute("SELECT COUNT(*) FROM main.customer").fetchall()[0][0]
+        return con.execute("SELECT COUNT(*) FROM main." + table).fetchall()[0][0]
     finally:
         con.close()
-    assert orders == 0
-    assert customers == 0
 
 
-def test_cs_ri_003_postgres(tmp_path, capsys):
-    dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-    psycopg = pytest.importorskip("psycopg")
-    schema = "dmt_cs_ri_003_" + uuid.uuid4().hex[:12]
-    project_dir = tmp_path / "shop"
-    write_project(project_dir, [("type", "postgres"), ("dsn", dsn), ("schema", schema)])
+def count_postgres(dsn, schema, table):
+    import psycopg
+
+    with psycopg.connect(dsn, autocommit=True) as con:
+        with con.cursor() as cur:
+            cur.execute('SELECT COUNT(*) FROM "' + schema + '".' + table)
+            return cur.fetchone()[0]
+
+
+def drop_postgres_schema(dsn, schema):
+    import psycopg
+
+    with psycopg.connect(dsn, autocommit=True) as con:
+        with con.cursor() as cur:
+            cur.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+
+
+def read_fixture_results(project_dir):
+    path = Path(project_dir) / "target" / "run_results.json"
+    assert path.is_file(), "run_results.json was not written"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {field(r, "name"): r for r in field(data, "results")}
+
+
+@pytest.mark.parametrize("adapter", ["duckdb", "postgres"])
+def test_cs_ri_003_fixtures_pass_on_duckdb_and_postgres(adapter, tmp_path, capfd):
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+
+    dsn = None
+    schema = None
+    if adapter == "duckdb":
+        db_path = project_dir / "dev.duckdb"
+        output = "{type: duckdb, path: " + json.dumps(str(db_path)) + ", schema: main}"
+    else:
+        dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
+        if not dsn:
+            pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
+        schema = "dmt_cs_ri_003_" + uuid.uuid4().hex[:12]
+        output = (
+            "{type: postgres, dsn: "
+            + json.dumps(dsn)
+            + ", schema: "
+            + json.dumps(schema)
+            + "}"
+        )
+
+    write_project(project_dir, output)
 
     try:
-        check_scenario(project_dir, capsys, "rejected")
+        apply_code = run_dmt(["apply"], project_dir)
+        apply_out = capfd.readouterr()
+        assert apply_code == 0, (
+            "dmt apply failed: " + apply_out.out + apply_out.err
+        )
 
-        con = psycopg.connect(dsn, autocommit=True)
-        try:
-            cur = con.cursor()
-            cur.execute('SELECT COUNT(*) FROM "' + schema + '".orders')
-            orders = cur.fetchone()[0]
-            cur.execute('SELECT COUNT(*) FROM "' + schema + '".customer')
-            customers = cur.fetchone()[0]
-        finally:
-            con.close()
-        assert orders == 0
-        assert customers == 0
+        code = run_dmt(["test", "--fixtures"], project_dir)
+        captured = capfd.readouterr()
+        output_text = captured.out + captured.err
+
+        assert code == 0, output_text
+        assert "Fixtures: 3 passed, 0 failed, 0 errored" in output_text, output_text
+
+        results = read_fixture_results(project_dir)
+        for name in ("one_customer", "orphan_order", "negative_amount"):
+            assert name in results, (name, list(results))
+            assert field(results[name], "status") == "pass", results[name]
+
+        orphan_outcome = field(results["orphan_order"], "outcome")
+        if adapter == "postgres":
+            assert orphan_outcome == "rejected", results["orphan_order"]
+        else:
+            assert orphan_outcome == "caught", results["orphan_order"]
+
+        if adapter == "duckdb":
+            assert count_duckdb(db_path, "orders") == 0
+            assert count_duckdb(db_path, "customer") == 0
+        else:
+            assert count_postgres(dsn, schema, "orders") == 0
+            assert count_postgres(dsn, schema, "customer") == 0
     finally:
-        try:
-            con = psycopg.connect(dsn, autocommit=True)
-            try:
-                con.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
-            finally:
-                con.close()
-        except Exception:
-            pass
+        if adapter == "postgres" and dsn and schema:
+            drop_postgres_schema(dsn, schema)

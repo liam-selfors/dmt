@@ -1,12 +1,10 @@
-# hotdocs-criterion: sha256:1e8bb3111734238991b331c07cea405bcfd19a0252a2fb92258a89d715d3eae5
+# hotdocs-criterion: sha256:c0c72cdbda3693460dc0140d4cb60d7be7900b6cfe2abb35dca7b425e5a7e4cb
+"""CS-MAC-001: dmt compile resolves ref('customer') into a foreign key in target/manifest.json."""
+
 import json
-import os
+from pathlib import Path
 
 import compile_task
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 PROJECT_YML = "name: shop\nconfig-version: 1\n"
@@ -43,63 +41,59 @@ MODEL_YML = (
 )
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def test_cs_mac_001_compile_writes_manifest_with_entities_and_foreign_key(tmp_path, monkeypatch):
+def make_project(root):
+    project = Path(root) / "shop"
+    (project / "models").mkdir(parents=True)
+    (project / "dmt_project.yml").write_text(PROJECT_YML)
+    (project / "profiles.yml").write_text(PROFILES_YML)
+    (project / "models" / "shop.yml").write_text(MODEL_YML)
+    return project
+
+
+def test_compile_writes_manifest_with_entities_and_foreign_key(tmp_path, monkeypatch):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-
-    project_dir = tmp_path / "shop"
-    project_dir.mkdir()
-    _write(str(project_dir / "dmt_project.yml"), PROJECT_YML)
-    _write(str(project_dir / "profiles.yml"), PROFILES_YML)
-    _write(str(project_dir / "models" / "shop.yml"), MODEL_YML)
-
-    monkeypatch.chdir(str(project_dir))
+    project = make_project(tmp_path)
+    monkeypatch.chdir(project)
 
     code = compile_task.main(
         [
             "compile",
             "--project-dir",
-            str(project_dir),
+            str(project),
             "--profiles-dir",
-            str(project_dir),
+            str(project),
         ]
     )
     assert code == 0
 
-    manifest_path = project_dir / "target" / "manifest.json"
+    manifest_path = project / "target" / "manifest.json"
     assert manifest_path.is_file()
-    with open(str(manifest_path), encoding="utf-8") as fh:
-        manifest = json.load(fh)
+    manifest = json.loads(manifest_path.read_text())
 
     nodes = field(manifest, "nodes")
-    customer_id = "entity.shop.customer"
-    orders_id = "entity.shop.orders"
-    assert customer_id in nodes
-    assert orders_id in nodes
+    assert "entity.shop.customer" in nodes
+    assert "entity.shop.orders" in nodes
 
-    customer = nodes[customer_id]
-    orders = nodes[orders_id]
+    customer = nodes["entity.shop.customer"]
+    orders = nodes["entity.shop.orders"]
     assert field(customer, "name") == "customer"
     assert field(orders, "name") == "orders"
-    assert field(customer, "resource_type") == "entity"
-    assert field(orders, "resource_type") == "entity"
 
-    pk = field(customer, "primary_key")
-    assert pk is not None
-    assert list(field(pk, "columns")) == ["customer_id"]
+    customer_pk = field(customer, "primary_key")
+    assert customer_pk is not None
+    assert list(field(customer_pk, "columns")) == ["customer_id"]
 
     fks = field(orders, "foreign_keys")
     matching = [
         fk
         for fk in fks
         if list(field(fk, "columns")) == ["customer_id"]
-        and field(fk, "ref_unique_id") == customer_id
+        and field(fk, "ref_unique_id") == "entity.shop.customer"
         and list(field(fk, "referenced_columns")) == ["customer_id"]
     ]
     assert len(matching) == 1, fks

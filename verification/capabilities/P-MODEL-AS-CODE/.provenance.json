@@ -2,7 +2,7 @@
   "capability_id": "P-MODEL-AS-CODE",
   "capability_scenario_report": {
     "P-MODEL-AS-CODE": {
-      "overall": "pass",
+      "overall": "fail",
       "scenarios": [
         {
           "id": "CS-MAC-001",
@@ -18,11 +18,17 @@
           "id": "CS-MAC-003",
           "kind": "generated-test",
           "result": "pass"
+        },
+        {
+          "id": "CS-MAC-004",
+          "kind": "generated-test",
+          "reason": "1 failed in 0.24s",
+          "result": "fail"
         }
       ]
     }
   },
-  "content_hash": "sha256:2087971b784d1d4863b37771f3ead99f658c2b60ffd02f7379824cbb722a84a7",
+  "content_hash": "sha256:106bcdfb00cc0cf689b6fd9009a340ac1f7cd26293b1fb91ef3875d144a17a56",
   "environment": {
     "lockfile_sha256": null,
     "versions": {
