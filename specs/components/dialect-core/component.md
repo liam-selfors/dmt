@@ -58,3 +58,4 @@ None.
 - The check of `accepted_values` quotes a column name that needs it, such as a reserved word; it used to render invalid SQL (R-DCORE-003, AC-DCORE-019, liam-selfors/dmt#44).
 - A raw SQL default (`default_sql`) is rendered as given on every dialect (D16, R-DCORE-012, AC-DCORE-020).
 - `capabilities` stays a class attribute, so a subclass can override it with a property (R-DCORE-013, AC-DCORE-021).
+- Catalog columns keep the default as the database prints it in `default_printed` (D16, R-DCORE-014, AC-DCORE-022).

@@ -20,7 +20,9 @@ requested schemas.
 in `ordinal_position` order with `type` = `logical_type(data_type)`
 (or the normalized physical text when that raises), `meta.physical_type`
 = `normalize_physical(data_type)`, `nullable`, `default` =
-`normalize_default(column_default)`, `identity`, `description` from
+`normalize_default(column_default)`, `default_printed` = `column_default`
+with surrounding whitespace removed (`None` when null; never normalized,
+so casts and parentheses stay as the database prints them), `identity`, `description` from
 `comment` (`""` when null); keys, foreign keys (`ref_unique_id`
 `table.<ref relation key>`, actions lower-cased with spaces as `_`,
 `no_action` for null) and indexes, their rows grouped by name and

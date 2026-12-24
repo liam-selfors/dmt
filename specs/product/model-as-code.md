@@ -65,3 +65,23 @@ Then the apply exits 0 and prints "Converged: a fresh plan has no
   changes.", the plan exits 0, and a row inserted with only id gets qty
   0, rate 0.10, active false and a non-null token (liam-selfors/dmt#82)
 ```
+
+### CS-MAC-004
+Covers: P-MODEL-AS-CODE
+Kind: generated-test
+
+```gherkin
+Given a postgres target (`{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>,
+  schema: <a fresh schema>}`) and entity cast_t with id bigint primary
+  key, d date with default {sql: "'2020-01-01'::date + 1"}, n integer
+  with default {sql: "('1' || '2')::integer"}, and r decimal(10,2) with
+  default {sql: "'5'::numeric / 2"}
+When "dmt apply" runs, each "write in the model:" line it prints (if
+  any) is put in the model, and "dmt plan --detailed-exitcode" runs
+Then the plan exits 0, and a row inserted with only id has d 2020-01-02,
+  n 12 and r 2.50
+When r's default is changed to {sql: "'5'::integer / 2"}
+Then "dmt plan --detailed-exitcode" exits 2 with a change of r's default,
+  and after "dmt apply" and putting in the line it prints, a new row's r
+  is 2.00
+```
