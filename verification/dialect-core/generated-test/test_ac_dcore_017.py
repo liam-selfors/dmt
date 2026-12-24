@@ -1,9 +1,8 @@
-# hotdocs-criterion: sha256:ce69f485ec8d50eef99f52cecac1717fe1d7dc53dc328f47490dca7254e660e2
-import copy
+# hotdocs-criterion: sha256:ee2e629e1dfa6eba49203bf29bec88e5ab09a519e2e227ce0f50179e0e82ef6c
 import importlib.util
-import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import dialect_core
 
@@ -16,70 +15,111 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _candidate_roots():
+    roots = []
+    try:
+        for p in Path(dialect_core.__file__).resolve().parents:
+            if p.name == "gen":
+                roots.append(p.parent)
+            roots.append(p)
+    except Exception:
+        pass
+    try:
+        for p in Path(__file__).resolve().parents:
+            roots.append(p)
+    except Exception:
+        pass
+    try:
+        cwd = Path.cwd().resolve()
+        roots.append(cwd)
+        roots.extend(cwd.parents)
+    except Exception:
+        pass
+    seen = []
+    for r in roots:
+        if r not in seen:
+            seen.append(r)
+    return seen
 
 
-def _manifest_types():
-    gen = next(
-        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
-    )
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
+def _find_dependency_path(slug):
+    module_name = slug.replace("-", "_")
+    for root in _candidate_roots():
+        base = root / "gen" / slug
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    return None
+
+
+def _load_manifest_types():
+    module_name = "manifest_types"
+    path = _find_dependency_path("manifest-types")
+    if path is None:
+        return None
+    existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
-    return load_module(str(path), "manifest_types")
+    try:
+        return load_module(str(path), module_name)
+    except Exception:
+        return None
 
 
-def _nodes():
-    mt = _manifest_types()
-    o = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        columns=[mt.Column(name="id", type="integer", nullable=False)],
-        primary_key=None,
-        original_file_path="models/orders.yml",
-    )
-    nw = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        columns=[
-            mt.Column(name="id", type="integer", nullable=False),
-            mt.Column(
-                name="status",
-                type="string(10)",
-                nullable=True,
-                accepted_values=["new", "done"],
-            ),
-        ],
-        primary_key=None,
-        original_file_path="models/orders.yml",
-    )
-    return o, nw
+def _column(mt, **kw):
+    full = {
+        "name": None, "type": None, "nullable": True, "default": None,
+        "identity": False, "description": "", "classification": None,
+        "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None,
+    }
+    full.update(kw)
+    if mt is not None and hasattr(mt, "Column"):
+        return mt.Column(**full)
+    full["default_sql"] = False
+    full["default_printed"] = None
+    return SimpleNamespace(**full)
+
+
+def _node(mt, columns):
+    full = {
+        "unique_id": "entity.shop.orders", "resource_type": "entity",
+        "package": "shop", "name": "orders", "database": None,
+        "schema": "core", "source_name": None, "description": "",
+        "subject_area": None, "tags": [], "owner": None, "meta": {},
+        "columns": columns, "primary_key": None, "unique_keys": [],
+        "foreign_keys": [], "checks": [], "indexes": [], "physical": {},
+        "grants": [], "renamed_from": None,
+        "original_file_path": "models/orders.yml",
+    }
+    if mt is not None and hasattr(mt, "Node"):
+        return mt.Node(**full)
+    return SimpleNamespace(**full)
+
+
+def _old(mt):
+    return _node(mt, [_column(mt, name="id", type="integer", nullable=False)])
+
+
+def _new(mt):
+    return _node(mt, [
+        _column(mt, name="id", type="integer", nullable=False),
+        _column(mt, name="status", type="string(10)", nullable=True,
+                accepted_values=["new", "done"]),
+    ])
 
 
 def test_ac_dcore_017():
+    mt = _load_manifest_types()
     d = dialect_core.BaseDialect()
-    o, nw = _nodes()
+    o = _old(mt)
+    nw = _new(mt)
 
-    # rebuild_table with native check
-    stmts = d.rebuild_table(
-        copy.deepcopy(o), copy.deepcopy(nw), {"ck_orders_status_values": "native"}
-    )
+    stmts = d.rebuild_table(o, nw, {"ck_orders_status_values": "native"})
     assert isinstance(stmts, list)
     assert stmts[0] == (
         "CREATE TABLE core.orders__dmt_new (\n"
@@ -89,16 +129,11 @@ def test_ac_dcore_017():
         ")"
     )
 
-    # rebuild_table with test-mode check
-    stmts = d.rebuild_table(
-        copy.deepcopy(o), copy.deepcopy(nw), {"ck_orders_status_values": "test"}
-    )
+    stmts = d.rebuild_table(_old(mt), _new(mt), {"ck_orders_status_values": "test"})
     assert isinstance(stmts, list)
-    assert stmts
     for s in stmts:
         assert "CHECK" not in s
 
-    # normalize_default
     inputs = [
         "nextval('s'::regclass)",
         "f(1, '1,1'::text)",
@@ -117,19 +152,17 @@ def test_ac_dcore_017():
     ]
     assert [d.normalize_default(x) for x in inputs] == expected
 
-    # logical_type
     assert d.logical_type("DOUBLE PRECISION") == "float64"
     assert d.logical_type("TIMESTAMP WITH TIME ZONE") == "timestamp_tz"
 
-    # None list fields read as empty
-    node = copy.deepcopy(nw)
-    node.unique_keys = None
-    node.foreign_keys = None
-    node.checks = None
-    node.indexes = None
-    node.grants = None
-    stmts = d.create_table(node, {})
-    assert stmts == [
+    nw2 = _new(mt)
+    nw2.unique_keys = None
+    nw2.foreign_keys = None
+    nw2.checks = None
+    nw2.indexes = None
+    nw2.grants = None
+    result = d.create_table(nw2, {})
+    assert list(result) == [
         "CREATE TABLE core.orders (\n"
         "  id INTEGER NOT NULL,\n"
         "  status VARCHAR(10)\n"

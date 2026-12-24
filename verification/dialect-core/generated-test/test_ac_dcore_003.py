@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:ceb4ad579812a48e4100adbe385d6a37f089f4e733da4de79e6a0ea8262db82d
+# hotdocs-criterion: sha256:6f74837c204e4ac1a6f76dbe3d828e10daf8b82c6b2ad2e15698456229a57ba1
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -19,95 +20,52 @@ def field(value, name):
 
 
 def _manifest_types():
-    existing = sys.modules.get("manifest_types")
     gen = next(
         p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
     )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    existing = sys.modules.get("manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
+            str(path)
+        ):
+            return existing
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_text, accepted_values):
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": True,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": accepted_values,
-        "meta": {},
-        "renamed_from": None,
-    }
-
-
-def _orders_node():
+def _node():
     mt = _manifest_types()
-    node_dict = {
-        "unique_id": "entity.shop.orders",
-        "resource_type": "entity",
-        "package": "shop",
-        "name": "orders",
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": [
-            _column("status", "string", ["new", "it's"]),
-            _column("qty", "decimal(18,2)", [1, 2.5]),
-            _column("flag", "boolean", [True]),
-            _column("note", "string", None),
-        ],
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/orders.yml",
-    }
-    manifest_dict = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.0.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test",
-        },
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.orders": node_dict},
-    }
-    manifest = mt.manifest_from_dict(manifest_dict)
-    nodes = field(manifest, "nodes")
-    return nodes["entity.shop.orders"]
+    columns = [
+        mt.Column(name="status", type="string", accepted_values=["new", "it's"]),
+        mt.Column(name="qty", type="decimal(10,2)", accepted_values=[1, 2.5]),
+        mt.Column(name="flag", type="boolean", accepted_values=[True]),
+        mt.Column(name="note", type="string", accepted_values=None),
+    ]
+    return mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        schema="core",
+        columns=columns,
+        original_file_path="models/orders.yml",
+    )
 
 
 def test_ac_dcore_003_accepted_value_checks():
-    node = _orders_node()
-
+    node = _node()
     checks = dialect_core.accepted_value_checks(node)
     checks = list(checks)
 
     got = [
-        (field(c, "name"), field(c, "expression"), field(c, "enforcement"))
+        (
+            field(c, "name"),
+            field(c, "expression"),
+            field(c, "enforcement"),
+        )
         for c in checks
     ]
     assert got == [

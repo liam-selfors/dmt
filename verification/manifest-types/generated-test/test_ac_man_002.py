@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:608067df2783f987d727e7ff0c6afabf14450e0072a2340e71a8a70cb3a3f535
+# hotdocs-criterion: sha256:288762aa7bcdaa0169c7110247b5c73de986a28a5fa10c9d88590b05e975c974
 import copy
 
 import pytest

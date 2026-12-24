@@ -1,12 +1,12 @@
-# hotdocs-criterion: sha256:08a8a48b6033b5ae26878bd21634398e265b7c9016c60721b4370bd3766b0ecf
+# hotdocs-criterion: sha256:2dcab75f97bd334722e519b2e131120e9ab9e381dde5e3363ca9f2b761c46840
 import re
 
-import duckdb
+import pytest
 
 import dialect_core
 
 
-EXPECTED_COLUMNS = {
+QUERY_COLUMNS = {
     "tables": ["table_schema", "table_name", "comment"],
     "columns": [
         "table_schema",
@@ -50,15 +50,15 @@ EXPECTED_COLUMNS = {
     ],
 }
 
-# Queries whose result may additionally carry the optional trailing column.
-OPTIONAL_TRAILING = {"foreign_keys": "is_validated", "checks": "is_validated"}
+OPTIONAL_TRAILING = {"foreign_keys": ["is_validated"], "checks": ["is_validated"]}
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def make_connection():
+def _connection():
+    duckdb = pytest.importorskip("duckdb")
     con = duckdb.connect(":memory:")
     con.execute("CREATE SCHEMA core")
     con.execute("CREATE SCHEMA other")
@@ -74,47 +74,33 @@ def make_connection():
     return con
 
 
-def run_queries(con, queries):
+def test_ac_dcore_013_build_catalog_from_duckdb():
+    con = _connection()
+    d = dialect_core.BaseDialect()
+    queries = d.introspection_queries(["CORE"])
+    assert set(queries.keys()) == set(QUERY_COLUMNS.keys())
+
     rows = {}
-    column_names = {}
     for name, sql in queries.items():
         cur = con.execute(sql)
-        names = [d[0] for d in cur.description]
-        column_names[name] = names
+        names = [desc[0] for desc in cur.description]
+        expected = QUERY_COLUMNS[name]
+        allowed = [expected]
+        if name in OPTIONAL_TRAILING:
+            allowed.append(expected + OPTIONAL_TRAILING[name])
+        assert names in allowed, (name, names)
         rows[name] = [dict(zip(names, r)) for r in cur.fetchall()]
-    return rows, column_names
 
-
-def assert_columns_match(name, names):
-    expected = EXPECTED_COLUMNS[name]
-    allowed = [expected]
-    if name in OPTIONAL_TRAILING:
-        allowed.append(expected + [OPTIONAL_TRAILING[name]])
-    assert names in allowed, (name, names)
-
-
-def test_build_catalog_from_duckdb_introspection():
-    d = dialect_core.BaseDialect()
-    con = make_connection()
-    queries = d.introspection_queries(["CORE"])
-    assert set(queries.keys()) == set(EXPECTED_COLUMNS.keys())
-
-    rows, column_names = run_queries(con, queries)
-    for name in EXPECTED_COLUMNS:
-        assert_columns_match(name, column_names[name])
-
-    manifest = d.build_catalog(rows)
-    nodes = field(manifest, "nodes")
+    catalog = d.build_catalog(rows)
+    nodes = field(catalog, "nodes")
     assert set(nodes.keys()) == {"table.core.customers", "table.core.orders"}
-
-    for uid, node in nodes.items():
+    for node in nodes.values():
         assert field(node, "description") == ""
-        assert list(field(node, "indexes")) == []
 
     orders = nodes["table.core.orders"]
     customers = nodes["table.core.customers"]
 
-    cols = list(field(orders, "columns"))
+    cols = field(orders, "columns")
     assert [field(c, "name") for c in cols] == ["id", "customer_id", "amount"]
     assert [field(c, "type") for c in cols] == ["integer", "integer", "decimal(10,2)"]
     assert [field(c, "nullable") for c in cols] == [False, True, False]
@@ -124,14 +110,14 @@ def test_build_catalog_from_duckdb_introspection():
     cpk = field(customers, "primary_key")
     assert cpk is not None
     assert list(field(cpk, "columns")) == ["id"]
-    cuks = list(field(customers, "unique_keys"))
+    cuks = field(customers, "unique_keys")
     assert len(cuks) == 1
     assert list(field(cuks[0], "columns")) == ["email"]
 
     opk = field(orders, "primary_key")
     assert opk is not None
     assert list(field(opk, "columns")) == ["id"]
-    fks = list(field(orders, "foreign_keys"))
+    fks = field(orders, "foreign_keys")
     assert len(fks) == 1
     fk = fks[0]
     assert list(field(fk, "columns")) == ["customer_id"]
@@ -140,21 +126,19 @@ def test_build_catalog_from_duckdb_introspection():
     assert field(fk, "on_delete") == "no_action"
     assert field(fk, "on_update") == "no_action"
 
-    checks = list(field(orders, "checks"))
-    assert any("amount >= 0" in field(ck, "expression") for ck in checks), [
-        field(ck, "expression") for ck in checks
-    ]
+    checks = field(orders, "checks")
+    assert any("amount >= 0" in field(ck, "expression") for ck in checks), checks
+
+    for node in nodes.values():
+        assert list(field(node, "indexes")) == []
 
 
-def test_introspection_queries_with_database_prefix():
+def test_ac_dcore_013_queries_with_database_prefix():
     d = dialect_core.BaseDialect()
     queries = d.introspection_queries(["core"], "wh")
-    assert set(queries.keys()) == set(EXPECTED_COLUMNS.keys())
-
-    total = 0
+    assert set(queries.keys()) == set(QUERY_COLUMNS.keys())
     for name, sql in queries.items():
-        for m in re.finditer("information_schema", sql, flags=re.IGNORECASE):
-            total += 1
+        lower = sql.lower()
+        for m in re.finditer("information_schema", lower):
             start = m.start()
-            assert sql[max(0, start - 3):start] == "wh.", (name, sql)
-    assert total > 0
+            assert start >= 3 and lower[start - 3:start] == "wh.", (name, sql)

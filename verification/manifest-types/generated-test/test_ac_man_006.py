@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:7359d01ca9d92a936383a3728ebdf32c93ff174ce29f2d03b2955b621d2aa1b5
+# hotdocs-criterion: sha256:530e7a346420a1e43398c2ece66368abae99acc5175f9954bda503e1247b022d
 import importlib.metadata
 import importlib.util
 import re
@@ -22,22 +22,18 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _write_pyproject(root, name, version):
-    text = (
-        "[project]\n"
-        + "name = " + repr(name) + "\n"
-        + "version = " + repr(version) + "\n"
-    )
-    (root / "pyproject.toml").write_text(text, encoding="utf-8")
-
-
 def _make_copy(root, name, version):
-    dest_dir = root / "gen" / "manifest-types"
-    dest_dir.mkdir(parents=True)
-    dest = dest_dir / "manifest_types.py"
-    shutil.copyfile(str(Path(manifest_types.__file__).resolve()), str(dest))
-    _write_pyproject(root, name, version)
-    return dest
+    target_dir = root / "gen" / "manifest-types"
+    target_dir.mkdir(parents=True)
+    target = target_dir / "manifest_types.py"
+    shutil.copyfile(str(Path(manifest_types.__file__).resolve()), str(target))
+    (root / "pyproject.toml").write_text(
+        "[project]\n"
+        + "name = " + '"' + name + '"' + "\n"
+        + "version = " + '"' + version + '"' + "\n",
+        encoding="utf-8",
+    )
+    return target
 
 
 def _is_uuid4(s):
@@ -50,22 +46,27 @@ def _is_uuid4(s):
     return u.version == 4 and str(u) == s.lower()
 
 
-def test_ac_man_006(tmp_path):
+def _expected_installed():
+    try:
+        return importlib.metadata.version("biform-dmt")
+    except importlib.metadata.PackageNotFoundError:
+        return "0+unknown"
+
+
+def test_ac_man_006_new_metadata_and_dmt_version(tmp_path):
     root_a = tmp_path / "a"
     root_b = tmp_path / "b"
     path_a = _make_copy(root_a, "biform-dmt", "9.9.9a1")
     path_b = _make_copy(root_b, "other", "1.0")
 
-    suffix = uuid.uuid4().hex
-    name_a = "manifest_types_copy_a_" + suffix
-    name_b = "manifest_types_copy_b_" + suffix
+    name_a = "manifest_types_ac_man_006_copy_a"
+    name_b = "manifest_types_ac_man_006_copy_b"
     try:
         mod_a = load_module(str(path_a), name_a)
         mod_b = load_module(str(path_b), name_b)
 
         m1 = mod_a.new_metadata()
         m2 = mod_a.new_metadata()
-
         ts_re = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         for m in (m1, m2):
             assert field(m, "dmt_schema_version") == 1
@@ -74,19 +75,16 @@ def test_ac_man_006(tmp_path):
             assert isinstance(generated_at, str)
             assert ts_re.match(generated_at), generated_at
             assert _is_uuid4(field(m, "invocation_id")), field(m, "invocation_id")
-
         assert field(m1, "invocation_id") != field(m2, "invocation_id")
 
         assert mod_a.dmt_version() == "9.9.9a1"
-
-        try:
-            expected_b = importlib.metadata.version("biform-dmt")
-        except importlib.metadata.PackageNotFoundError:
-            expected_b = "0+unknown"
-        assert mod_b.dmt_version() == expected_b
+        assert mod_b.dmt_version() == _expected_installed()
     finally:
         sys.modules.pop(name_a, None)
         sys.modules.pop(name_b, None)
 
-    source = Path(manifest_types.__file__).resolve().read_text(encoding="utf-8")
-    assert re.search(r"\d+\.\d+\.\d+(a|b|rc)\d+", source) is None
+
+def test_ac_man_006_no_release_version_in_code():
+    text = Path(manifest_types.__file__).resolve().read_text(encoding="utf-8")
+    match = re.search(r"\d+\.\d+\.\d+(a|b|rc)\d+", text)
+    assert match is None, match.group(0) if match else None

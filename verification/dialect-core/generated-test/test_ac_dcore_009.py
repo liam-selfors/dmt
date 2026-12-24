@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:e696f504d3abc570d835484ae44fc7bfe3490ca919a568bb02848d4fc64e9961
+# hotdocs-criterion: sha256:c43036b32f76a5f604ebafd45944d8a859c76d263a5dd0503abb872d5fe4c2f9
 import importlib.util
 import sys
 from pathlib import Path
@@ -6,6 +6,10 @@ from pathlib import Path
 import sqlglot
 
 import dialect_core
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -16,13 +20,12 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _manifest_types():
     gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
+    repo_root = gen.parent
+    base = repo_root / "gen" / "manifest-types"
+    if not base.is_dir():
+        base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
@@ -32,10 +35,10 @@ def _manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_text, nullable=True):
+def _column(name, type_, nullable=True):
     return {
         "name": name,
-        "type": type_text,
+        "type": type_,
         "nullable": nullable,
         "default": None,
         "identity": False,
@@ -48,9 +51,9 @@ def _column(name, type_text, nullable=True):
     }
 
 
-def _node(name, columns, primary_key=None, foreign_keys=None, checks=None):
+def _node(unique_id, name, columns, primary_key=None, foreign_keys=None, checks=None):
     return {
-        "unique_id": "entity.shop." + name,
+        "unique_id": unique_id,
         "resource_type": "entity",
         "package": "shop",
         "name": name,
@@ -77,17 +80,19 @@ def _node(name, columns, primary_key=None, foreign_keys=None, checks=None):
 
 def _build_manifest(mt):
     customer = _node(
+        "entity.shop.customer",
         "customer",
-        [_column("id", "bigint", nullable=False)],
+        [_column("id", "bigint", False)],
         primary_key={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
     )
     orders = _node(
+        "entity.shop.orders",
         "orders",
         [
-            _column("id", "bigint", nullable=False),
-            _column("line", "integer", nullable=False),
-            _column("customer_id", "bigint"),
-            _column("amount", "decimal(10,2)"),
+            _column("id", "bigint", False),
+            _column("line", "integer", False),
+            _column("customer_id", "bigint", True),
+            _column("amount", "decimal(18,2)", True),
         ],
         primary_key={"name": "pk_orders", "columns": ["id", "line"], "enforcement": "auto"},
         foreign_keys=[
@@ -106,12 +111,7 @@ def _build_manifest(mt):
         checks=[{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
     )
     d = {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": "0.0.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "test-invocation",
-        },
+        "metadata": mt.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
@@ -124,49 +124,43 @@ def _build_manifest(mt):
     return mt.manifest_from_dict(d)
 
 
-def _as_sql(result):
-    if isinstance(result, (list, tuple)):
-        assert len(result) == 1, result
-        result = result[0]
-    assert isinstance(result, str), result
-    return result
-
-
-def _parses(sql):
-    parsed = sqlglot.parse_one(sql)
-    assert parsed is not None
+def _as_sql(value):
+    if isinstance(value, (list, tuple)):
+        assert len(value) == 1, value
+        value = value[0]
+    assert isinstance(value, str), value
+    return value
 
 
 def test_ac_dcore_009_integrity_queries():
     mt = _manifest_types()
     manifest = _build_manifest(mt)
-
     dialect = dialect_core.BaseDialect()
     bound = dialect.bind(manifest)
     assert bound is dialect
 
     nodes = field(manifest, "nodes")
     orders = nodes["entity.shop.orders"]
-
     pk = field(orders, "primary_key")
     fk = field(orders, "foreign_keys")[0]
     ck = field(orders, "checks")[0]
     amount = next(c for c in field(orders, "columns") if field(c, "name") == "amount")
 
-    pk_sql = _as_sql(dialect.integrity_query(orders, "primary_key", pk))
-    fk_sql = _as_sql(dialect.integrity_query(orders, "foreign_key", fk))
-    ck_sql = _as_sql(dialect.integrity_query(orders, "check", ck))
-    nn_sql = _as_sql(dialect.integrity_query(orders, "not_null", amount))
+    pk_q = _as_sql(dialect.integrity_query(orders, "primary_key", pk))
+    fk_q = _as_sql(dialect.integrity_query(orders, "foreign_key", fk))
+    ck_q = _as_sql(dialect.integrity_query(orders, "check", ck))
+    nn_q = _as_sql(dialect.integrity_query(orders, "not_null", amount))
 
-    for sql in (pk_sql, fk_sql, ck_sql, nn_sql):
-        _parses(sql)
+    for q in (pk_q, fk_q, ck_q, nn_q):
+        parsed = sqlglot.parse_one(q)
+        assert parsed is not None, q
 
-    assert "GROUP BY id, line" in pk_sql
-    assert "HAVING COUNT(*) > 1" in pk_sql
-    assert "IS NULL" in pk_sql
+    assert "GROUP BY id, line" in pk_q
+    assert "HAVING COUNT(*) > 1" in pk_q
+    assert "IS NULL" in pk_q
 
-    assert "NOT EXISTS" in fk_sql
-    assert "core.customer" in fk_sql
+    assert "NOT EXISTS" in fk_q
+    assert "core.customer" in fk_q
 
-    assert ck_sql == "SELECT * FROM core.orders WHERE NOT (amount >= 0)"
-    assert nn_sql == "SELECT * FROM core.orders WHERE amount IS NULL"
+    assert ck_q == "SELECT * FROM core.orders WHERE NOT (amount >= 0)"
+    assert nn_q == "SELECT * FROM core.orders WHERE amount IS NULL"

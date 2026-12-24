@@ -1,30 +1,32 @@
-# hotdocs-criterion: sha256:83d6d2116107756f71e12b0accfed7e388145eb3cd264a70e3e5d01e6a77f7ae
+# hotdocs-criterion: sha256:a4c97af4c887b2f36591d7ef43da8f4c75c498a38ed32361e267dc31a9d8725f
 import dataclasses
+
+import dialect_core
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _make_subclasses():
-    import dialect_core
+def _make_classes():
+    base_caps = dialect_core.BaseDialect.capabilities
 
-    BaseDialect = dialect_core.BaseDialect
-    base_caps = BaseDialect.capabilities
-
-    class Nv(BaseDialect):
+    class Nv(dialect_core.BaseDialect):
         @property
         def capabilities(self):
-            return dataclasses.replace(base_caps, not_valid=True)
+            return dataclasses.replace(dialect_core.BaseDialect.capabilities, not_valid=True)
 
-    class Nf(BaseDialect):
+    class Nf(dialect_core.BaseDialect):
         capabilities = dataclasses.replace(base_caps, fk_actions=False)
 
-    return BaseDialect, Nv, Nf
+    return Nv, Nf
 
 
-def test_ac_dcore_021_capabilities_override_by_property_or_class_attribute():
-    BaseDialect, Nv, Nf = _make_subclasses()
+def test_ac_dcore_021_capabilities_overridable_by_property_and_class_attribute():
+    base_caps = dialect_core.BaseDialect.capabilities
+    assert isinstance(base_caps, dialect_core.Capabilities)
+
+    Nv, Nf = _make_classes()
 
     # Construction raises nothing (a read-only property would make an
     # instance assignment of self.capabilities raise AttributeError).
@@ -38,10 +40,24 @@ def test_ac_dcore_021_capabilities_override_by_property_or_class_attribute():
     assert "capabilities" not in vars(nf)
 
 
-def test_ac_dcore_021_base_capabilities_unchanged_by_subclasses():
-    BaseDialect, Nv, Nf = _make_subclasses()
+def test_ac_dcore_021_with_quoting_keyword():
+    Nv, Nf = _make_classes()
+
+    nv = Nv(quoting=True)
+    nf = Nf(quoting=True)
+
+    assert field(nv.capabilities, "not_valid") is True
+    assert field(nf.capabilities, "fk_actions") is False
+    assert "capabilities" not in vars(nv)
+    assert "capabilities" not in vars(nf)
+
+
+def test_ac_dcore_021_base_unchanged():
+    Nv, Nf = _make_classes()
     Nv()
     Nf()
-    base_caps = BaseDialect.capabilities
+    base_caps = dialect_core.BaseDialect.capabilities
     assert field(base_caps, "not_valid") is False
     assert field(base_caps, "fk_actions") is True
+    base = dialect_core.BaseDialect()
+    assert "capabilities" not in vars(base)

@@ -1,7 +1,7 @@
 {
-  "spec_bundle_hash": "sha256:f1edc387a51a2f71a036c4d430102d1da923747597d51e10bc0db4ca443e018a",
+  "spec_bundle_hash": "sha256:ed65378c9e61e9f02ca30d724b9f157c59010166b7b9b68a714dfb748e66d47f",
   "spec_bundle_parts": {
-    "spec": "sha256:f1edc387a51a2f71a036c4d430102d1da923747597d51e10bc0db4ca443e018a",
+    "spec": "sha256:ed65378c9e61e9f02ca30d724b9f157c59010166b7b9b68a714dfb748e66d47f",
     "dependency_code": "sha256:c92a94e1a5dc05f61ea3cafa3ab0d83b65ff7fc7322ac17584e5be5273d1b7b3"
   },
   "model_pin": "claude-opus-5-5",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T19:55:06Z",
+  "generated_at": "2026-12-24T03:17:19Z",
   "verification_run_id": "manifest-types-attempt-1",
   "verification_report": {
     "component_id": "comp-manifest-types",
@@ -109,12 +109,17 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 1.0,
+    "mutation_score": 0.8666666666666667,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 28,
-    "mutation_killed": 28,
-    "mutation_survivors": [],
+    "mutation_mutants": 30,
+    "mutation_killed": 26,
+    "mutation_survivors": [
+      "manifest_types.py:235: True -> False",
+      "manifest_types.py:237: False -> True",
+      "manifest_types.py:258: False -> True",
+      "manifest_types.py:271: False -> True"
+    ],
     "assets": [
       {
         "kind": "python",
@@ -246,15 +251,15 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/manifest-types/manifest_types.py": "sha256:f330c71fe90eef7b54946ca020840c28494439cb07c512bd6844e3c208c87dca",
-    "verification/manifest-types/generated-test/test_ac_man_001.py": "sha256:c5757a7780880a629a74e55c7ac26b228a95513b4d10f2524977484c3bbec42a",
-    "verification/manifest-types/generated-test/test_ac_man_002.py": "sha256:633fcd97a18ca55e6104e63bc6fcf75d1aaccb63b38f37eb9172ac8b1136e4b5",
-    "verification/manifest-types/generated-test/test_ac_man_003.py": "sha256:a87a66e6d4fcc5e9d6e52125b564f73e61269821cf64071d8f3b6b31e77c816a",
-    "verification/manifest-types/generated-test/test_ac_man_004.py": "sha256:bb5abaed8659145262ea492ff338a65eacdcdb247638fa32d976df3aa2c2ad05",
-    "verification/manifest-types/generated-test/test_ac_man_005.py": "sha256:72aa5eac0b3c43f76336dc8fde6fab3d3da13a7befd5b16af4f0b1e456e6714c",
-    "verification/manifest-types/generated-test/test_ac_man_006.py": "sha256:3ac22a23557428f9c731564ed3352030e911355f62d805101b809b9a73e2338c",
-    "verification/manifest-types/generated-test/test_ac_man_007.py": "sha256:e859d33927427b508b99f4274f94658fe4e1907b28fc4a933ab2245bd836708a",
-    "verification/manifest-types/generated-test/test_ac_man_008.py": "sha256:fb2d6cccac9c6ae2f330e52dcd739774b04d6ab90fd756a5ecaa8b37e7008180",
-    "verification/manifest-types/generated-test/test_ac_man_009.py": "sha256:1ebf36c5d6def8561b790991b67a18ab87cf24c906dbcdb9406a3241ec4213f5"
+    "gen/manifest-types/manifest_types.py": "sha256:afa7e2e13e96a3a17536824ff19a5a43e08a779d472fe42ac934728ae9e119b0",
+    "verification/manifest-types/generated-test/test_ac_man_001.py": "sha256:7d3f9561c8295e4beb656b725878a30c7273faa33ec44203a24dc1cb0026f91f",
+    "verification/manifest-types/generated-test/test_ac_man_002.py": "sha256:51160cc0657946502f7fc186b074d98e7985d9baf46b2c8b2853cf1a7ad4a0ee",
+    "verification/manifest-types/generated-test/test_ac_man_003.py": "sha256:44cccb4caadc378e10eba9f78fcc697883706819bfeb5ac305a3862da9a04f37",
+    "verification/manifest-types/generated-test/test_ac_man_004.py": "sha256:678e3ad6dfb15f9416f8186fdae469676f37daa3eedd7fe330bb937e1602d925",
+    "verification/manifest-types/generated-test/test_ac_man_005.py": "sha256:9ec76935a2b1892f982130791ece8ca04003f7b92be52391ef66a5a16b8edf97",
+    "verification/manifest-types/generated-test/test_ac_man_006.py": "sha256:39779e70a23acadfba8624f1c12ac354465e5b4c5554563d7ef2ff4de700f659",
+    "verification/manifest-types/generated-test/test_ac_man_007.py": "sha256:93674be8071ce5dda59ecd2da51af0ab2f24405798623684cd8353fa64701be2",
+    "verification/manifest-types/generated-test/test_ac_man_008.py": "sha256:21da706e03b746edf7ae43587ad02a9376786ce908cf3f2d84b2d41957a9f098",
+    "verification/manifest-types/generated-test/test_ac_man_009.py": "sha256:2b00dcc6c21471594040f27926b2770efd53ce6c61d2b4463fb4882a2f24d6a0"
   }
 }

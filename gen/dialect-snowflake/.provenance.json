@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:84b6ec9b1a2b040d25e068e6a1250a7b6376f301c8b036935032117321f3bf67",
+  "spec_bundle_hash": "sha256:f57b6387b1e1dab591294c5e4138b02a34f3d4e9b65b0a407483a29e7ed32322",
   "spec_bundle_parts": {
-    "spec": "sha256:11956b54bfb9add467cc8d76abd024c6af672bd459fcfd1f8d0e466c83857ca2",
-    "dependency_code": "sha256:4b5407f3ec12aed52f0084ac9bcc7efef92640feb03c2f4134325bdd254091a9"
+    "spec": "sha256:fe68586482366c9ac1c12dd4f641eed87f3b3689253061ec431b43e0de408660",
+    "dependency_code": "sha256:76ab4fc273f64ddafc74b69c4b046a9a1dc5aeb5e529b69d43348edbd1ad2b63"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T00:53:17Z",
+  "generated_at": "2026-12-24T03:55:16Z",
   "verification_run_id": "dialect-snowflake-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-snowflake",

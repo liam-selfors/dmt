@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:277a76e32811755729089e5a86a302c3527e69b042e7eb0395f34e3bf7ec2fb4",
+  "spec_bundle_hash": "sha256:4e0d544f644c0b7f853524e1045c7a76089863945ca763c8f2a6fc7699cdcd94",
   "spec_bundle_parts": {
-    "spec": "sha256:5a5481c09907c29e960223dc521b63cd69ddc7ce28dc921cdda22191acb26b34",
-    "dependency_code": "sha256:e69b203ec12c01bff28bdc4afe9e22493220934f8e1577b0cfbca8bdf39887ac"
+    "spec": "sha256:a9fdc89478949adaef299984fa83e74ba17d91309cffc9933eba248865d6f052",
+    "dependency_code": "sha256:b30f41e6ce4b9e5625455d47d81dbc044e843ded11a769c619a00447e83054db"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T23:52:07Z",
+  "generated_at": "2026-12-24T03:42:52Z",
   "verification_run_id": "dialect-core-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-core",
@@ -166,6 +166,12 @@
         "covers": "R-DCORE-013",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DCORE-022",
+        "covers": "R-DCORE-014",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -181,27 +187,27 @@
       "R-DCORE-010": "pass",
       "R-DCORE-011": "pass",
       "R-DCORE-012": "pass",
-      "R-DCORE-013": "pass"
+      "R-DCORE-013": "pass",
+      "R-DCORE-014": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9035087719298246,
+    "mutation_score": 0.9122807017543859,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 114,
-    "mutation_killed": 103,
+    "mutation_killed": 104,
     "mutation_survivors": [
-      "dialect_core.py:34: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == path -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == path",
-      "dialect_core.py:223: False -> True",
-      "dialect_core.py:34: existing is not None -> existing is None",
-      "dialect_core.py:34: os.path.realpath(getattr(existing, '__file__', None) or '') == path -> os.path.realpath(getattr(existing, '__file__', None) or '') != path",
-      "dialect_core.py:409: True -> False",
-      "dialect_core.py:703: node is None -> node is not None",
-      "dialect_core.py:34: getattr(existing, '__file__', None) or '' -> getattr(existing, '__file__', None) and ''",
-      "dialect_core.py:377: True -> False",
-      "dialect_core.py:462: True -> False",
-      "dialect_core.py:550: False -> True",
-      "dialect_core.py:701: False -> True"
+      "dialect_core.py:32: existing is not None -> existing is None",
+      "dialect_core.py:33: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
+      "dialect_core.py:411: True -> False",
+      "dialect_core.py:360: False -> True",
+      "dialect_core.py:386: False -> True",
+      "dialect_core.py:714: node is None -> node is not None",
+      "dialect_core.py:390: True -> False",
+      "dialect_core.py:466: True -> False",
+      "dialect_core.py:503: False -> True",
+      "dialect_core.py:553: False -> True"
     ],
     "assets": [
       {
@@ -334,27 +340,28 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/dialect-core/dialect_core.py": "sha256:743cc093302056cbb51ba7ba37a38d250fdd6fc56f9a867d371dfb54e5c103b4",
-    "verification/dialect-core/generated-test/test_ac_dcore_001.py": "sha256:dad8054e9c864c641231633ec88a0e1701337d40f95a959061a71ae20a13a5c1",
-    "verification/dialect-core/generated-test/test_ac_dcore_002.py": "sha256:aaa5d4bac826678a2b4ef58faa1dd7debb26df134c9ba8c73e12f67dccb24744",
-    "verification/dialect-core/generated-test/test_ac_dcore_003.py": "sha256:05d07518c7f9d499195ab7ca6c06d62c92f000bcb94541a18f634bff854b5c24",
-    "verification/dialect-core/generated-test/test_ac_dcore_004.py": "sha256:e00b5174f5e68ed4f19ad78fb51de05d2b33f142431d180279763633a417eef9",
-    "verification/dialect-core/generated-test/test_ac_dcore_005.py": "sha256:7a47c7c4235bc341929cfd21b1575a834aef5d765f268a3c4bf7e200f71e91c4",
-    "verification/dialect-core/generated-test/test_ac_dcore_006.py": "sha256:0d0b22d2114534d98718a0e5fef2846b96ba62caf05ea5de413c27c7bcac62ab",
-    "verification/dialect-core/generated-test/test_ac_dcore_007.py": "sha256:2c736887a8ffcc4fd66008611a7b67d3171b89135c3a55cd894f37efd5a3f705",
-    "verification/dialect-core/generated-test/test_ac_dcore_008.py": "sha256:8d4a950ecaf0dcb7e964f8e56c3147003ec8f3dd9b45befb19d3a5ff405f349c",
-    "verification/dialect-core/generated-test/test_ac_dcore_009.py": "sha256:257845e366b2c7a98cf996c4f085ea31727fd3edc54e1b3a70da7aeb2e8d95f5",
-    "verification/dialect-core/generated-test/test_ac_dcore_010.py": "sha256:3a62fc92a7d489fd9a221926c5f948250823fbaa212115a61a7c50e2c004ff4d",
-    "verification/dialect-core/generated-test/test_ac_dcore_011.py": "sha256:ef390bc30581f0492f011620355e6556858c9db882106c53ad9bb3a905206c63",
-    "verification/dialect-core/generated-test/test_ac_dcore_012.py": "sha256:d99d787c3b5764932015e1735c4fea181131d6fcde528f91d179c98e0e180d19",
-    "verification/dialect-core/generated-test/test_ac_dcore_013.py": "sha256:7d15b5e27b3acc133ddd875b74b23b91cb7a9f7e47f6bda80cb8786af0468b42",
-    "verification/dialect-core/generated-test/test_ac_dcore_014.py": "sha256:120ea8612bd6d83f14dc465f5bad028405425eecb5c0e0dfda6010de878d083e",
-    "verification/dialect-core/generated-test/test_ac_dcore_015.py": "sha256:abbe4b97cd54c494e7e71f2df8be91b052720e33176cac5856e45e376c9e1d19",
-    "verification/dialect-core/generated-test/test_ac_dcore_016.py": "sha256:e6dbd00edcb4a252e16e666c4dcc24650e918a5a90fab3ebc061727509c78e22",
-    "verification/dialect-core/generated-test/test_ac_dcore_017.py": "sha256:02f44f1907392ea63992a801751b91964c7f1ee1446786f8be7e9811b647744a",
-    "verification/dialect-core/generated-test/test_ac_dcore_018.py": "sha256:f59c3c1671fdc25cc88a6ee001d0c1895acbfce1860941903b9007dbd24a54a1",
-    "verification/dialect-core/generated-test/test_ac_dcore_019.py": "sha256:d712ae915878f6cb6f10bb7dcc5ba05deca747b2deb8bece63679e96a41387a5",
-    "verification/dialect-core/generated-test/test_ac_dcore_020.py": "sha256:1acd31bc3b364566cf42e41262382cc1fbd8ac060dd0e47c8913007660e520a4",
-    "verification/dialect-core/generated-test/test_ac_dcore_021.py": "sha256:6534f2c041f56bf3c73c0b6e36d6b240d156228565537092bc1ec0caad5505b4"
+    "gen/dialect-core/dialect_core.py": "sha256:89d6544c23efa39aacdc93d094063c3cecf2876447de4ecdca0378e835386867",
+    "verification/dialect-core/generated-test/test_ac_dcore_001.py": "sha256:b780f531165a6a44d6531e0b98640e57cc4fde34703f9b712e18659822d2ca0d",
+    "verification/dialect-core/generated-test/test_ac_dcore_002.py": "sha256:26f7cf3484680fbd767f76a014c2f7ad55189434c2456e0e87af3affaa1760aa",
+    "verification/dialect-core/generated-test/test_ac_dcore_003.py": "sha256:ed477db15f826d99ce5dceefde3f9c3122c5eff1fbdb407ba73fb22e522541e5",
+    "verification/dialect-core/generated-test/test_ac_dcore_004.py": "sha256:3cce4e5e5000b46516495bf2c530da556dd1e12d72b2afe073e035838fbf8dc4",
+    "verification/dialect-core/generated-test/test_ac_dcore_005.py": "sha256:2edb6bdd0815eb703e33df050df490c74c77676454911d18099fecf18c1e2422",
+    "verification/dialect-core/generated-test/test_ac_dcore_006.py": "sha256:5513478c885c39542a2a7a94128223b6010a297e7fc3c31dbb45c3461a9e2b8a",
+    "verification/dialect-core/generated-test/test_ac_dcore_007.py": "sha256:f32bb666c9febab375a569edf23aeccc9cc899f01d67451726d4beefafe457e1",
+    "verification/dialect-core/generated-test/test_ac_dcore_008.py": "sha256:41ccb8b2185de712344ff8222a6a68f235f4a087e48271ee120020484ec3cd0e",
+    "verification/dialect-core/generated-test/test_ac_dcore_009.py": "sha256:7062221a898372adaf90c760a7ad0c8589626feb0d5ee307cffbb33e50f4c463",
+    "verification/dialect-core/generated-test/test_ac_dcore_010.py": "sha256:161cdb8eb0f40aa5f6b6c6a85968531399213b8060dc2a3b7eea52accadf3a9e",
+    "verification/dialect-core/generated-test/test_ac_dcore_011.py": "sha256:c36fcc009e62d354e48a57c54642a0407a2c81c94d210d77b48f1b6f83908947",
+    "verification/dialect-core/generated-test/test_ac_dcore_012.py": "sha256:29aa9365129447811c6687f9ad01c3fe4bf0634522932321fbf9d62ab89b5248",
+    "verification/dialect-core/generated-test/test_ac_dcore_013.py": "sha256:3b5e3e5c2d379acc85779332e4d4719c5055fb4ec9b82ea51f3f7393f6f66b4a",
+    "verification/dialect-core/generated-test/test_ac_dcore_014.py": "sha256:5c97dd525f72c4b8cc6295b803243fbda4b6a0d4aa4ebcad301dc0d8801ccaae",
+    "verification/dialect-core/generated-test/test_ac_dcore_015.py": "sha256:b4d167c274aafa9e6e4da57d64d9a819564fc0f84daa76cc9eff519f4f21c004",
+    "verification/dialect-core/generated-test/test_ac_dcore_016.py": "sha256:24dc8fdf81be7e3354f3f3b54312560c5b38185e34c982eea544d0bb10a5b56e",
+    "verification/dialect-core/generated-test/test_ac_dcore_017.py": "sha256:1a8390a41b4dcc1d133e1c48ca8d0ed75d0639be4410156dc6b7a779566d13c5",
+    "verification/dialect-core/generated-test/test_ac_dcore_018.py": "sha256:91277a97658670ae661adec112918ef87f4f33094d7e67d6754dd9973e3b623b",
+    "verification/dialect-core/generated-test/test_ac_dcore_019.py": "sha256:064a228effe266a6a92e5c64d509226acedbbdbe9b0a198cfde95bb482b6f570",
+    "verification/dialect-core/generated-test/test_ac_dcore_020.py": "sha256:31f5a8062d600394f7654f9fbf5a9db5cef36985b455721d8b5e77071b5c2744",
+    "verification/dialect-core/generated-test/test_ac_dcore_021.py": "sha256:b91e0053623cdbb553f2fe6418e128494f01e273416c4c19a8cf4646d0fa2f34",
+    "verification/dialect-core/generated-test/test_ac_dcore_022.py": "sha256:e1645bec5f5a7a879e9a90c73e50eb61faa4c83036ea3a5a76ad595fe03c9e3f"
   }
 }
