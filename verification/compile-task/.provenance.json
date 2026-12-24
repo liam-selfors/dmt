@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:d571bb1ce534e94e57ce23600222aea8b0b31b5e771ad5df1fea69acd6e07060",
+  "spec_bundle_hash": "sha256:cab761498553192c53acd182f23a1b9177dd86a4d995fba9d043db21e40eb940",
   "spec_bundle_parts": {
-    "spec": "sha256:b34eec4350f542b169e9cd85cdcd357f1bd87bd0eed7e2fdad2df165c4446ac6",
-    "dependency_code": "sha256:907f90aca12f539644533970e2fda8ef0e7e2bfc0473ad6cb96f91a73961c362"
+    "spec": "sha256:e96657f7141236481088018cb94d75de6d2c48c03ebadec166796d7a6bed0f3e",
+    "dependency_code": "sha256:0f5c247be636399676006a137ad1f36bb2c9c53ab71d0cac037c752b01fdfea1"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -56,7 +56,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T07:15:23Z",
+  "generated_at": "2026-12-24T01:38:00Z",
   "verification_run_id": "compile-task-attempt-2",
   "verification_report": {
     "component_id": "comp-compile-task",
@@ -113,7 +113,13 @@
         "id": "AC-CTASK-009",
         "covers": "R-CTASK-009",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-CTASK-010",
@@ -308,7 +314,7 @@
     "verification/compile-task/generated-test/test_ac_ctask_006.py": "sha256:19913aae966f0d7ab1e8dbd81b676d8b4b764a4c8d286e3f786ab69ae9c26be8",
     "verification/compile-task/generated-test/test_ac_ctask_007.py": "sha256:f7cf7f604798c375238da2981492a4ada16d36e571661741bb21ee67ff1b989f",
     "verification/compile-task/generated-test/test_ac_ctask_008.py": "sha256:abc923a888dd9c811187e0ac2f4e2e2adc6c45e17f81154d0de4164fd0251a91",
-    "verification/compile-task/generated-test/test_ac_ctask_009.py": "sha256:f9cc3562f607c2ebd4b19e0edb11521ed2aeb5cf7ee3e55c5de4d3aef0ea2bc4",
+    "verification/compile-task/generated-test/test_ac_ctask_009.py": "sha256:baf32d0efcee57356245c18e714616193eaca83a7ca42dcc1b6d4c1844acb350",
     "verification/compile-task/generated-test/test_ac_ctask_010.py": "sha256:1fbc2939b031fb835d522ce49c221dc3692c5fb27a31902c4905594aba8e592a",
     "verification/compile-task/generated-test/test_ac_ctask_011.py": "sha256:f2d8eebd4b7022e86811b1636811f6a37921f0659ba7a9e36729b585cf85c724",
     "verification/compile-task/generated-test/test_ac_ctask_012.py": "sha256:b0c7fa9a4ad0eb1ac31bce0ccb51d44c08803fee4b96b3f43888f190e00d68b0",

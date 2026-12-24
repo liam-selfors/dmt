@@ -1,12 +1,15 @@
 {
-  "spec_bundle_hash": "sha256:75a4d7c0e1221e51d36c9b6d13dfc4eb452b769390799c918ec5cc32ade8271d",
+  "spec_bundle_hash": "sha256:e7577e67e15bf0cc3524ff1e0e1fd76cf76d9accfd5fe5aba372643606d68771",
   "spec_bundle_parts": {
-    "spec": "sha256:5cb28e3eca0b8869c3dd8e67fd82077d7d01fed24f5c179f2ae5da2675e69c99",
-    "dependency_code": "sha256:e03ef34cfaf994be245a1e92fb1dc67f8d92868b8d7f887e4ca83dd7741e479d"
+    "spec": "sha256:45a23268c2ba60f73f9a56eff3d605babd9dba9a70c15cec61e74829808fa539",
+    "dependency_code": "sha256:ed1d58c6c3ded0b744392fcdd93454eb1304a88635e478a300e32747b39be3ac"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": null,
+  "retry_feedback": [
+    "R-CONF-001",
+    "interface drift: reference_manifest(schema, project_name, target_name, adapter_type) is documented, but gen/conformance-task/conformance_task.py defines reference_manifest(schema, project_name, target_name, adapter_type, repo_root)"
+  ],
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -15,12 +18,35 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 23,
+  "attempts": 3,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "passed",
+      "outcome": "verification_failed",
       "retry_feedback": [],
+      "error_category": null,
+      "failed_requirements": [
+        "R-CONF-001"
+      ],
+      "transcript_sha256": null
+    },
+    {
+      "number": 2,
+      "outcome": "verification_failed",
+      "retry_feedback": [
+        "R-CONF-001"
+      ],
+      "error_category": null,
+      "failed_requirements": [],
+      "transcript_sha256": null
+    },
+    {
+      "number": 3,
+      "outcome": "passed",
+      "retry_feedback": [
+        "R-CONF-001",
+        "interface drift: reference_manifest(schema, project_name, target_name, adapter_type) is documented, but gen/conformance-task/conformance_task.py defines reference_manifest(schema, project_name, target_name, adapter_type, repo_root)"
+      ],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -36,8 +62,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T16:46:24Z",
-  "verification_run_id": "conformance-task-attempt-23",
+  "generated_at": "2026-12-24T02:35:12Z",
+  "verification_run_id": "conformance-task-attempt-3",
   "verification_report": {
     "component_id": "comp-conformance-task",
     "criteria": [
@@ -106,18 +132,19 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9076923076923077,
+    "mutation_score": 0.8939393939393939,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 65,
+    "mutation_mutants": 66,
     "mutation_killed": 59,
     "mutation_survivors": [
-      "conformance_task.py:258: _get(test, 'kind') == 'foreign_key' and _get(test, 'constraint') == FK_NAME -> _get(test, 'kind') == 'foreign_key' or _get(test, 'constraint') == FK_NAME",
-      "conformance_task.py:275: 'the integrity test of %s did not report the orphan' % FK_NAME -> 'the integrity test of %s did not report the orphan' // FK_NAME",
-      "conformance_task.py:268: 'orphan row accepted although %s is native' % FK_NAME -> 'orphan row accepted although %s is native' // FK_NAME",
-      "conformance_task.py:198: False -> True",
-      "conformance_task.py:224: '%s missing from the catalog' % node.name -> '%s missing from the catalog' // node.name",
-      "conformance_task.py:229: '%s missing columns %s' % (node.name, ', '.join(missing)) -> '%s missing columns %s' // (node.name, ', '.join(missing))"
+      "conformance_task.py:44: existing_file is not None and os.path.realpath(existing_file) == path -> existing_file is not None or os.path.realpath(existing_file) == path",
+      "conformance_task.py:289: 'the integrity test of %s did not report the orphan' % FK_NAME -> 'the integrity test of %s did not report the orphan' // FK_NAME",
+      "conformance_task.py:283: 'orphan row accepted although %s is native' % FK_NAME -> 'orphan row accepted although %s is native' // FK_NAME",
+      "conformance_task.py:271: _get(t, 'kind') == 'foreign_key' and _get(t, 'constraint') == FK_NAME -> _get(t, 'kind') == 'foreign_key' or _get(t, 'constraint') == FK_NAME",
+      "conformance_task.py:235: '%s missing from the catalog' % n.name -> '%s missing from the catalog' // n.name",
+      "conformance_task.py:240: '%s missing columns %s' % (n.name, ', '.join(missing)) -> '%s missing columns %s' // (n.name, ', '.join(missing))",
+      "conformance_task.py:273: _get(t, 'kind') == 'foreign_key' and _get(t, 'constraint') == FK_NAME -> _get(t, 'kind') == 'foreign_key' or _get(t, 'constraint') == FK_NAME"
     ],
     "assets": [
       {
@@ -173,7 +200,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -250,12 +277,12 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/conformance-task/conformance_task.py": "sha256:5f390a3f3e685097265119c0e1ad90627c26980bfadbce1a5d8579a102eb9c60",
+    "gen/conformance-task/conformance_task.py": "sha256:ec185528dd92cb19334232ab923a366a9cd29c982cc46823ea8448fd12718510",
     "verification/conformance-task/generated-test/test_ac_conf_001.py": "sha256:9c59d3dd5ff6a939aa3cf6005e5b8d4ace756b44d4b9cb6289b8731627fe0115",
-    "verification/conformance-task/generated-test/test_ac_conf_002.py": "sha256:031ca5d3877d4caeefaf207c6e0131edc92faa9277c3fcc209154fc699633728",
-    "verification/conformance-task/generated-test/test_ac_conf_003.py": "sha256:5d2eb9295c34fb375af1326dba4a1d93ded2f9bc0cd9f0fbd0701c81dfe9b9f0",
-    "verification/conformance-task/generated-test/test_ac_conf_004.py": "sha256:9f2fc21f2e7e7c1a793aef4c421028890ccbf12582dc667de594cc4a673a076c",
-    "verification/conformance-task/generated-test/test_ac_conf_005.py": "sha256:7aa08eee154c1b3b9877cff262109f912ca033c9045f271bb76801672d2086b6",
+    "verification/conformance-task/generated-test/test_ac_conf_002.py": "sha256:65715c72d688df546327e19ac387d54ba70f7f00e9d18c0a9c34d1fccef13f50",
+    "verification/conformance-task/generated-test/test_ac_conf_003.py": "sha256:d91fd0d55723467673be8fcfff51e88530ddf8a78f85e45f8d95414ebec19bb3",
+    "verification/conformance-task/generated-test/test_ac_conf_004.py": "sha256:add82e00862330ab06e275b7aca024d326a93637ed09eade121350c5a56d2359",
+    "verification/conformance-task/generated-test/test_ac_conf_005.py": "sha256:0af6e37e5bda9078f9ff1dd959e16626d80326ba09be1dc080690596b49f8d18",
     "verification/conformance-task/generated-test/test_ac_conf_006.py": "sha256:34f1fc28d954637f2ebaf8e40c673609785c2a599056e2d4e74151cd342b4249",
     "verification/conformance-task/generated-test/test_ac_conf_007.py": "sha256:eeb833b1e53c28768d999a8a14143adaa769245b5bed20d6cc8ab83b8471d9e0",
     "verification/conformance-task/generated-test/test_ac_conf_008.py": "sha256:7d4e75ed383bcc9f2a9d0ff2d9cae526ef0f7546f87886dfb2762c907c7e3a68",
