@@ -76,7 +76,9 @@ Given a postgres target (`{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>,
   key, d date with default {sql: "'2020-01-01'::date + 1"}, n integer
   with default {sql: "('1' || '2')::integer"}, and r decimal(10,2) with
   default {sql: "'5'::numeric / 2"}
-When "dmt apply" runs
+When "dmt apply" runs (a column's hint being the "write in the model:"
+  line printed right after the group line naming that column, whatever
+  the hint's text)
 Then it exits 1 with "Apply did not converge" and a "write in the
   model:" line for n and for r (PostgreSQL prints both with more casts),
   and none for d
