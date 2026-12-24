@@ -104,8 +104,8 @@ Given, for each of a duckdb target and a postgres target (a postgres
   fresh schema>}`), entity num_t with id bigint primary key and columns
   with these unquoted defaults: a integer 0, b integer -3, c
   decimal(5,2) 1.50, d float64 1e-7, e float64 1E+3, f decimal(38,0)
-  12345678901234567890123456789012345678, g decimal(38,10)
-  -1234567890123456789012345678.1234567890, and h string with
+  99999999999999999999999999999999999999, g decimal(38,10)
+  -9999999999999999999999999999.0000000001, and h string with
   default: null
 When "dmt apply" runs, then "dmt plan --detailed-exitcode"
 Then the apply exits 0 with "Converged: a fresh plan has no changes.",
