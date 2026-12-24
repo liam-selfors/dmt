@@ -147,3 +147,24 @@ Then the import exits 0, the apply exits 0 with "Converged: a fresh plan
   phone, a table order_line exists, "dmt plan --detailed-exitcode"
   exits 0, and "dmt test" exits 0 (liam-selfors/dmt#81)
 ```
+
+### CS-REV-007
+Covers: P-REVERSE-ENGINEER
+Kind: generated-test
+
+```gherkin
+Given a postgres target (`{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>,
+  schema: <a fresh schema>}`) with quoting off, and in that schema
+  tables created by hand as "Orders" and orders (each id bigint primary
+  key) and customer (id bigint primary key)
+When "dmt import warehouse --schema <schema> --out models" runs
+Then it exits 0, writes only customer.yml, and its standard error names
+  both "Orders" and orders as not imported
+When "dmt plan --detailed-exitcode" runs
+Then it exits 0, and the plan.json it writes under the target path
+  lists both tables in "unmanaged"
+When an entity orders (id bigint primary key) is added to the model and
+  "dmt plan" runs
+Then it exits 1, and its output names both "Orders" and orders and says
+  they differ only in case (liam-selfors/dmt#81)
+```

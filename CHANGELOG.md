@@ -38,7 +38,9 @@ below.
   apply. Other names render as before. Two columns, constraints or
   indexes whose names differ only in case are told apart by exact
   spelling, and the plan refuses a model name that matches neither
-  exactly. Two tables whose names differ only in case are refused (#81).
+  exactly. Tables whose names differ only in case are left alone and
+  listed as unmanaged, and a model that names one of them is refused;
+  `dmt import warehouse` imports neither and says why (#81).
 
 ## 0.1.0a13 (2026-12-23)
 

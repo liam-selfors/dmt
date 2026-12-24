@@ -3,6 +3,7 @@
 ```
 to_model_files(catalog: Manifest, *, fold_case: str = "preserve", keep_constraint_names: bool = True, foreign_key_enforcement: str | None = None, keep_index_names: bool = True) -> dict
 write_model_files(files: dict, out_dir: str, *, overwrite: bool = False) -> list
+skipped_tables(catalog: Manifest) -> list[str]
 class ReverseEngineerError(ValueError)
 ```
 
