@@ -18,7 +18,10 @@ below.
 ### Changed
 - Unquoted numbers and booleans are accepted as defaults and used as
   written (`default: 0.10` stays `0.10`); `yes`, `no`, `on` and `off` must
-  be quoted (#82).
+  be quoted (#82). A number with a leading zero (`010`) is refused, since
+  YAML versions read it differently, and `default: null` means no default.
+  A number default is compared with the database's by exact decimal value,
+  so `1e-7` matches PostgreSQL's `0.0000001`.
 - The model file JSON Schema's `$id` is now
   `https://github.com/liam-selfors/dmt/schemas/model-file/v1.json`.
 
