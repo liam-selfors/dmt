@@ -15,6 +15,8 @@ Hooks:
 | Method | Base behaviour |
 | --- | --- |
 | `quote_identifier(name)` | returns `name` unchanged when quoting is off, `name` matches `^[A-Za-z_][A-Za-z0-9_]*$` and is not (case-insensitively) in `RESERVED`; otherwise `quote_open + name (with quote_close doubled) + quote_close` |
+| `fold_identifier(name)` | how the platform stores the unquoted identifier `name`; the base returns it unchanged (R-DCORE-015) |
+| `with_stored_names(names)` | a copy that, with quoting off, also quotes each name exactly in `names` (R-DCORE-015) |
 | `relation(node)` | quoted `[database.]schema.name` |
 | `render_type(type_text)` | per the table below; `UnsupportedOperation` for `geography`, `array`, `struct` |
 | `normalize_physical(text)` | upper case, whitespace collapsed, no spaces next to `(`, `)` or `,` |
