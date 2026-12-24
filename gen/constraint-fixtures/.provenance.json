@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:bd329457194b35b9a2aa226d3caf14e9862beede84c4394629eb86e039027cbe",
+  "spec_bundle_hash": "sha256:43199424896317f32d27a430cdd20189692392dd2939453ff5d5a20e6c4dc687",
   "spec_bundle_parts": {
-    "spec": "sha256:9f931fa281d7a7296721e6fa40749be42361806c029b8490128d0cda50bd215f",
-    "dependency_code": "sha256:0c25ab7100163ec54c6ddb08b8d16c2bcec8499c61bf5794a58b1630f12a42c9"
+    "spec": "sha256:bc2419036e53982aa0cc916fce000179e052d0ef67788cacbaadc01741fb0787",
+    "dependency_code": "sha256:6aeaf2293b2b49c3d2aecff30b59063b7484439718d2cb9cc51f7925674c8a27"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T01:01:02Z",
+  "generated_at": "2026-12-24T04:50:30Z",
   "verification_run_id": "constraint-fixtures-attempt-1",
   "verification_report": {
     "component_id": "comp-constraint-fixtures",

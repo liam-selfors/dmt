@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:2584f926767fdc902f61e445796a8db62083b9156fd97ef38e2d4283fdf496f7",
+  "spec_bundle_hash": "sha256:4693b4ef5b423ed7e611c7f6182c74a855e25c40ba4748b268aef293e483cce6",
   "spec_bundle_parts": {
-    "spec": "sha256:62ed32087bf43eae97f5db8d0602b182f9d700ca1d721f57b3682394079c946b",
-    "dependency_code": "sha256:7aa5548825e3d1cccff57d572ca0547dae62b5547d84bba1a48fc6a08043403d"
+    "spec": "sha256:e7b4bc328ffc2d3e9e5541526d3a9b292a2fa2be2afe1b9d672f0f4e20635883",
+    "dependency_code": "sha256:d9754620600e88e01e50e5d67e2555998f470e1386834f5898086449f5965eb3"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-23T23:57:29Z",
+  "generated_at": "2026-12-24T04:56:22Z",
   "verification_run_id": "catalog-introspector-attempt-1",
   "verification_report": {
     "component_id": "comp-catalog-introspector",

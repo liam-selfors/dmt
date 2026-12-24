@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:a0028bd24d984b71a7de588391af0d4413bbcfc6bd118b1c3a3afee669db39f8",
+  "spec_bundle_hash": "sha256:2a0c602415310916223ddcfbc4dbd0a71508f1bd2462ac0337072cc7de65712f",
   "spec_bundle_parts": {
-    "spec": "sha256:4996e483ca3e457414e991f1397c6fc7f2e31fcf0d57cdc55cb924bd2a0e3d17",
-    "dependency_code": "sha256:c9fb49c87b8dd947de4a06d61d54461c6dac3128c1eb6774a5df046cf9f53047"
+    "spec": "sha256:11593453e8152cb6ef3a7b8bc5ce105d5b15a88ab008d7c2f4e5aa94ae555359",
+    "dependency_code": "sha256:ac10d6959f86bd0a1c70dfe112494fdf86b609ef6bfb4f84bf695c756b908ebf"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T00:57:18Z",
+  "generated_at": "2026-12-24T04:47:05Z",
   "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -230,35 +230,29 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8516129032258064,
+    "mutation_score": 0.8671875,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 155,
-    "mutation_killed": 132,
+    "mutation_mutants": 128,
+    "mutation_killed": 111,
     "mutation_survivors": [
-      "diff_engine.py:117: existing_file and Path(existing_file).resolve() == path.resolve() -> existing_file or Path(existing_file).resolve() == path.resolve()",
-      "diff_engine.py:165: False -> True",
-      "diff_engine.py:173: s.startswith('(') and s.endswith(')') -> s.startswith('(') or s.endswith(')')",
-      "diff_engine.py:192: not isinstance(tree, exp.In) or not isinstance(tree.this, exp.Column) -> not isinstance(tree, exp.In) and (not isinstance(tree.this, exp.Column))",
-      "diff_engine.py:116: existing is not None -> existing is None",
-      "diff_engine.py:117: Path(existing_file).resolve() == path.resolve() -> Path(existing_file).resolve() != path.resolve()",
-      "diff_engine.py:167: ch == \"'\" -> ch != \"'\"",
-      "diff_engine.py:218: text is None -> text is not None",
-      "diff_engine.py:267: cat is None and renamed -> cat is None or renamed",
-      "diff_engine.py:313: c.column or c.constraint or '' -> c.column and c.constraint and ''",
-      "diff_engine.py:354: _g(ent, 'description') or '' -> _g(ent, 'description') and ''",
-      "diff_engine.py:355: _g(cat, 'description') or '' -> _g(cat, 'description') and ''",
-      "diff_engine.py:490: _g(cc, 'description') or '' -> _g(cc, 'description') and ''",
-      "diff_engine.py:570: kind == 'check' and _g(caps, 'constraint_names') -> kind == 'check' or _g(caps, 'constraint_names')",
-      "diff_engine.py:523: False -> True",
-      "diff_engine.py:525: False -> True",
-      "diff_engine.py:146: False -> True",
-      "diff_engine.py:200: isinstance(v, exp.Neg) and isinstance(v.this, exp.Literal) and (not v.this.is_string) -> isinstance(v, exp.Neg) or isinstance(v.this, exp.Literal) or (not v.this.is_string)",
-      "diff_engine.py:446: kind == 'narrowing' -> kind != 'narrowing'",
-      "diff_engine.py:473: want_def is None or have_def is None -> want_def is None and have_def is None",
-      "diff_engine.py:474: want_def is None and have_def is None -> want_def is None or have_def is None",
-      "diff_engine.py:474: want_def is None -> want_def is not None",
-      "diff_engine.py:474: have_def is None -> have_def is not None"
+      "diff_engine.py:111: mod is not None and getattr(mod, '__file__', None) and (os.path.realpath(mod.__file__) == path) -> mod is not None or getattr(mod, '__file__', None) or os.path.realpath(mod.__file__) == path",
+      "diff_engine.py:150: False -> True",
+      "diff_engine.py:158: s.startswith('(') and s.endswith(')') -> s.startswith('(') or s.endswith(')')",
+      "diff_engine.py:168: isinstance(v, exp.Neg) and isinstance(v.this, exp.Literal) and (not v.this.is_string) -> isinstance(v, exp.Neg) or isinstance(v.this, exp.Literal) or (not v.this.is_string)",
+      "diff_engine.py:174: a is None or b is None -> a is None and b is None",
+      "diff_engine.py:111: mod is not None -> mod is None",
+      "diff_engine.py:111: os.path.realpath(mod.__file__) == path -> os.path.realpath(mod.__file__) != path",
+      "diff_engine.py:152: ch == \"'\" -> ch != \"'\"",
+      "diff_engine.py:175: a is None and b is None -> a is None or b is None",
+      "diff_engine.py:261: ta is None or tb is None -> ta is None and tb is None",
+      "diff_engine.py:564: cat is None and renamed_from -> cat is None or renamed_from",
+      "diff_engine.py:283: _g(ent, 'description') or '' -> _g(ent, 'description') and ''",
+      "diff_engine.py:284: _g(cat, 'description') or '' -> _g(cat, 'description') and ''",
+      "diff_engine.py:360: _g(c, 'description') or '' -> _g(c, 'description') and ''",
+      "diff_engine.py:390: False -> True",
+      "diff_engine.py:144: False -> True",
+      "diff_engine.py:594: c.column or c.constraint or '' -> c.column and c.constraint and ''"
     ],
     "assets": [
       {
@@ -314,7 +308,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -391,12 +385,12 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/diff-engine/diff_engine.py": "sha256:ec4bc04733c09d3204bc5e9eb37ed0b5eaa03c5c2198a3ef74f4506ccc4c1652",
+    "gen/diff-engine/diff_engine.py": "sha256:4d59f3e03936d851836151f75c233e0f4eeaed247181020240f7f1a943cb4109",
     "verification/diff-engine/generated-test/test_ac_diff_001.py": "sha256:bbdc0cff912bd8486aafe43ca72791b57a84459f70b662a7e4403dad70da77bd",
     "verification/diff-engine/generated-test/test_ac_diff_002.py": "sha256:09997bca2127f1b087a06b455d6cd07f959bad0dbe0bf1e6447c1798e538c68f",
     "verification/diff-engine/generated-test/test_ac_diff_003.py": "sha256:f0874130e47acdd6f887e53f58a5331dd2c8d1ecdaea80c0ca0fd2ebe80fc3e9",
     "verification/diff-engine/generated-test/test_ac_diff_004.py": "sha256:d2524403fdd834081e1fef276102010bf1a40d72c387e0231b0b52d5a8378702",
-    "verification/diff-engine/generated-test/test_ac_diff_005.py": "sha256:ae501e0428a5990bb177f402be55052f3047088663ec8427d062b86c60638270",
+    "verification/diff-engine/generated-test/test_ac_diff_005.py": "sha256:cf163273df71362859d5467e186c041968d13c33a61c94c50dc5046ff8547134",
     "verification/diff-engine/generated-test/test_ac_diff_006.py": "sha256:254dd9f02ccdf6084ab151000662a032d188f9f687550fd13ab11055157970c2",
     "verification/diff-engine/generated-test/test_ac_diff_007.py": "sha256:d22d943fb89e963f8b6177aa34922141d5071663ce3c6e9a2364fc9d59a65994",
     "verification/diff-engine/generated-test/test_ac_diff_008.py": "sha256:058db839835974002cfbe9f993f94cfd5af5c58336e4b21d1caa2ba80bbafad9",
@@ -414,11 +408,11 @@
     "verification/diff-engine/generated-test/test_ac_diff_020.py": "sha256:5b43ab9744726b4fc1f376d859e2a9e249062a869bb642929ee4159480871c3a",
     "verification/diff-engine/generated-test/test_ac_diff_021.py": "sha256:486fbd7a7915df17b31eb8aa3770c437ddf02497d7f212c4bbd2c6f5e6c11f14",
     "verification/diff-engine/generated-test/test_ac_diff_022.py": "sha256:8afd82191c71fa316e6170733cf03177e389d0be52548b9660c4f150d5c4fbd0",
-    "verification/diff-engine/generated-test/test_ac_diff_023.py": "sha256:e0b888cfcf65e6447d4c5e0ff14ae6456b3708fcf8df115582d2b313d5175d0f",
+    "verification/diff-engine/generated-test/test_ac_diff_023.py": "sha256:48dd3822de11794c21d47b1f8bc48c14e2dc5a24805767bb8cc0c433a4ea13ef",
     "verification/diff-engine/generated-test/test_ac_diff_024.py": "sha256:0f681a11980e4dc8c7a32198aa63356686f92bd6e4403603e6810aa98addd31c",
     "verification/diff-engine/generated-test/test_ac_diff_025.py": "sha256:3be338a7c803884cb9dd43c9d8591ba9b6f17392b7c72482d7162511b36746f1",
     "verification/diff-engine/generated-test/test_ac_diff_026.py": "sha256:f01f0fb61b554ac0367b0da654c6ad70e40fc87816913acb129fcf9173af3f03",
     "verification/diff-engine/generated-test/test_ac_diff_027.py": "sha256:3b5fc67b6452c36ac8204bc70b61a67335bf0a2ca5f8179deea2854c4dd1a415",
-    "verification/diff-engine/generated-test/test_ac_diff_028.py": "sha256:93ef553509e6f0c7d8353d9d3c3b27d10d84496c39e83d048385a9346bb648b0"
+    "verification/diff-engine/generated-test/test_ac_diff_028.py": "sha256:f056166108af38dd21679107e0a93ae68007295503d966b95f6bbfa613ca6006"
   }
 }

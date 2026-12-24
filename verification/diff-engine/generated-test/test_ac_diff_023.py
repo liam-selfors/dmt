@@ -1,9 +1,4 @@
-# hotdocs-criterion: sha256:d764d17dd1efbe1f239f0c13807cc32c0354007aad5c5dafcb4fba062813f36d
-"""AC-DIFF-023: an identity difference yields a warning and no change.
-
-Covers: R-DIFF-005
-"""
-
+# hotdocs-criterion: sha256:830db2ea9be8ece789fe80d2a2f546bac7607ac2f7d4684828fc307b64c9bca9
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,27 +19,24 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(
-        p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen"
-    )
+    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dependency(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _build_inputs():
-    mt = _load_dependency("manifest-types")
-
-    desired_column = mt.Column(
+def _build(mt):
+    desired_col = mt.Column(
         name="id",
         type="integer",
         nullable=False,
@@ -52,7 +44,7 @@ def _build_inputs():
         identity=False,
         description="",
     )
-    desired_node = mt.Node(
+    entity = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
@@ -61,20 +53,21 @@ def _build_inputs():
         schema="core",
         source_name=None,
         description="",
-        columns=[desired_column],
+        columns=[desired_col],
         primary_key=None,
+        renamed_from=None,
         original_file_path="models/orders.yml",
     )
     manifest = mt.Manifest(
         metadata=mt.new_metadata(),
         project_name="shop",
         target_name="dev",
-        adapter_type="duckdb",
+        adapter_type="postgres",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.orders": desired_node},
+        nodes={"entity.shop.orders": entity},
     )
 
-    catalog_column = mt.Column(
+    catalog_col = mt.Column(
         name="id",
         type="integer",
         nullable=False,
@@ -83,7 +76,8 @@ def _build_inputs():
         description="",
         meta={"physical_type": "INTEGER"},
     )
-    catalog_node = mt.Node(
+    catalog_col.default_printed = "nextval('s')"
+    table = mt.Node(
         unique_id="table.core.orders",
         resource_type="table",
         package=None,
@@ -92,34 +86,33 @@ def _build_inputs():
         schema="core",
         source_name=None,
         description="",
-        columns=[catalog_column],
+        columns=[catalog_col],
         primary_key=None,
+        renamed_from=None,
         original_file_path=None,
     )
     catalog = mt.Manifest(
         metadata=mt.new_metadata(),
         project_name=None,
         target_name="dev",
-        adapter_type="duckdb",
+        adapter_type="postgres",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.orders": catalog_node},
+        nodes={"table.core.orders": table},
     )
     return manifest, catalog
 
 
 def test_ac_diff_023_identity_difference_warns_and_makes_no_change():
-    dc = _load_dependency("dialect-core")
+    mt = _load_dep("manifest-types")
+    dc = _load_dep("dialect-core")
+    manifest, catalog = _build(mt)
     dialect = dc.BaseDialect()
-    manifest, catalog = _build_inputs()
     modes = {"entity.shop.orders": {}}
 
-    result = diff_engine.diff(manifest, catalog, dialect, modes, previous=None)
+    result = diff_engine.diff(manifest, catalog, dialect, modes)
 
     changes = list(field(result, "changes"))
     assert changes == [], "expected no change, got: " + repr(changes)
-
-    for change in changes:
-        assert field(change, "kind") != "alter_column_default"
 
     warnings = [str(w) for w in field(result, "warnings")]
     expected = "cannot change identity of core.orders.id"

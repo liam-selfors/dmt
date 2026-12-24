@@ -1,14 +1,10 @@
-# hotdocs-criterion: sha256:7636f69a369210736b55f9f5a78d9872cb2a923898f6f9a012d7851ee721a939
+# hotdocs-criterion: sha256:7a1f2f6fca05334715e0c60db00e7e4e0bf6b474fa85c1a3fd01c7929a86d7b7
 import importlib.util
-import inspect
+import os
 import sys
 from pathlib import Path
 
 import diff_engine
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,123 +15,186 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_dep(slug):
+def _candidate_paths(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    roots = []
+    here = Path(diff_engine.__file__).resolve()
+    for parent in here.parents:
+        if parent.name == "gen":
+            roots.append(parent)
+        roots.append(parent / "gen")
+    roots.append(Path.cwd() / "gen")
+    roots.append(Path(__file__).resolve().parent / "gen")
+    for parent in Path(__file__).resolve().parents:
+        roots.append(parent / "gen")
+    out = []
+    for root in roots:
+        base = root / slug
+        out.append(base / (module_name + ".py"))
+        out.append(base / module_name / "__init__.py")
+    return out
+
+
+def _dep(slug):
+    module_name = slug.replace("-", "_")
     existing = sys.modules.get(module_name)
     if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(str(path), module_name)
+        return existing
+    for path in _candidate_paths(slug):
+        if path.is_file():
+            return load_module(str(path), module_name)
+    raise RuntimeError("cannot locate dependency " + repr(slug))
 
 
-def _postgres_dialect():
-    mod = _load_dep("dialect-postgres")
-    for name in ("PostgresDialect", "PostgreSQLDialect", "Dialect"):
-        cls = getattr(mod, name, None)
-        if inspect.isclass(cls):
-            try:
-                return cls(quoting=False)
-            except TypeError:
-                return cls()
-    candidates = []
-    for _, obj in vars(mod).items():
-        if (
-            inspect.isclass(obj)
-            and obj.__module__ == mod.__name__
-            and hasattr(obj, "normalize_default")
-            and hasattr(obj, "render_default")
-        ):
-            candidates.append(obj)
-    assert candidates, "no postgres dialect class found"
-    cls = candidates[-1]
+TYPES = {
+    "a": "uuid",
+    "b": "integer",
+    "c": "string",
+    "d": "boolean",
+    "e": "date",
+    "f": "decimal(10,2)",
+    "g": "string",
+}
+
+PRINTED = {
+    "a": "gen_random_uuid()",
+    "b": "(1 + 1)",
+    "c": "lower('X'::text)",
+    "d": "true",
+    "e": "('2020-01-01'::date + 1)",
+    "f": "(5 / 2)",
+    "g": "'a'::text",
+}
+
+DESIRED = {
+    "a": "GEN_RANDOM_UUID ( )",
+    "b": "1+1",
+    "c": "lower('X')",
+    "d": "true",
+    "e": "'2020-01-01'::date + 1",
+    "f": "'5'::numeric / 2",
+    "g": "'a'",
+}
+
+ORDER = ["a", "b", "c", "d", "e", "f", "g"]
+
+
+def _make_pg():
+    dialect_core = _dep("dialect-core")
+
+    class Pg(dialect_core.BaseDialect):
+        name = "postgres"
+
+    pg = Pg()
     try:
-        return cls(quoting=False)
-    except TypeError:
-        return cls()
+        pg.name = "postgres"
+    except Exception:
+        pass
+    assert pg.name == "postgres"
+    return pg
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.0.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test",
-    }
+def _manifest(mt, project_name, nodes):
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="postgres",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
+    )
 
 
-def test_ac_diff_028_sql_defaults_compared_as_expressions():
-    mt = _load_dep("manifest-types")
-    dialect = _postgres_dialect()
-
-    cat_cols = [
-        mt.Column(name="a", type="uuid", nullable=True, default="gen_random_uuid()"),
-        mt.Column(name="b", type="integer", nullable=True, default="(1 + 1)"),
-        mt.Column(name="c", type="string", nullable=True, default="lower('X'::text)"),
-        mt.Column(name="d", type="boolean", nullable=True, default="true"),
-    ]
-    cat_node = mt.Node(
+def _catalog(mt, pg, with_printed):
+    cols = []
+    for n in ORDER:
+        cols.append(
+            mt.Column(
+                name=n,
+                type=TYPES[n],
+                nullable=True,
+                default=pg.normalize_default(PRINTED[n]),
+                identity=False,
+                description="",
+                default_printed=PRINTED[n] if with_printed else None,
+            )
+        )
+    node = mt.Node(
         unique_id="table.core.t",
         resource_type="table",
         package=None,
         name="t",
+        database=None,
         schema="core",
-        columns=cat_cols,
+        description="",
+        columns=cols,
         original_file_path=None,
     )
-    catalog = mt.Manifest(
-        metadata=_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.t": cat_node},
-    )
+    return _manifest(mt, None, {"table.core.t": node})
 
-    des_cols = [
-        mt.Column(name="a", type="uuid", nullable=True, default="GEN_RANDOM_UUID ( )", default_sql=True),
-        mt.Column(name="b", type="integer", nullable=True, default="1+1", default_sql=True),
-        mt.Column(name="c", type="string", nullable=True, default="lower('X')", default_sql=True),
-        mt.Column(name="d", type="boolean", nullable=True, default="true", default_sql=True),
-    ]
-    ent = mt.Node(
+
+def _desired(mt):
+    cols = []
+    for n in ORDER:
+        cols.append(
+            mt.Column(
+                name=n,
+                type=TYPES[n],
+                nullable=True,
+                default=DESIRED[n],
+                identity=False,
+                description="",
+                default_sql=True,
+            )
+        )
+    node = mt.Node(
         unique_id="entity.shop.t",
         resource_type="entity",
         package="shop",
         name="t",
+        database=None,
         schema="core",
-        columns=des_cols,
+        description="",
+        columns=cols,
         original_file_path="models/t.yml",
     )
-    manifest = mt.Manifest(
-        metadata=_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.t": ent},
-    )
+    return _manifest(mt, "shop", {"entity.shop.t": node})
 
-    result = diff_engine.diff(manifest, catalog, dialect, {"entity.shop.t": {}})
 
-    changes = field(result, "changes")
-    defaults = [ch for ch in changes if field(ch, "kind") == "alter_column_default"]
-    assert len(defaults) == 1, [
-        (field(ch, "column"), field(ch, "detail")) for ch in defaults
-    ]
-    ch = defaults[0]
-    assert field(ch, "column") == "c"
-    assert dict(field(ch, "detail")) == {
-        "from": "lower('X'::text)",
-        "to": "lower('X')",
-        "sql": True,
-    }
+def _default_changes(cs):
+    return [c for c in field(cs, "changes") if field(c, "kind") == "alter_column_default"]
+
+
+def test_ac_diff_028_raw_defaults_compared_with_printed_text():
+    mt = _dep("manifest-types")
+    pg = _make_pg()
+    catalog = _catalog(mt, pg, True)
+    manifest = _desired(mt)
+    modes = {"entity.shop.t": {}}
+
+    cs = diff_engine.diff(manifest, catalog, pg, modes)
+    changes = _default_changes(cs)
+    assert len(changes) == 3, [(field(c, "column"), field(c, "detail")) for c in changes]
+
+    by_col = {field(c, "column"): field(c, "detail") for c in changes}
+    assert set(by_col) == {"c", "f", "g"}
+    assert dict(by_col["c"]) == {"from": "lower('X'::text)", "to": "lower('X')", "sql": True}
+    assert dict(by_col["f"]) == {"from": "(5 / 2)", "to": "'5'::numeric / 2", "sql": True}
+    assert dict(by_col["g"]) == {"from": "'a'::text", "to": "'a'", "sql": True}
+
+
+def test_ac_diff_028_falls_back_to_default_when_printed_is_none():
+    mt = _dep("manifest-types")
+    pg = _make_pg()
+    catalog = _catalog(mt, pg, False)
+    manifest = _desired(mt)
+    modes = {"entity.shop.t": {}}
+
+    cs = diff_engine.diff(manifest, catalog, pg, modes)
+    changes = _default_changes(cs)
+    cols = [field(c, "column") for c in changes]
+    assert "e" not in cols, [(field(c, "column"), field(c, "detail")) for c in changes]

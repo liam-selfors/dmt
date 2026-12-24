@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:edd3e5f99155bb16e09837f3df8b64493c6040cc95c0020ca0c7bcdd619b0d58",
+  "spec_bundle_hash": "sha256:7e86931d608ced42ce4ce2191ad6d02a05cfcacf066e4aff2303c7daa64e70db",
   "spec_bundle_parts": {
-    "spec": "sha256:6782071c45d014379294fc9dfe340932c63f3743f484760d35a4d425934eb49e",
-    "dependency_code": "sha256:4b5407f3ec12aed52f0084ac9bcc7efef92640feb03c2f4134325bdd254091a9"
+    "spec": "sha256:b74914621dbb2c99df9c24e16d3e3de47b51343b2b83722a326f05e43a29feff",
+    "dependency_code": "sha256:76ab4fc273f64ddafc74b69c4b046a9a1dc5aeb5e529b69d43348edbd1ad2b63"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T00:58:51Z",
+  "generated_at": "2026-12-24T04:48:31Z",
   "verification_run_id": "dialect-databricks-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-databricks",

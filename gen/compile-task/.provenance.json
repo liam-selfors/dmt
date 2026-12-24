@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:cab761498553192c53acd182f23a1b9177dd86a4d995fba9d043db21e40eb940",
+  "spec_bundle_hash": "sha256:4ffe7c4102b7e3f86ed1cbf459302ad9e9d4a45511733e1e2ac26216ea0f6798",
   "spec_bundle_parts": {
-    "spec": "sha256:e96657f7141236481088018cb94d75de6d2c48c03ebadec166796d7a6bed0f3e",
-    "dependency_code": "sha256:0f5c247be636399676006a137ad1f36bb2c9c53ab71d0cac037c752b01fdfea1"
+    "spec": "sha256:93e216c9e989b35bc34a7aadc59dcb795462107629a393ed241301bb2a232b67",
+    "dependency_code": "sha256:e4a010c25bf249d4482ff7b7ec46616d57d92e769e0b6102b92e96830435350a"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -56,7 +56,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T01:38:00Z",
+  "generated_at": "2026-12-24T05:04:00Z",
   "verification_run_id": "compile-task-attempt-2",
   "verification_report": {
     "component_id": "comp-compile-task",
@@ -113,13 +113,7 @@
         "id": "AC-CTASK-009",
         "covers": "R-CTASK-009",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
       },
       {
         "id": "AC-CTASK-010",
