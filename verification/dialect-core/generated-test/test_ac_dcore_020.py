@@ -1,7 +1,6 @@
-# hotdocs-criterion: sha256:456d7c8de6f07aa730f730a28a065a81b7e3c8194493e376988bc5b09169e025
+# hotdocs-criterion: sha256:072cf139752b3169ce1852d34008f59af6fbc41ff58cfd5b3ba0c4864799339e
 import importlib.util
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -16,6 +15,10 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _manifest_types():
     gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
@@ -23,47 +26,91 @@ def _manifest_types():
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and os.path.realpath(f) == os.path.realpath(str(path)):
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _build_table():
+def _column(mt, name, type_text, default, default_sql):
+    return mt.Column(
+        name=name,
+        type=type_text,
+        nullable=True,
+        default=default,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=None,
+        meta={},
+        renamed_from=None,
+        default_sql=default_sql,
+    )
+
+
+def _build():
     mt = _manifest_types()
-    a = mt.Column(name="a", type="boolean", default="true", default_sql=True)
-    b = mt.Column(name="b", type="timestamp_tz", default="current_timestamp", default_sql=True)
-    c = mt.Column(name="c", type="boolean", default="true", default_sql=False)
+    a = _column(mt, "a", "boolean", "true", True)
+    b = _column(mt, "b", "timestamp_tz", "current_timestamp", True)
+    c = _column(mt, "c", "boolean", "true", False)
     t = mt.Node(
-        unique_id="table.core.t",
+        unique_id="entity.p.t",
         resource_type="entity",
         package="p",
         name="t",
         database=None,
         schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
         columns=[a, b, c],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path="models/t.yml",
     )
     return t, a, b, c
 
 
-def test_ac_dcore_020_raw_sql_defaults_render_verbatim():
-    t, a, b, c = _build_table()
+def test_ac_dcore_020_default_sql_renders_verbatim():
+    t, a, b, c = _build()
     d = dialect_core.BaseDialect()
+    d.bind(dialect_core_manifest(t)) if False else None
 
-    create = d.create_table(t, {})
-    create_sql = next(s for s in create if s.startswith("CREATE TABLE"))
-    lines = create_sql.split("\n")
+    stmts = d.create_table(t, {})
+    assert isinstance(stmts, list)
+    create = next(s for s in stmts if s.startswith("CREATE TABLE"))
 
-    assert "a BOOLEAN DEFAULT true" in create_sql
-    assert "c BOOLEAN DEFAULT TRUE" in create_sql
-    assert any(
-        re.search(r"(^|\s)b \S.* DEFAULT current_timestamp", line) for line in lines
-    ), create_sql
+    assert "a BOOLEAN DEFAULT true" in create, create
+    assert "c BOOLEAN DEFAULT TRUE" in create, create
 
-    add = d.add_column(t, a)
-    add_sql = "\n".join(add)
-    assert "DEFAULT true" in add_sql, add_sql
+    b_lines = [
+        line.strip()
+        for line in create.split("\n")
+        if line.strip().startswith("b ")
+    ]
+    assert b_lines, create
+    b_line = b_lines[0]
+    idx = b_line.find(" DEFAULT current_timestamp")
+    assert idx > len("b "), b_line
+    type_part = b_line[len("b "):idx]
+    assert type_part.strip() != "", b_line
 
-    alter = d.alter_column_default(t, b)
-    alter_sql = "\n".join(alter)
-    assert "SET DEFAULT current_timestamp" in alter_sql, alter_sql
+    add = "\n".join(d.add_column(t, a))
+    assert "DEFAULT true" in add, add
+
+    alter = "\n".join(d.alter_column_default(t, b))
+    assert "SET DEFAULT current_timestamp" in alter, alter
+
+
+def dialect_core_manifest(t):
+    return None

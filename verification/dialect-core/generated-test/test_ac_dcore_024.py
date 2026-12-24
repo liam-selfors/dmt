@@ -1,174 +1,225 @@
-# hotdocs-criterion: sha256:32e943ad6e2c74af0e8b321a5096a7590834af95e9ac451cfbfe81cecafcc92d
+# hotdocs-criterion: sha256:d2ffe2ce6121bb43995c9224e756b2b45b7add4e01b4e12d6207ae5377800ffb
 import copy
+import dataclasses
 
 import pytest
+
+import dialect_core
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def set_field(value, name, new):
-    if isinstance(value, dict):
-        value[name] = new
-    else:
-        setattr(value, name, new)
+_PG_CLASS = []
 
 
-def core():
-    import dialect_core
-    return dialect_core
+def _pg_class():
+    if not _PG_CLASS:
+        base = getattr(dialect_core, "BaseDialect")
+
+        class Pg(base):
+            def fold_identifier(self, name):
+                return name.lower()
+
+        _PG_CLASS.append(Pg)
+    return _PG_CLASS[0]
 
 
-def pg_class():
-    dc = core()
-
-    class Pg(dc.BaseDialect):
-        def fold_identifier(self, name):
-            return name.lower()
-
-    return Pg
+def Pg():
+    return _pg_class()(quoting=False)
 
 
-def rows_for(tables):
-    rows = {"tables": [], "columns": [], "indexes": []}
-    for name, cols, idx in tables:
-        rows["tables"].append({"table_schema": "shop", "table_name": name, "comment": None})
-        for pos, col in enumerate(cols, start=1):
-            rows["columns"].append({
-                "table_schema": "shop", "table_name": name, "column_name": col,
-                "ordinal_position": pos, "data_type": "BIGINT", "is_nullable": "YES",
-                "column_default": None, "comment": None, "is_identity": "NO",
-            })
-        for index_name, index_cols in idx:
-            for pos, col in enumerate(index_cols, start=1):
-                rows["indexes"].append({
-                    "table_schema": "shop", "table_name": name, "index_name": index_name,
-                    "is_unique": False, "column_name": col, "ordinal_position": pos,
-                })
-    return rows
+def _template():
+    """Build a template catalog through the component's own build_catalog,
+    so every manifest-types class comes from the copy dialect_core uses."""
+    rows = {
+        "tables": [
+            {"table_schema": "shop", "table_name": "tmpl", "comment": None},
+        ],
+        "columns": [
+            {
+                "table_schema": "shop",
+                "table_name": "tmpl",
+                "column_name": "c",
+                "ordinal_position": 1,
+                "data_type": "INTEGER",
+                "is_nullable": "YES",
+                "column_default": None,
+                "comment": None,
+                "is_identity": "NO",
+            },
+        ],
+        "indexes": [
+            {
+                "table_schema": "shop",
+                "table_name": "tmpl",
+                "index_name": "ix_tmpl",
+                "is_unique": False,
+                "column_name": "c",
+                "ordinal_position": 1,
+            },
+        ],
+    }
+    catalog = dialect_core.BaseDialect().build_catalog(rows)
+    nodes = list(field(catalog, "nodes").values())
+    assert len(nodes) == 1
+    node = nodes[0]
+    column = field(node, "columns")[0]
+    index = field(node, "indexes")[0]
+    return catalog, node, column, index
 
 
-def catalog(tables):
-    return core().BaseDialect().build_catalog(rows_for(tables))
+def _col(template_column, name):
+    return dataclasses.replace(template_column, name=name, meta={})
 
 
-def desired_manifest(tables):
-    m = catalog(tables)
-    set_field(m, "project_name", "shop")
-    rekeyed = {}
-    for n in list(field(m, "nodes").values()):
-        uid = "entity.shop." + field(n, "name").lower()
-        set_field(n, "unique_id", uid)
-        set_field(n, "resource_type", "entity")
-        set_field(n, "package", "shop")
-        set_field(n, "original_file_path", "models/shop.yml")
-        rekeyed[uid] = n
-    set_field(m, "nodes", rekeyed)
-    return m
+def _idx(template_index, name, columns):
+    return dataclasses.replace(template_index, name=name, columns=list(columns), unique=False)
 
 
-def nodes_by_lower_name(m):
-    out = {}
-    for n in field(m, "nodes").values():
-        out[field(n, "name").lower()] = n
-    return out
+def _table(name, columns, indexes=()):
+    _, node, column, index = _template()
+    return dataclasses.replace(
+        node,
+        unique_id="table.shop." + name,
+        name=name,
+        schema="shop",
+        columns=[_col(column, c) for c in columns],
+        indexes=[_idx(index, i[0], i[1]) for i in indexes],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        meta={},
+    )
 
 
-def col_names(n):
-    return [field(c, "name") for c in field(n, "columns")]
+def _entity(name, columns, indexes=()):
+    _, node, column, index = _template()
+    return dataclasses.replace(
+        node,
+        unique_id="entity.shop." + name.lower(),
+        resource_type="entity",
+        package="shop",
+        name=name,
+        schema="shop",
+        columns=[_col(column, c) for c in columns],
+        indexes=[_idx(index, i[0], i[1]) for i in indexes],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        meta={},
+        original_file_path="models/" + name.lower() + ".yml",
+    )
 
 
-def test_align_names_respells_and_records_stored_names():
-    dc = core()
-    Pg = pg_class()
-    cat = catalog([
-        ("Customer", ["id", "Email"], [("Ix_Email", ["Email"])]),
-        ("orders", ["id"], []),
-    ])
-    desired = desired_manifest([
-        ("Customer", ["id", "email", "Phone"], [("ix_email", ["email"])]),
-        ("Orders", ["id", "Email"], []),
-    ])
-    before = copy.deepcopy(desired)
+def _manifest(nodes, project_name):
+    catalog, _, _, _ = _template()
+    return dataclasses.replace(
+        catalog,
+        project_name=project_name,
+        nodes={field(n, "unique_id"): n for n in nodes},
+    )
+
+
+def _catalog(tables):
+    return _manifest(tables, None)
+
+
+def _desired():
+    return _manifest(
+        [
+            _entity("Customer", ["id", "email", "Phone"], [("ix_email", ["email"])]),
+            _entity("Orders", ["id", "Email"]),
+        ],
+        "shop",
+    )
+
+
+def _nodes_by_name(manifest):
+    return {field(n, "name"): n for n in field(manifest, "nodes").values()}
+
+
+def test_align_names_respells_and_quotes_stored_names():
+    catalog = _catalog(
+        [
+            _table("Customer", ["id", "Email"], [("Ix_Email", ["Email"])]),
+            _table("orders", ["id"]),
+        ]
+    )
+    manifest = _desired()
+    before = copy.deepcopy(manifest)
     dialect = Pg()
 
-    result = dc.align_names(desired, cat, dialect)
+    result = dialect_core.align_names(manifest, catalog, dialect)
     new_manifest, new_dialect = result[0], result[1]
 
-    by_name = nodes_by_lower_name(new_manifest)
-    assert set(by_name) == {"customer", "orders"}
-    cust = by_name["customer"]
-    orders = by_name["orders"]
-    assert field(cust, "name") == "Customer"
-    assert field(orders, "name") == "orders"
-    assert col_names(cust) == ["id", "Email", "Phone"]
-    idxs = field(cust, "indexes")
-    assert len(idxs) == 1
-    assert field(idxs[0], "name") == "Ix_Email"
-    assert list(field(idxs[0], "columns")) == ["Email"]
-    assert col_names(orders) == ["id", "email"]
+    nodes = _nodes_by_name(new_manifest)
+    assert sorted(nodes) == ["Customer", "orders"]
 
-    # the given manifest is unchanged
-    assert desired == before
-    assert new_manifest is not desired
+    customer = nodes["Customer"]
+    assert [field(c, "name") for c in field(customer, "columns")] == ["id", "Email", "Phone"]
+    indexes = field(customer, "indexes")
+    assert len(indexes) == 1
+    assert field(indexes[0], "name") == "Ix_Email"
+    assert list(field(indexes[0], "columns")) == ["Email"]
 
-    # the returned dialect quotes exactly the stored names
-    for name in ["Customer", "Email", "Ix_Email"]:
-        assert new_dialect.quote_identifier(name) == '"' + name + '"', name
-    base = Pg()
-    for name in ["shop", "orders", "Orders", "id", "email", "Phone", "ix_email",
-                 "customer", "Foo", "Order_Line"]:
-        assert base.quote_identifier(name) == name, name
-        assert new_dialect.quote_identifier(name) == base.quote_identifier(name), name
+    orders = nodes["orders"]
+    assert [field(c, "name") for c in field(orders, "columns")] == ["id", "email"]
+
+    # The given manifest is unchanged.
+    assert manifest == before
+    assert new_manifest is not manifest
+
+    # The returned dialect quotes exactly the stored names.
+    assert new_dialect.quote_identifier("Customer") == '"Customer"'
+    assert new_dialect.quote_identifier("Email") == '"Email"'
+    assert new_dialect.quote_identifier("Ix_Email") == '"Ix_Email"'
+    for name in [
+        "customer", "CUSTOMER", "email", "EMAIL", "ix_email", "id", "Phone",
+        "phone", "orders", "Orders", "shop", "Shop",
+    ]:
+        assert new_dialect.quote_identifier(name) == dialect.quote_identifier(name), name
+        assert new_dialect.quote_identifier(name) == name, name
 
 
 def test_align_names_returns_given_objects_when_nothing_folds_differently():
-    dc = core()
-    Pg = pg_class()
-    cat = catalog([
-        ("customer", ["id", "email"], [("ix_email", ["email"])]),
-        ("orders", ["id"], []),
-    ])
-    desired = desired_manifest([
-        ("Customer", ["id", "email", "Phone"], [("ix_email", ["email"])]),
-        ("Orders", ["id", "Email"], []),
-    ])
+    catalog = _catalog(
+        [
+            _table("customer", ["id", "email"], [("ix_email", ["email"])]),
+            _table("orders", ["id"]),
+        ]
+    )
+    manifest = _desired()
     dialect = Pg()
-    result = dc.align_names(desired, cat, dialect)
-    assert result[0] is desired
+
+    result = dialect_core.align_names(manifest, catalog, dialect)
+    assert result[0] is manifest
     assert result[1] is dialect
 
 
-def two_case_catalog():
-    cat = catalog([("Customer", ["id"], [])])
-    nodes = field(cat, "nodes")
-    original = list(nodes.values())[0]
-    upper = copy.deepcopy(original)
-    set_field(upper, "name", "CUSTOMER")
-    uid = field(original, "unique_id") + "__upper"
-    set_field(upper, "unique_id", uid)
-    new_nodes = dict(nodes)
-    new_nodes[uid] = upper
-    set_field(cat, "nodes", new_nodes)
-    return cat
+def _ambiguous_catalog():
+    return _catalog(
+        [
+            _table("Customer", ["id"]),
+            _table("CUSTOMER", ["id"]),
+        ]
+    )
 
 
-def test_align_names_case_variants_in_catalog():
-    dc = core()
-    Pg = pg_class()
-    cat = two_case_catalog()
-    names = sorted(field(n, "name") for n in field(cat, "nodes").values())
-    assert names == ["CUSTOMER", "Customer"]
+def test_align_names_exact_match_wins_over_case_insensitive_matches():
+    manifest = _manifest([_entity("Customer", ["id"])], "shop")
+    result = dialect_core.align_names(manifest, _ambiguous_catalog(), Pg())
+    names = [field(n, "name") for n in field(result[0], "nodes").values()]
+    assert names == ["Customer"]
 
-    exact = desired_manifest([("Customer", ["id"], [])])
-    result = dc.align_names(exact, cat, Pg())
-    out_names = [field(n, "name") for n in field(result[0], "nodes").values()]
-    assert out_names == ["Customer"]
 
-    ambiguous = desired_manifest([("customer", ["id"], [])])
-    with pytest.raises(ValueError) as excinfo:
-        dc.align_names(ambiguous, cat, Pg())
-    message = str(excinfo.value)
+def test_align_names_raises_on_ambiguous_case_insensitive_matches():
+    manifest = _manifest([_entity("customer", ["id"])], "shop")
+    with pytest.raises(ValueError) as info:
+        dialect_core.align_names(manifest, _ambiguous_catalog(), Pg())
+    message = str(info.value)
     assert "Customer" in message
     assert "CUSTOMER" in message

@@ -1,8 +1,10 @@
-# hotdocs-criterion: sha256:5a993c55c01509da63df77c8acb799f3b511407a1d736ff83188c3f90b2b83bd
+# hotdocs-criterion: sha256:b036adbc20274308d47c3515673face9342d21ae4ef5c4fa7f7624cc132ae581
 import importlib.util
 import os
 import sys
 from pathlib import Path
+
+import dialect_core
 
 
 def load_module(path, module_name):
@@ -17,40 +19,49 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _dialect_core():
-    import dialect_core
-
-    return dialect_core
-
-
-def _manifest_types(dialect_core):
-    here = Path(dialect_core.__file__).resolve()
-    gen = None
-    for p in here.parents:
-        if p.name == "gen":
-            gen = p
+def _candidate_paths():
+    roots = []
+    try:
+        for p in Path(dialect_core.__file__).resolve().parents:
+            if p.name == "gen":
+                roots.append(p)
+                break
+    except Exception:
+        pass
+    for p in [Path.cwd().resolve()] + list(Path.cwd().resolve().parents):
+        g = p / "gen"
+        if g.is_dir():
+            roots.append(g)
             break
-    candidates = []
-    if gen is not None:
+    out = []
+    for gen in roots:
         base = gen / "manifest-types"
-        candidates.append(base / "manifest_types.py")
-        candidates.append(base / "manifest_types" / "__init__.py")
+        flat = base / "manifest_types.py"
+        pkg = base / "manifest_types" / "__init__.py"
+        if flat.is_file():
+            out.append(flat)
+        elif pkg.is_file():
+            out.append(pkg)
+    return out
+
+
+def _manifest_types():
     existing = sys.modules.get("manifest_types")
-    for path in candidates:
-        if path.is_file():
-            path = path.resolve()
-            if existing is not None:
-                existing_file = getattr(existing, "__file__", None)
-                if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-                    return existing
-            return load_module(str(path), "manifest_types")
-    if existing is not None:
+    if existing is not None and hasattr(existing, "Node") and hasattr(existing, "Column"):
         return existing
-    raise AssertionError("manifest-types module not found")
+    for mod in list(sys.modules.values()):
+        f = getattr(mod, "__file__", None) or ""
+        if f and os.path.basename(os.path.dirname(f)) in ("manifest-types", "manifest_types"):
+            if hasattr(mod, "Node") and hasattr(mod, "Column"):
+                return mod
+    paths = _candidate_paths()
+    assert paths, "manifest-types module not found"
+    return load_module(str(paths[0]), "manifest_types")
 
 
-def _node(mt):
-    column = mt.Column(
+def _node():
+    mt = _manifest_types()
+    col = mt.Column(
         name="status",
         type="string",
         nullable=True,
@@ -76,7 +87,7 @@ def _node(mt):
         tags=[],
         owner=None,
         meta={},
-        columns=[column],
+        columns=[col],
         primary_key=None,
         unique_keys=[],
         foreign_keys=[],
@@ -89,23 +100,16 @@ def _node(mt):
     )
 
 
-def _check_tuple(check):
-    return (
-        field(check, "name"),
-        field(check, "expression"),
-        field(check, "enforcement"),
-    )
+def _check_tuple(c):
+    return (field(c, "name"), field(c, "expression"), field(c, "enforcement"))
 
 
-def test_ac_dcore_014_string_literal_hook_is_used_everywhere():
-    dialect_core = _dialect_core()
-    mt = _manifest_types(dialect_core)
-
+def test_ac_dcore_014_string_literal_hook_flows_everywhere():
     class Angle(dialect_core.BaseDialect):
         def string_literal(self, v):
             return "<" + v + ">"
 
-    o = _node(mt)
+    o = _node()
     base = dialect_core.BaseDialect()
     angle = Angle()
 
@@ -132,6 +136,6 @@ def test_ac_dcore_014_string_literal_hook_is_used_everywhere():
     )
 
     # Module function with literal=Angle().string_literal
-    module_checks = list(dialect_core.accepted_value_checks(o, literal=Angle().string_literal))
-    assert len(module_checks) == 1
-    assert _check_tuple(module_checks[0]) == _check_tuple(angle_checks[0])
+    mod_checks = list(dialect_core.accepted_value_checks(o, literal=Angle().string_literal))
+    assert len(mod_checks) == 1
+    assert _check_tuple(mod_checks[0]) == _check_tuple(angle_checks[0])

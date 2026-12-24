@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:ee2e629e1dfa6eba49203bf29bec88e5ab09a519e2e227ce0f50179e0e82ef6c
+# hotdocs-criterion: sha256:81443c7c7f0914a74845ed1a8e1855c035d5aec5f9434745aad2bab99ef8c4f6
 import importlib.util
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,111 +16,129 @@ def load_module(path, module_name):
     return module
 
 
-def _candidate_roots():
-    roots = []
-    try:
-        for p in Path(dialect_core.__file__).resolve().parents:
-            if p.name == "gen":
-                roots.append(p.parent)
-            roots.append(p)
-    except Exception:
-        pass
-    try:
-        for p in Path(__file__).resolve().parents:
-            roots.append(p)
-    except Exception:
-        pass
-    try:
-        cwd = Path.cwd().resolve()
-        roots.append(cwd)
-        roots.extend(cwd.parents)
-    except Exception:
-        pass
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _candidate_gens():
     seen = []
-    for r in roots:
-        if r not in seen:
-            seen.append(r)
+    starts = []
+    try:
+        starts.append(Path(dialect_core.__file__).resolve())
+    except Exception:
+        pass
+    try:
+        starts.append(Path(__file__).resolve())
+    except Exception:
+        pass
+    starts.append(Path.cwd().resolve())
+    for start in starts:
+        for p in [start] + list(start.parents):
+            if p.name == "gen" and p not in seen:
+                seen.append(p)
+            g = p / "gen"
+            if g.is_dir() and g not in seen:
+                seen.append(g)
     return seen
 
 
-def _find_dependency_path(slug):
-    module_name = slug.replace("-", "_")
-    for root in _candidate_roots():
-        base = root / "gen" / slug
-        flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
-        pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            return pkg
+def _manifest_types():
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and hasattr(existing, "Node") and hasattr(existing, "Column"):
+        return existing
+    for gen in _candidate_gens():
+        base = gen / "manifest-types"
+        flat = base / "manifest_types.py"
+        pkg = base / "manifest_types" / "__init__.py"
+        path = flat if flat.is_file() else pkg
+        if path.is_file():
+            try:
+                return load_module(str(path), "manifest_types")
+            except Exception:
+                continue
     return None
 
 
-def _load_manifest_types():
-    module_name = "manifest_types"
-    path = _find_dependency_path("manifest-types")
-    if path is None:
-        return None
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
-    try:
-        return load_module(str(path), module_name)
-    except Exception:
-        return None
-
-
 def _column(mt, **kw):
-    full = {
-        "name": None, "type": None, "nullable": True, "default": None,
-        "identity": False, "description": "", "classification": None,
-        "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None,
-    }
-    full.update(kw)
-    if mt is not None and hasattr(mt, "Column"):
-        return mt.Column(**full)
-    full["default_sql"] = False
-    full["default_printed"] = None
-    return SimpleNamespace(**full)
+    if mt is not None:
+        return mt.Column(**kw)
+    base = dict(name=None, type=None, nullable=True, default=None, identity=False,
+                description="", classification=None, tags=[], accepted_values=None,
+                meta={}, renamed_from=None, default_sql=False, default_printed=None)
+    base.update(kw)
+    return SimpleNamespace(**base)
 
 
-def _node(mt, columns):
-    full = {
-        "unique_id": "entity.shop.orders", "resource_type": "entity",
-        "package": "shop", "name": "orders", "database": None,
-        "schema": "core", "source_name": None, "description": "",
-        "subject_area": None, "tags": [], "owner": None, "meta": {},
-        "columns": columns, "primary_key": None, "unique_keys": [],
-        "foreign_keys": [], "checks": [], "indexes": [], "physical": {},
-        "grants": [], "renamed_from": None,
-        "original_file_path": "models/orders.yml",
-    }
-    if mt is not None and hasattr(mt, "Node"):
-        return mt.Node(**full)
-    return SimpleNamespace(**full)
+def _node(mt, **kw):
+    if mt is not None:
+        return mt.Node(**kw)
+    base = dict(unique_id=None, resource_type="entity", package=None, name=None,
+                database=None, schema=None, source_name=None, description="",
+                subject_area=None, tags=[], owner=None, meta={}, columns=[],
+                primary_key=None, unique_keys=[], foreign_keys=[], checks=[],
+                indexes=[], physical={}, grants=[], renamed_from=None,
+                original_file_path=None)
+    base.update(kw)
+    return SimpleNamespace(**base)
 
 
-def _old(mt):
-    return _node(mt, [_column(mt, name="id", type="integer", nullable=False)])
+def make_o(mt):
+    return _node(
+        mt,
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database=None,
+        schema="core",
+        description="",
+        columns=[_column(mt, name="id", type="integer", nullable=False, description="")],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+    )
 
 
-def _new(mt):
-    return _node(mt, [
-        _column(mt, name="id", type="integer", nullable=False),
-        _column(mt, name="status", type="string(10)", nullable=True,
-                accepted_values=["new", "done"]),
-    ])
+def make_nw(mt):
+    return _node(
+        mt,
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database=None,
+        schema="core",
+        description="",
+        columns=[
+            _column(mt, name="id", type="integer", nullable=False, description=""),
+            _column(
+                mt,
+                name="status",
+                type="string(10)",
+                nullable=True,
+                description="",
+                accepted_values=["new", "done"],
+            ),
+        ],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+    )
 
 
 def test_ac_dcore_017():
-    mt = _load_manifest_types()
+    mt = _manifest_types()
     d = dialect_core.BaseDialect()
-    o = _old(mt)
-    nw = _new(mt)
 
-    stmts = d.rebuild_table(o, nw, {"ck_orders_status_values": "native"})
+    stmts = d.rebuild_table(make_o(mt), make_nw(mt), {"ck_orders_status_values": "native"})
     assert isinstance(stmts, list)
     assert stmts[0] == (
         "CREATE TABLE core.orders__dmt_new (\n"
@@ -129,7 +148,7 @@ def test_ac_dcore_017():
         ")"
     )
 
-    stmts = d.rebuild_table(_old(mt), _new(mt), {"ck_orders_status_values": "test"})
+    stmts = d.rebuild_table(make_o(mt), make_nw(mt), {"ck_orders_status_values": "test"})
     assert isinstance(stmts, list)
     for s in stmts:
         assert "CHECK" not in s
@@ -155,7 +174,7 @@ def test_ac_dcore_017():
     assert d.logical_type("DOUBLE PRECISION") == "float64"
     assert d.logical_type("TIMESTAMP WITH TIME ZONE") == "timestamp_tz"
 
-    nw2 = _new(mt)
+    nw2 = make_nw(mt)
     nw2.unique_keys = None
     nw2.foreign_keys = None
     nw2.checks = None
