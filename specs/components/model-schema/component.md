@@ -54,3 +54,4 @@ None.
 - R-SCH-001 states that `accepted_values` items are scalars and that a source's `schema` is any string, checked by AC-SCH-005; no behavior change.
 - The `api` section (D11, R-SCH-005, R-SCH-006, AC-SCH-006, AC-SCH-007, liam-selfors/dmt#32).
 - A column default may be a number, a boolean or `{sql: <text>}`, and the schema's `$id` is under the repository's URL (D16, R-SCH-001, R-SCH-007, AC-SCH-010, liam-selfors/dmt#82).
+- `default: null` means no default, a leading-zero number is refused, and numeric literal defaults compare by exact decimal value (D16).

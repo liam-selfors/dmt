@@ -64,3 +64,4 @@ None.
 - A native foreign key that the model sets to `test` is dropped even where the dialect can't drop constraints, and a kept constraint is reported as a warning (R-DIFF-008, AC-DIFF-014, D15, liam-selfors/dmt#65).
 - A raw SQL default is compared with the catalog's as an expression, never through `render_default` (D16, R-DIFF-005, AC-DIFF-028).
 - A raw default is compared with the catalog's printed default, casts included (D16, R-DIFF-005, AC-DIFF-028).
+- `default: null` means no default, a leading-zero number is refused, and numeric literal defaults compare by exact decimal value (D16).

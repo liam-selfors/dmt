@@ -93,3 +93,24 @@ Then "dmt plan --detailed-exitcode" exits 2 with a change of r's default,
   "dmt apply" exits 1 printing a "write in the model:" line for r, and a
   new row's r is 2.00
 ```
+
+### CS-MAC-005
+Covers: P-MODEL-AS-CODE
+Kind: generated-test
+
+```gherkin
+Given, for each of a duckdb target and a postgres target (a postgres
+  output is `{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>, schema: <a
+  fresh schema>}`), entity num_t with id bigint primary key and columns
+  with these unquoted defaults: a integer 0, b integer -3, c
+  decimal(5,2) 1.50, d float64 1e-7, e float64 1E+3, f decimal(38,0)
+  12345678901234567890123456789012345678, g decimal(38,10)
+  -1234567890123456789012345678.1234567890, and h string with
+  default: null
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 with "Converged: a fresh plan has no changes.",
+  the plan exits 0, and a row inserted with only id has those values
+  and h null
+And with c's default written 010 instead, "dmt compile" exits 1 with an
+  E215 that says to write 10
+```
