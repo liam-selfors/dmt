@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:7e86931d608ced42ce4ce2191ad6d02a05cfcacf066e4aff2303c7daa64e70db",
+  "spec_bundle_hash": "sha256:323245e1772ce8295fb8e11f5b71aa37244b34bac743918eb3dd5d4eb73ed0cf",
   "spec_bundle_parts": {
-    "spec": "sha256:b74914621dbb2c99df9c24e16d3e3de47b51343b2b83722a326f05e43a29feff",
-    "dependency_code": "sha256:76ab4fc273f64ddafc74b69c4b046a9a1dc5aeb5e529b69d43348edbd1ad2b63"
+    "spec": "sha256:f567e8e710332d9618b88739383b32b8e50ca1d1aab0107b58fc09103307ba02",
+    "dependency_code": "sha256:282a6dfae99edd2b745c84af40c0c3dbabdff2338362894ee50cd7866ee0c0a6"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T04:48:31Z",
+  "generated_at": "2026-12-24T12:22:02Z",
   "verification_run_id": "dialect-databricks-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-databricks",
@@ -88,6 +88,12 @@
         "covers": "R-DBX-003",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DBX-009",
+        "covers": "R-DBX-001",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -100,33 +106,30 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8396946564885496,
+    "mutation_score": 0.8676470588235294,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 131,
-    "mutation_killed": 110,
+    "mutation_mutants": 136,
+    "mutation_killed": 118,
     "mutation_survivors": [
-      "dialect_databricks.py:93: isinstance(v, list) and all((isinstance(x, str) for x in v)) -> isinstance(v, list) or all((isinstance(x, str) for x in v))",
-      "dialect_databricks.py:400: name == 'DatabricksDialect' -> name != 'DatabricksDialect'",
-      "dialect_databricks.py:26: os.path.realpath(existing_file) == real -> os.path.realpath(existing_file) != real",
-      "dialect_databricks.py:43: ch in '<(' -> ch not in '<('",
-      "dialect_databricks.py:45: ch in '>)' -> ch not in '>)'",
-      "dialect_databricks.py:119: False -> True",
-      "dialect_databricks.py:165: low.startswith('struct<') and low.endswith('>') -> low.startswith('struct<') or low.endswith('>')",
-      "dialect_databricks.py:197: p.startswith('STRUCT<') and p.endswith('>') -> p.startswith('STRUCT<') or p.endswith('>')",
-      "dialect_databricks.py:255: True -> False",
-      "dialect_databricks.py:394: 'databricks dialect has no variant ' + repr(variant) -> 'databricks dialect has no variant ' - repr(variant)",
-      "dialect_databricks.py:196: 'array<' + self.logical_type(p[6:-1]) + '>' -> 'array<' + self.logical_type(p[6:-1]) - '>'",
-      "dialect_databricks.py:47: depth == 0 -> depth != 0",
-      "dialect_databricks.py:49: i + 1 -> i - 1",
-      "dialect_databricks.py:151: False -> True",
-      "dialect_databricks.py:152: False -> True",
-      "dialect_databricks.py:153: False -> True",
-      "dialect_databricks.py:196: 'array<' + self.logical_type(p[6:-1]) -> 'array<' - self.logical_type(p[6:-1])",
-      "dialect_databricks.py:141: False -> True",
-      "dialect_databricks.py:146: True -> False",
-      "dialect_databricks.py:147: False -> True",
-      "dialect_databricks.py:148: True -> False"
+      "dialect_databricks.py:109: isinstance(v, list) and all((isinstance(x, str) for x in v)) -> isinstance(v, list) or all((isinstance(x, str) for x in v))",
+      "dialect_databricks.py:404: name == 'DatabricksDialect' -> name != 'DatabricksDialect'",
+      "dialect_databricks.py:51: ch in '<(' -> ch not in '<('",
+      "dialect_databricks.py:53: ch in '>)' -> ch not in '>)'",
+      "dialect_databricks.py:55: depth == 0 -> depth != 0",
+      "dialect_databricks.py:132: False -> True",
+      "dialect_databricks.py:259: True -> False",
+      "dialect_databricks.py:398: 'databricks has no variant ' + repr(variant) -> 'databricks has no variant ' - repr(variant)",
+      "dialect_databricks.py:200: 'array<' + self.logical_type(p[6:-1]) + '>' -> 'array<' + self.logical_type(p[6:-1]) - '>'",
+      "dialect_databricks.py:164: False -> True",
+      "dialect_databricks.py:165: False -> True",
+      "dialect_databricks.py:166: False -> True",
+      "dialect_databricks.py:200: 'array<' + self.logical_type(p[6:-1]) -> 'array<' - self.logical_type(p[6:-1])",
+      "dialect_databricks.py:293: _get(g, 'to') or [] -> _get(g, 'to') and []",
+      "dialect_databricks.py:154: False -> True",
+      "dialect_databricks.py:159: True -> False",
+      "dialect_databricks.py:160: False -> True",
+      "dialect_databricks.py:161: True -> False"
     ],
     "assets": [
       {
@@ -182,7 +185,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -259,7 +262,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/dialect-databricks/dialect_databricks.py": "sha256:7373285faa189e76c221db25ba81d6e74e8b13d89b6dd35094af2bbdb72413c2",
+    "gen/dialect-databricks/dialect_databricks.py": "sha256:99ad20081105190c99822f7bde996aba1a084db035c4d5eff867867b6a62485e",
     "verification/dialect-databricks/generated-test/test_ac_dbx_001.py": "sha256:dd71bbe7d224c50ce59d7e7124fc20deedbf2243ceae09688b4a85ce95763b87",
     "verification/dialect-databricks/generated-test/test_ac_dbx_002.py": "sha256:e5d1162ce41314582e9f53bcad7810924ab94e09063a963d5f7aec4f5fe76d13",
     "verification/dialect-databricks/generated-test/test_ac_dbx_003.py": "sha256:33567c8f742cef3f08a328e56f8f4a57f79c4b6312f3423d840a8ad8d010765d",
@@ -267,6 +270,7 @@
     "verification/dialect-databricks/generated-test/test_ac_dbx_005.py": "sha256:ddf36b76c48d36d4e9610ea1d12905301ac07199e1108de7153890d783d0f0ce",
     "verification/dialect-databricks/generated-test/test_ac_dbx_006.py": "sha256:6a76e07ebbe21437394a0ca498670997c589d0905ceb56628e4e065069631aae",
     "verification/dialect-databricks/generated-test/test_ac_dbx_007.py": "sha256:14acec0453e259f8c6396d848cb20b37c535152101e7638ff6a8d21ebb4ae5e4",
-    "verification/dialect-databricks/generated-test/test_ac_dbx_008.py": "sha256:51d8757c16be901b41fd1daf4ff8c118c692824d8bff4fba0ab2be7a6ddf0a44"
+    "verification/dialect-databricks/generated-test/test_ac_dbx_008.py": "sha256:51d8757c16be901b41fd1daf4ff8c118c692824d8bff4fba0ab2be7a6ddf0a44",
+    "verification/dialect-databricks/generated-test/test_ac_dbx_009.py": "sha256:ebe38948bd32510d49a4318d6e430c4a6f8c2d2d7f6c9a20e99182a1fea48b6d"
   }
 }
