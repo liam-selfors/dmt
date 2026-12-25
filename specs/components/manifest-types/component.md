@@ -62,3 +62,4 @@ None.
 - The version is read from pyproject.toml or the installed distribution, not written into the code (D14, liam-selfors/dmt#52).
 - `Column.default_sql` marks a raw SQL default, written only when true so existing checksums stay the same (D16, R-MAN-009, AC-MAN-009).
 - `Column.default_printed` keeps a catalog default as the database prints it (D16, R-MAN-009, AC-MAN-009).
+- `Index.postgres` and `Manifest.platform` (D18, R-MAN-010, AC-MAN-010, #75).

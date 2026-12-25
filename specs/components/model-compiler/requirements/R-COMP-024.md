@@ -1,0 +1,3 @@
+# R-COMP-024
+
+**R-COMP-024** — An index's `postgres` MUST become the manifest `Index.postgres` `{"method": <method lower-cased, or "btree" when absent>, "opclass": <the list, or a list of null of the columns' length when absent>}`; an index without `postgres` keeps `None`. `E220` MUST be reported for a unique index whose method isn't `btree` (`index <name> of <entity> is unique, which PostgreSQL allows only with method btree`), and `E221` for an `opclass` list whose length differs from `columns` (`index <name> of <entity> has <n> operator class(es) for <m> column(s)`). The compiled manifest's `platform` MUST be `{"postgres": {"extensions": <the project's postgres.extensions>}}` when that list is non-empty, else `None` (D18).

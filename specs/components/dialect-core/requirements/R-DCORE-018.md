@@ -1,0 +1,3 @@
+# R-DCORE-018
+
+**R-DCORE-018** — `build_catalog` MUST set an index's `postgres` to `{"method": <its rows' method>, "opclass": [<each column row's opclass, or None>]}` when its rows have a `method` that isn't `btree` or any non-null `opclass`, and leave it `None` otherwise. When the rows have `extensions` or `opclasses`, the catalog's `platform` MUST be `{"postgres": {"extensions": [{"name", "schema"}, ...], "opclasses": [{"name", "schema", "method", "is_visible"}, ...]}}` with each list in row order (empty when its rows are absent), else `None`. The base `create_index` MUST ignore `postgres` (D18).

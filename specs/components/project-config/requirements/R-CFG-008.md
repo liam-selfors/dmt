@@ -1,0 +1,3 @@
+# R-CFG-008
+
+**R-CFG-008** — `load_project` MUST set `ProjectConfig.postgres` (the last field) from the file's `postgres` key: `{"extensions": [...]}` with each entry normalized to `{"name": <str>, "schema": <str or None>}` (a bare string is a name with no schema), in the order written, and `{"extensions": []}` when the key or its `extensions` is absent or null. A `postgres` that isn't a mapping, a key in it other than `extensions`, an `extensions` that isn't a list, an entry that is neither a non-empty string nor a mapping with a non-empty string `name` and an optional string `schema` and no other key, or the same name twice (case-insensitively), MUST raise `ConfigError` naming `dmt_project.yml` and the offending entry (D18).
