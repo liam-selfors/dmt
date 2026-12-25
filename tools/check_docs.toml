@@ -1,0 +1,49 @@
+# Settings for tools/check_docs.py (hand-written; the script is shared
+# with other repositories and copied unchanged).
+
+[links]
+exclude = ["notes/"]
+pypi_readmes = ["README.md"]
+
+# Read from the installed `dmt` command's own --help.
+[[commands]]
+program = "dmt"
+help = ["dmt"]
+readme = "README.md"
+depth = 2
+all_listed = true
+all_exist = true
+not_listed = []
+arguments = []
+
+[decomposition]
+table = "specs/architecture/dmt-decomposition.md"
+# Only the component column: a name followed by exactly three more cell borders.
+pattern = "`([a-z0-9][a-z0-9-]*)`(?=(?:[^|]*\\|){3}[^|]*$)"
+components = "specs/components"
+built = "gen"
+planned_headings = ["Planned, not built"]
+
+[pr]
+# What users see: the commands and their options, the product scenarios,
+# the model file format, the project and profile files, the project
+# scaffold, the platforms dmt targets, and the extras. A decision record
+# almost always changes behaviour users meet, so it counts too.
+visible = [
+  "specs/product/**",
+  "specs/decisions/**",
+  "specs/components/*/interface/cli.md",
+  "specs/components/model-schema/interface/data/**",
+  "specs/components/project-config/interface/data/ProjectFile.md",
+  "specs/components/project-config/interface/data/ProfilesFile.md",
+  "specs/components/project-config/interface/data/TargetConfig.md",
+  "specs/components/dmt-init/interface/**",
+  "specs/components/dialect-registry/interface/**",
+]
+not_visible = []
+# Only what people write. The ERD, docs site and exported apps are
+# generated with the change, so they never count.
+docs = ["README.md", "docs/**", "examples/**/README.md"]
+pyproject_extras = true
+dependency_files = ["pyproject.toml", "requirements*.txt", "*.lock", ".github/dependabot.yml"]
+placeholder = "<reason>"
