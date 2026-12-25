@@ -28,11 +28,21 @@
           "id": "CS-REV-005",
           "kind": "generated-test",
           "result": "pass"
+        },
+        {
+          "id": "CS-REV-006",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-REV-007",
+          "kind": "generated-test",
+          "result": "pass"
         }
       ]
     }
   },
-  "content_hash": "sha256:c8ef00288a0dd6cd7654fc42957e85c90846677e146ed9da817c32aff5cd34d9",
+  "content_hash": "sha256:53db3bd0685e57a15eb7a76cf99f9cf24b99d8dfbd244a581af79820b1d15abf",
   "environment": {
     "lockfile_sha256": null,
     "versions": {
