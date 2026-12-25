@@ -9,6 +9,7 @@ below.
 ## Unreleased
 
 ### Added
+- Python 3.14 is supported, and CI runs the tests on it.
 - A column default can be raw SQL for the target: `default: {sql: "gen_random_uuid()"}`.
   It is written into `DEFAULT` as given and compared with the database's own
   form of the default. Compile refuses a raw default that holds `;`, `--` or

@@ -10,7 +10,7 @@ PostgreSQL in their requirements).
 | PostgreSQL | native | native | native | native | native |
 | SQL Server / Azure SQL | native | native | native | native | native |
 | Oracle | native | native | native (ON DELETE CASCADE / SET NULL only) | native | native |
-| DuckDB | native | native | test (DuckDB cannot add or drop FKs later) | native | native |
+| DuckDB | native | native | test by default (DuckDB cannot add or drop FKs later); native on request, declared at create, removed by rebuilding the table | native | native |
 | Databricks (Unity Catalog) | informational | test | informational | native (Delta CHECK) | native |
 | Snowflake | informational (`NOT ENFORCED`, optional `RELY`) | informational | informational | test (`native` on request) | native |
 | Redshift | informational | informational | informational | test | native |
