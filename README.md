@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/liam-selfors/dmt/main/.github/logo-on-dark.svg">
+  <img src="https://raw.githubusercontent.com/liam-selfors/dmt/main/.github/logo.svg" alt="dmt logo" width="193">
+</picture>
+
 # dmt — the data model as code
 
 dmt does for physical data models what dbt does for transformations. You
