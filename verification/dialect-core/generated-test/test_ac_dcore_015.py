@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:8e8efe4b2e6433fc105418833c923fae07845b66b825394a7e93283bd6f56215
+# hotdocs-criterion: sha256:a751d6ee970583e780fba5dacddeb6547ef34b228d8071b16e2ce9cad31d7692
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -24,7 +25,7 @@ def _manifest_types():
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "manifest_types")
 
@@ -43,18 +44,19 @@ def _build():
         columns=[column],
         primary_key=pk,
         checks=[check],
+        original_file_path="models/t.yml",
     )
     return node, check, pk
 
 
-def test_ac_dcore_015_add_constraint_warning_returns_none():
+def test_ac_dcore_015_base_add_constraint_warning_returns_none():
     dialect = dialect_core.BaseDialect()
     node, check, pk = _build()
 
-    result_check = dialect.add_constraint_warning(node, "check", check, "native")
-    result_pk = dialect.add_constraint_warning(
+    check_result = dialect.add_constraint_warning(node, "check", check, "native")
+    pk_result = dialect.add_constraint_warning(
         node, "primary_key", pk, "informational"
     )
 
-    assert result_check is None
-    assert result_pk is None
+    assert check_result is None
+    assert pk_result is None

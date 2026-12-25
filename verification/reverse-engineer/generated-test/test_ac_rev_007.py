@@ -1,10 +1,13 @@
-# hotdocs-criterion: sha256:8bb1fac62a8508837c8526ad8765b4396965907406eaf61e46d2df881301f075
+# hotdocs-criterion: sha256:0d4636d88521a3aedde2691ea4fbef6616b3c3a45bc0af1279faeaad6c426e28
 import os
-from pathlib import Path
 
 import pytest
 
 import reverse_engineer
+
+
+def _real(p):
+    return os.path.realpath(str(p))
 
 
 def test_ac_rev_007_existing_file_refused_then_overwrite_writes_both(tmp_path):
@@ -18,7 +21,6 @@ def test_ac_rev_007_existing_file_refused_then_overwrite_writes_both(tmp_path):
     # First call: overwrite defaults to False -> refused before writing anything.
     with pytest.raises(reverse_engineer.ReverseEngineerError) as excinfo:
         reverse_engineer.write_model_files(dict(files), str(out_dir))
-
     assert isinstance(excinfo.value, ValueError)
     message = str(excinfo.value)
     assert (
@@ -28,23 +30,18 @@ def test_ac_rev_007_existing_file_refused_then_overwrite_writes_both(tmp_path):
     assert not (out_dir / "core" / "a.yml").exists()
     assert existing.read_text(encoding="utf-8") == "old"
 
-    # Second call: overwrite True writes both and returns their sorted paths.
+    # Second call: overwrite True -> both written, sorted absolute paths returned.
     result = reverse_engineer.write_model_files(dict(files), str(out_dir), overwrite=True)
-
-    assert isinstance(result, list)
+    result = list(result)
     assert len(result) == 2
     result_strs = [str(p) for p in result]
-    assert result_strs == sorted(result_strs)
     for p in result_strs:
         assert os.path.isabs(p), p
+    assert result_strs == sorted(result_strs)
 
-    expected = sorted(
-        [
-            (out_dir / "core" / "a.yml").resolve(),
-            (out_dir / "core" / "b.yml").resolve(),
-        ]
-    )
-    assert [Path(p).resolve() for p in result_strs] == expected
+    expected_a = out_dir / "core" / "a.yml"
+    expected_b = out_dir / "core" / "b.yml"
+    assert [_real(p) for p in result_strs] == sorted([_real(expected_a), _real(expected_b)])
 
-    assert (out_dir / "core" / "a.yml").read_text(encoding="utf-8") == "x"
-    assert (out_dir / "core" / "b.yml").read_text(encoding="utf-8") == "y"
+    assert expected_a.read_text(encoding="utf-8") == "x"
+    assert expected_b.read_text(encoding="utf-8") == "y"

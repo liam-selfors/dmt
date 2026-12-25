@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:2c8925eacd3d277dfa44f84365e58a62fc2d4e30a2f1c65953eed7d806e30394",
+  "spec_bundle_hash": "sha256:5beacfb93b1d13f17690300cc68f0fbecbbd55219e5f843cfd3ed67a07aeaf9a",
   "spec_bundle_parts": {
-    "spec": "sha256:08796e697941ae9cb4d7ba49f68a234c288f1aa357e9a88734206ad243fe0ef0",
-    "dependency_code": "sha256:671c4dc07cdf224e690988657cb9ddcbeb45903e8eafe312577e18dc25c0518b"
+    "spec": "sha256:9c16f564f206a284111c96c50e5de37ebb0e91f603f1c2da43b39ce711a65677",
+    "dependency_code": "sha256:28e7b186b05d1b1a4cc424475e3a42874fe434d1cf745b3cec05f457e96f1439"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T06:59:46Z",
+  "generated_at": "2026-12-25T23:14:06Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -226,6 +226,12 @@
         "covers": "R-DTASK-017",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-033",
+        "covers": "R-DTASK-018",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -245,30 +251,36 @@
       "R-DTASK-014": "pass",
       "R-DTASK-015": "pass",
       "R-DTASK-016": "pass",
-      "R-DTASK-017": "pass"
+      "R-DTASK-017": "pass",
+      "R-DTASK-018": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8833333333333333,
+    "mutation_score": 0.8972972972972973,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 120,
-    "mutation_killed": 106,
+    "mutation_mutants": 185,
+    "mutation_killed": 166,
     "mutation_survivors": [
-      "deploy_task.py:129: getattr(args, 'profiles_dir', None) or os.environ.get('DMT_PROFILES_DIR') -> getattr(args, 'profiles_dir', None) and os.environ.get('DMT_PROFILES_DIR')",
-      "deploy_task.py:113: \"{{ '\" + m.group(0) + \"' }}\" -> \"{{ '\" + m.group(0) - \"' }}\"",
-      "deploy_task.py:531: status == 'error' -> status != 'error'",
-      "deploy_task.py:618: _get(reason, 'kind') == 'alter_column_default' and _get(detail, 'sql') is True and (_get(detail, 'from') is not None) -> _get(reason, 'kind') == 'alter_column_default' or _get(detail, 'sql') is True or _get(detail, 'from') is not None",
-      "deploy_task.py:797: _get(node, 'resource_type') == 'entity' and (select is None or uid in select) -> _get(node, 'resource_type') == 'entity' or (select is None or uid in select)",
-      "deploy_task.py:859: False -> True",
-      "deploy_task.py:113: \"{{ '\" + m.group(0) -> \"{{ '\" - m.group(0)",
-      "deploy_task.py:424: [c.lower() for c in _get(dfk, 'columns')] == cols and _get(cat_of(nodes.get(_get(dfk, 'ref_unique_id'))), 'unique_id') == t_uid -> [c.lower() for c in _get(dfk, 'columns')] == cols or _get(cat_of(nodes.get(_get(dfk, 'ref_unique_id'))), 'unique_id') == t_uid",
-      "deploy_task.py:444: desired is not None -> desired is None",
-      "deploy_task.py:795: False -> True",
-      "deploy_task.py:797: uid in select -> uid not in select",
-      "deploy_task.py:454: d_ref is not None -> d_ref is None",
-      "deploy_task.py:506: mode == 'native' -> mode != 'native'",
-      "deploy_task.py:620: False -> True"
+      "deploy_task.py:74: False -> True",
+      "deploy_task.py:300: _get(exc, 'messages') or [str(exc)] -> _get(exc, 'messages') and [str(exc)]",
+      "deploy_task.py:77: True -> False",
+      "deploy_task.py:345: uid in renamed and _get(node, 'renamed_from') -> uid in renamed or _get(node, 'renamed_from')",
+      "deploy_task.py:125: cls.__name__ in names -> cls.__name__ not in names",
+      "deploy_task.py:253: _get(outcome, 'diagnostics') or [] -> _get(outcome, 'diagnostics') and []",
+      "deploy_task.py:319: uid not in sel -> uid in sel",
+      "deploy_task.py:338: _get(s, 'kind') == 'rename_table' -> _get(s, 'kind') != 'rename_table'",
+      "deploy_task.py:553: status == 'error' -> status != 'error'",
+      "deploy_task.py:670: \"{{ '\" + m.group(0) + \"' }}\" -> \"{{ '\" + m.group(0) - \"' }}\"",
+      "deploy_task.py:680: _get(detail, 'sql') is True and _get(detail, 'from') is not None -> _get(detail, 'sql') is True or _get(detail, 'from') is not None",
+      "deploy_task.py:855: _get(manifest, 'nodes') or {} -> _get(manifest, 'nodes') and {}",
+      "deploy_task.py:369: col is not None -> col is None",
+      "deploy_task.py:402: [c.lower() for c in _get(fk, 'columns') or []] == cols and ref is not None and (mt.relation_key(ref).lower() in ref_keys) -> [c.lower() for c in _get(fk, 'columns') or []] == cols or ref is not None or mt.relation_key(ref).lower() in ref_keys",
+      "deploy_task.py:532: mode == 'native' -> mode != 'native'",
+      "deploy_task.py:856: uid in nodes -> uid not in nodes",
+      "deploy_task.py:437: ref_desired is not None -> ref_desired is None",
+      "deploy_task.py:682: False -> True",
+      "deploy_task.py:436: rkey or '' -> rkey and ''"
     ],
     "assets": [
       {
@@ -324,26 +336,13 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
-      {
-        "rule_id": "Hex High Entropy String",
-        "risk_tier": "low",
-        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
-        "line": 7
-      },
-      {
-        "rule_id": "Hex High Entropy String",
-        "risk_tier": "low",
-        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
-        "line": 72
-      }
-    ],
+    "flagged": false,
+    "matches": [],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
@@ -414,7 +413,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/deploy-task/deploy_task.py": "sha256:6ebafd7f039eb0f185c4d227e3a41eda95ae58956685d54b6434007c2543812c",
+    "gen/deploy-task/deploy_task.py": "sha256:1ebec055faab5f52fd7070f99cc8e7dfe89cf08ac2f7cf73e6f0e284cbf4793c",
     "verification/deploy-task/generated-test/test_ac_dtask_001.py": "sha256:0df5543352c91447ca4e3a9aaab8b342fb016bf78f827367d2633c72bb206ba7",
     "verification/deploy-task/generated-test/test_ac_dtask_002.py": "sha256:eb831f1a623b4668eb9e555e5873211eb7635a0772059ed827d39be03eac4c13",
     "verification/deploy-task/generated-test/test_ac_dtask_003.py": "sha256:34a9c428a9b181d7dffc10fbc64819812ed4f9e95c650185cb8a9d56008a0ebe",
@@ -445,6 +444,7 @@
     "verification/deploy-task/generated-test/test_ac_dtask_028.py": "sha256:8a96dc79c950d6d85cab46286c08220f19c819169543a438269c640f00d5e93c",
     "verification/deploy-task/generated-test/test_ac_dtask_030.py": "sha256:f81eedd8f0451dbd55c48fe0b02e0c794c4f2aac599dda802f2f4a073dfb2a09",
     "verification/deploy-task/generated-test/test_ac_dtask_031.py": "sha256:db0ebdfb4a7dd89b719f6890b3ca354228e0f5fe57dc1536a5d963ffc73712dd",
-    "verification/deploy-task/generated-test/test_ac_dtask_032.py": "sha256:11ff381090817dee9d2962d55c2b3aee7cb69f7cdc1a0ad2387fef503a9818ac"
+    "verification/deploy-task/generated-test/test_ac_dtask_032.py": "sha256:11ff381090817dee9d2962d55c2b3aee7cb69f7cdc1a0ad2387fef503a9818ac",
+    "verification/deploy-task/generated-test/test_ac_dtask_033.py": "sha256:9a415d34a4eedda5adb12e3ed9720a9e450dea041efadbeed364e4381ff9a1bd"
   }
 }

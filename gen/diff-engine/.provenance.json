@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:65182b939c28d4f644f25f6d18d4c7ce5e5c9a4264058dd21e27b290ad403241",
+  "spec_bundle_hash": "sha256:c36e900165d8af8c1a701fbc056b62ca8bde48bf0edb7529ed6404772b749c05",
   "spec_bundle_parts": {
-    "spec": "sha256:0bf8296ff257f488d6b170154933a6b256529008a28f70717758950845bb9c14",
-    "dependency_code": "sha256:ac10d6959f86bd0a1c70dfe112494fdf86b609ef6bfb4f84bf695c756b908ebf"
+    "spec": "sha256:1eb5c93544776db2c9ca13c7560a77a54df58cbf92a1c23830bc954c87c24c81",
+    "dependency_code": "sha256:886bca80f84db628fe8a816bbdd3ce3af0d3f8dbcc1f85ec6ab7249fa0a2e468"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T07:14:48Z",
+  "generated_at": "2026-12-24T12:06:48Z",
   "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -213,13 +213,13 @@
         "id": "AC-DIFF-029",
         "covers": "R-DIFF-005",
         "kind": "generated-test",
-        "result": "pass",
-        "test_authoring": {
-          "model": "claude-opus-5-5",
-          "seed": 0,
-          "prompt_version": "v12",
-          "cache_hit": false
-        }
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-030",
+        "covers": "R-DIFF-017",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -238,38 +238,46 @@
       "R-DIFF-013": "pass",
       "R-DIFF-014": "pass",
       "R-DIFF-015": "pass",
-      "R-DIFF-016": "pass"
+      "R-DIFF-016": "pass",
+      "R-DIFF-017": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8482758620689655,
+    "mutation_score": 0.823170731707317,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 145,
-    "mutation_killed": 123,
+    "mutation_mutants": 164,
+    "mutation_killed": 135,
     "mutation_survivors": [
-      "diff_engine.py:108: existing_file and Path(existing_file).resolve() == path.resolve() -> existing_file or Path(existing_file).resolve() == path.resolve()",
-      "diff_engine.py:151: False -> True",
-      "diff_engine.py:159: norm.startswith('(') and norm.endswith(')') -> norm.startswith('(') or norm.endswith(')')",
-      "diff_engine.py:219: a is None or b is None -> a is None and b is None",
-      "diff_engine.py:104: base / modname / '__init__.py' -> base / modname * '__init__.py'",
-      "diff_engine.py:108: Path(existing_file).resolve() == path.resolve() -> Path(existing_file).resolve() != path.resolve()",
-      "diff_engine.py:153: ch == \"'\" -> ch != \"'\"",
-      "diff_engine.py:193: ta is None or tb is None -> ta is None and tb is None",
-      "diff_engine.py:202: not isinstance(tree, exp.In) or not isinstance(tree.this, exp.Column) -> not isinstance(tree, exp.In) and (not isinstance(tree.this, exp.Column))",
-      "diff_engine.py:220: a is None and b is None -> a is None or b is None",
-      "diff_engine.py:330: cat is None and renamed_from -> cat is None or renamed_from",
-      "diff_engine.py:104: base / modname -> base * modname",
-      "diff_engine.py:357: _get(entity, 'description') or '' -> _get(entity, 'description') and ''",
-      "diff_engine.py:358: _get(cat, 'description') or '' -> _get(cat, 'description') and ''",
-      "diff_engine.py:473: _get(c, 'description') or '' -> _get(c, 'description') and ''",
-      "diff_engine.py:569: kind == 'check' and self.constraint_names -> kind == 'check' or self.constraint_names",
-      "diff_engine.py:145: False -> True",
-      "diff_engine.py:452: False -> True",
-      "diff_engine.py:564: kind == 'check' and mode == 'native' -> kind == 'check' or mode == 'native'",
-      "diff_engine.py:576: mode == 'native' -> mode != 'native'",
-      "diff_engine.py:610: ch.constraint or '' -> ch.constraint and ''",
-      "diff_engine.py:320: c.column or c.constraint or '' -> c.column and c.constraint and ''"
+      "diff_engine.py:112: mod is not None and getattr(mod, '__file__', None) and (os.path.realpath(mod.__file__) == real) -> mod is not None or getattr(mod, '__file__', None) or os.path.realpath(mod.__file__) == real",
+      "diff_engine.py:203: False -> True",
+      "diff_engine.py:208: False -> True",
+      "diff_engine.py:215: s.startswith('(') and _encloses(s) -> s.startswith('(') or _encloses(s)",
+      "diff_engine.py:221: want is None or have is None -> want is None and have is None",
+      "diff_engine.py:237: isinstance(v, exp.Neg) and isinstance(v.this, exp.Literal) and v.this.is_number -> isinstance(v, exp.Neg) or isinstance(v.this, exp.Literal) or v.this.is_number",
+      "diff_engine.py:112: mod is not None -> mod is None",
+      "diff_engine.py:112: os.path.realpath(mod.__file__) == real -> os.path.realpath(mod.__file__) != real",
+      "diff_engine.py:210: ch == \"'\" -> ch != \"'\"",
+      "diff_engine.py:222: want is None and have is None -> want is None or have is None",
+      "diff_engine.py:288: ta is None or tb is None -> ta is None and tb is None",
+      "diff_engine.py:498: False -> True",
+      "diff_engine.py:332: node is None and e.renamed_from -> node is None or e.renamed_from",
+      "diff_engine.py:443: False -> True",
+      "diff_engine.py:372: e.description or '' -> e.description and ''",
+      "diff_engine.py:372: node.description or '' -> node.description and ''",
+      "diff_engine.py:436: c.description or '' -> c.description and ''",
+      "diff_engine.py:447: want is None and have is None -> want is None or have is None",
+      "diff_engine.py:193: False -> True",
+      "diff_engine.py:374: node.description or '' -> node.description and ''",
+      "diff_engine.py:374: e.description or '' -> e.description and ''",
+      "diff_engine.py:438: c.description or '' -> c.description and ''",
+      "diff_engine.py:438: d.description or '' -> d.description and ''",
+      "diff_engine.py:447: want is None -> want is not None",
+      "diff_engine.py:447: have is None -> have is not None",
+      "diff_engine.py:477: _g(d, 'name') == _g(c, 'name') -> _g(d, 'name') != _g(c, 'name')",
+      "diff_engine.py:544: kind == 'check' and mode == 'native' -> kind == 'check' or mode == 'native'",
+      "diff_engine.py:571: x[0] or '' -> x[0] and ''",
+      "diff_engine.py:359: c.column or c.constraint or '' -> c.column and c.constraint and ''"
     ],
     "assets": [
       {
@@ -402,7 +410,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/diff-engine/diff_engine.py": "sha256:1fdf1d7e9527be2e7095fa58575bb55115d7cab575a067c6f3971b24827eb539",
+    "gen/diff-engine/diff_engine.py": "sha256:aec8ab40bb86e96747a105e448dd6028f394cf482946e8bce4c3001852741865",
     "verification/diff-engine/generated-test/test_ac_diff_001.py": "sha256:bbdc0cff912bd8486aafe43ca72791b57a84459f70b662a7e4403dad70da77bd",
     "verification/diff-engine/generated-test/test_ac_diff_002.py": "sha256:09997bca2127f1b087a06b455d6cd07f959bad0dbe0bf1e6447c1798e538c68f",
     "verification/diff-engine/generated-test/test_ac_diff_003.py": "sha256:f0874130e47acdd6f887e53f58a5331dd2c8d1ecdaea80c0ca0fd2ebe80fc3e9",
@@ -431,6 +439,7 @@
     "verification/diff-engine/generated-test/test_ac_diff_026.py": "sha256:f01f0fb61b554ac0367b0da654c6ad70e40fc87816913acb129fcf9173af3f03",
     "verification/diff-engine/generated-test/test_ac_diff_027.py": "sha256:3b5fc67b6452c36ac8204bc70b61a67335bf0a2ca5f8179deea2854c4dd1a415",
     "verification/diff-engine/generated-test/test_ac_diff_028.py": "sha256:39d48d1097273833f8b618ec364367c9f31ef45a727d3c11981e7a2feb911d47",
-    "verification/diff-engine/generated-test/test_ac_diff_029.py": "sha256:7b7c590772712a45b5f858b68117fc82c698bbf1be162e3efd6c06a9043d469b"
+    "verification/diff-engine/generated-test/test_ac_diff_029.py": "sha256:7b7c590772712a45b5f858b68117fc82c698bbf1be162e3efd6c06a9043d469b",
+    "verification/diff-engine/generated-test/test_ac_diff_030.py": "sha256:f3d366385b87040e4bce36086fdc15b6db411b07cfbb8a859a475183c0ee5a33"
   }
 }

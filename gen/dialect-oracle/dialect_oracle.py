@@ -1,4 +1,4 @@
-"""Oracle Database dialect for dmt (comp-dialect-oracle)."""
+"""Oracle Database dialect for dmt."""
 
 import copy
 import importlib.util
@@ -7,72 +7,45 @@ import re
 import sys
 
 
-# ---------------------------------------------------------------------------
-# Dependency loading
-# ---------------------------------------------------------------------------
-
-def _tool_root():
-    path = os.path.dirname(os.path.abspath(__file__))
-    while True:
-        if os.path.basename(path) == "gen":
-            return os.path.dirname(path)
-        parent = os.path.dirname(path)
-        if parent == path:
-            return None
-        path = parent
-
-
-def _load(slug, module_name, repo_root):
-    base = None
-    if repo_root is not None:
-        candidate = os.path.join(repo_root, "gen", slug)
-        if os.path.isdir(candidate):
-            base = candidate
-    if base is None:
-        base = os.path.join(_tool_root(), "gen", slug)
-    path = os.path.join(base, module_name + ".py")
-    search = None
-    if not os.path.isfile(path):
-        path = os.path.join(base, module_name, "__init__.py")
-        search = [os.path.dirname(path)]
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
-            return existing
-    spec = importlib.util.spec_from_file_location(
-        module_name, path, submodule_search_locations=search
-    )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def _get(obj, key, default=None):
     if isinstance(obj, dict):
         return obj.get(key, default)
     return getattr(obj, key, default)
 
 
-def _with(obj, **changes):
-    if isinstance(obj, dict):
-        new = dict(obj)
-        new.update(changes)
-        return new
-    new = copy.copy(obj)
-    for key, value in changes.items():
-        setattr(new, key, value)
-    return new
+def _tool_root():
+    d = os.path.dirname(os.path.abspath(__file__))
+    while os.path.basename(d) != "gen" and os.path.dirname(d) != d:
+        d = os.path.dirname(d)
+    return os.path.dirname(d)
 
 
-_UNSUPPORTED_TYPES = {"time", "array", "struct", "geography"}
+def _load(repo_root, slug, modname):
+    base = os.path.join(repo_root, "gen", slug) if repo_root else None
+    if base is None or not os.path.isdir(base):
+        base = os.path.join(_tool_root(), "gen", slug)
+    flat = os.path.join(base, modname + ".py")
+    path = flat if os.path.isfile(flat) else os.path.join(base, modname, "__init__.py")
+    existing = sys.modules.get(modname)
+    if existing is not None and os.path.realpath(
+        getattr(existing, "__file__", None) or ""
+    ) == os.path.realpath(path):
+        return existing
+    locations = None if path == flat else [os.path.dirname(path)]
+    spec = importlib.util.spec_from_file_location(
+        modname, path, submodule_search_locations=locations
+    )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[modname] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
-_SIMPLE_TYPES = {
+
+def _load_core(repo_root):
+    return _load(repo_root, "dialect-core", "dialect_core")
+
+
+_FIXED_TYPES = {
     "smallint": "NUMBER(5)",
     "integer": "NUMBER(10)",
     "bigint": "NUMBER(19)",
@@ -86,7 +59,23 @@ _SIMPLE_TYPES = {
     "uuid": "CHAR(36 CHAR)",
 }
 
-_LOGICAL_FIXED = {
+_SIZED_TYPES = {
+    "string": ("VARCHAR2({} CHAR)", 4000, "CLOB"),
+    "binary": ("RAW({})", 2000, "BLOB"),
+}
+
+_ARG_TYPES = {
+    "char": "CHAR({} CHAR)",
+    "decimal": "NUMBER({})",
+}
+
+_PHYSICAL_RULES = [
+    (r"^NUMBER\((\d+),0\)$", r"NUMBER(\1)"),
+    (r"^TIMESTAMP\(6\)$", "TIMESTAMP"),
+    (r"^TIMESTAMP\(6\) ?WITH TIME ZONE$", "TIMESTAMP WITH TIME ZONE"),
+]
+
+_LOGICAL_EXACT = {
     "NUMBER(5)": "smallint",
     "NUMBER(10)": "integer",
     "NUMBER(19)": "bigint",
@@ -98,152 +87,132 @@ _LOGICAL_FIXED = {
     "BINARY_FLOAT": "float32",
     "BINARY_DOUBLE": "float64",
     "FLOAT(126)": "float64",
-    "DATE": "date",
-    "TIMESTAMP": "timestamp",
-    "TIMESTAMP WITH TIME ZONE": "timestamp_tz",
 }
 
 _LOGICAL_PATTERNS = [
-    (re.compile(r"NUMBER\((\d+)\)"), "decimal({0},0)"),
-    (re.compile(r"NUMBER\((\d+),(\d+)\)"), "decimal({0},{1})"),
-    (re.compile(r"VARCHAR2\((\d+) CHAR\)"), "string({0})"),
-    (re.compile(r"CHAR\((\d+) CHAR\)"), "char({0})"),
-    (re.compile(r"RAW\((\d+)\)"), "binary({0})"),
+    (r"NUMBER\((\d+)\)", "decimal({0},0)"),
+    (r"NUMBER\((\d+),(\d+)\)", "decimal({0},{1})"),
+    (r"VARCHAR2\((\d+) CHAR\)", "string({0})"),
+    (r"CHAR\((\d+) CHAR\)", "char({0})"),
+    (r"RAW\((\d+)\)", "binary({0})"),
 ]
 
-_TYPE_RE = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(([^)]*)\))?")
-
-_BOOL_DEFAULTS = {"true": "1", "false": "0"}
-
-_DEFAULT_KEYWORDS = {
+_DEFAULTS = {
     "SYSDATE": "current_date",
     "CURRENT_DATE": "current_date",
     "SYSTIMESTAMP": "current_timestamp",
     "CURRENT_TIMESTAMP": "current_timestamp",
 }
 
-_ON_DELETE = {"cascade": " ON DELETE CASCADE", "set_null": " ON DELETE SET NULL"}
-
-_PHYSICAL = {
-    "tablespace": ("name", lambda v: isinstance(v, str)),
-    "compress": ("bool", lambda v: isinstance(v, bool)),
+_PHYSICAL_OPTIONS = {
+    "tablespace": (lambda v: isinstance(v, str), "a name"),
+    "compress": (lambda v: isinstance(v, bool), "a boolean"),
     "pctfree": (
-        "int 0\u201399",
         lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 99,
+        "an integer from 0 to 99",
     ),
 }
-
-
-def _sized(args, template, limit, fallback):
-    if args and int(args[0]) <= limit:
-        return template.format(args[0])
-    return fallback
-
-
-# ---------------------------------------------------------------------------
-# Dialect class
-# ---------------------------------------------------------------------------
 
 _CLASSES = {}
 
 
 def _make_class(core):
-    base_cls = core.BaseDialect
-    cached = _CLASSES.get(base_cls)
-    if cached is not None:
-        return cached
-
-    capabilities_cls = core.Capabilities
-    unsupported = core.UnsupportedOperation
-
-    class OracleDialect(base_cls):
+    class OracleDialect(core.BaseDialect):
         def __init__(self, *, quoting=False):
             super().__init__(quoting=quoting)
             self.name = "oracle"
             self.variant = None
-            self.capabilities = capabilities_cls(
-                dialect="oracle",
-                transactional_ddl=False,
-                max_identifier_length=128,
+            self.capabilities = core.Capabilities(
+                dialect="oracle", transactional_ddl=False, max_identifier_length=128
             )
 
-        # -- types ---------------------------------------------------------
+        def fold_identifier(self, name):
+            return name.upper()
+
+        # Types
 
         def render_type(self, type_text):
-            m = _TYPE_RE.match(type_text)
-            name = m.group(1).lower()
-            args = [a.strip() for a in m.group(2).split(",")] if m.group(2) else []
-            if name in _UNSUPPORTED_TYPES:
-                raise unsupported(f"oracle does not support type {type_text}")
-            if name == "string":
-                return _sized(args, "VARCHAR2({} CHAR)", 4000, "CLOB")
-            if name == "binary":
-                return _sized(args, "RAW({})", 2000, "BLOB")
-            if name == "char":
-                return f"CHAR({args[0]} CHAR)"
-            if name == "decimal":
-                return f"NUMBER({','.join(args)})"
-            return _SIMPLE_TYPES[name]
+            compact = re.sub(r"\s+", "", type_text).lower()
+            head = re.match(r"\w*", compact).group(0)
+            args = re.findall(r"\d+", compact[len(head):])
+            if head == "time":
+                raise core.UnsupportedOperation(f"oracle does not support type {type_text}")
+            if head in _FIXED_TYPES:
+                return _FIXED_TYPES[head]
+            if head in _SIZED_TYPES:
+                fmt, limit, big = _SIZED_TYPES[head]
+                return fmt.format(args[0]) if args and int(args[0]) <= limit else big
+            if head in _ARG_TYPES:
+                return _ARG_TYPES[head].format(",".join(args))
+            return super().render_type(type_text)
 
         def normalize_physical(self, text):
-            s = super().normalize_physical(text)
-            s = re.sub(r"^NUMBER\((\d+),0\)$", r"NUMBER(\1)", s)
-            s = re.sub(r"^TIMESTAMP\(6\) ?", "TIMESTAMP ", s).strip()
-            return s
+            text = super().normalize_physical(text)
+            for pattern, repl in _PHYSICAL_RULES:
+                text = re.sub(pattern, repl, text)
+            return text
 
         def logical_type(self, physical):
-            p = self.normalize_physical(physical)
-            if p in _LOGICAL_FIXED:
-                return _LOGICAL_FIXED[p]
-            for pattern, fmt in _LOGICAL_PATTERNS:
-                m = pattern.fullmatch(p)
+            text = self.normalize_physical(physical)
+            if text in _LOGICAL_EXACT:
+                return _LOGICAL_EXACT[text]
+            for pattern, template in _LOGICAL_PATTERNS:
+                m = re.fullmatch(pattern, text)
                 if m:
-                    return fmt.format(*m.groups())
+                    return template.format(*m.groups())
             return super().logical_type(physical)
 
-        # -- defaults ------------------------------------------------------
+        # Defaults
 
         def render_default(self, text):
-            if text in _BOOL_DEFAULTS:
-                return _BOOL_DEFAULTS[text]
+            key = ("true" if text else "false") if isinstance(text, bool) else text
+            if key in ("true", "false"):
+                return "1" if key == "true" else "0"
             return super().render_default(text)
 
         def normalize_default(self, raw):
             value = super().normalize_default(raw)
-            return _DEFAULT_KEYWORDS.get(str(value).upper(), value)
+            return _DEFAULTS.get(str(value).upper(), value)
 
-        def _default_text(self, c):
-            d = _get(c, "default")
-            if _get(c, "default_sql"):
-                return str(d)
-            return str(self.render_default(d))
-
-        # -- renderers -----------------------------------------------------
-
-        def column_definition(self, c):
-            parts = [self.quote_identifier(_get(c, "name")), self.render_type(_get(c, "type"))]
-            if _get(c, "identity"):
-                parts.append("GENERATED BY DEFAULT AS IDENTITY")
-            if _get(c, "default") is not None:
-                parts.append("DEFAULT " + self._default_text(c))
-            if not _get(c, "nullable"):
-                parts.append("NOT NULL")
-            return " ".join(parts)
+        # Constraints
 
         def constraint_body(self, kind, k, mode="native"):
-            if kind != "foreign_key":
-                return super().constraint_body(kind, k, mode)
-            on_delete = _get(k, "on_delete")
-            on_update = _get(k, "on_update")
-            if on_delete == "set_default" or on_update != "no_action":
-                raise unsupported(
-                    f"oracle does not support on_delete {on_delete} / on_update "
-                    f"{on_update} on foreign key {_get(k, 'name')}"
-                )
-            body = super().constraint_body(
-                kind, _with(k, on_delete="no_action", on_update="no_action"), mode
-            )
-            return body + _ON_DELETE.get(on_delete, "")
+            if kind == "foreign_key":
+                on_delete = _get(k, "on_delete")
+                on_update = _get(k, "on_update")
+                if on_delete == "set_default" or on_update != "no_action":
+                    raise core.UnsupportedOperation(
+                        f"oracle does not support foreign key actions "
+                        f"on_delete {on_delete} / on_update {on_update}"
+                    )
+                k = copy.copy(k)
+                k.on_delete = on_delete if on_delete in ("cascade", "set_null") else "no_action"
+            return super().constraint_body(kind, k, mode)
+
+        # Physical options
+
+        def validate_physical(self, options):
+            messages = []
+            for key, value in options.items():
+                rule = _PHYSICAL_OPTIONS.get(key)
+                if rule is None:
+                    messages.append(f"unknown physical option {key}")
+                elif not rule[0](value):
+                    messages.append(f"{key} must be {rule[1]}")
+            return messages
+
+        def table_options(self, node):
+            opts = _get(node, "physical", {}).get("oracle", {})
+            parts = []
+            if "pctfree" in opts:
+                parts.append(f" PCTFREE {opts['pctfree']}")
+            if "compress" in opts:
+                parts.append(" COMPRESS" if opts["compress"] else " NOCOMPRESS")
+            if "tablespace" in opts:
+                parts.append(f" TABLESPACE {self.quote_identifier(opts['tablespace'])}")
+            return "".join(parts)
+
+        # Statements
 
         def create_schema(self, schema, database=None):
             return []
@@ -253,9 +222,8 @@ def _make_class(core):
 
         def alter_column_type(self, n, c, *, old=None):
             col = self.quote_identifier(_get(c, "name"))
-            return [
-                f"ALTER TABLE {self.relation(n)} MODIFY ({col} {self.render_type(_get(c, 'type'))})"
-            ]
+            typ = self.render_type(_get(c, "type"))
+            return [f"ALTER TABLE {self.relation(n)} MODIFY ({col} {typ})"]
 
         def alter_column_nullable(self, n, c):
             col = self.quote_identifier(_get(c, "name"))
@@ -264,127 +232,127 @@ def _make_class(core):
 
         def alter_column_default(self, n, c):
             col = self.quote_identifier(_get(c, "name"))
-            if _get(c, "default") is None:
-                tail = "DEFAULT NULL"
+            default = _get(c, "default")
+            if default is None:
+                d = "NULL"
+            elif _get(c, "default_sql"):
+                d = default
             else:
-                tail = "DEFAULT " + self._default_text(c)
-            return [f"ALTER TABLE {self.relation(n)} MODIFY ({col} {tail})"]
-
-        def rename_table(self, n, new_name):
-            return [
-                f"ALTER TABLE {self.relation(n)} RENAME TO {self.quote_identifier(new_name)}"
-            ]
+                d = self.render_default(default)
+            return [f"ALTER TABLE {self.relation(n)} MODIFY ({col} DEFAULT {d})"]
 
         def drop_table(self, n):
             return [f"DROP TABLE {self.relation(n)} CASCADE CONSTRAINTS"]
 
-        def drop_index(self, n, name):
-            schema = self.quote_identifier(_get(n, "schema"))
-            return [f"DROP INDEX {schema}.{self.quote_identifier(name)}"]
-
         def create_index(self, n, i):
-            schema = self.quote_identifier(_get(n, "schema"))
-            name = self.quote_identifier(_get(i, "name"))
-            cols = ", ".join(self.quote_identifier(col) for col in _get(i, "columns"))
             unique = "UNIQUE " if _get(i, "unique") else ""
-            return [f"CREATE {unique}INDEX {schema}.{name} ON {self.relation(n)} ({cols})"]
+            name = (
+                f"{self.quote_identifier(_get(n, 'schema'))}."
+                f"{self.quote_identifier(_get(i, 'name'))}"
+            )
+            cols = ", ".join(self.quote_identifier(c) for c in _get(i, "columns"))
+            return [f"CREATE {unique}INDEX {name} ON {self.relation(n)} ({cols})"]
 
         def limit_query(self, sql, n):
             return f"SELECT * FROM ({sql}) dmt_s FETCH FIRST {n} ROWS ONLY"
 
+        def _privilege(self, g):
+            p = _get(g, "privilege").upper()
+            return "ALL PRIVILEGES" if p == "ALL" else p
+
         def grant(self, n, g):
-            return [s.replace(" ON TABLE ", " ON ", 1) for s in super().grant(n, g)]
+            priv = self._privilege(g)
+            rel = self.relation(n)
+            return [f"GRANT {priv} ON {rel} TO {self.quote_identifier(r)}" for r in _get(g, "to")]
 
         def revoke(self, n, g):
-            return [s.replace(" ON TABLE ", " ON ", 1) for s in super().revoke(n, g)]
+            priv = self._privilege(g)
+            rel = self.relation(n)
+            return [
+                f"REVOKE {priv} ON {rel} FROM {self.quote_identifier(r)}" for r in _get(g, "to")
+            ]
 
-        # -- physical options ----------------------------------------------
-
-        def validate_physical(self, options):
-            messages = []
-            for key, value in options.items():
-                if key not in _PHYSICAL:
-                    messages.append(f"unknown physical option {key}")
-                    continue
-                expected, ok = _PHYSICAL[key]
-                if not ok(value):
-                    messages.append(f"{key} must be {expected}")
-            return messages
-
-        def table_options(self, node):
-            opts = (_get(node, "physical") or {}).get("oracle", {})
-            out = ""
-            if "pctfree" in opts:
-                out += f" PCTFREE {opts['pctfree']}"
-            if "compress" in opts:
-                out += " COMPRESS" if opts["compress"] else " NOCOMPRESS"
-            if "tablespace" in opts:
-                out += f" TABLESPACE {opts['tablespace']}"
-            return out
-
-        # -- introspection -------------------------------------------------
+        # Introspection
 
         def introspection_queries(self, schemas, database=None):
-            owners = ", ".join(self.string_literal(str(s).upper()) for s in schemas)
-            owner_filter = f"UPPER(owner) IN ({owners})"
+            owners = ", ".join(self.string_literal(s.upper()) for s in schemas)
             tables = (
                 'SELECT t.owner AS "table_schema", t.table_name AS "table_name", '
-                "(SELECT tc.comments FROM ALL_TAB_COMMENTS tc "
-                "WHERE tc.owner = t.owner AND tc.table_name = t.table_name) AS \"comment\" "
-                f"FROM ALL_TABLES t WHERE {owner_filter} AND t.dropped = 'NO'"
+                'tc.comments AS "comment" '
+                "FROM all_tables t "
+                "LEFT JOIN all_tab_comments tc ON tc.owner = t.owner "
+                "AND tc.table_name = t.table_name "
+                f"WHERE UPPER(t.owner) IN ({owners})"
+            )
+            data_type = (
+                "CASE "
+                "WHEN c.data_type IN ('VARCHAR2', 'CHAR') AND c.char_used = 'C' "
+                "THEN c.data_type || '(' || c.char_length || ' CHAR)' "
+                "WHEN c.data_type IN ('VARCHAR2', 'CHAR') AND c.char_used = 'B' "
+                "THEN c.data_type || '(' || c.char_length || ' BYTE)' "
+                "WHEN c.data_type = 'NUMBER' AND c.data_precision IS NOT NULL "
+                "THEN 'NUMBER(' || c.data_precision || "
+                "CASE WHEN c.data_scale IS NULL THEN '' ELSE ',' || c.data_scale END || ')' "
+                "WHEN c.data_type = 'RAW' THEN 'RAW(' || c.data_length || ')' "
+                "WHEN c.data_type = 'FLOAT' THEN 'FLOAT(' || c.data_precision || ')' "
+                "ELSE c.data_type END"
             )
             columns = (
                 'SELECT c.owner AS "table_schema", c.table_name AS "table_name", '
                 'c.column_name AS "column_name", c.column_id AS "ordinal_position", '
-                "CASE "
-                "WHEN c.data_type IN ('VARCHAR2', 'CHAR') AND c.char_used = 'C' "
-                "THEN c.data_type || '(' || c.char_length || ' CHAR)' "
-                "WHEN c.data_type = 'NUMBER' AND c.data_precision IS NOT NULL "
-                "THEN 'NUMBER(' || c.data_precision || ',' || NVL(c.data_scale, 0) || ')' "
-                "WHEN c.data_type = 'RAW' THEN 'RAW(' || c.data_length || ')' "
-                'ELSE c.data_type END AS "data_type", '
+                f'{data_type} AS "data_type", '
                 "CASE WHEN c.nullable = 'Y' THEN 'YES' ELSE 'NO' END AS \"is_nullable\", "
-                'c.data_default AS "column_default", '
-                "(SELECT cc.comments FROM ALL_COL_COMMENTS cc WHERE cc.owner = c.owner "
-                "AND cc.table_name = c.table_name AND cc.column_name = c.column_name) "
-                'AS "comment", '
+                'c.data_default AS "column_default", cc.comments AS "comment", '
                 'c.identity_column AS "is_identity" '
-                f"FROM ALL_TAB_COLUMNS c WHERE {owner_filter}"
+                "FROM all_tab_columns c "
+                "JOIN all_tables t ON t.owner = c.owner AND t.table_name = c.table_name "
+                "LEFT JOIN all_col_comments cc ON cc.owner = c.owner "
+                "AND cc.table_name = c.table_name AND cc.column_name = c.column_name "
+                f"WHERE UPPER(c.owner) IN ({owners})"
             )
             key_constraints = (
                 'SELECT k.owner AS "table_schema", k.table_name AS "table_name", '
                 'k.constraint_name AS "constraint_name", '
                 "CASE WHEN k.constraint_type = 'P' THEN 'PRIMARY KEY' ELSE 'UNIQUE' END "
                 'AS "constraint_type", '
-                'cc.column_name AS "column_name", cc.position AS "ordinal_position" '
-                "FROM (SELECT owner, table_name, constraint_name, constraint_type "
-                f"FROM ALL_CONSTRAINTS WHERE {owner_filter} "
-                "AND constraint_type IN ('P', 'U')) k "
-                "JOIN ALL_CONS_COLUMNS cc ON cc.owner = k.owner "
-                "AND cc.table_name = k.table_name AND cc.constraint_name = k.constraint_name"
+                'kc.column_name AS "column_name", kc.position AS "ordinal_position" '
+                "FROM all_constraints k "
+                "JOIN all_tables t ON t.owner = k.owner AND t.table_name = k.table_name "
+                "JOIN all_cons_columns kc ON kc.owner = k.owner "
+                "AND kc.constraint_name = k.constraint_name AND kc.table_name = k.table_name "
+                "WHERE k.constraint_type IN ('P', 'U') "
+                f"AND UPPER(k.owner) IN ({owners})"
             )
             foreign_keys = (
                 'SELECT k.owner AS "table_schema", k.table_name AS "table_name", '
-                'k.constraint_name AS "constraint_name", '
-                'cc.column_name AS "column_name", cc.position AS "ordinal_position", '
-                'rc.owner AS "ref_schema", rc.table_name AS "ref_table", '
-                'rc.column_name AS "ref_column", '
-                'k.delete_rule AS "on_delete", \'NO ACTION\' AS "on_update" '
-                "FROM (SELECT owner, table_name, constraint_name, r_owner, "
-                "r_constraint_name, delete_rule "
-                f"FROM ALL_CONSTRAINTS WHERE {owner_filter} AND constraint_type = 'R') k "
-                "JOIN ALL_CONS_COLUMNS cc ON cc.owner = k.owner "
-                "AND cc.table_name = k.table_name AND cc.constraint_name = k.constraint_name "
-                "JOIN ALL_CONS_COLUMNS rc ON rc.owner = k.r_owner "
-                "AND rc.constraint_name = k.r_constraint_name AND rc.position = cc.position"
+                'k.constraint_name AS "constraint_name", kc.column_name AS "column_name", '
+                'kc.position AS "ordinal_position", r.owner AS "ref_schema", '
+                'r.table_name AS "ref_table", rc.column_name AS "ref_column", '
+                'k.delete_rule AS "on_delete", \'NO ACTION\' AS "on_update", '
+                "CASE WHEN k.validated = 'VALIDATED' THEN 'YES' ELSE 'NO' END "
+                'AS "is_validated" '
+                "FROM all_constraints k "
+                "JOIN all_cons_columns kc ON kc.owner = k.owner "
+                "AND kc.constraint_name = k.constraint_name AND kc.table_name = k.table_name "
+                "JOIN all_constraints r ON r.owner = k.r_owner "
+                "AND r.constraint_name = k.r_constraint_name "
+                "JOIN all_cons_columns rc ON rc.owner = r.owner "
+                "AND rc.constraint_name = r.constraint_name AND rc.position = kc.position "
+                "WHERE k.constraint_type = 'R' "
+                f"AND UPPER(k.owner) IN ({owners})"
             )
             checks = (
-                'SELECT owner AS "table_schema", table_name AS "table_name", '
-                'constraint_name AS "constraint_name", '
-                'search_condition_vc AS "check_clause" '
-                f"FROM ALL_CONSTRAINTS WHERE {owner_filter} AND constraint_type = 'C' "
-                "AND NOT (generated = 'GENERATED NAME' "
-                "AND search_condition_vc LIKE '%IS NOT NULL')"
+                'SELECT k.owner AS "table_schema", k.table_name AS "table_name", '
+                'k.constraint_name AS "constraint_name", '
+                'k.search_condition_vc AS "check_clause", '
+                "CASE WHEN k.validated = 'VALIDATED' THEN 'YES' ELSE 'NO' END "
+                'AS "is_validated" '
+                "FROM all_constraints k "
+                "JOIN all_tables t ON t.owner = k.owner AND t.table_name = k.table_name "
+                "WHERE k.constraint_type = 'C' "
+                "AND NOT (k.generated = 'GENERATED NAME' "
+                "AND k.search_condition_vc LIKE '%IS NOT NULL') "
+                f"AND UPPER(k.owner) IN ({owners})"
             )
             indexes = (
                 'SELECT i.table_owner AS "table_schema", i.table_name AS "table_name", '
@@ -392,12 +360,13 @@ def _make_class(core):
                 "CASE WHEN i.uniqueness = 'UNIQUE' THEN 'YES' ELSE 'NO' END "
                 'AS "is_unique", '
                 'ic.column_name AS "column_name", ic.column_position AS "ordinal_position" '
-                "FROM (SELECT owner, index_name, table_owner, table_name, uniqueness "
-                f"FROM ALL_INDEXES WHERE {owner_filter}) i "
-                "JOIN ALL_IND_COLUMNS ic ON ic.index_owner = i.owner "
+                "FROM all_indexes i "
+                "JOIN all_ind_columns ic ON ic.index_owner = i.owner "
                 "AND ic.index_name = i.index_name "
-                "WHERE NOT EXISTS (SELECT 1 FROM ALL_CONSTRAINTS k "
-                "WHERE k.owner = i.table_owner AND k.index_name = i.index_name)"
+                "WHERE i.index_type <> 'LOB' "
+                f"AND UPPER(i.table_owner) IN ({owners}) "
+                "AND NOT EXISTS (SELECT 1 FROM all_constraints k "
+                "WHERE k.index_owner = i.owner AND k.index_name = i.index_name)"
             )
             return {
                 "tables": tables,
@@ -408,18 +377,24 @@ def _make_class(core):
                 "indexes": indexes,
             }
 
-    OracleDialect.__name__ = "OracleDialect"
-    OracleDialect.__qualname__ = "OracleDialect"
     OracleDialect.__module__ = __name__
-    _CLASSES[base_cls] = OracleDialect
     return OracleDialect
 
 
-OracleDialect = _make_class(_load("dialect-core", "dialect_core", None))
+def _oracle_class(core):
+    cls = _CLASSES.get(core.BaseDialect)
+    if cls is None:
+        cls = _CLASSES[core.BaseDialect] = _make_class(core)
+    return cls
+
+
+def __getattr__(name):
+    if name == "OracleDialect":
+        return _oracle_class(_load_core(None))
+    raise AttributeError(name)
 
 
 def dialect(variant=None, *, quoting=False, repo_root=None):
     if variant is not None:
-        raise ValueError(f"oracle has no variant {variant}")
-    cls = _make_class(_load("dialect-core", "dialect_core", repo_root))
-    return cls(quoting=quoting)
+        raise ValueError(f"oracle dialect has no variant {variant!r}")
+    return _oracle_class(_load_core(repo_root))(quoting=quoting)

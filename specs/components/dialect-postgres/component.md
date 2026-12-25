@@ -56,3 +56,4 @@ None.
 - The introspection queries sort their rows, as the committed code did and no criterion checked, so `dmt import` writes the same files on every run (R-PG-007, AC-PG-013).
 - Criteria for default normalization and the edges of the physical options; only parentheses that enclose a whole default are stripped (R-PG-008, AC-PG-014, AC-PG-015).
 - AC-PG-012 names the variable its live server comes from; the test used to look for other names and skip.
+- `fold_identifier` lower-cases (R-PG-012, AC-PG-016, #81).

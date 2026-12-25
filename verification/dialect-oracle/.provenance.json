@@ -1,14 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:ec29ad674c106274942d77d54b57a011afb1621857b917e4787a3c0a18b8a2b0",
+  "spec_bundle_hash": "sha256:d5b1557cdb3dc7ea38b61c4f4ac245ebd50f8212ccf29fa0872b68eba964d8a4",
   "spec_bundle_parts": {
-    "spec": "sha256:30e8254c1cdd0f769cbd5f585c17a59dd97f852a1e2f1c0688de73c4a174ee88",
-    "dependency_code": "sha256:76ab4fc273f64ddafc74b69c4b046a9a1dc5aeb5e529b69d43348edbd1ad2b63"
+    "spec": "sha256:c161031f63126f8b8874364907517e36c6721cc7f7404e7ddf03ebaec65f0990",
+    "dependency_code": "sha256:282a6dfae99edd2b745c84af40c0c3dbabdff2338362894ee50cd7866ee0c0a6"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-ORA-003"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -17,34 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 3,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-ORA-003"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
-      "outcome": "generation_failed",
-      "retry_feedback": [
-        "R-ORA-003"
-      ],
-      "error_category": "empty_response",
-      "failed_requirements": [],
-      "transcript_sha256": null
-    },
-    {
-      "number": 3,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-ORA-003"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -60,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T03:56:02Z",
-  "verification_run_id": "dialect-oracle-attempt-3",
+  "generated_at": "2026-12-24T12:03:38Z",
+  "verification_run_id": "dialect-oracle-attempt-1",
   "verification_report": {
     "component_id": "comp-dialect-oracle",
     "criteria": [
@@ -124,6 +100,18 @@
         "covers": "R-ORA-008",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-ORA-011",
+        "covers": "R-ORA-009",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-ORA-012",
+        "covers": "R-ORA-001",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -134,20 +122,22 @@
       "R-ORA-005": "pass",
       "R-ORA-006": "pass",
       "R-ORA-007": "pass",
-      "R-ORA-008": "pass"
+      "R-ORA-008": "pass",
+      "R-ORA-009": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8947368421052632,
+    "mutation_score": 0.868421052631579,
     "mutation_error": null,
     "mutation_threshold": 0.8,
     "mutation_mutants": 38,
-    "mutation_killed": 34,
+    "mutation_killed": 33,
     "mutation_survivors": [
-      "dialect_oracle.py:39: existing is not None -> existing is None",
-      "dialect_oracle.py:41: existing_file and os.path.realpath(existing_file) == os.path.realpath(path) -> existing_file or os.path.realpath(existing_file) == os.path.realpath(path)",
-      "dialect_oracle.py:41: os.path.realpath(existing_file) == os.path.realpath(path) -> os.path.realpath(existing_file) != os.path.realpath(path)",
-      "dialect_oracle.py:160: False -> True"
+      "dialect_oracle.py:30: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == os.path.realpath(path) -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == os.path.realpath(path)",
+      "dialect_oracle.py:392: name == 'OracleDialect' -> name != 'OracleDialect'",
+      "dialect_oracle.py:34: path == flat -> path != flat",
+      "dialect_oracle.py:121: False -> True",
+      "dialect_oracle.py:145: head in _ARG_TYPES -> head not in _ARG_TYPES"
     ],
     "assets": [
       {
@@ -280,7 +270,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/dialect-oracle/dialect_oracle.py": "sha256:b59b5c3aadde1e3d0510519275327e0bc8ec9c4fe1c0cccad8647f6874b6d08a",
+    "gen/dialect-oracle/dialect_oracle.py": "sha256:23d12d527d1aaa2b46d3d4e2b25b7bcc0653e30eefe668adfbb115b5c30e135c",
     "verification/dialect-oracle/generated-test/test_ac_ora_001.py": "sha256:7e48b8d65023cce3e85e269e60047e80a3ea7e563782c3875e92db9a7856df8c",
     "verification/dialect-oracle/generated-test/test_ac_ora_002.py": "sha256:b5509632049595a4a2866367ac5fba891720b137e597aea76243f290d1b963ba",
     "verification/dialect-oracle/generated-test/test_ac_ora_003.py": "sha256:81325318f4ccc9598fbcfcffa8ac974523c8ef1d6d427f3340f0a2b1a8fedd52",
@@ -290,6 +280,8 @@
     "verification/dialect-oracle/generated-test/test_ac_ora_007.py": "sha256:1e35205ca4f462d8d1687ce301c11cca919b84924bc3d43c09fc348b5bb79ca8",
     "verification/dialect-oracle/generated-test/test_ac_ora_008.py": "sha256:95d0b9021f5c8c8523bf658fd00659c5b39dd3c3e179ec64bc7e6f41c55159b8",
     "verification/dialect-oracle/generated-test/test_ac_ora_009.py": "sha256:d95ffa2052edd3f05bfe9dd0719a00fd0f83a6b705c7e28d742d061c17d24620",
-    "verification/dialect-oracle/generated-test/test_ac_ora_010.py": "sha256:87c993ae4308fc4e81c7f430b8157edcf6b3a452bc4c42c816b24047a0384a5c"
+    "verification/dialect-oracle/generated-test/test_ac_ora_010.py": "sha256:87c993ae4308fc4e81c7f430b8157edcf6b3a452bc4c42c816b24047a0384a5c",
+    "verification/dialect-oracle/generated-test/test_ac_ora_011.py": "sha256:b2e85fb97017700e341e9a34070e81d87c6437cd026c779518ee1b6b1afbeb3d",
+    "verification/dialect-oracle/generated-test/test_ac_ora_012.py": "sha256:cd2c70c0ef1bfaa6ef3bbe2d8fee04fff0e4a182b427de43f2867519c82ddf90"
   }
 }
