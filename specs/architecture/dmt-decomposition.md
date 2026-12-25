@@ -22,7 +22,7 @@ Components are a flat namespace; the layers below are for reading only.
 | foundation | `project-config` | `dmt_project.yml`, `profiles.yml`, Jinja rendering, folder config. | `dmt-logging` |
 | compile | `model-file-loader` | Discovers model files of the project and installed packages; renders and parses them with line positions. | `project-config` |
 | compile | `model-schema` | Structural validation of one parsed model file against the version-1 format. | — |
-| compile | `model-compiler` | Resolves domains, templates, refs and defaults into a validated Manifest. | `model-file-loader`, `model-schema`, `type-system`, `manifest-types`, `project-config` |
+| compile | `model-compiler` | Resolves domains, templates, refs and defaults into a validated Manifest. | `model-file-loader`, `model-schema`, `type-system`, `manifest-types`, `project-config`, `api-compiler`, `api-types` |
 | compile | `dependency-graph` | FK graph over a manifest: deploy order, cycles, neighbourhoods. | `manifest-types` |
 | compile | `state-compare` | Node-level comparison of two manifests (new / modified / removed). | `manifest-types` |
 | compile | `selector-engine` | dbt-style `--select`/`--exclude` evaluation. | `dependency-graph`, `state-compare`, `manifest-types` |
@@ -37,6 +37,7 @@ Components are a flat namespace; the layers below are for reading only.
 | runtime | `migration-planner` | ChangeSet → ordered, dialect-rendered Plan. | `diff-engine`, `dependency-graph`, `dialect-core`, `manifest-types` |
 | runtime | `deploy-executor` | Applies a Plan: lock, audit, run results. | `migration-planner`, `connectors`, `dialect-core`, `manifest-types`, `dmt-logging` |
 | runtime | `integrity-tests` | Builds and runs integrity tests; reports results. | `dialect-core`, `manifest-types` |
+| runtime | `constraint-fixtures` | Loads fixture files and runs each one in a transaction that is rolled back: rejected, caught or accepted. | `manifest-types`, `dialect-core`, `integrity-tests` |
 | interop | `reverse-engineer` | Catalog → model files. | `manifest-types`, `model-schema` |
 | interop | `ddl-importer` | DDL text → Catalog (via sqlglot). | `manifest-types`, `dialect-registry` |
 | interop | `dbt-exporter` | Manifest → dbt sources and model contract YAML. | `manifest-types`, `dialect-core` |
@@ -48,10 +49,17 @@ Components are a flat namespace; the layers below are for reading only.
 | erd | `erd-viewer-interact` | Viewer JS: search, focus, filters, overlays, export. | `erd-graph`, `erd-layout`, `erd-viewer-render` |
 | erd | `docs-site` | Static docs site with embedded graph, catalog pages and viewer. | `erd-graph`, `erd-layout`, `erd-viewer-render`, `erd-viewer-interact`, `manifest-types` |
 | erd | `docs-server` | Local HTTP server for the docs site. | — |
+| api | `api-types` | Data classes of a compiled API and the JSON form the manifest stores. | — |
+| api | `api-compiler` | A model file's `api` section → a compiled API, every reference resolved. | `api-types`, `model-schema`, `manifest-types`, `type-system` |
+| api | `fastapi-models` | `models.py` (Pydantic) and `tables.py` (SQLAlchemy) of a generated app. | `api-types`, `manifest-types`, `type-system`, `dialect-core` |
+| api | `fastapi-runtime` | The text of `runtime.py`: one request in one transaction, refusals as HTTP answers. | — |
+| api | `fastapi-routes` | `resources.py`, `routes.py` and `app.py` of a generated app. | `api-types`, `manifest-types`, `fastapi-models`, `fastapi-runtime` |
+| api | `fastapi-exporter` | Every file of a generated app for one manifest and target. | `api-types`, `manifest-types`, `fastapi-models`, `fastapi-runtime`, `fastapi-routes`, `dialect-core` |
 | tasks | `compile-task` | `parse`, `compile`, `ls`, `lint`, `deps` verbs. | `project-config`, `model-file-loader`, `model-schema`, `model-compiler`, `selector-engine`, `state-compare`, `model-linter`, `constraint-fixtures`, `package-manager`, `manifest-types`, `dialect-registry`, `dialect-core`, `dmt-logging` |
 | tasks | `deploy-task` | `debug`, `plan`, `apply`, `test` verbs. | `compile-task`, `connectors`, `catalog-introspector`, `migration-planner`, `deploy-executor`, `integrity-tests`, `selector-engine`, `state-compare`, `dialect-core`, `manifest-types` |
 | tasks | `interop-task` | `import`, `dbt` verbs. | `compile-task`, `connectors`, `catalog-introspector`, `reverse-engineer`, `ddl-importer`, `dbt-exporter`, `dbt-importer`, `dialect-registry` |
 | tasks | `docs-task` | `docs`, `erd` verbs. | `compile-task`, `connectors`, `catalog-introspector`, `docs-site`, `docs-server`, `erd-graph`, `erd-exporters`, `dbt-importer`, `selector-engine`, `migration-planner` |
+| tasks | `export-task` | `export fastapi` verb, with `--check`. | `compile-task`, `model-schema`, `dialect-registry`, `fastapi-exporter` |
 | tasks | `conformance-task` | `conformance` verb: scratch-schema round trip. | `compile-task`, `connectors`, `catalog-introspector`, `migration-planner`, `deploy-executor`, `integrity-tests`, `dialect-core`, `manifest-types` |
 | entry | `dmt-init` | `init` verb: project scaffold. | — |
 | entry | `dmt-cli` | The `dmt` command: routes verbs to task `main`s by path. | — |
@@ -78,3 +86,4 @@ Components are a flat namespace; the layers below are for reading only.
 
 - Initial draft.
 - `psycopg` is an optional driver, no longer a runtime package (D10).
+- The API components, the `export` verb and `constraint-fixtures` are listed (D11).

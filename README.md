@@ -11,11 +11,12 @@ in YAML, compile them into a manifest, and dmt plans and applies the
 DDL that makes a warehouse match, safely and repeatably, on every major
 platform.
 
-> **Alpha (0.1.0a13).** dmt is usable today on PostgreSQL and DuckDB, and
-> experimental on six cloud platforms (see [Platform status](#platform-status)).
+> **Alpha.** dmt is usable today on PostgreSQL and DuckDB, and
+> experimental on six cloud platforms, which have never been run against
+> a live server (see [Platform status](https://github.com/liam-selfors/dmt#platform-status)).
 > Command-line options, the model file format and `plan.json` may still
 > change between alpha releases; each change is listed in
-> [CHANGELOG.md](CHANGELOG.md). Please report bugs and rough edges at
+> [CHANGELOG.md](https://github.com/liam-selfors/dmt/blob/main/CHANGELOG.md). Please report bugs and rough edges at
 > https://github.com/liam-selfors/dmt/issues.
 
 ```
@@ -33,11 +34,13 @@ models/*.yml ──compile──▶ target/manifest.json
   unique and foreign keys, checks, accepted values, defaults, identity,
   indexes, comments, tags, owners, subject areas, data classification
   and grants. Jinja `env_var()` / `var()` / `target` in config files.
-- **Eight platform families**: PostgreSQL, DuckDB, Snowflake, BigQuery,
-  Redshift, Databricks (Unity Catalog), SQL Server / Azure Synapse /
-  Microsoft Fabric, and Oracle. Each dialect declares a capability
+- **Eight platform families**: PostgreSQL and DuckDB, supported and
+  tested against a live database; and, experimental and never yet run
+  against a live server, Snowflake, BigQuery, Redshift, Databricks (Unity
+  Catalog), SQL Server / Azure Synapse / Microsoft Fabric, and Oracle.
+  Each dialect declares a capability
   matrix, and every constraint resolves to `native`, `informational` or
-  `test` enforcement (see [docs/constraint-matrix.md](docs/constraint-matrix.md)).
+  `test` enforcement (see [docs/constraint-matrix.md](https://github.com/liam-selfors/dmt/blob/main/docs/constraint-matrix.md)).
 - **Safe migrations**: `dmt plan` diffs the model against the live
   catalog and classifies each change as additive, safe or destructive.
   Renames use `renamed_from`. Type changes are widening or narrowing.
@@ -51,7 +54,13 @@ models/*.yml ──compile──▶ target/manifest.json
   `dmt plan --detailed-exitcode` exits 2 when changes are pending, for
   drift detection in CI. A plan that adds a required column with no
   default to a table that has rows is refused: it exits 2, prints an
-  `E501` per column and writes the refusals to `plan.json`.
+  `E501` per column and writes the refusals to `plan.json`. On DuckDB, a
+  plan that would rebuild a table another table's native foreign key
+  references is refused the same way with `E502`, which names the key
+  and says how to apply it in two steps.
+- **Column defaults** (unreleased): a number or boolean default is used
+  exactly as written (`default: 0.10`), and `default: {sql: "..."}` is
+  raw SQL for the target, compared with the database's own form of it.
 - **Audited, locked deploys**: `dmt apply` takes a deploy lock, runs in a
   transaction where the platform allows, records every apply in a
   `dmt_audit` table, and writes `target/run_results.json`. After a
@@ -136,7 +145,7 @@ included, is an extra. Every build ships
 the generated components, so `python -m build` (or
 `python tools/build_wheel.py`) gives a self-contained wheel. A tool built
 on dmt depends on the published package with an exact pin, for example
-`biform-dmt==0.1.0a13`, and moves the pin when a new release is out; a
+`biform-dmt==<version>`, and moves the pin when a new release is out; a
 git install is only for trying unreleased changes.
 
 ## Quick start
@@ -153,7 +162,7 @@ dmt docs generate && dmt docs serve
 
 A larger example, with four schemas, an FK cycle, self-references,
 composite keys, domains, a template and a local package of conformed
-dimensions, is in [examples/jaffle_enterprise](examples/jaffle_enterprise).
+dimensions, is in [examples/jaffle_enterprise](https://github.com/liam-selfors/dmt/tree/main/examples/jaffle_enterprise).
 
 ## Commands
 
@@ -163,6 +172,7 @@ dimensions, is in [examples/jaffle_enterprise](examples/jaffle_enterprise).
 | `dmt debug` | Show the resolved profile and test the connection |
 | `dmt deps [--upgrade]` | Install packages from `packages.yml` |
 | `dmt parse` / `dmt compile` | Validate model files and write the manifest |
+| `dmt schema` | Print the JSON Schema of the model file format |
 | `dmt ls [-s SEL]` | List selected nodes |
 | `dmt lint` | Run governance rules |
 | `dmt plan [--offline] [--state DIR] [--preflight] [--detailed-exitcode]` | Diff against the target and write `plan.json` / `plan.sql` |
@@ -232,9 +242,13 @@ run are very welcome as issues.
 
 ## Known limitations
 
-- **DuckDB foreign keys** resolve to `test`. DuckDB cannot add or drop a
-  foreign key after a table exists, and it blocks `ALTER` on referenced
-  tables, so dmt never declares them natively there.
+- **DuckDB foreign keys** resolve to `test` by default. DuckDB cannot add
+  or drop a foreign key after a table exists, and it blocks `ALTER` on
+  referenced tables. A key with `enforcement: native` is declared when
+  its table is created; removing it, or setting it to `test`, rebuilds
+  the table with every row copied, which the plan classes as safe and
+  names ([D15](https://github.com/liam-selfors/dmt/blob/main/specs/decisions/D15.md)). A plan that would rebuild a table such a key references
+  is refused with `E502` and the steps to take.
 - **An exported app on DuckDB** therefore accepts a row whose referenced
   row is missing, unless the foreign key says `enforcement: native`.
 - **Exported apps** read tables and run bound functions. Generated
@@ -245,7 +259,8 @@ run are very welcome as issues.
   `dmt_project.yml` defaults do not apply.
 - **DuckDB in-place changes** are limited. Dropping or changing a
   constraint rebuilds the table, which counts as destructive, unless
-  the change only adds values to a list such as `accepted_values`.
+  the change only adds values to a list such as `accepted_values` or
+  only removes foreign keys.
 
 ## How this repository is built
 
@@ -257,7 +272,7 @@ must pass its acceptance tests, a mutation score of at least 0.8, and
 license and secret scans. `tools/` and `examples/` are hand-written.
 
 CI (`.github/workflows/ci.yml`) runs the acceptance tests with plain
-pytest on Python 3.11 to 3.13 against a live PostgreSQL, and installs a
+pytest on every Python version the package supports (see `pyproject.toml`) against a live PostgreSQL, and installs a
 freshly built wheel to run the quick start. Tests that need the hotdocs
 browser or asset driver are skipped there and run under `hotdocs verify`.
 To run the same suite locally:
@@ -268,4 +283,4 @@ PYTHONPATH=tools python -m pytest -p ci_pytest_plugin --import-mode=importlib ve
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](https://github.com/liam-selfors/dmt/blob/main/LICENSE).

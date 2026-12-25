@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     services:
       postgres:
         image: postgres:16
@@ -68,11 +68,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      # uv keeps the pins already in the output file, so seeding it with the
+      # committed lock makes this fail only when requirements.txt and the
+      # lock disagree, never because a dependency released a new version.
       - name: Re-resolve and compare
         run: |
+          grep -v '^#' requirements.lock | sed '/./,$!d' > "$RUNNER_TEMP/committed.lock"
+          cp "$RUNNER_TEMP/committed.lock" "$RUNNER_TEMP/fresh.lock"
           uv pip compile requirements.txt --universal --python-version 3.11 \
             --generate-hashes --no-header -o "$RUNNER_TEMP/fresh.lock"
-          grep -v '^#' requirements.lock | sed '/./,$!d' > "$RUNNER_TEMP/committed.lock"
           if ! diff -u "$RUNNER_TEMP/committed.lock" "$RUNNER_TEMP/fresh.lock"; then
             echo "::error file=requirements.lock::requirements.lock is out of date; regenerate it (see its header)"
             exit 1
