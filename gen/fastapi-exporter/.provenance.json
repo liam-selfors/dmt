@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:0d378ece8af9cde92fd1ba7e1f4f2ed93e1dd2e365dfda705a36513a53b90442",
+  "spec_bundle_hash": "sha256:982c29eec3a1a568344e7526d6dba1909a2d5c9d48e7c8bd7e9ec495503285ce",
   "spec_bundle_parts": {
-    "spec": "sha256:965c87e7caa9cd87e9b4d46d94056b5cd1d739c1698984fb29937f89fcd63fae",
-    "dependency_code": "sha256:469517fb11807cf8ced7a344cbcf5c2ad3c76f02ce0a4b0376ed8ca070ac6144"
+    "spec": "sha256:830b5a8ebde0f3d2dbfb015a4cb25724354397039e6b774c2717e3256adec4c2",
+    "dependency_code": "sha256:432b21b614b4d0e4cffa5e9fd09356a2398459cd219198585045daa7056fe73a"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T05:00:29Z",
+  "generated_at": "2026-12-25T21:53:22Z",
   "verification_run_id": "fastapi-exporter-attempt-1",
   "verification_report": {
     "component_id": "comp-fastapi-exporter",
