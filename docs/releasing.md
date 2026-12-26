@@ -49,8 +49,8 @@ Nothing is tagged or uploaded by hand.
 
 - Start a new `## Unreleased` section in `CHANGELOG.md` with the next
   change that lands.
-- The Homebrew formula pins a version. Move its pin in a separate pull
-  request on the tap repository.
+- The Homebrew tap follows PyPI by itself: its `follow-pypi` workflow
+  updates the formula to the new version. Check that it did.
 
 ## If something goes wrong
 

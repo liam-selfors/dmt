@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:da65ffd83281d0cdd447f6eb56902ffee1fa040c131ae16303cdfe7f4473b5c7",
+  "spec_bundle_hash": "sha256:c358efc793b80d17fbdd29343468a000b5736e83dffd22374f4e9d3a89598ce9",
   "spec_bundle_parts": {
-    "spec": "sha256:adc05c168613e11c24fce84b39acb316bcdf80517203f924e43dc0764dcace16",
-    "dependency_code": "sha256:aac96105fdbb9ecdaa18dfb5bd1ed627ab08144863627cefeb413096e296a73c"
+    "spec": "sha256:06c4a31c45268a7ffb2d5221b01d1b574733dca167f02baa43f2c08cfbcf24d6",
+    "dependency_code": "sha256:7c6e8c380b4ef21e313070a873cf7e92bdc33f0cefcdc3f1b61435af433a3174"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -44,7 +44,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T04:51:22Z",
+  "generated_at": "2026-12-26T01:54:46Z",
   "verification_run_id": "fastapi-routes-attempt-2",
   "verification_report": {
     "component_id": "comp-fastapi-routes",
@@ -146,7 +146,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

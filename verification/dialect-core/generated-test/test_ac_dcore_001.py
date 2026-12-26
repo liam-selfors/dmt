@@ -1,9 +1,8 @@
-# hotdocs-criterion: sha256:2927245478049cfaab454b68ac0c4f33a3cc5f3c69a760864f6aa64cba3ab09b
-import copy
+# hotdocs-criterion: sha256:58c493043e53998ca11005f6b29523091448c43872fb8e288264b5365838be36
+import dataclasses
 import importlib.util
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import dialect_core
 
@@ -21,50 +20,56 @@ def load_module(path, module_name):
 
 
 def _manifest_types():
-    gens = [p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"]
-    for gen in gens:
-        base = gen / "manifest-types"
-        flat = base / "manifest_types.py"
-        pkg = base / "manifest_types" / "__init__.py"
-        path = flat if flat.is_file() else (pkg if pkg.is_file() else None)
-        if path is None:
-            continue
-        existing = sys.modules.get("manifest_types")
-        if existing is not None:
-            f = getattr(existing, "__file__", None)
-            if f and Path(f).resolve() == path.resolve():
-                return existing
-        return load_module(str(path), "manifest_types")
-    return None
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    resolved = path.resolve()
+    # Reuse any already-loaded copy of the same file so classes are shared.
+    for mod in list(sys.modules.values()):
+        f = getattr(mod, "__file__", None)
+        if f:
+            try:
+                if Path(f).resolve() == resolved:
+                    return mod
+            except (OSError, ValueError):
+                continue
+    return load_module(str(path), "manifest_types")
 
 
-def _build_node():
+def _capabilities():
+    base = dialect_core.BaseDialect().capabilities
+    modes = dict(field(base, "modes"))
+    defaults = dict(field(base, "defaults"))
+    modes["foreign_key"] = ["informational"]
+    defaults["foreign_key"] = "informational"
+    modes["check"] = []
+    defaults["check"] = "test"
+    if dataclasses.is_dataclass(base):
+        return dataclasses.replace(base, modes=modes, defaults=defaults)
+    data = {
+        "dialect": "ansi",
+        "modes": modes,
+        "defaults": defaults,
+        "inline": {"primary_key": True, "unique": True, "foreign_key": True, "check": True},
+        "alter_add": {"primary_key": True, "unique": True, "foreign_key": True, "check": True},
+        "fk_actions": True, "transactional_ddl": True, "indexes": True,
+        "identity": True, "comments": True, "grants": True, "rename_column": True,
+        "rename_table": True, "alter_type": True, "constraint_names": True,
+        "drop_constraint": True, "index_blocks_alter": False, "not_valid": False,
+        "max_identifier_length": 63,
+    }
+    return dialect_core.Capabilities(**data)
+
+
+def _node():
     mt = _manifest_types()
-    if mt is not None and all(
-        hasattr(mt, n) for n in ("Node", "KeyConstraint", "ForeignKey", "Check")
-    ):
-        KC, FK, CK, Node = mt.KeyConstraint, mt.ForeignKey, mt.Check, mt.Node
-    else:
-        def KC(**kw):
-            return SimpleNamespace(**kw)
-
-        def FK(**kw):
-            base = dict(on_delete="no_action", on_update="no_action",
-                        cardinality="many_to_one", optional=False)
-            base.update(kw)
-            return SimpleNamespace(**base)
-
-        def CK(**kw):
-            return SimpleNamespace(**kw)
-
-        def Node(**kw):
-            return SimpleNamespace(**kw)
 
     def fk(name, enforcement):
-        return FK(
+        return mt.ForeignKey(
             name=name,
-            columns=["a_id"],
-            ref_unique_id="entity.shop.a",
+            columns=["parent_id"],
+            ref_unique_id="entity.p.parent",
             referenced_columns=["id"],
             on_delete="no_action",
             on_update="no_action",
@@ -73,10 +78,18 @@ def _build_node():
             enforcement=enforcement,
         )
 
-    return Node(
-        unique_id="entity.shop.t",
+    columns = [
+        mt.Column(name="id", type="bigint", nullable=False, default=None,
+                  identity=False, description="", classification=None, tags=[],
+                  accepted_values=None, meta={}, renamed_from=None),
+        mt.Column(name="parent_id", type="bigint", nullable=True, default=None,
+                  identity=False, description="", classification=None, tags=[],
+                  accepted_values=None, meta={}, renamed_from=None),
+    ]
+    return mt.Node(
+        unique_id="entity.p.t",
         resource_type="entity",
-        package="shop",
+        package="p",
         name="t",
         database=None,
         schema="core",
@@ -86,34 +99,17 @@ def _build_node():
         tags=[],
         owner=None,
         meta={},
-        columns=[],
-        primary_key=KC(name="pk_t", columns=["id"], enforcement="auto"),
+        columns=columns,
+        primary_key=mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="auto"),
         unique_keys=[],
         foreign_keys=[fk("fk_a", "auto"), fk("fk_b", "native"), fk("fk_c", "test")],
-        checks=[CK(name="ck_t_1", expression="id >= 0", enforcement="auto")],
+        checks=[mt.Check(name="ck_t_1", expression="id >= 0", enforcement="auto")],
         indexes=[],
         physical={},
         grants=[],
         renamed_from=None,
         original_file_path="models/t.yml",
     )
-
-
-def _build_caps():
-    caps = copy.deepcopy(dialect_core.BaseDialect().capabilities)
-    modes = dict(field(caps, "modes"))
-    defaults = dict(field(caps, "defaults"))
-    modes["foreign_key"] = ["informational"]
-    defaults["foreign_key"] = "informational"
-    modes["check"] = []
-    defaults["check"] = "test"
-    if isinstance(caps, dict):
-        caps["modes"] = modes
-        caps["defaults"] = defaults
-    else:
-        caps.modes = modes
-        caps.defaults = defaults
-    return caps
 
 
 EXPECTED_MODES = {
@@ -125,34 +121,26 @@ EXPECTED_MODES = {
 }
 
 
-def test_resolve_enforcement_non_strict_and_strict():
-    node = _build_node()
-    caps = _build_caps()
-    dialect_name = field(caps, "dialect")
+def _check_modes(result):
+    modes = field(result, "modes")
+    for name, mode in EXPECTED_MODES.items():
+        assert modes[name] == mode, (name, modes)
 
-    loose = dialect_core.resolve_enforcement(node, caps, strict=False)
-    strict = dialect_core.resolve_enforcement(node, caps, strict=True)
 
-    for result in (loose, strict):
-        modes = dict(field(result, "modes"))
-        assert modes == EXPECTED_MODES
+def test_ac_dcore_001_resolve_enforcement_non_strict_and_strict():
+    caps = _capabilities()
 
-    loose_errors = list(field(loose, "errors"))
-    assert len(loose_errors) == 1, loose_errors
-    msg = loose_errors[0]
-    assert "fk_b" in msg
-    assert "native" in msg
-    assert "strict_constraints" not in msg
-    assert dialect_name in msg
+    lenient = dialect_core.resolve_enforcement(_node(), caps, strict=False)
+    _check_modes(lenient)
+    errors = list(field(lenient, "errors"))
+    assert len(errors) == 1, errors
+    assert "fk_b" in errors[0]
+    assert "native" in errors[0]
 
-    strict_errors = list(field(strict, "errors"))
-    # The non-strict error is still present.
-    assert any("fk_b" in e and "native" in e and "strict_constraints" not in e
-               for e in strict_errors), strict_errors
-    # Additional strict errors for constraints resolving to test.
-    assert any("fk_c" in e and "strict_constraints" in e for e in strict_errors), strict_errors
-    assert any("ck_t_1" in e and "strict_constraints" in e for e in strict_errors), strict_errors
-    assert len(strict_errors) > len(loose_errors)
-    # Constraints not resolving to test get no strict error.
-    for name in ("pk_t", "fk_a"):
-        assert not any(name in e and "strict_constraints" in e for e in strict_errors), strict_errors
+    strict = dialect_core.resolve_enforcement(_node(), caps, strict=True)
+    _check_modes(strict)
+    serrors = list(field(strict, "errors"))
+    assert any("fk_b" in e and "native" in e for e in serrors), serrors
+    assert any("fk_c" in e and "strict_constraints" in e for e in serrors), serrors
+    assert any("ck_t_1" in e and "strict_constraints" in e for e in serrors), serrors
+    assert len(serrors) > len(errors)

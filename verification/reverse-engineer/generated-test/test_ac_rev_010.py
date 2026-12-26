@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:416ae347f2298df9479914e2dd9e1a42a627f1d1a22f82df7cc78ba079380155
+# hotdocs-criterion: sha256:ac8ae5c9f38eda80895f93abd7e9cc933c9b93d82a72a03c3931a8cc4380f5fc
 import importlib.util
 import sys
 from pathlib import Path
@@ -21,16 +21,19 @@ def _manifest_types():
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
-            return existing
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_="bigint", nullable=False):
+def _column(name):
     return {
         "name": name,
-        "type": type_,
-        "nullable": nullable,
+        "type": "bigint",
+        "nullable": False,
         "default": None,
         "identity": False,
         "description": "",
@@ -46,7 +49,7 @@ def _node(name, meta):
     return {
         "unique_id": "table.shop." + name,
         "resource_type": "table",
-        "package": None,
+        "package": "shop",
         "name": name,
         "database": None,
         "schema": "shop",
@@ -73,29 +76,29 @@ def _catalog():
     mt = _manifest_types()
     clash = ['shop."Orders"', "shop.orders"]
     nodes = {}
-    for n in [
+    for n in (
         _node("customer", {}),
         _node("Orders", {"case_clash": list(clash)}),
         _node("orders", {"case_clash": list(clash)}),
-    ]:
+    ):
         nodes[n["unique_id"]] = n
     d = {
         "metadata": mt.new_metadata(),
         "project_name": None,
         "target_name": "dev",
-        "adapter_type": "duckdb",
+        "adapter_type": "postgres",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": nodes,
     }
     return mt.manifest_from_dict(d)
 
 
-def test_ac_rev_010_case_clash_tables_skipped_and_reported():
+def test_ac_rev_010_case_clash_tables_skipped():
     catalog = _catalog()
 
     files = reverse_engineer.to_model_files(catalog)
     assert isinstance(files, dict)
-    assert sorted(files.keys()) == ["shop/customer.yml"]
+    assert list(files.keys()) == ["shop/customer.yml"]
 
     skipped = reverse_engineer.skipped_tables(catalog)
     assert list(skipped) == [

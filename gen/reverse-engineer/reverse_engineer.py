@@ -1,127 +1,168 @@
-"""Reverse engineer: turn a catalog into dmt model files (YAML text)."""
+"""Reverse engineer: turn a catalog into dmt model files, one per table."""
 
 import os
 import re
 
 import yaml
 
+_AUDIT_TABLES = ("dmt_audit", "dmt_deploy_lock")
+_TEMPLATE_START = re.compile(r"\{([{%#])")
+
 
 class ReverseEngineerError(ValueError):
-    """Raised when a catalog cannot be turned into model files."""
+    """Raised when a catalog can't be turned into model files."""
 
 
-_AUDIT_TABLES = ("dmt_audit", "dmt_deploy_lock")
-_TEMPLATE_OPEN = re.compile(r"\{[{%#]")
-
-
-def _g(obj, key, default=None):
+def _get(obj, key, default=None):
     if isinstance(obj, dict):
         return obj.get(key, default)
     return getattr(obj, key, default)
 
 
-def _nodes(catalog):
-    return _g(catalog, "nodes", {}) or {}
+def _folder(fold_case):
+    if fold_case == "lower":
+        return lambda s: s.lower()
+    return lambda s: s
 
 
-def _is_clash(node):
-    return bool((_g(node, "meta", {}) or {}).get("case_clash"))
+def _escape(text):
+    return _TEMPLATE_START.sub(lambda m: "{{ '{" + m.group(1) + "' }}", text)
 
 
-def _escape_template(text):
-    return _TEMPLATE_OPEN.sub(lambda m: "{{ '" + m.group(0) + "' }}", text)
+def _dump(doc):
+    return yaml.safe_dump(
+        doc, sort_keys=False, allow_unicode=True, width=float("inf")
+    )
 
 
-def _entity(node, nodes, fold, keep_names, fk_enforcement, keep_index_names):
-    entity = {"name": fold(_g(node, "name"))}
-    schema = _g(node, "schema")
-    if schema:
-        entity["schema"] = fold(schema)
-    description = _g(node, "description")
+def _case_clash(node):
+    meta = _get(node, "meta") or {}
+    return meta.get("case_clash")
+
+
+def _selected_nodes(catalog):
+    nodes = _get(catalog, "nodes") or {}
+    out = []
+    for uid in sorted(nodes):
+        node = nodes[uid]
+        if _get(node, "resource_type") != "table":
+            continue
+        if str(_get(node, "name")).lower() in _AUDIT_TABLES:
+            continue
+        if _case_clash(node):
+            continue
+        out.append(node)
+    return out
+
+
+def _column(col, pk_columns, fold):
+    out = {"name": fold(_get(col, "name")), "type": _get(col, "type")}
+    if not _get(col, "nullable") and _get(col, "name") not in pk_columns:
+        out["nullable"] = False
+    default = _get(col, "default")
+    if default is not None:
+        if _get(col, "default_sql"):
+            out["default"] = {"sql": default}
+        else:
+            out["default"] = default
+    if _get(col, "identity"):
+        out["identity"] = True
+    description = _get(col, "description")
+    if description:
+        out["description"] = description
+    return out
+
+
+def _named(out, constraint, keep, fold):
+    name = _get(constraint, "name")
+    if keep and name:
+        out["name"] = fold(name)
+    return out
+
+
+def _index_postgres(postgres):
+    out = {}
+    method = postgres.get("method")
+    if method != "btree":
+        out["method"] = method
+    opclass = postgres.get("opclass") or []
+    if any(entry is not None for entry in opclass):
+        out["opclass"] = list(opclass)
+    return out
+
+
+def _entity(node, nodes, fold, keep_constraint_names, foreign_key_enforcement,
+            keep_index_names):
+    entity = {"name": fold(_get(node, "name")), "schema": fold(_get(node, "schema"))}
+    description = _get(node, "description")
     if description:
         entity["description"] = description
 
-    pk = _g(node, "primary_key")
-    pk_columns = list(_g(pk, "columns", []) or []) if pk is not None else []
+    pk = _get(node, "primary_key")
+    pk_columns = list(_get(pk, "columns") or []) if pk is not None else []
+    entity["columns"] = [
+        _column(c, pk_columns, fold) for c in (_get(node, "columns") or [])
+    ]
 
-    columns = []
-    for col in _g(node, "columns", []) or []:
-        out = {"name": fold(_g(col, "name")), "type": _g(col, "type")}
-        if not _g(col, "nullable", True) and _g(col, "name") not in pk_columns:
-            out["nullable"] = False
-        if _g(col, "default") is not None:
-            out["default"] = _g(col, "default")
-        if _g(col, "identity", False):
-            out["identity"] = True
-        if _g(col, "description"):
-            out["description"] = _g(col, "description")
-        columns.append(out)
-    if columns:
-        entity["columns"] = columns
-
-    if pk is not None and pk_columns:
-        folded = [fold(c) for c in pk_columns]
-        if keep_names and _g(pk, "name"):
-            entity["primary_key"] = {"columns": folded, "name": fold(_g(pk, "name"))}
+    if pk_columns:
+        cols = [fold(c) for c in pk_columns]
+        pk_name = _get(pk, "name")
+        if keep_constraint_names and pk_name:
+            entity["primary_key"] = {"columns": cols, "name": fold(pk_name)}
         else:
-            entity["primary_key"] = folded
+            entity["primary_key"] = cols
 
-    unique_keys = []
-    for uk in _g(node, "unique_keys", []) or []:
-        out = {}
-        if keep_names and _g(uk, "name"):
-            out["name"] = fold(_g(uk, "name"))
-        out["columns"] = [fold(c) for c in _g(uk, "columns", []) or []]
-        unique_keys.append(out)
-    if unique_keys:
-        entity["unique_keys"] = unique_keys
+    uks = []
+    for uk in _get(node, "unique_keys") or []:
+        out = _named({}, uk, keep_constraint_names, fold)
+        out["columns"] = [fold(c) for c in _get(uk, "columns") or []]
+        uks.append(out)
+    if uks:
+        entity["unique_keys"] = uks
 
-    foreign_keys = []
-    for fk in _g(node, "foreign_keys", []) or []:
-        out = {}
-        if keep_names and _g(fk, "name"):
-            out["name"] = fold(_g(fk, "name"))
-        out["columns"] = [fold(c) for c in _g(fk, "columns", []) or []]
-        target_id = _g(fk, "ref_unique_id")
-        target = nodes.get(target_id)
+    fks = []
+    for fk in _get(node, "foreign_keys") or []:
+        out = _named({}, fk, keep_constraint_names, fold)
+        out["columns"] = [fold(c) for c in _get(fk, "columns") or []]
+        ref_uid = _get(fk, "ref_unique_id")
+        target = nodes.get(ref_uid)
         if target is not None:
-            target_name = _g(target, "name")
+            target_name = _get(target, "name")
         else:
-            target_name = str(target_id).rsplit(".", 1)[-1]
+            target_name = str(ref_uid).rsplit(".", 1)[-1]
         out["references"] = "ref('%s')" % fold(target_name)
         out["referenced_columns"] = [
-            fold(c) for c in _g(fk, "referenced_columns", []) or []
+            fold(c) for c in _get(fk, "referenced_columns") or []
         ]
-        on_delete = _g(fk, "on_delete", "no_action")
-        if on_delete != "no_action":
-            out["on_delete"] = on_delete
-        on_update = _g(fk, "on_update", "no_action")
-        if on_update != "no_action":
-            out["on_update"] = on_update
-        if fk_enforcement is not None:
-            out["enforcement"] = fk_enforcement
-        foreign_keys.append(out)
-    if foreign_keys:
-        entity["foreign_keys"] = foreign_keys
+        for key in ("on_delete", "on_update"):
+            value = _get(fk, key)
+            if value != "no_action":
+                out[key] = value
+        if foreign_key_enforcement is not None:
+            out["enforcement"] = foreign_key_enforcement
+        fks.append(out)
+    if fks:
+        entity["foreign_keys"] = fks
 
     checks = []
-    for ck in _g(node, "checks", []) or []:
-        out = {}
-        if keep_names and _g(ck, "name"):
-            out["name"] = fold(_g(ck, "name"))
-        out["expression"] = _g(ck, "expression")
+    for ck in _get(node, "checks") or []:
+        out = _named({}, ck, keep_constraint_names, fold)
+        out["expression"] = _get(ck, "expression")
         checks.append(out)
     if checks:
         entity["checks"] = checks
 
     indexes = []
-    for ix in _g(node, "indexes", []) or []:
-        out = {}
-        if keep_index_names and _g(ix, "name"):
-            out["name"] = fold(_g(ix, "name"))
-        out["columns"] = [fold(c) for c in _g(ix, "columns", []) or []]
-        if _g(ix, "unique", False):
+    for ix in _get(node, "indexes") or []:
+        out = _named({}, ix, keep_index_names, fold)
+        out["columns"] = [fold(c) for c in _get(ix, "columns") or []]
+        if _get(ix, "unique"):
             out["unique"] = True
+        postgres = _get(ix, "postgres")
+        if postgres is not None:
+            options = _index_postgres(postgres)
+            if options:
+                out["postgres"] = options
         indexes.append(out)
     if indexes:
         entity["indexes"] = indexes
@@ -129,59 +170,35 @@ def _entity(node, nodes, fold, keep_names, fk_enforcement, keep_index_names):
     return entity
 
 
-def to_model_files(
-    catalog,
-    *,
-    fold_case="preserve",
-    keep_constraint_names=True,
-    foreign_key_enforcement=None,
-    keep_index_names=True,
-):
-    if fold_case == "lower":
-        fold = lambda s: s.lower() if isinstance(s, str) else s  # noqa: E731
-    else:
-        fold = lambda s: s  # noqa: E731
-
-    nodes = _nodes(catalog)
-    tables = []
-    for node in nodes.values():
-        name = _g(node, "name")
-        if str(name).lower() in _AUDIT_TABLES:
-            continue
-        if _is_clash(node):
-            continue
-        tables.append(node)
+def to_model_files(catalog, *, fold_case="preserve", keep_constraint_names=True,
+                   foreign_key_enforcement=None, keep_index_names=True):
+    fold = _folder(fold_case)
+    nodes = _get(catalog, "nodes") or {}
+    selected = _selected_nodes(catalog)
 
     by_name = {}
-    for node in tables:
-        by_name.setdefault(fold(_g(node, "name")), []).append(node)
+    for node in selected:
+        by_name.setdefault(fold(_get(node, "name")), []).append(node)
     clashes = []
-    for folded, group in sorted(by_name.items()):
+    for folded in sorted(by_name):
+        group = by_name[folded]
         if len(group) > 1:
-            listed = sorted("%s.%s" % (_g(n, "schema"), _g(n, "name")) for n in group)
-            clashes.append(
-                "tables %s fold to the same name %r" % (", ".join(listed), folded)
+            listed = ", ".join(
+                sorted("%s.%s" % (_get(n, "schema"), _get(n, "name")) for n in group)
             )
+            clashes.append("tables %s fold to the same name %s" % (listed, folded))
     if clashes:
         raise ReverseEngineerError(
-            "; ".join(clashes) + "; entity names are unique per package"
+            "; ".join(clashes) + "; entity names must be unique per package"
         )
 
-    out = {}
-    for node in tables:
-        entity = _entity(
-            node, nodes, fold, keep_constraint_names,
-            foreign_key_enforcement, keep_index_names,
-        )
-        path = "%s/%s.yml" % (fold(_g(node, "schema")), fold(_g(node, "name")))
-        text = yaml.safe_dump(
-            {"version": 1, "entities": [entity]},
-            sort_keys=False,
-            allow_unicode=True,
-            width=float("inf"),
-        )
-        out[path] = _escape_template(text)
-    return {path: out[path] for path in sorted(out)}
+    files = {}
+    for node in selected:
+        entity = _entity(node, nodes, fold, keep_constraint_names,
+                         foreign_key_enforcement, keep_index_names)
+        path = "%s/%s.yml" % (entity["schema"], entity["name"])
+        files[path] = _escape(_dump({"version": 1, "entities": [entity]}))
+    return {path: files[path] for path in sorted(files)}
 
 
 def write_model_files(files, out_dir, *, overwrite=False):
@@ -193,20 +210,41 @@ def write_model_files(files, out_dir, *, overwrite=False):
         raise ReverseEngineerError(
             "model files already exist: " + ", ".join(existing)
         )
+    written = []
     for rel, path in targets.items():
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(files[rel])
-    return sorted(targets.values())
+        written.append(path)
+    return sorted(written)
 
 
 def skipped_tables(catalog):
-    groups = set()
-    for node in _nodes(catalog).values():
-        if _is_clash(node):
-            groups.add(tuple(_g(node, "meta")["case_clash"]))
-    return sorted(
-        "tables %s differ only in case; dmt can't manage them, so neither was imported"
-        % ", ".join(group)
-        for group in groups
-    )
+    nodes = _get(catalog, "nodes") or {}
+    lines = set()
+    for uid in nodes:
+        clash = _case_clash(nodes[uid])
+        if clash:
+            lines.add(
+                "tables %s differ only in case; dmt can't manage them, "
+                "so neither was imported" % ", ".join(clash)
+            )
+    return sorted(lines)
+
+
+def installed_extensions(catalog):
+    platform = _get(catalog, "platform")
+    if platform is None:
+        return []
+    extensions = platform["postgres"]["extensions"]
+    lines = []
+    for ext in sorted(extensions, key=lambda e: _get(e, "name")):
+        name = _get(ext, "name")
+        if name == "plpgsql":
+            continue
+        lines.append(
+            "extension %s is installed in schema %s; add it to dmt_project.yml "
+            "under postgres: extensions if the model needs it"
+            % (name, _get(ext, "schema"))
+        )
+    return lines

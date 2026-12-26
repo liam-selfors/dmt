@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:e2d117eb85782cd6b3869266aa2e0a69204baf96be9a50b8f61603a353f6edec
-"""AC-SCH-002: validate reports every schema violation, and None is "file is empty"."""
-
+# hotdocs-criterion: sha256:1c3bcd05230f2e8acb75198df57c966d054e531f9732e1ec1476273af8516f83
 import model_schema
 
 
@@ -8,8 +6,8 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _pairs(issues):
-    return [(field(issue, "pointer"), field(issue, "message")) for issue in issues]
+def as_pairs(issues):
+    return [(field(i, "pointer"), field(i, "message")) for i in issues]
 
 
 def test_ac_sch_002_reports_every_violation():
@@ -23,11 +21,9 @@ def test_ac_sch_002_reports_every_violation():
             }
         ],
     }
-
     issues = model_schema.validate(data)
-
     assert isinstance(issues, list)
-    pairs = _pairs(issues)
+    pairs = as_pairs(issues)
     assert len(pairs) == 2, pairs
     assert sorted(pairs) == sorted(
         [
@@ -37,9 +33,8 @@ def test_ac_sch_002_reports_every_violation():
     ), pairs
 
 
-def test_ac_sch_002_none_is_file_is_empty():
+def test_ac_sch_002_none_is_empty_file():
     issues = model_schema.validate(None)
-
     assert isinstance(issues, list)
-    pairs = _pairs(issues)
+    pairs = as_pairs(issues)
     assert pairs == [("", "file is empty")], pairs

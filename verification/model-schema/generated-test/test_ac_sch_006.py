@@ -1,4 +1,10 @@
-# hotdocs-criterion: sha256:10cfe10f4608f1f18f9fe6693ee501a7fca4c6238d12602768714e45f5aeac75
+# hotdocs-criterion: sha256:537b68ad30d265b8af60ddda45fbe6020c715c77b1961b20bba8151b081ddffc
+"""AC-SCH-006 (covers R-SCH-005): validate on the `api` section.
+
+A valid document with an `api` section gives no issues. Each single
+mutation gives exactly one issue with the documented message.
+"""
+
 import copy
 
 import pytest
@@ -94,7 +100,7 @@ def _page_size(d):
     d["api"]["resources"][0]["operations"]["list"]["page_size"] = 0
 
 
-def _max_body(d):
+def _max_body_bytes(d):
     d["api"]["max_body_bytes"] = 0
 
 
@@ -102,24 +108,24 @@ def _method(d):
     d["api"]["routes"][0]["method"] = "GET"
 
 
-def _operations(d):
+def _operations_empty(d):
     d["api"]["resources"][0]["operations"] = {}
 
 
-def _response(d):
+def _response_two(d):
     d["api"]["routes"][0]["response"] = ["Order", "Order"]
 
 
 def _extra_shape(d):
-    d["api"]["shapes"]["order"] = {"n": {"type": "integer", "min": 1, "max": 9}}
+    d["api"]["shapes"]["order"] = {"n": {"type": "integer"}}
 
 
 def _no_entity(d):
     del d["api"]["resources"][0]["entity"]
 
 
-def _column_ref(d):
-    d["api"]["shapes"]["Order"]["p"] = {"column": "slug"}
+def _bad_column_ref(d):
+    d["api"]["shapes"]["Order"]["p"]["column"] = "slug"
 
 
 CASES = [
@@ -130,28 +136,30 @@ CASES = [
     (_refusal_code, "invalid code Sold Out"),
     (_refusal_status, "must be between 400 and 499"),
     (_page_size, "must be between 1 and 200"),
-    (_max_body, "must be at least 1"),
+    (_max_body_bytes, "must be at least 1"),
     (_method, "must be one of get, post, put, patch, delete"),
-    (_operations, "must not be empty"),
-    (_response, "must have exactly one item"),
+    (_operations_empty, "must not be empty"),
+    (_response_two, "must have exactly one item"),
     (_extra_shape, "invalid name order"),
     (_no_entity, "missing required key entity"),
-    (_column_ref, "invalid column reference slug"),
+    (_bad_column_ref, "invalid column reference slug"),
 ]
 
 
-def test_base_document_is_valid():
+def test_valid_api_document_gives_no_issues():
     issues = model_schema.validate(copy.deepcopy(BASE))
     assert list(issues) == []
 
 
 @pytest.mark.parametrize(
-    "mutate, message", CASES, ids=[c[1] for c in CASES]
+    "mutate,expected",
+    CASES,
+    ids=[c[0].__name__.lstrip("_") for c in CASES],
 )
-def test_single_violation_gives_one_issue(mutate, message):
+def test_each_mutation_gives_exactly_one_issue(mutate, expected):
     doc = copy.deepcopy(BASE)
     mutate(doc)
     issues = list(model_schema.validate(doc))
     messages = [field(i, "message") for i in issues]
     assert len(issues) == 1, messages
-    assert messages[0] == message
+    assert messages[0] == expected

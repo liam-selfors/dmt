@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:9c03ef3ede77c321e321a701b1b5a563b63aa320724a9060880d5180ade590b4
+# hotdocs-criterion: sha256:74e7427e59e6a25c8a7b9b0e03470218c2282da8998ae24823279a461d07df56
 import os
 
 import pytest
@@ -51,8 +51,9 @@ def _node_dict(unique_id, name):
     }
 
 
-def _manifest():
+def _build_manifest():
     nodes = {}
+    # Insert b before a on purpose.
     nodes["entity.p.b"] = _node_dict("entity.p.b", "b")
     nodes["entity.p.a"] = _node_dict("entity.p.a", "a")
     d = {
@@ -67,37 +68,39 @@ def _manifest():
 
 
 def test_ac_man_003_write_read_roundtrip_deterministic(tmp_path):
-    m = _manifest()
-    path1 = os.path.join(str(tmp_path), "x", "manifest.json")
-    path2 = os.path.join(str(tmp_path), "y", "z", "manifest.json")
+    m = _build_manifest()
+    nodes = field(m, "nodes")
+    assert "entity.p.a" in nodes and "entity.p.b" in nodes
 
-    manifest_types.write_manifest(m, path1)
-    manifest_types.write_manifest(m, path2)
+    path1 = tmp_path / "x" / "manifest.json"
+    path2 = tmp_path / "y" / "manifest.json"
+    assert not path1.parent.exists()
 
-    assert os.path.isfile(path1)
-    assert os.path.isfile(path2)
+    manifest_types.write_manifest(m, str(path1))
+    manifest_types.write_manifest(m, str(path2))
 
-    with open(path1, "rb") as f:
-        data1 = f.read()
-    with open(path2, "rb") as f:
-        data2 = f.read()
+    assert path1.is_file()
+    assert path2.is_file()
 
-    assert data1 == data2
-    assert data1.endswith(b"\n")
+    b1 = path1.read_bytes()
+    b2 = path2.read_bytes()
+    assert b1 == b2
+    assert b1.endswith(b"\n")
 
-    text = data1.decode("utf-8")
-    pos_a = text.index('"entity.p.a"')
-    pos_b = text.index('"entity.p.b"')
-    assert pos_a < pos_b
+    text = b1.decode("utf-8")
+    ia = text.find('"entity.p.a"')
+    ib = text.find('"entity.p.b"')
+    assert ia != -1 and ib != -1
+    assert ia < ib
 
-    back = manifest_types.read_manifest(path1)
+    back = manifest_types.read_manifest(str(path1))
     assert back == m
-    assert set(field(back, "nodes").keys()) == {"entity.p.a", "entity.p.b"}
 
 
 def test_ac_man_003_read_missing_path_raises(tmp_path):
-    missing = os.path.join(str(tmp_path), "nope", "manifest.json")
+    missing = tmp_path / "nope" / "manifest.json"
+    assert not os.path.exists(str(missing))
     with pytest.raises(manifest_types.ManifestFormatError) as excinfo:
-        manifest_types.read_manifest(missing)
+        manifest_types.read_manifest(str(missing))
     assert isinstance(excinfo.value, ValueError)
-    assert missing in str(excinfo.value)
+    assert str(missing) in str(excinfo.value)

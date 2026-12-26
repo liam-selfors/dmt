@@ -55,3 +55,5 @@ None.
 - The `api` section (D11, R-SCH-005, R-SCH-006, AC-SCH-006, AC-SCH-007, liam-selfors/dmt#32).
 - A column default may be a number, a boolean or `{sql: <text>}`, and the schema's `$id` is under the repository's URL (D16, R-SCH-001, R-SCH-007, AC-SCH-010, liam-selfors/dmt#82).
 - `default: null` means no default, a leading-zero number is refused, and numeric literal defaults compare by exact decimal value (D16).
+- An index may have `postgres: {method, opclass}` (D18, R-SCH-008, AC-SCH-011, #75).
+- A unique key keeps its `enforcement` key (R-SCH-009, AC-SCH-012).

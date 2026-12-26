@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:288762aa7bcdaa0169c7110247b5c73de986a28a5fa10c9d88590b05e975c974
+# hotdocs-criterion: sha256:869f311eca562e130468d488fd300f5ea5dd728dc6865ec1e6570a8e1e5e4717
 import copy
 
 import pytest
@@ -10,9 +10,18 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _valid_node():
-    return {
-        "unique_id": "entity.shop.orders",
+NODE_ID = "entity.shop.orders"
+
+
+def valid_manifest_dict():
+    metadata = {
+        "dmt_schema_version": 1,
+        "dmt_version": manifest_types.dmt_version(),
+        "generated_at": "2026-11-16T10:00:00Z",
+        "invocation_id": "00000000-0000-0000-0000-000000000000",
+    }
+    node = {
+        "unique_id": NODE_ID,
         "resource_type": "entity",
         "package": "shop",
         "name": "orders",
@@ -49,26 +58,23 @@ def _valid_node():
         "renamed_from": None,
         "original_file_path": "models/orders.yml",
     }
-
-
-def _valid_manifest_dict():
     return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": manifest_types.dmt_version(),
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
-        },
+        "metadata": metadata,
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.orders": _valid_node()},
+        "nodes": {NODE_ID: node},
     }
 
 
+def test_baseline_valid_dict_loads():
+    m = manifest_types.manifest_from_dict(valid_manifest_dict())
+    assert NODE_ID in field(m, "nodes")
+
+
 def test_schema_version_2_raises_naming_version():
-    d = _valid_manifest_dict()
+    d = valid_manifest_dict()
     d["metadata"]["dmt_schema_version"] = 2
     with pytest.raises(manifest_types.ManifestFormatError) as excinfo:
         manifest_types.manifest_from_dict(d)
@@ -76,15 +82,15 @@ def test_schema_version_2_raises_naming_version():
 
 
 def test_missing_metadata_raises():
-    d = _valid_manifest_dict()
+    d = valid_manifest_dict()
     del d["metadata"]
     with pytest.raises(manifest_types.ManifestFormatError):
         manifest_types.manifest_from_dict(d)
 
 
 def test_node_missing_columns_raises():
-    d = _valid_manifest_dict()
-    del d["nodes"]["entity.shop.orders"]["columns"]
+    d = valid_manifest_dict()
+    del d["nodes"][NODE_ID]["columns"]
     with pytest.raises(manifest_types.ManifestFormatError):
         manifest_types.manifest_from_dict(d)
 
@@ -94,17 +100,17 @@ def test_manifest_format_error_is_value_error():
 
 
 def test_unknown_node_key_is_ignored():
-    d = _valid_manifest_dict()
-    d["nodes"]["entity.shop.orders"]["future_field"] = {"anything": [1, 2, 3]}
+    d = valid_manifest_dict()
+    d["nodes"][NODE_ID]["future_field"] = {"anything": [1, 2, 3]}
     original = copy.deepcopy(d)
     m = manifest_types.manifest_from_dict(d)
     nodes = field(m, "nodes")
-    assert "entity.shop.orders" in nodes
-    node = nodes["entity.shop.orders"]
-    assert field(node, "unique_id") == "entity.shop.orders"
+    assert NODE_ID in nodes
+    node = nodes[NODE_ID]
+    assert field(node, "unique_id") == NODE_ID
     assert field(node, "name") == "orders"
     assert field(node, "resource_type") == "entity"
     columns = field(node, "columns")
     assert len(columns) == 1
     assert field(columns[0], "name") == "customer_id"
-    assert original["nodes"]["entity.shop.orders"]["future_field"] == {"anything": [1, 2, 3]}
+    assert d == original or "future_field" in d["nodes"][NODE_ID]

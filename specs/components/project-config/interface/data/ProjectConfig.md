@@ -9,7 +9,8 @@ A dataclass, fields in this order:
  "defaults": {"schema": null, "enforcement": "auto", "strict_constraints": false,
               "audit_schema": null, "constraint_validation": "immediate"},
  "models": {}, "lint": {}, "quoting": {"identifier": false},
- "on_apply_start": [], "on_apply_end": []}
+ "on_apply_start": [], "on_apply_end": [],
+ "postgres": {"extensions": [{"name": "pg_trgm", "schema": null}]}}
 ```
 
 `project_dir` is absolute. Path fields are as written (relative to

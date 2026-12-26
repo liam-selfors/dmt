@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:114334abcdd1401b69358991eed8ed458f7bd86b80ea786e2f82305a4e27cd07
+# hotdocs-criterion: sha256:f5f7f1afd4753c130b0f551723975978fcdc1ff86378645898bd19960bbc6876
 import importlib.util
 import os
 import sys
@@ -25,48 +25,63 @@ def _manifest_types():
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+                return existing
+        except Exception:
+            pass
     return load_module(str(path), "manifest_types")
 
 
-def _node(mt, unique_id, schema, name):
-    return mt.Node(
-        unique_id=unique_id,
-        resource_type="entity",
-        package="shop",
-        name=name,
-        database=None,
-        schema=schema,
-        source_name=None,
-        description="",
-        original_file_path="models/" + name + ".yml",
-    )
+def _node_dict(unique_id, name, schema):
+    return {
+        "unique_id": unique_id,
+        "resource_type": "entity",
+        "package": "shop",
+        "name": name,
+        "database": None,
+        "schema": schema,
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": [
+            {"name": "id", "type": "bigint", "nullable": False, "default": None,
+             "identity": False, "description": "", "classification": None,
+             "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None},
+        ],
+        "primary_key": None,
+        "unique_keys": [],
+        "foreign_keys": [],
+        "checks": [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
+        "original_file_path": "models/customer.yml",
+    }
 
 
-def _manifest(mt, nodes):
-    return mt.Manifest(
-        metadata={
-            "dmt_schema_version": 1,
-            "dmt_version": "0.0.0",
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "x",
+def _build_manifest(mt):
+    d = {
+        "metadata": mt.new_metadata(),
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "postgres",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {
+            "entity.shop.Customer": _node_dict("entity.shop.Customer", "Customer", "shop"),
         },
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={n.unique_id: n for n in nodes},
-    )
+    }
+    return mt.manifest_from_dict(d)
 
 
-def test_ac_dcore_023_with_stored_names_quotes_stored_names():
+def test_ac_dcore_023_with_stored_names():
     mt = _manifest_types()
-    target = _node(mt, "entity.shop.zz_target", "shop", "zz_target")
-    cust = _node(mt, "entity.shop.Customer", "shop", "Customer")
-    m = _manifest(mt, [target, cust])
+    m = _build_manifest(mt)
 
     d = dialect_core.BaseDialect()
     bound = d.bind(m)
@@ -74,31 +89,36 @@ def test_ac_dcore_023_with_stored_names_quotes_stored_names():
 
     q = d.with_stored_names({"Customer", "Email"})
 
-    # base fold is identity
+    # Base fold_identifier returns the name unchanged
     assert d.fold_identifier("Customer") == "Customer"
 
-    # same class
+    # Same class
     assert type(q) is dialect_core.BaseDialect
+    assert q is not d
 
-    # stored names quoted, others render as the original does
-    assert q.quote_identifier("Customer") == '"Customer"'
+    # Quoting behaviour of the copy
+    assert q.quote_identifier("Customer") == "\"Customer\""
     assert q.quote_identifier("customer") == "customer"
-    assert q.quote_identifier("select") == '"select"'
+    assert q.quote_identifier("select") == "\"select\""
+    assert q.quote_identifier("Email") == "\"Email\""
 
-    # original unchanged
+    # Original unchanged
     assert d.quote_identifier("Customer") == "Customer"
+    assert d.quote_identifier("Email") == "Email"
 
-    # relation through the copy
-    assert q.relation(cust) == 'shop."Customer"'
+    # relation of a node with schema shop and name Customer
+    nodes = field(m, "nodes")
+    customer = nodes["entity.shop.Customer"]
+    assert q.relation(customer) == "shop.\"Customer\""
+    assert d.relation(customer) == "shop.Customer"
 
-    # q's bound manifest is m: a foreign key resolves its target through it
+    # q's bound manifest is m: a foreign key whose target is in m resolves
     fk = mt.ForeignKey(
-        name="fk_x",
-        columns=["target_id"],
-        ref_unique_id="entity.shop.zz_target",
-        referenced_columns=["target_id"],
+        name="fk_orders_customer",
+        columns=["customer_id"],
+        ref_unique_id="entity.shop.Customer",
+        referenced_columns=["id"],
     )
-    q_body = q.constraint_body("foreign_key", fk)
-    d_body = d.constraint_body("foreign_key", fk)
-    assert "REFERENCES shop.zz_target (target_id)" in q_body
-    assert q_body == d_body
+    body = q.constraint_body("foreign_key", fk)
+    assert "REFERENCES shop.\"Customer\" (id)" in body
+    assert body.startswith("FOREIGN KEY (customer_id)")

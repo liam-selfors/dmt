@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:fbf9ef6efcd3d3a84f9875b93f63e97d59f0f9d92bf6d0963f0814ba7d38f3f9",
+  "spec_bundle_hash": "sha256:0891dde664ebcdfeeff9cd1d3db20a29753a24d3701c4b2e14e7322369dd385f",
   "spec_bundle_parts": {
-    "spec": "sha256:f25145ce0dc001f6d8d3637028233590138e8f8851610629bae5d1181740cbd7",
-    "dependency_code": "sha256:12967c0d6a54fc16c962d17da9664802c216d82bcbbc1b47f782b43a03ffbe32"
+    "spec": "sha256:959d9f11d66e12f83a3920afd260de73bdec861860b704c6dde7740f038fb500",
+    "dependency_code": "sha256:5e573397d3116b156d10c6956909cda217898773cbee090453e1cc9de7ade04b"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T06:41:13Z",
+  "generated_at": "2026-12-26T04:08:22Z",
   "verification_run_id": "api-compiler-attempt-1",
   "verification_report": {
     "component_id": "comp-api-compiler",
@@ -218,21 +218,8 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
-      {
-        "rule_id": "Hex High Entropy String",
-        "risk_tier": "low",
-        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
-        "line": 7
-      },
-      {
-        "rule_id": "Hex High Entropy String",
-        "risk_tier": "low",
-        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
-        "line": 72
-      }
-    ],
+    "flagged": false,
+    "matches": [],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",

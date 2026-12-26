@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:2bd8757170d21f7e70c659c37c2657313426a0e4b516497d1a8d8046f4b589dd
+# hotdocs-criterion: sha256:dc301506042932677b30402971eff76ef837069482846cdad36650264162816b
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,29 +24,11 @@ def _manifest_types():
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(path, "manifest_types")
-
-
-def _column(name, type_, nullable):
-    return {
-        "name": name,
-        "type": type_,
-        "nullable": nullable,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
+    return load_module(str(path), "manifest_types")
 
 
 def _table_node(schema, name):
@@ -64,8 +46,19 @@ def _table_node(schema, name):
         "owner": None,
         "meta": {},
         "columns": [
-            _column("order_id", "bigint", False),
-            _column("amount", "decimal(10,2)", True),
+            {
+                "name": "order_id",
+                "type": "bigint",
+                "nullable": False,
+                "default": None,
+                "identity": False,
+                "description": "",
+                "classification": None,
+                "tags": [],
+                "accepted_values": None,
+                "meta": {},
+                "renamed_from": None,
+            }
         ],
         "primary_key": {
             "name": "pk_" + name,
@@ -83,26 +76,28 @@ def _table_node(schema, name):
     }
 
 
-def test_ac_rev_005_same_name_in_two_schemas_raises():
+def _catalog():
     mt = _manifest_types()
     core = _table_node("core", "orders")
     sales = _table_node("sales", "orders")
-    catalog_dict = {
+    data = {
         "metadata": mt.new_metadata(),
         "project_name": None,
         "target_name": "dev",
-        "adapter_type": "duckdb",
+        "adapter_type": "postgres",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
         "nodes": {
             core["unique_id"]: core,
             sales["unique_id"]: sales,
         },
     }
-    catalog = mt.manifest_from_dict(catalog_dict)
+    return mt.manifest_from_dict(data)
 
+
+def test_ac_rev_005_same_table_name_in_two_schemas_raises():
+    catalog = _catalog()
     with pytest.raises(reverse_engineer.ReverseEngineerError) as excinfo:
         reverse_engineer.to_model_files(catalog)
-
     assert isinstance(excinfo.value, ValueError)
     message = str(excinfo.value)
     assert "core.orders" in message

@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:9952fd2e50c0c8cd14c8f6d6611d3b698e6167e3dead365738e0251762e72a40
+# hotdocs-criterion: sha256:3fc2e6aadede7e2682e02e0b886b190bf85d61e414d2092263c80b0d0464cd7a
+import os
+
 import project_config
 
 
@@ -11,17 +13,17 @@ PROJECT_YML = (
     "config-version: 1\n"
     "models:\n"
     "  shop:\n"
-    "    +tags: [\"top\"]\n"
+    "    \"+tags\": [\"top\"]\n"
     "    off:\n"
-    "      +tags: [\"a\"]\n"
+    "      \"+tags\": [\"a\"]\n"
     "    2024:\n"
-    "      +tags: [\"b\"]\n"
+    "      \"+tags\": [\"b\"]\n"
     "    \"2025\":\n"
-    "      +tags: [\"c\"]\n"
+    "      \"+tags\": [\"c\"]\n"
 )
 
 
-def test_ac_cfg_009_non_string_keys_are_ignored(tmp_path):
+def test_ac_cfg_009_non_string_keys_ignored(tmp_path):
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
     (project_dir / "dmt_project.yml").write_text(PROJECT_YML, encoding="utf-8")
@@ -35,7 +37,6 @@ def test_ac_cfg_009_non_string_keys_are_ignored(tmp_path):
         "2024": ["top"],
         "2025": ["top", "c"],
     }
-
     for rel_dir, want in expected.items():
         cfg = project_config.folder_config(project, "shop", rel_dir)
         tags = field(cfg, "tags")

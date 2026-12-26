@@ -57,3 +57,5 @@ None.
 - Criteria for default normalization and the edges of the physical options; only parentheses that enclose a whole default are stripped (R-PG-008, AC-PG-014, AC-PG-015).
 - AC-PG-012 names the variable its live server comes from; the test used to look for other names and skip.
 - `fold_identifier` lower-cases (R-PG-012, AC-PG-016, #81).
+- Index methods and operator classes, `create_extension`, and extension and opclass introspection (D18, R-PG-013, AC-PG-017, #75).
+- Index methods and opclass parts are quoted as names, so neither can add a statement (D18, R-PG-013, AC-PG-018).

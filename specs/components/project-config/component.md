@@ -56,3 +56,4 @@ None.
 - An optional top-level key of `dmt_project.yml` with no value takes its default: what the committed code did for the mappings and hooks and no criterion checked, now for every optional key (R-CFG-001, AC-CFG-008).
 - Folder keys that YAML does not read as strings are ignored, as the committed code did and no criterion checked (R-CFG-007, AC-CFG-009).
 - Model files and configuration are rendered in a sandbox with only `env_var`, `var` and `target` defined, so a template cannot reach Python internals or Jinja's default globals (R-CFG-003, AC-CFG-010, D12).
+- `postgres: {extensions: [...]}` in `dmt_project.yml` (D18, R-CFG-008, AC-CFG-011, #75).

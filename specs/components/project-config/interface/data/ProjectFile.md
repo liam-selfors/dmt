@@ -19,6 +19,7 @@ The normative format of a project's `dmt_project.yml`.
 | `quoting` | mapping | `{identifier: false}` | `true` quotes every identifier on every target. |
 | `on-apply-start` | list of SQL string | `[]` | Run before an apply's first step. |
 | `on-apply-end` | list of SQL string | `[]` | Run after an apply's last step, only if every step succeeded. |
+| `postgres` | mapping | `{}` | PostgreSQL-only settings: `extensions`, a list of extension names or `{name, schema}` mappings that the project needs (D18). |
 
 `defaults` keys: `schema` (default: the target's `schema`), `enforcement`
 (default `auto`), `strict_constraints` (default `false`; when `true`, a

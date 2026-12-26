@@ -13,7 +13,9 @@ requested schemas.
 | `key_constraints` | `table_schema`, `table_name`, `constraint_name`, `constraint_type` (`PRIMARY KEY` or `UNIQUE`), `column_name`, `ordinal_position` |
 | `foreign_keys` | `table_schema`, `table_name`, `constraint_name`, `column_name`, `ordinal_position`, `ref_schema`, `ref_table`, `ref_column`, `on_delete`, `on_update`, and optionally `is_validated` |
 | `checks` | `table_schema`, `table_name`, `constraint_name`, `check_clause`, and optionally `is_validated` |
-| `indexes` | `table_schema`, `table_name`, `index_name`, `is_unique`, `column_name`, `ordinal_position` |
+| `indexes` | `table_schema`, `table_name`, `index_name`, `is_unique`, `column_name`, `ordinal_position`, and optionally `method` and `opclass` (D18) |
+| `extensions` (optional) | `name`, `schema` |
+| `opclasses` (optional) | `name`, `schema`, `method`, `is_visible` |
 
 `build_catalog` returns a `Manifest` with `project_name` `null` and one
 `table` node per `tables` row, unique id `table.<relation_key>`, columns

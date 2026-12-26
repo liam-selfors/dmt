@@ -60,3 +60,4 @@ None.
 - Number and boolean defaults are used as written, and `{sql: <text>}` compiles to a raw default after a scan that refuses `;`, `--` and `/*` outside literals (D16, R-COMP-016, R-COMP-023, AC-COMP-028, AC-COMP-029, liam-selfors/dmt#82).
 - E201 names where the first declaration is (R-COMP-002, AC-COMP-030).
 - `default: null` means no default, a leading-zero number is refused, and numeric literal defaults compare by exact decimal value (D16).
+- Index `postgres` options, E220, E221 and the manifest `platform` (D18, R-COMP-024, AC-COMP-032, #75).
