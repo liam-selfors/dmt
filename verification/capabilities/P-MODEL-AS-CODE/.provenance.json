@@ -28,11 +28,16 @@
           "id": "CS-MAC-005",
           "kind": "generated-test",
           "result": "pass"
+        },
+        {
+          "id": "CS-MAC-006",
+          "kind": "generated-test",
+          "result": "pass"
         }
       ]
     }
   },
-  "content_hash": "sha256:60a978697a7273dab2364e5704fd604878ef89937c38b5c287276a1f45e7a08a",
+  "content_hash": "sha256:0ca6bb9ea9c974fa5db34171b5f2b07ae03457dcfc23f20bc30267cb2aec479c",
   "environment": {
     "lockfile_sha256": null,
     "versions": {

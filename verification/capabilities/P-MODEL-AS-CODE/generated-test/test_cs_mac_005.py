@@ -1,141 +1,146 @@
-# hotdocs-criterion: sha256:d5059e66cf91fdf0751f550c5e000c3308321609312cf822ea0d7bc912bf4734
-"""CS-MAC-005: unquoted numeric defaults (and default: null) converge on
-duckdb and postgres, insert the declared values, and a leading-zero
-default is refused at compile time with an E215 that says to write 10."""
+# hotdocs-criterion: sha256:a1cd1a70f83b25fb10455cd8e04f7fde54e3e993cfeadb53420c12a1b7d1f6bb
+"""CS-MAC-005: unquoted numeric defaults survive apply and converge, and a
+leading-zero number is refused at compile time with E215."""
 
 import os
 import re
 import uuid
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
-import compile_task  # noqa: F401  (component under test is importable)
+import compile_task  # noqa: F401
+import dependency_graph  # noqa: F401
 import dmt_cli
+import dmt_init  # noqa: F401
+import manifest_types  # noqa: F401
+import model_compiler  # noqa: F401
+import model_file_loader  # noqa: F401
+import model_schema  # noqa: F401
+import package_manager  # noqa: F401
+import project_config  # noqa: F401
+import selector_engine  # noqa: F401
+import state_compare  # noqa: F401
+import type_system  # noqa: F401
 
 
-CONVERGED = "Converged: a fresh plan has no changes."
+PROJECT_NAME = "num_proj"
+
+F_TEXT = "99999999999999999999999999999999999999"
+G_TEXT = "-9999999999999999999999999999.0000000001"
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def column_lines(c_default):
-    return [
-        "version: 1",
-        "entities:",
-        "  - name: num_t",
-        "    columns:",
-        "      - name: id",
-        "        type: bigint",
-        "        primary_key: true",
-        "      - name: a",
-        "        type: integer",
-        "        default: 0",
-        "      - name: b",
-        "        type: integer",
-        "        default: -3",
-        "      - name: c",
-        "        type: decimal(5,2)",
-        "        default: " + c_default,
-        "      - name: d",
-        "        type: float64",
-        "        default: 1e-7",
-        "      - name: e",
-        "        type: float64",
-        "        default: 1E+3",
-        "      - name: f",
-        "        type: decimal(38,0)",
-        "        default: 99999999999999999999999999999999999999",
-        "      - name: g",
-        "        type: decimal(38,10)",
-        "        default: -9999999999999999999999999999.0000000001",
-        "      - name: h",
-        "        type: string",
-        "        default: null",
-    ]
-
-
-def write_model(project_dir, c_default):
-    models = project_dir / "models"
-    models.mkdir(parents=True, exist_ok=True)
-    (models / "num.yml").write_text("\n".join(column_lines(c_default)) + "\n")
-
-
-def write_project(project_dir, output_lines):
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: numproj\nconfig-version: 1\n"
+def model_text(c_default):
+    return (
+        "version: 1\n"
+        "entities:\n"
+        "  - name: num_t\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: a\n"
+        "        type: integer\n"
+        "        default: 0\n"
+        "      - name: b\n"
+        "        type: integer\n"
+        "        default: -3\n"
+        "      - name: c\n"
+        "        type: decimal(5,2)\n"
+        "        default: " + c_default + "\n"
+        "      - name: d\n"
+        "        type: float64\n"
+        "        default: 1e-7\n"
+        "      - name: e\n"
+        "        type: float64\n"
+        "        default: 1E+3\n"
+        "      - name: f\n"
+        "        type: decimal(38,0)\n"
+        "        default: " + F_TEXT + "\n"
+        "      - name: g\n"
+        "        type: decimal(38,10)\n"
+        "        default: " + G_TEXT + "\n"
+        "      - name: h\n"
+        "        type: string\n"
+        "        default: null\n"
     )
-    profile = [
-        "numproj:",
-        "  target: dev",
-        "  outputs:",
-        "    dev:",
-    ] + ["      " + line for line in output_lines]
-    (project_dir / "profiles.yml").write_text("\n".join(profile) + "\n")
-    write_model(project_dir, "1.50")
-
-
-def run(capsys, argv):
-    capsys.readouterr()
-    try:
-        code = dmt_cli.main(argv)
-    except SystemExit as exc:
-        if exc.code is None:
-            code = 0
-        elif isinstance(exc.code, int):
-            code = exc.code
-        else:
-            code = 1
-    captured = capsys.readouterr()
-    return code, captured.out + captured.err
-
-
-def common(project_dir):
-    return [
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(project_dir),
-        "--target", "dev",
-    ]
 
 
 def pg_module():
     try:
         import psycopg  # type: ignore
-        return psycopg
+
+        return "psycopg", psycopg
     except ImportError:
         pass
     try:
         import psycopg2  # type: ignore
-        return psycopg2
+
+        return "psycopg2", psycopg2
     except ImportError:
-        return None
+        return None, None
 
 
-EXPECTED = {
-    "a": 0,
-    "b": -3,
-    "c": Decimal("1.50"),
-    "d": 1e-7,
-    "e": 1000.0,
-    "f": Decimal("99999999999999999999999999999999999999"),
-    "g": Decimal("-9999999999999999999999999999.0000000001"),
-}
+def pg_connect(dsn):
+    kind, mod = pg_module()
+    conn = mod.connect(dsn)
+    conn.autocommit = True
+    return conn
+
+
+def pg_exec(dsn, sql, fetch=False):
+    conn = pg_connect(dsn)
+    try:
+        cur = conn.cursor()
+        cur.execute(sql)
+        rows = cur.fetchall() if fetch else None
+        cur.close()
+        return rows
+    finally:
+        conn.close()
+
+
+def run_dmt(capfd, argv):
+    capfd.readouterr()
+    try:
+        code = dmt_cli.main(list(argv))
+    except SystemExit as exc:  # pragma: no cover - defensive
+        code = exc.code
+    captured = capfd.readouterr()
+    return code, captured.out + captured.err
+
+
+def write_project(project_dir, profile_output_lines):
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as fh:
+        fh.write("name: " + PROJECT_NAME + "\n" + "config-version: 1\n")
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as fh:
+        fh.write(
+            PROJECT_NAME + ":\n"
+            "  target: dev\n"
+            "  outputs:\n"
+            "    dev:\n" + "".join("      " + line + "\n" for line in profile_output_lines)
+        )
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+
+
+def write_model(project_dir, c_default):
+    with open(os.path.join(project_dir, "models", "num.yml"), "w") as fh:
+        fh.write(model_text(c_default))
+
+
+def common_args(project_dir):
+    return ["--project-dir", project_dir, "--profiles-dir", project_dir]
 
 
 def check_row(row):
     a, b, c, d, e, f, g, h = row
-    got = {"a": a, "b": b, "c": c, "d": d, "e": e, "f": f, "g": g}
-    assert int(got["a"]) == 0 and Decimal(str(got["a"])) == Decimal(0)
-    assert int(got["b"]) == -3 and Decimal(str(got["b"])) == Decimal(-3)
-    assert Decimal(str(got["c"])) == EXPECTED["c"]
-    assert float(got["d"]) == EXPECTED["d"]
-    assert float(got["e"]) == EXPECTED["e"]
-    assert Decimal(str(got["f"])) == EXPECTED["f"]
-    assert Decimal(str(got["g"])) == EXPECTED["g"]
+    assert a == 0
+    assert b == -3
+    assert Decimal(str(c)) == Decimal("1.50")
+    assert float(d) == float("1e-7")
+    assert float(e) == 1000.0
+    assert Decimal(str(f)) == Decimal(F_TEXT)
+    assert Decimal(str(g)) == Decimal(G_TEXT)
     assert h is None
 
 
@@ -143,85 +148,86 @@ SELECT_COLS = "a, b, c, d, e, f, g, h"
 
 
 @pytest.mark.parametrize("adapter", ["duckdb", "postgres"])
-def test_cs_mac_005_numeric_defaults(adapter, tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+def test_cs_mac_005_numeric_defaults(adapter, tmp_path, capfd, monkeypatch):
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
 
-    project_dir = tmp_path / "numproj"
-    cleanup = None
+    project_dir = str(tmp_path / "proj")
+    os.makedirs(project_dir)
 
+    schema = None
+    dsn = None
     if adapter == "duckdb":
         duckdb = pytest.importorskip("duckdb")
-        db_path = str(tmp_path / "numproj.duckdb")
+        db_path = str(tmp_path / "num.duckdb")
         write_project(
             project_dir,
             ["type: duckdb", "path: " + repr(db_path), "schema: main"],
         )
-        schema = "main"
     else:
         dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
         if not dsn:
             pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-        pg = pg_module()
-        if pg is None:
-            pytest.skip("no PostgreSQL client library installed")
+        if pg_module()[1] is None:
+            pytest.skip("no PostgreSQL driver installed")
         schema = "dmt_cs_mac_005_" + uuid.uuid4().hex[:12]
         write_project(
             project_dir,
-            ["type: postgres", "dsn: " + repr(dsn), "schema: " + repr(schema)],
+            [
+                "type: postgres",
+                "dsn: \"{{ env_var('DMT_TEST_POSTGRES_DSN') }}\"",
+                "schema: " + repr(schema),
+            ],
         )
-
-        def cleanup():
-            conn = pg.connect(dsn)
-            try:
-                conn.autocommit = True
-                cur = conn.cursor()
-                cur.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
-            finally:
-                conn.close()
+        pg_exec(dsn, 'create schema "' + schema + '"')
 
     try:
-        code, out = run(capsys, ["apply"] + common(project_dir))
-        assert code == 0, out
-        assert CONVERGED in out, out
+        write_model(project_dir, "1.50")
 
-        code, out = run(capsys, ["plan", "--detailed-exitcode"] + common(project_dir))
+        code, out = run_dmt(capfd, ["apply"] + common_args(project_dir))
+        assert code == 0, out
+        assert "Converged: a fresh plan has no changes." in out, out
+
+        code, out = run_dmt(
+            capfd, ["plan"] + common_args(project_dir) + ["--detailed-exitcode"]
+        )
         assert code == 0, out
 
         if adapter == "duckdb":
-            conn = duckdb.connect(db_path)
+            con = duckdb.connect(db_path)
             try:
-                conn.execute("INSERT INTO main.num_t (id) VALUES (1)")
-                row = conn.execute(
-                    "SELECT " + SELECT_COLS + " FROM main.num_t WHERE id = 1"
+                con.execute("insert into main.num_t (id) values (1)")
+                row = con.execute(
+                    "select " + SELECT_COLS + " from main.num_t where id = 1"
                 ).fetchone()
             finally:
-                conn.close()
+                con.close()
         else:
-            conn = pg.connect(dsn)
-            try:
-                cur = conn.cursor()
-                cur.execute('INSERT INTO "' + schema + '".num_t (id) VALUES (1)')
-                conn.commit()
-                cur.execute(
-                    "SELECT " + SELECT_COLS + ' FROM "' + schema
-                    + '".num_t WHERE id = 1'
-                )
-                row = cur.fetchone()
-            finally:
-                conn.close()
-        assert row is not None
+            pg_exec(dsn, 'insert into "' + schema + '".num_t (id) values (1)')
+            rows = pg_exec(
+                dsn,
+                "select " + SELECT_COLS + ' from "' + schema + '".num_t where id = 1',
+                fetch=True,
+            )
+            assert len(rows) == 1
+            row = rows[0]
         check_row(tuple(row))
 
         # c's default written with a leading zero is refused at compile.
         write_model(project_dir, "010")
-        code, out = run(capsys, ["compile"] + common(project_dir))
+        code, out = run_dmt(capfd, ["compile"] + common_args(project_dir))
         assert code == 1, out
         e215_lines = [line for line in out.splitlines() if "E215" in line]
         assert e215_lines, out
-        assert any(
-            re.search(r"(?<![0-9.])10(?![0-9])", line) for line in e215_lines
-        ), out
+        says_ten = False
+        for line in e215_lines:
+            message = line.split("E215", 1)[1]
+            if re.search(r"(?<![0-9.])10(?![0-9])", message):
+                says_ten = True
+        assert says_ten, out
     finally:
-        if cleanup is not None:
-            cleanup()
+        if adapter == "postgres" and schema is not None:
+            try:
+                pg_exec(dsn, 'drop schema if exists "' + schema + '" cascade')
+            except Exception:
+                pass

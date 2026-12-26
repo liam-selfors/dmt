@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:49abe7fe755ac2f788fb1bd06c1f6876d7bfd965b5f6e8ea55a3118db25aeac1
+# hotdocs-criterion: sha256:bd6a7a85942613f0bc8c984643bfa207b44f1a67d2790d740bd85ac9b6c781a8
 import json
-import os
+from pathlib import Path
 
 import compile_task
 
@@ -9,7 +9,10 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
+PROJECT_YML = (
+    "name: shop\n"
+    "config-version: 1\n"
+)
 
 PROFILES_YML = (
     "shop:\n"
@@ -33,7 +36,7 @@ MODEL_YML = (
     "        type: string\n"
     "  - name: orders\n"
     "    columns:\n"
-    "      - name: order_id\n"
+    "      - name: id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
     "      - name: customer_id\n"
@@ -43,63 +46,52 @@ MODEL_YML = (
 )
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def _write_project(root):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "dmt_project.yml").write_text(PROJECT_YML)
+    (root / "profiles.yml").write_text(PROFILES_YML)
+    models = root / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(MODEL_YML)
 
 
-def test_cs_mac_001_compile_resolves_ref_to_foreign_key(tmp_path, monkeypatch):
+def test_cs_mac_001_compile_resolves_ref_into_foreign_key(tmp_path, monkeypatch):
     project = tmp_path / "shop"
-    project.mkdir()
-    _write(str(project / "dmt_project.yml"), PROJECT_YML)
-    _write(str(project / "profiles.yml"), PROFILES_YML)
-    _write(str(project / "models" / "shop.yml"), MODEL_YML)
-
+    _write_project(project)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.setenv("DMT_PROFILES_DIR", str(project))
-    monkeypatch.chdir(str(project))
+    monkeypatch.chdir(project)
 
-    code = compile_task.main(
-        [
-            "compile",
-            "--project-dir",
-            str(project),
-            "--profiles-dir",
-            str(project),
-        ]
+    rc = compile_task.main(
+        ["compile", "--project-dir", str(project), "--profiles-dir", str(project)]
     )
-    assert code == 0
+    assert rc == 0
 
     manifest_path = project / "target" / "manifest.json"
     assert manifest_path.is_file()
-    with open(str(manifest_path), encoding="utf-8") as fh:
-        manifest = json.load(fh)
+    data = json.loads(manifest_path.read_text())
 
-    nodes = manifest["nodes"]
-    by_name = {}
-    for uid, node in nodes.items():
-        if node.get("resource_type") == "entity":
-            by_name[node["name"]] = (uid, node)
+    nodes = data["nodes"]
+    customer_id = "entity.shop.customer"
+    orders_id = "entity.shop.orders"
+    assert customer_id in nodes
+    assert orders_id in nodes
 
-    assert "customer" in by_name
-    assert "orders" in by_name
-
-    customer_uid, customer = by_name["customer"]
-    orders_uid, orders = by_name["orders"]
-    assert customer_uid == "entity.shop.customer"
-    assert orders_uid == "entity.shop.orders"
+    customer = nodes[customer_id]
+    orders = nodes[orders_id]
+    assert customer["name"] == "customer"
+    assert orders["name"] == "orders"
 
     pk = customer["primary_key"]
     assert pk is not None
-    assert pk["columns"] == ["customer_id"]
+    assert list(pk["columns"]) == ["customer_id"]
 
     fks = orders["foreign_keys"]
     matching = [
         fk
         for fk in fks
-        if fk["columns"] == ["customer_id"]
-        and fk["ref_unique_id"] == customer_uid
-        and fk["referenced_columns"] == ["customer_id"]
+        if list(fk["columns"]) == ["customer_id"]
+        and fk["ref_unique_id"] == customer_id
+        and list(fk["referenced_columns"]) == ["customer_id"]
     ]
     assert len(matching) == 1, fks
