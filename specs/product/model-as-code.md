@@ -114,3 +114,29 @@ Then the apply exits 0 with "Converged: a fresh plan has no changes.",
 And with c's default written 010 instead, "dmt compile" exits 1 with an
   E215 that says to write 10
 ```
+
+### CS-MAC-006
+Covers: P-MODEL-AS-CODE
+Kind: generated-test
+
+```gherkin
+Given a postgres target (`{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>,
+  schema: <a fresh schema>}`), with pg_trgm not installed (the scenario
+  is skipped when it is, and drops pg_trgm and its schema at the end), a
+  fresh schema name x that needs quotes (mixed case with a space, such as
+  "Trgm Ext <suffix>"), a dmt_project.yml with postgres: {extensions:
+  [{name: pg_trgm, schema: <x>}]}, and an entity candidate (id bigint
+  primary key, label string not null) with the index ix_label on [label]
+  with postgres: {method: gin, opclass: [gin_trgm_ops]}
+When "dmt apply" runs, then "dmt plan --detailed-exitcode"
+Then the apply exits 0 with "Converged: a fresh plan has no changes.",
+  pg_trgm is installed in schema x, the index uses gin with
+  "<x>".gin_trgm_ops, and the plan exits 0
+When the index's postgres becomes {method: gist, opclass: [gist_trgm_ops]}
+Then "dmt plan" shows the index dropped and created again, classified
+  safe, and after "dmt apply" a fresh plan has no changes
+And on a duckdb target "dmt plan" prints the warnings that extensions in
+  dmt_project.yml are used only on PostgreSQL and that the index's postgres
+  options are not used on duckdb, "dmt apply" creates a plain index
+  ix_label, and a fresh plan has no changes
+```

@@ -1,9 +1,9 @@
-# hotdocs-criterion: sha256:81443c7c7f0914a74845ed1a8e1855c035d5aec5f9434745aad2bab99ef8c4f6
+# hotdocs-criterion: sha256:4d47e3a8289f505b3b7ba2d3b2907bb62b992f3182cc71dff756548bce576d6e
 import importlib.util
 import os
 import sys
+import types
 from pathlib import Path
-from types import SimpleNamespace
 
 import dialect_core
 
@@ -20,110 +20,105 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _candidate_gens():
-    seen = []
-    starts = []
+def _candidate_gen_dirs():
+    dirs = []
     try:
-        starts.append(Path(dialect_core.__file__).resolve())
+        here = Path(dialect_core.__file__).resolve()
+        for p in here.parents:
+            if p.name == "gen":
+                dirs.append(p)
+            if (p / "gen").is_dir():
+                dirs.append(p / "gen")
     except Exception:
         pass
     try:
-        starts.append(Path(__file__).resolve())
+        for p in [Path.cwd()] + list(Path.cwd().parents):
+            if (p / "gen").is_dir():
+                dirs.append(p / "gen")
     except Exception:
         pass
-    starts.append(Path.cwd().resolve())
-    for start in starts:
-        for p in [start] + list(start.parents):
-            if p.name == "gen" and p not in seen:
-                seen.append(p)
-            g = p / "gen"
-            if g.is_dir() and g not in seen:
-                seen.append(g)
-    return seen
+    try:
+        for p in Path(__file__).resolve().parents:
+            if (p / "gen").is_dir():
+                dirs.append(p / "gen")
+    except Exception:
+        pass
+    return dirs
+
+
+_MT_CACHE = []
 
 
 def _manifest_types():
+    if _MT_CACHE:
+        return _MT_CACHE[0]
+    mt = None
     existing = sys.modules.get("manifest_types")
     if existing is not None and hasattr(existing, "Node") and hasattr(existing, "Column"):
-        return existing
-    for gen in _candidate_gens():
-        base = gen / "manifest-types"
-        flat = base / "manifest_types.py"
-        pkg = base / "manifest_types" / "__init__.py"
-        path = flat if flat.is_file() else pkg
-        if path.is_file():
-            try:
-                return load_module(str(path), "manifest_types")
-            except Exception:
-                continue
-    return None
+        mt = existing
+    if mt is None:
+        for gen in _candidate_gen_dirs():
+            base = gen / "manifest-types"
+            flat = base / "manifest_types.py"
+            pkg = base / "manifest_types" / "__init__.py"
+            path = flat if flat.is_file() else pkg
+            if path.is_file():
+                try:
+                    mt = load_module(str(path), "manifest_types")
+                    break
+                except Exception:
+                    mt = None
+    if mt is None:
+        for mod in list(sys.modules.values()):
+            if (
+                isinstance(mod, types.ModuleType)
+                and hasattr(mod, "Node")
+                and hasattr(mod, "Column")
+                and hasattr(mod, "manifest_to_dict")
+            ):
+                mt = mod
+                break
+    _MT_CACHE.append(mt)
+    return mt
 
 
-def _column(mt, **kw):
-    if mt is not None:
-        return mt.Column(**kw)
-    base = dict(name=None, type=None, nullable=True, default=None, identity=False,
-                description="", classification=None, tags=[], accepted_values=None,
-                meta={}, renamed_from=None, default_sql=False, default_printed=None)
-    base.update(kw)
-    return SimpleNamespace(**base)
-
-
-def _node(mt, **kw):
-    if mt is not None:
-        return mt.Node(**kw)
-    base = dict(unique_id=None, resource_type="entity", package=None, name=None,
-                database=None, schema=None, source_name=None, description="",
-                subject_area=None, tags=[], owner=None, meta={}, columns=[],
-                primary_key=None, unique_keys=[], foreign_keys=[], checks=[],
-                indexes=[], physical={}, grants=[], renamed_from=None,
-                original_file_path=None)
-    base.update(kw)
-    return SimpleNamespace(**base)
-
-
-def make_o(mt):
-    return _node(
-        mt,
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
+def make_column(name, type_, nullable, accepted_values=None):
+    kwargs = dict(
+        name=name,
+        type=type_,
+        nullable=nullable,
+        default=None,
+        identity=False,
         description="",
-        columns=[_column(mt, name="id", type="integer", nullable=False, description="")],
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
+        classification=None,
+        tags=[],
+        accepted_values=accepted_values,
+        meta={},
+        renamed_from=None,
     )
+    mt = _manifest_types()
+    if mt is not None:
+        return mt.Column(**kwargs)
+    kwargs["default_sql"] = False
+    kwargs["default_printed"] = None
+    return types.SimpleNamespace(**kwargs)
 
 
-def make_nw(mt):
-    return _node(
-        mt,
+def make_node(columns):
+    kwargs = dict(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
         database=None,
         schema="core",
+        source_name=None,
         description="",
-        columns=[
-            _column(mt, name="id", type="integer", nullable=False, description=""),
-            _column(
-                mt,
-                name="status",
-                type="string(10)",
-                nullable=True,
-                description="",
-                accepted_values=["new", "done"],
-            ),
-        ],
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=columns,
         primary_key=None,
         unique_keys=[],
         foreign_keys=[],
@@ -131,15 +126,34 @@ def make_nw(mt):
         indexes=[],
         physical={},
         grants=[],
+        renamed_from=None,
+        original_file_path="models/orders.yml",
+    )
+    mt = _manifest_types()
+    if mt is not None:
+        return mt.Node(**kwargs)
+    return types.SimpleNamespace(**kwargs)
+
+
+def make_o():
+    return make_node([make_column("id", "integer", False)])
+
+
+def make_nw():
+    return make_node(
+        [
+            make_column("id", "integer", False),
+            make_column("status", "string(10)", True, ["new", "done"]),
+        ]
     )
 
 
 def test_ac_dcore_017():
-    mt = _manifest_types()
     d = dialect_core.BaseDialect()
+    o = make_o()
+    nw = make_nw()
 
-    stmts = d.rebuild_table(make_o(mt), make_nw(mt), {"ck_orders_status_values": "native"})
-    assert isinstance(stmts, list)
+    stmts = list(d.rebuild_table(o, nw, {"ck_orders_status_values": "native"}))
     assert stmts[0] == (
         "CREATE TABLE core.orders__dmt_new (\n"
         "  id INTEGER NOT NULL,\n"
@@ -148,9 +162,10 @@ def test_ac_dcore_017():
         ")"
     )
 
-    stmts = d.rebuild_table(make_o(mt), make_nw(mt), {"ck_orders_status_values": "test"})
-    assert isinstance(stmts, list)
-    for s in stmts:
+    d2 = dialect_core.BaseDialect()
+    stmts2 = list(d2.rebuild_table(make_o(), make_nw(), {"ck_orders_status_values": "test"}))
+    assert stmts2
+    for s in stmts2:
         assert "CHECK" not in s
 
     inputs = [
@@ -174,13 +189,13 @@ def test_ac_dcore_017():
     assert d.logical_type("DOUBLE PRECISION") == "float64"
     assert d.logical_type("TIMESTAMP WITH TIME ZONE") == "timestamp_tz"
 
-    nw2 = make_nw(mt)
-    nw2.unique_keys = None
-    nw2.foreign_keys = None
-    nw2.checks = None
-    nw2.indexes = None
-    nw2.grants = None
-    result = d.create_table(nw2, {})
+    nw3 = make_nw()
+    nw3.unique_keys = None
+    nw3.foreign_keys = None
+    nw3.checks = None
+    nw3.indexes = None
+    nw3.grants = None
+    result = d.create_table(nw3, {})
     assert list(result) == [
         "CREATE TABLE core.orders (\n"
         "  id INTEGER NOT NULL,\n"

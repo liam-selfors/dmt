@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:be1eea0cfc12b63e0872199d657794d60743b25b3a6dc1cfffd79e52b454860e",
+  "spec_bundle_hash": "sha256:d545ba52b1a39e6dc8a4f7a3c677d9bb5aad74857fbbdef0e6be76870e8e18f8",
   "spec_bundle_parts": {
-    "spec": "sha256:70c96ae02f76106c8f50573e55318da30bad05bf813b480cd34e3c9c17182696",
-    "dependency_code": "sha256:a4beaa1fd49335fdd19b51b0514ba8b8cb0fd30c26cf051c22920a56892cc8d7"
+    "spec": "sha256:0afc2c3a30fd4032424ce533e61248394a09b6945ff0ddbb5b74a904b6994450",
+    "dependency_code": "sha256:e8bc5b47393feb4aa10c8862d263a4441170a48f95bc3b73afbb1f8723b3f122"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T03:17:35Z",
+  "generated_at": "2026-12-26T00:24:26Z",
   "verification_run_id": "state-compare-attempt-5",
   "verification_report": {
     "component_id": "comp-state-compare",
@@ -132,31 +132,31 @@
     "matches": [],
     "allowed": [
       {
-        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7
+        "line": 7,
+        "rule_id": "Basic Auth Credentials"
       },
       {
-        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7
+        "line": 7,
+        "rule_id": "Basic Auth Credentials"
       },
       {
-        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 61
+        "line": 61,
+        "rule_id": "Basic Auth Credentials"
       },
       {
-        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 49
+        "line": 49,
+        "rule_id": "Basic Auth Credentials"
       }
     ],
     "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "assets": [
     {

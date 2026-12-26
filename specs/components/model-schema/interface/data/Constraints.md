@@ -24,7 +24,10 @@ columns, written in the portable subset: comparison, `and`/`or`/`not`,
 `enforcement` (as above).
 
 **Index**: `name` (default `ix_<entity>_<col1>[_<colN>]`), `columns`,
-`unique` (default `false`). Rendered only on dialects whose capability
+`unique` (default `false`), and `postgres` (optional, used only on
+PostgreSQL, D18): a mapping with `method` (an index access method such as
+`gin`, default `btree`) and `opclass` (a list with one operator class name
+or `null` per column, `null` meaning the column type's default). Rendered only on dialects whose capability
 matrix supports secondary indexes; ignored elsewhere with an info-level
 compile message.
 

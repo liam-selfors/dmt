@@ -1,10 +1,4 @@
-# hotdocs-criterion: sha256:e3b20f9e832e7b87a1f44232941a8776c366de58a5f1e53b1192a89dc4bdb822
-"""CS-RI-003: constraint fixtures pass on duckdb and postgres.
-
-orphan_order is rejected natively on postgres and caught by an integrity
-test on duckdb; afterwards both tables are empty.
-"""
-
+# hotdocs-criterion: sha256:ff89ae1d398c6913677faf4a09a44a99f599449f35642ab75e824a3c3af55621
 import json
 import os
 import uuid
@@ -15,14 +9,11 @@ import pytest
 import deploy_task
 
 
-SUMMARY_LINE = "Fixtures: 3 passed, 0 failed, 0 errored"
-
-
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-MODEL_YAML = (
+MODEL_YML = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -37,7 +28,7 @@ MODEL_YAML = (
     "      - {name: amount, type: \"decimal(12,2)\"}\n"
 )
 
-FIXTURES_YAML = (
+FIXTURES_YML = (
     "version: 1\n"
     "fixtures:\n"
     "  - name: one_customer\n"
@@ -61,84 +52,70 @@ FIXTURES_YAML = (
 
 
 def write_project(project_dir, output_yaml):
-    project_dir = Path(project_dir)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n"
-    )
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
     (project_dir / "profiles.yml").write_text(
         "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + output_yaml
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n" + output_yaml
     )
-    (project_dir / "models").mkdir()
-    (project_dir / "models" / "shop.yml").write_text(MODEL_YAML)
-    (project_dir / "fixtures").mkdir()
-    (project_dir / "fixtures" / "shop.yml").write_text(FIXTURES_YAML)
+    (project_dir / "models").mkdir(exist_ok=True)
+    (project_dir / "models" / "shop.yml").write_text(MODEL_YML)
+    (project_dir / "fixtures").mkdir(exist_ok=True)
+    (project_dir / "fixtures" / "shop.yml").write_text(FIXTURES_YML)
 
 
-def run(verb_args, project_dir, capsys):
-    capsys.readouterr()
+def run(verb_args, project_dir):
     argv = list(verb_args) + [
-        "--project-dir",
-        str(project_dir),
-        "--profiles-dir",
-        str(project_dir),
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
     ]
-    code = deploy_task.main(argv)
-    captured = capsys.readouterr()
-    return code, captured.out + captured.err
+    return deploy_task.main(argv)
 
 
-def read_fixture_results(project_dir):
-    path = Path(project_dir) / "target" / "run_results.json"
-    assert path.is_file(), "run_results.json was not written"
-    data = json.loads(path.read_text())
-    results = {}
-    for r in field(data, "results"):
-        results[field(r, "name")] = r
-    return data, results
+def check_run(project_dir, capsys, expected_orphan_outcome):
+    rc = run(["apply"], project_dir)
+    out = capsys.readouterr()
+    assert rc == 0, out.out + out.err
 
+    rc = run(["test", "--fixtures"], project_dir)
+    out = capsys.readouterr()
+    text = out.out + out.err
+    assert rc == 0, text
+    assert "Fixtures: 3 passed, 0 failed, 0 errored" in text, text
 
-def check_fixture_run(project_dir, capsys, expected_orphan_outcome):
-    code, out = run(["apply"], project_dir, capsys)
-    assert code == 0, "dmt apply failed:\n" + out
-
-    code, out = run(["test", "--fixtures"], project_dir, capsys)
-    assert code == 0, "dmt test --fixtures did not exit 0:\n" + out
-    assert SUMMARY_LINE in out, out
-
-    data, results = read_fixture_results(project_dir)
-    assert set(results) == {"one_customer", "orphan_order", "negative_amount"}
-    for name, r in results.items():
-        assert field(r, "status") == "pass", (name, r)
+    rr_path = project_dir / "target" / "run_results.json"
+    assert rr_path.is_file(), text
+    rr = json.loads(rr_path.read_text())
+    results = {field(r, "name"): r for r in field(rr, "results")}
+    assert set(results) >= {"one_customer", "orphan_order", "negative_amount"}
+    for name in ("one_customer", "orphan_order", "negative_amount"):
+        assert field(results[name], "status") == "pass", results[name]
     assert field(results["one_customer"], "outcome") == "accepted"
-    assert field(results["orphan_order"], "outcome") == expected_orphan_outcome, (
-        results["orphan_order"]
-    )
+    assert field(results["orphan_order"], "outcome") == expected_orphan_outcome, results["orphan_order"]
     assert field(results["negative_amount"], "outcome") in ("rejected", "caught")
+    return text
 
 
 def test_cs_ri_003_duckdb(tmp_path, capsys):
     duckdb = pytest.importorskip("duckdb")
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    db_path = str(project_dir / "dev.duckdb")
-    write_project(
-        project_dir,
+    project_dir = tmp_path / "proj"
+    db_path = str((project_dir / "dev.duckdb").resolve()) if project_dir.exists() else str(project_dir.resolve() / "dev.duckdb")
+    output = (
         "      type: duckdb\n"
-        + "      path: " + repr(db_path) + "\n"
-        + "      schema: main\n",
+        "      path: " + json.dumps(db_path) + "\n"
+        "      schema: main\n"
     )
+    write_project(project_dir, output)
 
-    check_fixture_run(project_dir, capsys, "caught")
+    check_run(project_dir, capsys, "caught")
 
     con = duckdb.connect(database=db_path, read_only=True)
     try:
         for table in ("customer", "orders"):
-            count = con.execute("SELECT COUNT(*) FROM main." + table).fetchall()[0][0]
-            assert count == 0, table + " is not empty: " + repr(count)
+            count = con.execute("SELECT COUNT(*) FROM main." + table).fetchone()[0]
+            assert count == 0, table
     finally:
         con.close()
 
@@ -148,27 +125,22 @@ def test_cs_ri_003_postgres(tmp_path, capsys):
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
     psycopg = pytest.importorskip("psycopg")
-
-    schema = "dmt_cs_ri_003_" + uuid.uuid4().hex[:12]
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    write_project(
-        project_dir,
+    schema = "dmt_ri003_" + uuid.uuid4().hex[:12]
+    project_dir = tmp_path / "proj"
+    output = (
         "      type: postgres\n"
-        + "      dsn: " + repr(dsn) + "\n"
-        + "      schema: " + repr(schema) + "\n",
+        "      dsn: " + json.dumps(dsn) + "\n"
+        "      schema: " + json.dumps(schema) + "\n"
     )
+    write_project(project_dir, output)
 
     try:
-        check_fixture_run(project_dir, capsys, "rejected")
+        check_run(project_dir, capsys, "rejected")
 
         with psycopg.connect(dsn, autocommit=True) as con:
             for table in ("customer", "orders"):
-                cur = con.execute(
-                    'SELECT COUNT(*) FROM "' + schema + '"."' + table + '"'
-                )
-                count = cur.fetchone()[0]
-                assert count == 0, table + " is not empty: " + repr(count)
+                cur = con.execute('SELECT COUNT(*) FROM "' + schema + '"."' + table + '"')
+                assert cur.fetchone()[0] == 0, table
     finally:
         with psycopg.connect(dsn, autocommit=True) as con:
             con.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')

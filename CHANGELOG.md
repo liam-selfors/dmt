@@ -9,6 +9,11 @@ below.
 ## Unreleased
 
 ### Added
+- PostgreSQL extensions and index methods: `postgres: {extensions: [...]}`
+  in `dmt_project.yml`, and `postgres: {method, opclass}` on an index. A
+  missing extension is created before any table; an operator class
+  outside the search path is written schema-qualified; import reads both
+  (D18, #75).
 - Python 3.14 is supported, and CI runs the tests on it.
 - A column default can be raw SQL for the target: `default: {sql: "gen_random_uuid()"}`.
   It is written into `DEFAULT` as given and compared with the database's own

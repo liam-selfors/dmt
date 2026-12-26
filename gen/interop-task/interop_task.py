@@ -1,15 +1,16 @@
-"""dmt import and dbt verbs: move models in and out of dmt."""
+"""Interop task: the ``dmt import`` and ``dmt dbt`` verbs."""
 
 import argparse
+import dataclasses
 import difflib
 import importlib.util
 import os
 import sys
 
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------
 # Dependency loading
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------
 
 def _tool_root():
     d = os.path.dirname(os.path.abspath(__file__))
@@ -22,69 +23,51 @@ def _tool_root():
         d = parent
 
 
-def _load(slug, name, repo_root):
-    base = os.path.join(repo_root, "gen", slug) if repo_root else None
-    if base is None or not os.path.isdir(base):
+def _load(slug, module_name, repo_root):
+    base = None
+    if repo_root is not None:
+        candidate = os.path.join(repo_root, "gen", slug)
+        if os.path.isdir(candidate):
+            base = candidate
+    if base is None:
         base = os.path.join(_tool_root(), "gen", slug)
-    path = os.path.join(base, name + ".py")
-    if not os.path.isfile(path):
-        path = os.path.join(base, name, "__init__.py")
-    existing = sys.modules.get(name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
-            return existing
-    spec = importlib.util.spec_from_file_location(name, path)
+    pkg_dir = os.path.join(base, module_name)
+    pkg_init = os.path.join(pkg_dir, "__init__.py")
+    if os.path.isfile(pkg_init):
+        path = pkg_init
+        locations = [pkg_dir]
+    else:
+        path = os.path.join(base, module_name + ".py")
+        locations = None
+    existing = sys.modules.get(module_name)
+    existing_file = getattr(existing, "__file__", None) if existing is not None else None
+    if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
+        return existing
+    spec = importlib.util.spec_from_file_location(
+        module_name, path, submodule_search_locations=locations
+    )
     module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
+    sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
 
 
-def _get(obj, name):
+def _get(obj, key, default=None):
     if isinstance(obj, dict):
-        return obj.get(name)
-    return getattr(obj, name, None)
+        return obj.get(key, default)
+    return getattr(obj, key, default)
 
 
-def _set(obj, name, value):
-    if isinstance(obj, dict):
-        obj[name] = value
-    else:
-        setattr(obj, name, value)
-
-
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------
 # Argument parsing
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------
 
-class _ParserExit(Exception):
-    def __init__(self, status):
-        super().__init__(status)
-        self.status = status
-
-
-class _Parser(argparse.ArgumentParser):
-    def exit(self, status=0, message=None):
-        if message:
-            sys.stderr.write(message)
-        raise _ParserExit(status)
-
-    def error(self, message):
-        self.print_usage(sys.stderr)
-        sys.stderr.write("%s: error: %s\n" % (self.prog, message))
-        raise _ParserExit(3)
-
-
-def _build_parser(repo_root):
-    compile_task = _load("compile-task", "compile_task", repo_root)
-    dialect_registry = _load("dialect-registry", "dialect_registry", repo_root)
-
-    parser = _Parser(prog="dmt", allow_abbrev=False)
-    verbs = parser.add_subparsers(dest="verb", required=True)
+def _build_parser(compile_task):
+    top = argparse.ArgumentParser(prog="dmt", allow_abbrev=False)
+    verbs = top.add_subparsers(dest="verb", required=True)
 
     imp = verbs.add_parser("import", allow_abbrev=False)
-    imp_sub = imp.add_subparsers(dest="sub", required=True)
+    imp_sub = imp.add_subparsers(dest="subcommand", required=True)
 
     wh = imp_sub.add_parser("warehouse", allow_abbrev=False)
     compile_task.add_common_arguments(wh)
@@ -102,7 +85,6 @@ def _build_parser(repo_root):
     ddl = imp_sub.add_parser("ddl", allow_abbrev=False)
     compile_task.add_common_arguments(ddl)
     ddl.add_argument("--dialect", required=True, metavar="TYPE",
-                     choices=list(dialect_registry.adapter_types()),
                      help="SQL dialect of the files, as an adapter type")
     ddl.add_argument("--out", required=True, metavar="DIR",
                      help="Directory for the model files, relative to the project directory")
@@ -114,7 +96,7 @@ def _build_parser(repo_root):
                      help="DDL file to import (one or more)")
 
     dbt = verbs.add_parser("dbt", allow_abbrev=False)
-    dbt_sub = dbt.add_subparsers(dest="sub", required=True)
+    dbt_sub = dbt.add_subparsers(dest="subcommand", required=True)
 
     exp = dbt_sub.add_parser("export", allow_abbrev=False)
     compile_task.add_common_arguments(exp)
@@ -134,178 +116,202 @@ def _build_parser(repo_root):
     lin.add_argument("--dbt-manifest", required=True, metavar="FILE",
                      help="The dbt manifest.json to read")
 
-    return parser
+    return top, ddl
 
 
-# ---------------------------------------------------------------------------
-# Shared helpers
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------
 
 def _relation_key(node):
-    parts = [_get(node, "database"), _get(node, "schema"), _get(node, "name")]
-    return ".".join(p for p in parts if p).lower()
+    parts = []
+    database = _get(node, "database")
+    if database:
+        parts.append(database)
+    parts.append(_get(node, "schema"))
+    parts.append(_get(node, "name"))
+    return ".".join(parts).lower()
 
 
-def _convert_and_write(catalog, dialect, fold_case, no_names, out_dir, overwrite, repo_root):
-    reverse_engineer = _load("reverse-engineer", "reverse_engineer", repo_root)
-    for line in reverse_engineer.skipped_tables(catalog):
-        print("warning: %s" % line, file=sys.stderr)
+def _conversion_options(dialect, adapter_type, fold_case, no_names):
     caps = _get(dialect, "capabilities")
-    fk_default = _get(_get(caps, "defaults"), "foreign_key")
-    fk_modes = _get(_get(caps, "modes"), "foreign_key")
-    fk_enforcement = "native" if fk_default != "native" and "native" in fk_modes else None
-    files = reverse_engineer.to_model_files(
-        catalog,
-        fold_case=fold_case,
-        keep_constraint_names=False if no_names else bool(_get(caps, "constraint_names")),
-        foreign_key_enforcement=fk_enforcement,
-        keep_index_names=not no_names,
-    )
-    paths = reverse_engineer.write_model_files(files, out_dir, overwrite=overwrite)
-    for path in paths:
-        print(path)
-    print("Imported %d table(s)" % len(paths))
-    return 0
+    if fold_case is None:
+        fold_case = "lower" if adapter_type in ("snowflake", "oracle") else "preserve"
+    keep_constraint_names = False if no_names else _get(caps, "constraint_names")
+    keep_index_names = not no_names
+    defaults = _get(caps, "defaults")
+    modes = _get(caps, "modes")
+    fk_modes = _get(modes, "foreign_key") or ()
+    if _get(defaults, "foreign_key") != "native" and "native" in fk_modes:
+        fk_enforcement = "native"
+    else:
+        fk_enforcement = None
+    return {
+        "fold_case": fold_case,
+        "keep_constraint_names": keep_constraint_names,
+        "keep_index_names": keep_index_names,
+        "foreign_key_enforcement": fk_enforcement,
+    }
 
 
-def _default_fold_case(adapter_type):
-    return "lower" if adapter_type in ("snowflake", "oracle") else "preserve"
+def _with_nodes(catalog, nodes):
+    if isinstance(catalog, dict):
+        return {**catalog, "nodes": nodes}
+    return dataclasses.replace(catalog, nodes=nodes)
 
 
-def _compile(args, repo_root):
-    compile_task = _load("compile-task", "compile_task", repo_root)
+def _compile(compile_task, args, repo_root):
     ctx = compile_task.build_context(args, repo_root=repo_root)
     outcome = compile_task.compile_context(ctx, repo_root=repo_root)
-    compile_task.print_diagnostics(_get(outcome, "diagnostics"), sys.stderr)
-    return ctx, outcome
+    compile_task.print_diagnostics(_get(outcome, "diagnostics") or [], sys.stderr)
+    if not _get(outcome, "ok"):
+        return ctx, None
+    return ctx, _get(outcome, "manifest")
 
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------
 # Verbs
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------
 
-def _import_warehouse(args, repo_root):
-    compile_task = _load("compile-task", "compile_task", repo_root)
+def _import_warehouse(compile_task, args, repo_root):
     connectors = _load("connectors", "connectors", repo_root)
     introspector = _load("catalog-introspector", "catalog_introspector", repo_root)
+    reverse = _load("reverse-engineer", "reverse_engineer", repo_root)
+
     ctx = compile_task.build_context(args, repo_root=repo_root)
     target = _get(ctx, "target")
     dialect = _get(ctx, "dialect")
-    with connectors.connect(target, repo_root=repo_root) as conn:
+    connection = connectors.connect(target, repo_root=repo_root)
+    with connection:
         catalog = introspector.introspect(
-            conn, dialect, list(args.schema),
-            database=_get(target, "database"), repo_root=repo_root)
-    fold_case = args.fold_case or _default_fold_case(_get(target, "type"))
+            connection, dialect, args.schema,
+            database=_get(target, "database"), repo_root=repo_root,
+        )
+    options = _conversion_options(dialect, _get(target, "type"),
+                                  args.fold_case, args.no_constraint_names)
+    files = reverse.to_model_files(catalog, **options)
+    for line in reverse.skipped_tables(catalog):
+        print(f"warning: {line}", file=sys.stderr)
     out_dir = os.path.join(_get(ctx, "project_dir"), args.out)
-    return _convert_and_write(catalog, dialect, fold_case, args.no_constraint_names,
-                              out_dir, args.overwrite, repo_root)
+    paths = reverse.write_model_files(files, out_dir, overwrite=args.overwrite)
+    for path in paths:
+        print(path)
+    print(f"Imported {len(paths)} table(s)")
+    for line in reverse.installed_extensions(catalog):
+        print(f"note: {line}", file=sys.stderr)
+    return 0
 
 
-def _import_ddl(args, repo_root):
-    compile_task = _load("compile-task", "compile_task", repo_root)
+def _import_ddl(compile_task, args, repo_root):
     ddl_importer = _load("ddl-importer", "ddl_importer", repo_root)
-    dialect_registry = _load("dialect-registry", "dialect_registry", repo_root)
+    registry = _load("dialect-registry", "dialect_registry", repo_root)
+    reverse = _load("reverse-engineer", "reverse_engineer", repo_root)
+
     ctx = compile_task.build_context(args, needs_target=False, repo_root=repo_root)
-
-    merged = None
-    nodes = {}
-    uid_by_key = {}
-    for file_name in args.files:
-        with open(file_name, encoding="utf-8") as fh:
+    base = None
+    merged = {}
+    for file in args.files:
+        with open(file, encoding="utf-8") as fh:
             text = fh.read()
-        result = ddl_importer.import_ddl(text, args.dialect,
-                                         default_schema=args.default_schema,
-                                         repo_root=repo_root)
+        result = ddl_importer.import_ddl(
+            text, args.dialect, default_schema=args.default_schema, repo_root=repo_root
+        )
+        for warning in _get(result, "warnings") or []:
+            print(f"warning: {warning}", file=sys.stderr)
         catalog = _get(result, "catalog")
-        for warning in _get(result, "warnings"):
-            print("warning: %s" % warning, file=sys.stderr)
-        if merged is None:
-            merged = catalog
-        for uid, node in _get(catalog, "nodes").items():
+        if base is None:
+            base = catalog
+        for uid, node in (_get(catalog, "nodes") or {}).items():
             key = _relation_key(node)
-            if key in uid_by_key:
-                print("warning: table %s is defined again in %s; the later definition "
-                      "replaces the earlier one" % (key, file_name), file=sys.stderr)
-                del nodes[uid_by_key[key]]
-            uid_by_key[key] = uid
-            nodes[uid] = node
-    _set(merged, "nodes", nodes)
+            if key in merged:
+                print(
+                    f"warning: table {key} is defined again in {file}; "
+                    "the later definition replaces the earlier one",
+                    file=sys.stderr,
+                )
+            merged[key] = (uid, node)
+    catalog = _with_nodes(base, {uid: node for uid, node in merged.values()})
 
-    dialect = dialect_registry.get_dialect(args.dialect, repo_root=repo_root)
+    dialect = registry.get_dialect(args.dialect, repo_root=repo_root)
+    options = _conversion_options(dialect, args.dialect, None, False)
+    files = reverse.to_model_files(catalog, **options)
     out_dir = os.path.join(_get(ctx, "project_dir"), args.out)
-    return _convert_and_write(merged, dialect, _default_fold_case(args.dialect), False,
-                              out_dir, args.overwrite, repo_root)
+    paths = reverse.write_model_files(files, out_dir, overwrite=args.overwrite)
+    for path in paths:
+        print(path)
+    print(f"Imported {len(paths)} table(s)")
+    return 0
 
 
-def _dbt_export(args, repo_root):
-    dbt_exporter = _load("dbt-exporter", "dbt_exporter", repo_root)
-    ctx, outcome = _compile(args, repo_root)
-    if not _get(outcome, "ok"):
+def _dbt_export(compile_task, args, repo_root):
+    exporter = _load("dbt-exporter", "dbt_exporter", repo_root)
+    ctx, manifest = _compile(compile_task, args, repo_root)
+    if manifest is None:
         return 1
-    files = dbt_exporter.export(_get(outcome, "manifest"), _get(ctx, "dialect"),
-                                contracts=args.contracts,
-                                dbt_utils=not args.no_dbt_utils,
-                                repo_root=repo_root)
-    targets = [(os.path.join(args.out, rel), text) for rel, text in files.items()]
+    files = exporter.export(
+        manifest, _get(ctx, "dialect"),
+        contracts=args.contracts, dbt_utils=not args.no_dbt_utils,
+        repo_root=repo_root,
+    )
+    entries = [(os.path.join(args.out, rel), text) for rel, text in files.items()]
 
     if args.check:
-        differs = False
-        for path, text in targets:
-            current = ""
+        stale = False
+        for path, expected in entries:
             if os.path.exists(path):
                 with open(path, encoding="utf-8", newline="") as fh:
                     current = fh.read()
-            if current != text:
-                differs = True
-                diff = difflib.unified_diff(current.splitlines(keepends=True),
-                                            text.splitlines(keepends=True),
-                                            fromfile=path,
-                                            tofile=path + " (expected)")
+            else:
+                current = ""
+            if current != expected:
+                stale = True
+                diff = difflib.unified_diff(
+                    current.splitlines(keepends=True),
+                    expected.splitlines(keepends=True),
+                    fromfile=path,
+                    tofile=path + " (expected)",
+                )
                 sys.stdout.write("".join(diff))
-                print("%s is out of date" % path, file=sys.stderr)
-        if not differs:
+                print(f"{path} is out of date", file=sys.stderr)
+        if not stale:
             print("dbt files are up to date")
             return 0
         print("run dmt dbt export --overwrite to regenerate", file=sys.stderr)
         return 1
 
     if not args.overwrite:
-        existing = [path for path, _ in targets if os.path.exists(path)]
-        if existing:
-            for path in existing:
-                print("error: %s already exists; use --overwrite to replace it" % path,
+        for path, _ in entries:
+            if os.path.exists(path):
+                print(f"error: {path} already exists (use --overwrite to replace it)",
                       file=sys.stderr)
-            return 1
-    for path, text in targets:
-        parent = os.path.dirname(path)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
+                return 1
+    for path, text in entries:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
         print(path)
     return 0
 
 
-def _dbt_lineage(args, repo_root):
-    dbt_importer = _load("dbt-importer", "dbt_importer", repo_root)
-    _ctx, outcome = _compile(args, repo_root)
-    if not _get(outcome, "ok"):
+def _dbt_lineage(compile_task, args, repo_root):
+    importer = _load("dbt-importer", "dbt_importer", repo_root)
+    _, manifest = _compile(compile_task, args, repo_root)
+    if manifest is None:
         return 1
-    lineage = dbt_importer.read_dbt_manifest(args.dbt_manifest)
-    entities = {uid: node for uid, node in _get(_get(outcome, "manifest"), "nodes").items()
-                if uid.startswith("entity.")}
-    keys = {uid: _relation_key(node) for uid, node in entities.items()}
-    links = dbt_importer.link(lineage, sorted(set(keys.values())))
-    for uid in sorted(entities):
-        entry = links.get(keys[uid])
-        sources = list(_get(entry, "sources") or [])
-        models = list(_get(entry, "models") or [])
+    lineage = importer.read_dbt_manifest(args.dbt_manifest)
+    nodes = _get(manifest, "nodes") or {}
+    entities = [(uid, nodes[uid]) for uid in sorted(nodes) if uid.startswith("entity.")]
+    keys = [_relation_key(node) for _, node in entities]
+    links = importer.link(lineage, keys)
+    for (uid, node), key in zip(entities, keys):
+        entry = _get(links, key)
+        sources = list(_get(entry, "sources") or []) if entry is not None else []
+        models = list(_get(entry, "models") or []) if entry is not None else []
         if not sources and not models:
             continue
-        print("%s: %d source(s), %d model(s)"
-              % (_get(entities[uid], "name"), len(sources), len(models)))
-        for model_id in models:
-            print("  %s" % model_id)
+        print(f"{_get(node, 'name')}: {len(sources)} source(s), {len(models)} model(s)")
+        for model in models:
+            print(f"  {model}")
     return 0
 
 
@@ -317,18 +323,31 @@ _VERBS = {
 }
 
 
+# --------------------------------------------------------------------------
+# Entry point
+# --------------------------------------------------------------------------
+
 def _is_connection_failed(exc):
     return any(cls.__name__ == "ConnectionFailed" for cls in type(exc).__mro__)
 
 
+def _main(argv, repo_root):
+    compile_task = _load("compile-task", "compile_task", repo_root)
+    parser, ddl_parser = _build_parser(compile_task)
+    try:
+        args = parser.parse_args(argv)
+        if args.verb == "import" and args.subcommand == "ddl":
+            registry = _load("dialect-registry", "dialect_registry", repo_root)
+            if args.dialect not in registry.adapter_types():
+                ddl_parser.error(f"argument --dialect: invalid adapter type: {args.dialect}")
+    except SystemExit as exit_:
+        return 0 if exit_.code in (0, None) else 3
+    return _VERBS[(args.verb, args.subcommand)](compile_task, args, repo_root)
+
+
 def main(argv, *, repo_root=None):
     try:
-        parser = _build_parser(repo_root)
-        try:
-            args = parser.parse_args(list(argv))
-        except _ParserExit as exc:
-            return exc.status
-        return _VERBS[(args.verb, args.sub)](args, repo_root)
+        return _main(list(argv), repo_root)
     except Exception as exc:
-        print("error: %s" % exc, file=sys.stderr)
+        print(f"error: {exc}", file=sys.stderr)
         return 4 if _is_connection_failed(exc) else 1

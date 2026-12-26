@@ -1,8 +1,9 @@
-# hotdocs-criterion: sha256:71c45c560379ebecc5bf9807dd80bed4a001751accc9789450947bade5878b52
+# hotdocs-criterion: sha256:27b61641ca275f46c2f9ecaae00277bd30cd3f8b96672ac9a7251c6f1dc53824
 """CS-REV-007: tables whose names differ only in case are not imported,
-are reported as unmanaged by plan, and a model entity colliding with them
-makes plan fail with a message naming both and saying they differ only in
-case (liam-selfors/dmt#81)."""
+are reported as unmanaged, and an entity colliding with them is refused.
+
+Covers: P-REVERSE-ENGINEER
+"""
 
 import importlib.util
 import json
@@ -33,74 +34,70 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
     return next(
         p for p in Path(interop_task.__file__).resolve().parents if p.name == "gen"
     )
 
 
-def _load_dmt_cli():
-    base = _gen_dir() / "dmt-cli"
-    flat = base / "dmt_cli.py"
-    pkg = base / "dmt_cli" / "__init__.py"
-    path = flat if flat.is_file() else pkg
-    if not path.is_file():
-        pytest.fail("dmt-cli not found under " + str(base))
-    existing = sys.modules.get("dmt_cli")
-    if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and Path(f).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), "dmt_cli")
+def _load_component(slug):
+    gen = _gen_dir()
+    module_name = slug.replace("-", "_")
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    pkg = base / module_name / "__init__.py"
+    if flat.is_file():
+        return load_module(str(flat), module_name)
+    if pkg.is_file():
+        return load_module(str(pkg), module_name)
+    return None
 
 
-def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+def _plan_main():
+    for slug in ("dmt-cli", "plan-task"):
+        mod = _load_component(slug)
+        if mod is not None and hasattr(mod, "main"):
+            return mod.main
+    pytest.fail("no component providing the plan verb was found under gen/")
 
 
-def _make_project(project, dsn, schema):
-    _write(project / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
-    profiles = (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: postgres\n"
-        "      dsn: " + json.dumps(dsn) + "\n"
-        "      schema: " + json.dumps(schema) + "\n"
-    )
-    _write(project / "profiles.yml", profiles)
+def _run(main, argv, project_dir, capsys):
+    capsys.readouterr()
+    full = list(argv) + [
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
+    ]
+    try:
+        code = main(full)
+    except SystemExit as exc:  # pragma: no cover - defensive
+        code = exc.code
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
 
 
-def _common(project):
-    return ["--project-dir", str(project), "--profiles-dir", str(project)]
+def _find_key(value, key):
+    if isinstance(value, dict):
+        if key in value:
+            return value[key]
+        for v in value.values():
+            found = _find_key(v, key)
+            if found is not None:
+                return found
+    elif isinstance(value, list):
+        for v in value:
+            found = _find_key(v, key)
+            if found is not None:
+                return found
+    return None
 
 
-def _find_key(obj, key):
-    if isinstance(obj, dict):
-        if key in obj:
-            yield obj[key]
-        for v in obj.values():
-            yield from _find_key(v, key)
-    elif isinstance(obj, list):
-        for v in obj:
-            yield from _find_key(v, key)
+def _last_part(name):
+    return str(name).split(".")[-1].strip('"')
 
 
-def _last_name(entry):
-    if isinstance(entry, dict):
-        for k in ("relation_key", "name", "relation", "table"):
-            if k in entry:
-                entry = entry[k]
-                break
-    text = str(entry)
-    last = text.split(".")[-1]
-    return last.strip().strip('"').strip("`").strip("[]")
+LOWER_ORDERS = re.compile(r"(?<![A-Za-z0-9_])orders(?![A-Za-z0-9_])")
 
 
 def test_cs_rev_007_case_colliding_tables(tmp_path, capsys):
@@ -109,58 +106,68 @@ def test_cs_rev_007_case_colliding_tables(tmp_path, capsys):
         pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
 
-    schema = "dmt_cs_rev_007_" + uuid.uuid4().hex[:12]
-    project = tmp_path / "project"
-    project.mkdir()
-    _make_project(project, dsn, schema)
+    schema = "dmt_rev007_" + uuid.uuid4().hex[:10]
 
-    conn = psycopg.connect(dsn, autocommit=True)
+    admin = psycopg.connect(dsn, autocommit=True)
     try:
-        conn.execute('CREATE SCHEMA "' + schema + '"')
-        conn.execute('CREATE TABLE "' + schema + '"."Orders" (id bigint primary key)')
-        conn.execute('CREATE TABLE "' + schema + '".orders (id bigint primary key)')
-        conn.execute('CREATE TABLE "' + schema + '".customer (id bigint primary key)')
+        admin.execute('CREATE SCHEMA "' + schema + '"')
+        admin.execute(
+            'CREATE TABLE "' + schema + '"."Orders" (id bigint primary key)'
+        )
+        admin.execute('CREATE TABLE "' + schema + '".orders (id bigint primary key)')
+        admin.execute(
+            'CREATE TABLE "' + schema + '".customer (id bigint primary key)'
+        )
+
+        project = tmp_path / "proj"
+        project.mkdir()
+        (project / "dmt_project.yml").write_text(
+            "name: shop\nconfig-version: 1\n", encoding="utf-8"
+        )
+        profiles = (
+            "shop:\n"
+            "  target: dev\n"
+            "  outputs:\n"
+            "    dev:\n"
+            "      type: postgres\n"
+            "      dsn: " + json.dumps(dsn) + "\n"
+            "      schema: " + json.dumps(schema) + "\n"
+        )
+        (project / "profiles.yml").write_text(profiles, encoding="utf-8")
 
         # --- import ---
-        capsys.readouterr()
-        code = interop_task.main(
-            ["import", "warehouse", "--schema", schema, "--out", "models"]
-            + _common(project)
+        code, out, err = _run(
+            interop_task.main,
+            ["import", "warehouse", "--schema", schema, "--out", "models"],
+            project,
+            capsys,
         )
-        out = capsys.readouterr()
-        assert code == 0, out.out + out.err
-
+        assert code == 0, "import failed:\n" + out + "\n" + err
         models = project / "models"
-        written = sorted(p for p in models.rglob("*.yml") if p.is_file())
-        names = [p.name for p in written]
-        assert names == ["customer.yml"], names
-
-        assert '"Orders"' in out.err or "Orders" in out.err, out.err
-        assert re.search(r"(?<![A-Za-z_])orders(?![A-Za-z_])", out.err), out.err
+        written = sorted(p for p in models.rglob("*") if p.is_file())
+        assert [p.name for p in written] == ["customer.yml"], [
+            str(p.relative_to(project)) for p in written
+        ]
+        assert "Orders" in err, err
+        assert LOWER_ORDERS.search(err), err
 
         # --- plan --detailed-exitcode ---
-        cli = _load_dmt_cli()
-        capsys.readouterr()
-        code = cli.main(["plan", "--detailed-exitcode"] + _common(project))
-        out = capsys.readouterr()
-        assert code == 0, out.out + out.err
-
+        plan_main = _plan_main()
+        code, out, err = _run(
+            plan_main, ["plan", "--detailed-exitcode"], project, capsys
+        )
+        assert code == 0, "plan failed:\n" + out + "\n" + err
         plan_path = project / "target" / "plan.json"
-        assert plan_path.is_file()
+        assert plan_path.is_file(), "plan.json not written"
         plan = json.loads(plan_path.read_text(encoding="utf-8"))
-        unmanaged_lists = list(_find_key(plan, "unmanaged"))
-        assert unmanaged_lists, "plan.json has no 'unmanaged' list"
-        unmanaged = set()
-        for lst in unmanaged_lists:
-            if isinstance(lst, list):
-                for entry in lst:
-                    unmanaged.add(_last_name(entry))
-        assert "Orders" in unmanaged, unmanaged
-        assert "orders" in unmanaged, unmanaged
+        unmanaged = _find_key(plan, "unmanaged")
+        assert isinstance(unmanaged, list), plan
+        names = [_last_part(u) for u in unmanaged]
+        assert "Orders" in names, unmanaged
+        assert "orders" in names, unmanaged
 
-        # --- add entity orders, plan ---
-        _write(
-            models / "orders.yml",
+        # --- add colliding entity, plan ---
+        (models / "orders.yml").write_text(
             "version: 1\n"
             "entities:\n"
             "  - name: orders\n"
@@ -168,17 +175,17 @@ def test_cs_rev_007_case_colliding_tables(tmp_path, capsys):
             "      - name: id\n"
             "        type: bigint\n"
             "        primary_key: true\n",
+            encoding="utf-8",
         )
-        capsys.readouterr()
-        code = cli.main(["plan"] + _common(project))
-        out = capsys.readouterr()
-        text = out.out + out.err
-        assert code == 1, text
-        assert "Orders" in text, text
-        assert re.search(r"(?<![A-Za-z_])orders(?![A-Za-z_])", text), text
-        assert "case" in text.lower(), text
+        code, out, err = _run(plan_main, ["plan"], project, capsys)
+        output = out + "\n" + err
+        assert code == 1, "expected exit 1:\n" + output
+        assert "Orders" in output, output
+        assert LOWER_ORDERS.search(output), output
+        low = output.lower()
+        assert "case" in low and ("differ" in low or "only" in low), output
     finally:
         try:
-            conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+            admin.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
         finally:
-            conn.close()
+            admin.close()

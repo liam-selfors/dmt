@@ -61,3 +61,4 @@ None.
 - Catalog columns keep the default as the database prints it in `default_printed` (D16, R-DCORE-014, AC-DCORE-022).
 - `fold_identifier`, `with_stored_names` and `align_names` (R-DCORE-015, R-DCORE-016, #81).
 - `build_catalog` keeps tables whose names differ only in case apart and marks them; `align_names` refuses a model that names them (R-DCORE-017, AC-DCORE-025, #81).
+- Index method and opclass, and the catalog `platform` (D18, R-DCORE-018, AC-DCORE-026, #75).

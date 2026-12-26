@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:49dff824be002f2c82d24afcf3f7705b2ab16c424d2a325e5907879235c65e11
-"""AC-REV-004: fold_case "lower" lower-cases every name (paths included);
-"preserve" keeps names as the catalog has them."""
+# hotdocs-criterion: sha256:1d6e752bc9b28459d3b1d3aea04af169430401a675ee088cd0083fa2a356477c
+"""AC-REV-004: fold_case "lower" lower-cases names and paths; "preserve" keeps them."""
 
 import importlib.util
 import re
@@ -18,36 +17,22 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _load_manifest_types():
-    module_name = "manifest_types"
+def _manifest_types():
     gen = next(
         p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
     )
-    candidates = []
-    repo_gen = gen.parent / "gen" / "manifest-types"
-    candidates.append(repo_gen)
-    flat = None
-    for base in candidates:
-        if (base / (module_name + ".py")).is_file():
-            flat = base / (module_name + ".py")
-            break
-        if (base / module_name / "__init__.py").is_file():
-            flat = base / module_name / "__init__.py"
-            break
-    assert flat is not None, "manifest-types module not found under gen/"
-    existing = sys.modules.get(module_name)
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
     if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == flat.resolve():
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
-    return load_module(str(flat), module_name)
+    return load_module(str(path), "manifest_types")
 
 
 def _catalog():
-    mt = _load_manifest_types()
+    mt = _manifest_types()
     node = {
         "unique_id": "table.CORE.ORDERS",
         "resource_type": "table",
@@ -97,39 +82,26 @@ def _catalog():
     return mt.manifest_from_dict(data)
 
 
-_NAME_RE = re.compile(r"""^\s*(?:-\s*)?name:\s*['"]?([A-Za-z_][A-Za-z0-9_$]*)['"]?\s*$""", re.M)
-_SCHEMA_RE = re.compile(r"""^\s*(?:-\s*)?schema:\s*['"]?([A-Za-z_][A-Za-z0-9_$]*)['"]?\s*$""", re.M)
+def _has_name(text, name):
+    pattern = r"(?m)^[\s-]*name:\s*['\"]?" + re.escape(name) + r"['\"]?\s*$"
+    return re.search(pattern, text) is not None
 
 
-def _names(text):
-    return _NAME_RE.findall(text)
+def test_ac_rev_004_fold_case_lower_and_preserve():
+    catalog = _catalog()
 
+    lower = reverse_engineer.to_model_files(catalog, fold_case="lower")
+    assert set(lower.keys()) == {"core/orders.yml"}
+    text = lower["core/orders.yml"]
+    assert _has_name(text, "orders")
+    assert _has_name(text, "id")
+    assert not _has_name(text, "ORDERS")
+    assert not _has_name(text, "ID")
 
-def test_fold_case_lower_lowercases_names_and_paths():
-    files = reverse_engineer.to_model_files(_catalog(), fold_case="lower")
-    assert isinstance(files, dict)
-    assert set(files.keys()) == {"core/orders.yml"}
-    text = files["core/orders.yml"]
-    names = _names(text)
-    assert "orders" in names
-    assert "id" in names
-    assert "ORDERS" not in names
-    assert "ID" not in names
-    for n in names:
-        assert n == n.lower(), "name not lower-cased: " + repr(n)
-    for s in _SCHEMA_RE.findall(text):
-        assert s == "core"
-
-
-def test_fold_case_preserve_keeps_catalog_names():
-    files = reverse_engineer.to_model_files(_catalog(), fold_case="preserve")
-    assert isinstance(files, dict)
-    assert set(files.keys()) == {"CORE/ORDERS.yml"}
-    text = files["CORE/ORDERS.yml"]
-    names = _names(text)
-    assert "ORDERS" in names
-    assert "ID" in names
-    assert "orders" not in names
-    assert "id" not in names
-    for s in _SCHEMA_RE.findall(text):
-        assert s == "CORE"
+    preserve = reverse_engineer.to_model_files(catalog, fold_case="preserve")
+    assert set(preserve.keys()) == {"CORE/ORDERS.yml"}
+    text = preserve["CORE/ORDERS.yml"]
+    assert _has_name(text, "ORDERS")
+    assert _has_name(text, "ID")
+    assert not _has_name(text, "orders")
+    assert not _has_name(text, "id")

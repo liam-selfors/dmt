@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:3e001416f1cad89e314c1b803408aee8bd5c0250b4597793579d0dc581ba354d
+# hotdocs-criterion: sha256:0141450517c80e5dd78aec0d618624fea5c46278e8adeed092c58650c9f09305
 """CS-DBT-002: a profiles.yml found only in ~/.dbt/ supplies the selected target.
 
 Given a profiles.yml only in ~/.dbt/ holding the project's profile
@@ -7,38 +7,35 @@ Then it reports that profile's target as the selected target
 """
 
 import os
+from pathlib import Path
 
+import dbt_exporter  # noqa: F401
+import dbt_importer  # noqa: F401
 import deploy_task
+import docs_task  # noqa: F401
+import interop_task  # noqa: F401
+import project_config  # noqa: F401
 
 
-TARGET_NAME = "dbt_home_target"
+SELECTED_TARGET = "homedev"
+OTHER_TARGET = "elsewhere"
 
 
 def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def test_debug_reports_target_from_profiles_in_home_dbt(tmp_path, monkeypatch, capfd):
-    home = tmp_path / "home"
-    home.mkdir()
-    project = tmp_path / "project"
-    project.mkdir()
+def test_cs_dbt_002_profiles_in_home_dbt_select_profile_target(tmp_path, monkeypatch, capsys):
+    project_dir = tmp_path / "project"
+    home_dir = tmp_path / "home"
+    project_dir.mkdir()
+    home_dir.mkdir()
 
-    # A fresh HOME: no ~/.dmt/, only ~/.dbt/profiles.yml.
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("USERPROFILE", str(home))
-    for name in ("DMT_PROFILES_DIR", "DMT_TARGET", "DBT_PROFILES_DIR", "DBT_TARGET"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.chdir(project)
-
+    # The project: dmt_project.yml and one model file, but no profiles.yml.
+    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
     _write(
-        str(project / "dmt_project.yml"),
-        "name: shop\nconfig-version: 1\n",
-    )
-    _write(
-        str(project / "models" / "customer.yml"),
+        project_dir / "models" / "customer.yml",
         "version: 1\n"
         "entities:\n"
         "  - name: customer\n"
@@ -48,28 +45,44 @@ def test_debug_reports_target_from_profiles_in_home_dbt(tmp_path, monkeypatch, c
         "        primary_key: true\n",
     )
 
-    db_path = str(project / "dev.duckdb")
-    _write(
-        str(home / ".dbt" / "profiles.yml"),
+    # The profile, only in ~/.dbt/ (with ~ pointed at a fresh directory).
+    db_path = str(project_dir / "dev.duckdb")
+    other_db_path = str(project_dir / "other.duckdb")
+    profiles_text = (
         "shop:\n"
-        "  target: " + TARGET_NAME + "\n"
+        "  target: " + SELECTED_TARGET + "\n"
         "  outputs:\n"
-        "    " + TARGET_NAME + ":\n"
+        "    " + SELECTED_TARGET + ":\n"
         "      type: duckdb\n"
         "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
+        "      schema: main\n"
+        "    " + OTHER_TARGET + ":\n"
+        "      type: duckdb\n"
+        "      path: " + repr(other_db_path) + "\n"
+        "      schema: main\n"
     )
+    _write(home_dir / ".dbt" / "profiles.yml", profiles_text)
 
-    # Preconditions: the profile exists only under ~/.dbt/.
-    assert not (project / "profiles.yml").exists()
-    assert not (home / ".dmt").exists()
-    assert (home / ".dbt" / "profiles.yml").is_file()
+    assert not (project_dir / "profiles.yml").exists()
+    assert not (home_dir / ".dmt").exists()
 
-    # No --profiles-dir: the file must be found by the ~/.dbt/ fallback.
-    code = deploy_task.main(["debug", "--project-dir", str(project)])
-    captured = capfd.readouterr()
+    monkeypatch.setenv("HOME", str(home_dir))
+    monkeypatch.setenv("USERPROFILE", str(home_dir))
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(project_dir)
+    assert os.path.expanduser("~") == str(home_dir)
+
+    # No --profiles-dir: the profile must be found by the search order alone.
+    rc = deploy_task.main(["debug", "--project-dir", str(project_dir)])
+    captured = capsys.readouterr()
     output = captured.out + captured.err
 
-    # Exit 3 would mean a configuration error, i.e. the profile was not found.
-    assert code != 3, output
-    assert TARGET_NAME in output, output
+    assert rc == 0, output
+    assert SELECTED_TARGET in output, output
+    # The selected target is the profile's `target`, not merely any output name.
+    lines_with_target = [line for line in output.splitlines() if "target" in line.lower()]
+    assert any(SELECTED_TARGET in line for line in lines_with_target), output
+    assert not any(
+        OTHER_TARGET in line and SELECTED_TARGET not in line for line in lines_with_target
+    ), output

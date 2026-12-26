@@ -1,9 +1,16 @@
-# hotdocs-criterion: sha256:52ed599891560298dd92948a0cca83e6a5c43f7fe635e9842993566307e82043
-"""CS-DBT-003: a model description holding Jinja-escaped braces is exported
-to dbt's sources YAML so that dbt, rendering it with Jinja, gets back the
-literal text "Total {{ 7 * 7 }}"."""
+# hotdocs-criterion: sha256:bb79cd89c4aaeae918e1ca0ed51ace2f73a2b7263cd0e16431ee5c8d0bbf47ab
+"""CS-DBT-003: a model description holding Jinja raw markup survives the
+round trip through dmt's own rendering and back out to dbt.
 
-import os
+The model file is rendered as Jinja before YAML parsing, so the entity's
+description is "Total {{ 7 * 7 }}". dbt renders the exported sources YAML as
+Jinja again, so the exported description must render to that same text and
+not to "Total 49".
+"""
+
+import importlib
+import json
+import re
 from pathlib import Path
 
 import dbt_exporter  # noqa: F401
@@ -14,49 +21,41 @@ import interop_task
 import project_config
 
 
-EXPECTED = "Total " + "{{" + " 7 * 7 " + "}}"
+RAW_DESCRIPTION = "Total {% raw %}{{ 7 * 7 }}{% endraw %}"
+EXPECTED = "Total {{ 7 * 7 }}"
 
 
-def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-
-
-def _make_project(project_dir):
-    _write(
-        project_dir / "dmt_project.yml",
-        "name: shop\n" + "config-version: 1\n",
+def _write_project(project_dir):
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    _write(
-        project_dir / "profiles.yml",
+    db_path = str((project_dir / "dev.duckdb").resolve())
+    profiles = (
         "shop:\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
-        + "      path: "
-        + repr(str(project_dir / "dev.duckdb"))
-        + "\n"
-        + "      schema: main\n",
+        + "      path: " + json.dumps(db_path) + "\n"
+        + "      schema: main\n"
     )
-    description = "Total " + "{%" + " raw " + "%}" + "{{" + " 7 * 7 " + "}}" + "{%" + " endraw " + "%}"
-    _write(
-        project_dir / "models" / "customer.yml",
+    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
+    models = project_dir / "models"
+    models.mkdir(parents=True, exist_ok=True)
+    model = (
         "version: 1\n"
         + "entities:\n"
         + "  - name: customer\n"
-        + "    description: "
-        + '"'
-        + description
-        + '"'
-        + "\n"
+        + "    description: " + json.dumps(RAW_DESCRIPTION) + "\n"
         + "    columns:\n"
         + "      - name: customer_id\n"
         + "        type: bigint\n"
         + "        primary_key: true\n"
-        + "      - name: name\n"
-        + "        type: string\n",
+        + "      - name: email\n"
+        + "        type: string\n"
     )
+    (models / "customer.yml").write_text(model, encoding="utf-8")
 
 
 def _indent(line):
@@ -65,158 +64,97 @@ def _indent(line):
 
 def _unquote_name(text):
     text = text.strip()
-    if " #" in text and not text.startswith(("'", '"')):
-        text = text.split(" #", 1)[0].strip()
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
         return text[1:-1]
     return text
 
 
-def _parse_single_quoted(text):
-    assert text.startswith("'")
-    out = []
-    i = 1
-    while i < len(text):
-        ch = text[i]
-        if ch == "'":
-            if i + 1 < len(text) and text[i + 1] == "'":
-                out.append("'")
-                i += 2
-                continue
-            return "".join(out), True
-        out.append(ch)
-        i += 1
-    return "".join(out), False
+def _decode_double_quoted(body):
+    try:
+        return json.loads('"' + body + '"')
+    except ValueError:
+        return body.replace('\\"', '"').replace("\\\\", "\\")
 
 
-def _parse_double_quoted(text):
-    assert text.startswith('"')
-    escapes = {"n": "\n", "t": "\t", "\\": "\\", '"': '"', "/": "/", "r": "\r", "0": "\0", " ": " "}
-    out = []
-    i = 1
-    while i < len(text):
-        ch = text[i]
-        if ch == "\\" and i + 1 < len(text):
-            nxt = text[i + 1]
-            out.append(escapes.get(nxt, nxt))
-            i += 2
-            continue
-        if ch == '"':
-            return "".join(out), True
-        out.append(ch)
-        i += 1
-    return "".join(out), False
-
-
-def _parse_scalar(lines, index, rest, key_indent):
-    """Parse the YAML scalar that starts as `rest` on lines[index]."""
-    rest = rest.strip()
-    following = []
-    j = index + 1
-    while j < len(lines):
-        ln = lines[j]
-        if ln.strip() == "":
-            following.append("")
-            j += 1
-            continue
-        if _indent(ln) <= key_indent:
-            break
-        following.append(ln)
-        j += 1
-    while following and following[-1] == "":
-        following.pop()
-
-    if rest.startswith("'") or rest.startswith('"'):
-        joined = rest
-        value, closed = (_parse_single_quoted if rest.startswith("'") else _parse_double_quoted)(joined)
-        k = 0
-        while not closed and k < len(following):
-            piece = following[k].strip()
-            joined = joined + ("\n" if piece == "" else " " + piece)
-            value, closed = (_parse_single_quoted if rest.startswith("'") else _parse_double_quoted)(joined)
-            k += 1
-        assert closed, "unterminated quoted scalar: " + repr(joined)
-        return value
-
-    if rest[:1] in ("|", ">"):
-        style = rest[0]
-        chomp = "-" if "-" in rest else ("+" if "+" in rest else "")
-        block = [ln for ln in following]
-        non_empty = [ln for ln in block if ln != ""]
-        if not non_empty:
-            return ""
-        base = min(_indent(ln) for ln in non_empty)
-        body = [ln[base:] if ln else "" for ln in block]
-        if style == "|":
-            text = "\n".join(body)
-        else:
-            parts = []
-            for ln in body:
-                if ln == "":
-                    parts.append("\n")
-                else:
-                    if parts and parts[-1] != "\n":
-                        parts.append(" ")
-                    parts.append(ln)
-            text = "".join(parts)
-        if chomp == "-":
-            return text
+def _parse_scalar(first, continuation):
+    """Parse a YAML scalar whose first-line text is ``first`` and whose
+    deeper-indented following lines are ``continuation``."""
+    first = first.strip()
+    if first.startswith("|") or first.startswith(">"):
+        lines = [ln for ln in continuation]
+        non_empty = [ln for ln in lines if ln.strip()]
+        common = min((_indent(ln) for ln in non_empty), default=0)
+        stripped = [ln[common:] if ln.strip() else "" for ln in lines]
+        joiner = "\n" if first.startswith("|") else " "
+        text = joiner.join(stripped)
+        if "-" in first:
+            return text.rstrip("\n")
         return text + "\n"
+    pieces = [first] + [ln.strip() for ln in continuation]
+    joined = " ".join(p for p in pieces if p != "")
+    if joined.startswith('"'):
+        end = len(joined) - 1
+        while end > 0 and joined[end] != '"':
+            end -= 1
+        return _decode_double_quoted(joined[1:end])
+    if joined.startswith("'"):
+        end = len(joined) - 1
+        while end > 0 and joined[end] != "'":
+            end -= 1
+        return joined[1:end].replace("''", "'")
+    # Plain scalar: drop a trailing comment.
+    return re.sub(r"\s+#.*$", "", joined).strip()
 
-    value = rest
-    if " #" in value:
-        value = value.split(" #", 1)[0]
-    value = value.strip()
-    for ln in following:
-        piece = ln.strip()
-        if piece == "":
-            value = value + "\n"
-        else:
-            value = value + ("" if value.endswith("\n") else " ") + piece
-    return value
 
-
-def _customer_descriptions(text):
-    """Every table-level description of a table named customer in a sources YAML."""
-    lines = text.splitlines()
-    found = []
+def _table_description(yaml_text, table_name):
+    lines = yaml_text.splitlines()
     for i, line in enumerate(lines):
-        stripped = line.lstrip(" ")
-        if not stripped.startswith("- name:"):
+        m = re.match(r"^(\s*)-\s+name:\s*(.+?)\s*$", line)
+        if not m or _unquote_name(m.group(2)) != table_name:
             continue
-        if _unquote_name(stripped[len("- name:"):]) != "customer":
-            continue
-        dash_indent = _indent(line)
-        key_indent = dash_indent + 2
+        dash_indent = len(m.group(1))
+        content_indent = dash_indent + 2
         j = i + 1
         while j < len(lines):
-            ln = lines[j]
-            if ln.strip() == "":
+            cur = lines[j]
+            if cur.strip() == "":
                 j += 1
                 continue
-            ind = _indent(ln)
+            ind = _indent(cur)
             if ind <= dash_indent:
                 break
-            body = ln.lstrip(" ")
-            if ind == key_indent and body.startswith("description:"):
-                found.append(_parse_scalar(lines, j, body[len("description:"):], key_indent))
+            if ind == content_indent and cur.strip().startswith("description:"):
+                first = cur.strip()[len("description:"):]
+                cont = []
+                k = j + 1
+                while k < len(lines):
+                    nxt = lines[k]
+                    if nxt.strip() != "" and _indent(nxt) <= content_indent:
+                        break
+                    cont.append(nxt)
+                    k += 1
+                while cont and cont[-1].strip() == "":
+                    cont.pop()
+                return _parse_scalar(first, cont)
             j += 1
-    return found
+        return None
+    return None
 
 
 def _render_jinja(text):
     try:
-        import jinja2
+        jinja2 = importlib.import_module("jinja2")
     except ImportError:
-        return project_config.render_text(text)
-    return jinja2.Environment().from_string(text).render()
+        jinja2 = None
+    if jinja2 is not None:
+        return jinja2.Environment().from_string(text).render()
+    return project_config.render_text(text)
 
 
-def test_cs_dbt_003_description_survives_jinja_rendering(tmp_path):
+def test_cs_dbt_003_raw_jinja_description_survives_export(tmp_path):
     project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    _make_project(project_dir)
-    out_dir = project_dir / "dbt_out"
+    _write_project(project_dir)
+    out_dir = tmp_path / "dbt_out"
 
     code = interop_task.main(
         [
@@ -230,19 +168,39 @@ def test_cs_dbt_003_description_survives_jinja_rendering(tmp_path):
             str(project_dir),
         ]
     )
-    assert code == 0
+    assert code == 0, "dmt dbt export exited " + repr(code)
 
     sources_dir = out_dir / "sources"
-    assert sources_dir.is_dir(), "no sources directory under " + str(out_dir)
-    files = sorted(p for p in sources_dir.rglob("*") if p.is_file() and p.suffix in (".yml", ".yaml"))
-    assert files, "no sources YAML written under " + str(sources_dir)
+    assert sources_dir.is_dir(), "no sources directory under " + repr(str(out_dir))
+    candidates = sorted(sources_dir.glob("*.yml"))
+    preferred = sources_dir / "main.yml"
+    if preferred in candidates:
+        candidates.remove(preferred)
+        candidates.insert(0, preferred)
+    assert candidates, "no sources YAML written under " + repr(str(sources_dir))
 
-    descriptions = []
-    for path in files:
-        descriptions.extend(_customer_descriptions(path.read_text(encoding="utf-8")))
+    description = None
+    found_in = None
+    for path in candidates:
+        text = path.read_text(encoding="utf-8")
+        description = _table_description(text, "customer")
+        if description is not None:
+            found_in = path
+            break
 
-    assert len(descriptions) == 1, "expected one customer table description, found " + repr(descriptions)
-    rendered = _render_jinja(descriptions[0])
+    assert found_in is not None, (
+        "no description for table customer in any sources YAML: "
+        + repr([str(p) for p in candidates])
+    )
+
+    rendered = _render_jinja(description)
     assert rendered == EXPECTED, (
-        "raw description " + repr(descriptions[0]) + " rendered to " + repr(rendered)
+        "exported description "
+        + repr(description)
+        + " in "
+        + repr(str(found_in))
+        + " renders to "
+        + repr(rendered)
+        + ", expected "
+        + repr(EXPECTED)
     )

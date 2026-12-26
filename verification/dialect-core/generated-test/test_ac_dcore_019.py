@@ -1,14 +1,10 @@
-# hotdocs-criterion: sha256:f5b2288f2ab615f5b9a48d6702e1dae398851f17df6c354d872055bb4a71abd8
+# hotdocs-criterion: sha256:2c525de48fd3fa3aa5d4c2ad2b25ad505c7d8ecb1b08ad8877a51b330ac616f0
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
 import dialect_core
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,11 +15,25 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _gen_dir():
+    return next(
+        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
+    )
+
+
 def _manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    gen = _gen_dir()
+    candidates = []
+    repo_root = gen.parent
+    base = repo_root / "gen" / "manifest-types"
+    candidates.append(base / "manifest_types.py")
+    candidates.append(base / "manifest_types" / "__init__.py")
+    path = next((c for c in candidates if c.is_file()), None)
+    assert path is not None, "manifest-types module not found under " + str(base)
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
@@ -54,29 +64,24 @@ def _pairs(checks):
     return [(field(c, "name"), field(c, "expression")) for c in checks]
 
 
-def test_ac_dcore_019_module_checks_unquoted():
-    t = _node()
-    checks = dialect_core.accepted_value_checks(t)
-    assert _pairs(checks) == [
+def test_ac_dcore_019_accepted_value_checks_quote_reserved_names():
+    node = _node()
+
+    module_checks = dialect_core.accepted_value_checks(node)
+    assert _pairs(module_checks) == [
         ("ck_t_group_values", "group IN ('a')"),
         ("ck_t_kind_values", "kind IN ('b')"),
     ]
 
-
-def test_ac_dcore_019_dialect_checks_quote_reserved():
-    t = _node()
-    checks = dialect_core.BaseDialect().accepted_value_checks(t)
-    assert _pairs(checks) == [
-        ("ck_t_group_values", "\"group\" IN ('a')"),
+    dialect = dialect_core.BaseDialect()
+    dialect_checks = dialect.accepted_value_checks(node)
+    assert _pairs(dialect_checks) == [
+        ("ck_t_group_values", '"group" IN (\'a\')'),
         ("ck_t_kind_values", "kind IN ('b')"),
     ]
 
-
-def test_ac_dcore_019_create_table_uses_quoted_check():
-    t = _node()
-    stmts = dialect_core.BaseDialect().create_table(
-        t, {"ck_t_group_values": "native", "ck_t_kind_values": "native"}
+    statements = dialect_core.BaseDialect().create_table(
+        node, {"ck_t_group_values": "native", "ck_t_kind_values": "native"}
     )
-    creates = [s for s in stmts if s.startswith("CREATE TABLE")]
-    assert len(creates) == 1, stmts
-    assert "CONSTRAINT ck_t_group_values CHECK (\"group\" IN ('a'))" in creates[0], creates[0]
+    create = next(s for s in statements if s.startswith("CREATE TABLE"))
+    assert 'CONSTRAINT ck_t_group_values CHECK ("group" IN (\'a\'))' in create

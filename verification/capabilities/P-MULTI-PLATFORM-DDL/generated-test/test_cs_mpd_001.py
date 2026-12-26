@@ -1,15 +1,16 @@
-# hotdocs-criterion: sha256:eccb536b3551885e98b975f8a4207d96433f4ff0f3152caf0449ffe281d3e601
-"""CS-MPD-001: one model plans offline to every adapter type.
+# hotdocs-criterion: sha256:492355d41317af961653be75b2c3e4199f5806bb52d7b3f27a07d5066b75de33
+"""CS-MPD-001: one model plans offline for every adapter type.
 
 Given a project with entities "customer" and "orders" (orders references
 customer) and a profile with one target for each of the ten adapter types,
 when "dmt plan --offline --target <t>" runs for each target, then every run
 exits 0, every rendered statement parses with sqlglot in that target's
 dialect (except synapse and fabric CREATE TABLE statements containing
-NOT ENFORCED), and "customer" is created before "orders".
+NOT ENFORCED; see R-TSQL-008), and "customer" is created before "orders".
 """
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -19,30 +20,18 @@ import deploy_task
 sqlglot = pytest.importorskip("sqlglot")
 
 
-ADAPTERS = [
-    "snowflake",
-    "bigquery",
-    "redshift",
-    "databricks",
-    "sqlserver",
-    "synapse",
-    "fabric",
-    "postgres",
-    "oracle",
-    "duckdb",
-]
-
-SQLGLOT_DIALECT = {
-    "snowflake": "snowflake",
-    "bigquery": "bigquery",
-    "redshift": "redshift",
-    "databricks": "databricks",
-    "sqlserver": "tsql",
-    "synapse": "tsql",
-    "fabric": "tsql",
-    "postgres": "postgres",
-    "oracle": "oracle",
-    "duckdb": "duckdb",
+# target name -> (adapter type, sqlglot dialect)
+TARGETS = {
+    "dev": ("duckdb", "duckdb"),
+    "snowflake": ("snowflake", "snowflake"),
+    "bigquery": ("bigquery", "bigquery"),
+    "redshift": ("redshift", "redshift"),
+    "databricks": ("databricks", "databricks"),
+    "sqlserver": ("sqlserver", "tsql"),
+    "synapse": ("synapse", "tsql"),
+    "fabric": ("fabric", "tsql"),
+    "postgres": ("postgres", "postgres"),
+    "oracle": ("oracle", "oracle"),
 }
 
 
@@ -50,7 +39,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-MODEL_YML = (
+MODEL_YAML = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -75,104 +64,106 @@ MODEL_YML = (
 )
 
 
-def write_project(project_dir):
-    project_dir = Path(project_dir)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" "config-version: 1\n", encoding="utf-8"
-    )
-    duckdb_path = str((project_dir / "dev.duckdb").resolve())
-    lines = ["shop:", "  target: duckdb", "  outputs:"]
-    for adapter in ADAPTERS:
-        lines.append("    " + adapter + ":")
-        lines.append("      type: " + adapter)
-        if adapter == "duckdb":
-            lines.append("      path: " + json.dumps(duckdb_path))
-        lines.append("      schema: main")
-    (project_dir / "profiles.yml").write_text(
-        "\n".join(lines) + "\n", encoding="utf-8"
-    )
-    models = project_dir / "models"
-    models.mkdir()
-    (models / "shop.yml").write_text(MODEL_YML, encoding="utf-8")
-
-
-def is_exempt(adapter, sql):
-    if adapter not in ("synapse", "fabric"):
-        return False
-    text = sql.lstrip().upper()
-    return text.startswith("CREATE TABLE") and "NOT ENFORCED" in text
-
-
-def entity_name(step):
-    unique_id = field(step, "unique_id") or ""
-    relation_key = field(step, "relation_key") or ""
-    for candidate in (unique_id, relation_key):
-        last = candidate.split(".")[-1].strip('"`[]').lower()
-        if last in ("customer", "orders"):
-            return last
-    return None
-
-
-@pytest.mark.parametrize("adapter", ADAPTERS)
-def test_offline_plan_renders_parseable_ordered_ddl(tmp_path, adapter, capsys):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    write_project(project_dir)
-
-    argv = [
-        "plan",
-        "--offline",
-        "--target",
-        adapter,
-        "--project-dir",
-        str(project_dir),
-        "--profiles-dir",
-        str(project_dir),
+def build_project(root):
+    root = Path(root)
+    (root / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    lines = [
+        "shop:",
+        "  target: dev",
+        "  outputs:",
+        "    dev:",
+        "      type: duckdb",
+        "      path: " + json.dumps(str(root / "dev.duckdb")),
+        "      schema: main",
     ]
-    code = deploy_task.main(argv)
+    for name, (adapter, _) in TARGETS.items():
+        if name == "dev":
+            continue
+        lines.append("    " + name + ":")
+        lines.append("      type: " + adapter)
+        lines.append("      schema: main")
+    (root / "profiles.yml").write_text("\n".join(lines) + "\n")
+    (root / "models").mkdir()
+    (root / "models" / "shop.yml").write_text(MODEL_YAML)
+    return root
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    return build_project(tmp_path_factory.mktemp("cs_mpd_001"))
+
+
+def _is_create_of(step, entity):
+    kind = field(step, "kind")
+    if kind != "create_table":
+        return False
+    uid = field(step, "unique_id") or ""
+    rel = field(step, "relation_key") or ""
+    return uid.split(".")[-1] == entity or rel.split(".")[-1] == entity
+
+
+@pytest.mark.parametrize("target", list(TARGETS))
+def test_offline_plan_parses_for_every_target(project, target, capsys):
+    adapter, sg_dialect = TARGETS[target]
+    plan_path = project / "target" / "plan.json"
+    if plan_path.exists():
+        os.remove(plan_path)
+
+    code = deploy_task.main(
+        [
+            "plan",
+            "--offline",
+            "--target",
+            target,
+            "--project-dir",
+            str(project),
+            "--profiles-dir",
+            str(project),
+        ]
+    )
     out = capsys.readouterr()
     assert code == 0, (
-        "dmt plan --offline --target " + adapter + " exited " + repr(code)
+        "dmt plan --offline --target " + target + " exited " + repr(code)
         + "\nstdout:\n" + out.out + "\nstderr:\n" + out.err
     )
 
-    plan_path = project_dir / "target" / "plan.json"
-    assert plan_path.is_file(), "plan.json was not written for " + adapter
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    assert plan_path.is_file(), "plan.json not written for target " + target
+    plan = json.loads(plan_path.read_text())
+    assert field(plan, "adapter_type") == adapter
     steps = field(plan, "steps")
-    assert steps, "plan for " + adapter + " has no steps"
+    assert steps, "plan for " + target + " has no steps"
 
-    dialect = SQLGLOT_DIALECT[adapter]
-    parsed = 0
     for step in steps:
         sql = field(step, "sql")
-        if not sql or not sql.strip():
-            continue
-        if is_exempt(adapter, sql):
+        assert isinstance(sql, str) and sql.strip(), (
+            "empty statement in plan for " + target + ": " + repr(step)
+        )
+        if (
+            adapter in ("synapse", "fabric")
+            and sql.lstrip().upper().startswith("CREATE TABLE")
+            and "NOT ENFORCED" in sql.upper()
+        ):
+            # R-TSQL-008: sqlglot cannot parse NOT ENFORCED in T-SQL.
             continue
         try:
-            sqlglot.parse(sql, read=dialect)
-        except Exception as exc:  # noqa: BLE001
+            parsed = sqlglot.parse(sql, read=sg_dialect)
+        except Exception as exc:  # sqlglot.errors.ParseError and friends
             pytest.fail(
-                "statement for " + adapter + " does not parse with sqlglot ("
-                + dialect + "): " + repr(sql) + "\n" + str(exc)
+                "statement does not parse in sqlglot dialect " + sg_dialect
+                + " (target " + target + "): " + repr(sql) + "\n" + str(exc)
             )
-        parsed += 1
-    assert parsed > 0 or adapter in ("synapse", "fabric")
+        assert [p for p in parsed if p is not None], (
+            "statement parsed to nothing for " + target + ": " + repr(sql)
+        )
 
-    create_positions = {}
-    for position, step in enumerate(steps):
-        if field(step, "kind") != "create_table":
-            continue
-        name = entity_name(step)
-        if name is not None and name not in create_positions:
-            create_positions[name] = position
-    assert "customer" in create_positions, (
-        "no create_table step for customer on " + adapter
-    )
-    assert "orders" in create_positions, (
-        "no create_table step for orders on " + adapter
-    )
-    assert create_positions["customer"] < create_positions["orders"], (
-        "orders is created before customer on " + adapter
+    customer_idx = [
+        field(s, "index") for s in steps if _is_create_of(s, "customer")
+    ]
+    orders_idx = [
+        field(s, "index") for s in steps if _is_create_of(s, "orders")
+    ]
+    assert customer_idx, "no create_table step for customer on " + target
+    assert orders_idx, "no create_table step for orders on " + target
+    assert min(customer_idx) < min(orders_idx), (
+        "customer is not created before orders on " + target
     )
