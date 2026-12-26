@@ -170,6 +170,56 @@ A larger example, with four schemas, an FK cycle, self-references,
 composite keys, domains, a template and a local package of conformed
 dimensions, is in [examples/jaffle_enterprise](https://github.com/liam-selfors/dmt/tree/main/examples/jaffle_enterprise).
 
+The model file format is described in [docs/model-format.md](docs/model-format.md).
+
+## Adopt an existing database
+
+To bring tables that already exist under dmt, import them as model
+files and check that the plan is empty before you change anything.
+This example uses PostgreSQL:
+
+```
+dmt init shop --adapter postgres && cd shop
+rm models/example.yml          # the example would be a new table
+# edit profiles.yml: host, port, user, password, dbname, and schema: public
+dmt debug                      # Connection test: OK
+dmt import warehouse --schema public --out models
+dmt compile
+dmt plan                       # should print "No changes."
+dmt apply                      # records the model in dmt_audit; changes nothing
+```
+
+`dmt import warehouse` writes one file per table under
+`models/<schema>/`, with columns, keys, foreign keys, checks, indexes and
+comments. `--no-constraint-names` leaves out the database's constraint
+names. Without it the files keep names such as `orders_pkey`, so the
+plan matches them exactly. Import never writes `dmt_project.yml`. If a
+table uses a PostgreSQL extension, the import says so, and you add it
+under `postgres: extensions` yourself.
+
+`dmt plan` must print `No changes.` before the model is trusted. A step
+in that first plan means the model and the database disagree, and
+applying it would change a table that was fine. Edit the model until the
+plan is empty, and don't use `--allow-destructive` to get past it. Some
+things the import can't describe yet are listed in the issues (for
+example [#79](https://github.com/liam-selfors/dmt/issues/79) and
+[#80](https://github.com/liam-selfors/dmt/issues/80)).
+
+The first `dmt apply` has nothing to change, but it creates the
+`dmt_audit` and `dmt_deploy_lock` tables and records the model there.
+Later plans read that record as the previous model. To keep those tables
+out of the application's schema, set `defaults: {audit_schema: dmt_meta}`
+in `dmt_project.yml` before the first apply.
+
+From then on, change the model and run `dmt plan` and `dmt apply` as
+usual. Adding a column, for example, plans one additive step:
+
+```
+-- [1] additive: add column public.customer.phone
+ALTER TABLE public.customer ADD COLUMN phone VARCHAR(40);
+Plan: 1 to add, 0 safe, 0 destructive
+```
+
 ## Commands
 
 | Command | What it does |
