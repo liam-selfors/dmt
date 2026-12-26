@@ -170,7 +170,7 @@ A larger example, with four schemas, an FK cycle, self-references,
 composite keys, domains, a template and a local package of conformed
 dimensions, is in [examples/jaffle_enterprise](https://github.com/liam-selfors/dmt/tree/main/examples/jaffle_enterprise).
 
-The model file format is described in [docs/model-format.md](docs/model-format.md).
+The model file format is described in [docs/model-format.md](https://github.com/liam-selfors/dmt/blob/main/docs/model-format.md).
 
 ## Adopt an existing database
 
