@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:5800eefe226841f070505218c0f44dfa2508ec9fa1dad3c64b1b57c40a5789da
+# hotdocs-criterion: sha256:eaab65c8f89ccba233b7ca4447bfba80548aa0682e8cf570f81f884d94489d90
 import json
 import os
 import uuid
@@ -12,23 +12,23 @@ import interop_task
 DSN_VAR = "DMT_TEST_POSTGRES_DSN"
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 @pytest.fixture
 def pg_schema():
     dsn = os.environ.get(DSN_VAR)
     if not dsn:
         pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
-    schema = "dmt_itask013_" + uuid.uuid4().hex[:12]
+    schema = "dmt_itask_013_" + uuid.uuid4().hex[:12]
     conn = psycopg.connect(dsn, autocommit=True)
     try:
         conn.execute('CREATE SCHEMA "' + schema + '"')
-        conn.execute('CREATE TABLE "' + schema + '"."Orders" (id bigint PRIMARY KEY)')
-        conn.execute('CREATE TABLE "' + schema + '".orders (id bigint PRIMARY KEY)')
-        conn.execute('CREATE TABLE "' + schema + '".customer (id bigint PRIMARY KEY)')
-    except Exception:
-        conn.close()
-        raise
-    try:
+        conn.execute('CREATE TABLE "' + schema + '"."Orders" (id bigint primary key)')
+        conn.execute('CREATE TABLE "' + schema + '".orders (id bigint primary key)')
+        conn.execute('CREATE TABLE "' + schema + '".customer (id bigint primary key)')
         yield dsn, schema
     finally:
         try:
@@ -37,37 +37,36 @@ def pg_schema():
             conn.close()
 
 
-def _write_project(project_dir, dsn, schema):
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" "config-version: 1\n" "profile: shop\n",
-        encoding="utf-8",
-    )
-    profiles = (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: postgres\n"
-        "      dsn: " + json.dumps(dsn) + "\n"
-        "      schema: " + json.dumps(schema) + "\n"
-    )
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
-
-
-def test_case_colliding_tables_are_skipped_with_warning(tmp_path, pg_schema, capfd):
+def test_ac_itask_013_case_colliding_tables_are_skipped_with_warning(
+    pg_schema, tmp_path, capsys, monkeypatch
+):
     dsn, schema = pg_schema
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+
     project_dir = tmp_path / "shop"
     project_dir.mkdir()
-    _write_project(project_dir, dsn, schema)
-    out_dir = project_dir / "models"
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n" + "profile: shop\n",
+        encoding="utf-8",
+    )
+    (project_dir / "profiles.yml").write_text(
+        "shop:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: postgres\n"
+        + "      dsn: " + json.dumps(dsn) + "\n"
+        + "      schema: " + json.dumps(schema) + "\n",
+        encoding="utf-8",
+    )
 
+    capsys.readouterr()
     rc = interop_task.main(
         [
             "import",
             "warehouse",
             "--project-dir",
-            str(project_dir),
-            "--profiles-dir",
             str(project_dir),
             "--schema",
             schema,
@@ -75,22 +74,30 @@ def test_case_colliding_tables_are_skipped_with_warning(tmp_path, pg_schema, cap
             "models",
         ]
     )
-    captured = capfd.readouterr()
+    captured = capsys.readouterr()
 
-    assert rc == 0, captured.err
+    assert rc == 0, "stdout:\n" + captured.out + "\nstderr:\n" + captured.err
 
-    written = [p for p in out_dir.rglob("*") if p.is_file()] if out_dir.exists() else []
+    out_dir = project_dir / "models"
+    assert out_dir.is_dir(), "no output directory written"
+    written = [p for p in out_dir.rglob("*") if p.is_file()]
     stems = [p.stem for p in written if p.suffix in (".yml", ".yaml")]
-    assert "customer" in stems, (written, captured.err)
-    assert not any(s.lower() == "orders" for s in stems), written
 
-    lines = [ln.rstrip() for ln in captured.err.splitlines()]
+    assert any(s == "customer" for s in stems), (
+        "no model file for customer among " + repr([str(p) for p in written])
+    )
+    assert not any(s.lower() == "orders" for s in stems), (
+        "a model file was written for an orders table: "
+        + repr([str(p) for p in written])
+    )
+
+    lines = captured.err.splitlines()
     matching = [
-        ln
-        for ln in lines
-        if ln.startswith("warning: tables ")
-        and "Orders" in ln
-        and "orders" in ln
-        and ln.endswith("so neither was imported")
+        line
+        for line in lines
+        if line.startswith("warning: tables ")
+        and "Orders" in line
+        and "orders" in line
+        and line.rstrip().endswith("so neither was imported")
     ]
-    assert matching, captured.err
+    assert matching, "no matching warning line in stderr:\n" + captured.err

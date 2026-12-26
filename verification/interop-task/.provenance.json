@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:7a5374fc84307268a18b5b80340eb6bdc4a8bfd0792aae7bde356db0816ad92f",
+  "spec_bundle_hash": "sha256:f25d455c7a4a7a574f157d7249acfb3d749bec5bf7449b0bab747cc3c4987fea",
   "spec_bundle_parts": {
-    "spec": "sha256:e7b01e437b8e81b8c4cc053e80f945347c8d2c685d63a636437e492d7d0a90dc",
-    "dependency_code": "sha256:70571129f3ebaba8fa4d535d14df5c1f01ba69c80f9d67b275dcc95c7e3b1001"
+    "spec": "sha256:0daddc7a5c0c55e8434024a2fae8a34a522aa60762e2fe437c4002fb52e07ea9",
+    "dependency_code": "sha256:c660d09cdea4b63d3ebc266607b58e4939d2303ebda8220f4e555ea8054f1a14"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-26T04:18:29Z",
+  "generated_at": "2026-12-26T10:34:00Z",
   "verification_run_id": "interop-task-attempt-1",
   "verification_report": {
     "component_id": "comp-interop-task",
@@ -139,21 +139,23 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.85,
+    "mutation_score": 0.8253968253968254,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 60,
-    "mutation_killed": 51,
+    "mutation_mutants": 63,
+    "mutation_killed": 52,
     "mutation_survivors": [
-      "interop_task.py:145: _get(defaults, 'foreign_key') != 'native' and 'native' in fk_modes -> _get(defaults, 'foreign_key') != 'native' or 'native' in fk_modes",
-      "interop_task.py:140: False -> True",
-      "interop_task.py:236: False -> True",
-      "interop_task.py:66: False -> True",
-      "interop_task.py:69: False -> True",
-      "interop_task.py:87: True -> False",
-      "interop_task.py:98: False -> True",
-      "interop_task.py:269: True -> False",
-      "interop_task.py:270: True -> False"
+      "interop_task.py:147: defaults['foreign_key'] != 'native' and 'native' in modes['foreign_key'] -> defaults['foreign_key'] != 'native' or 'native' in modes['foreign_key']",
+      "interop_task.py:42: existing_file and os.path.realpath(existing_file) == os.path.realpath(path) -> existing_file or os.path.realpath(existing_file) == os.path.realpath(path)",
+      "interop_task.py:150: False -> True",
+      "interop_task.py:151: False -> True",
+      "interop_task.py:258: False -> True",
+      "interop_task.py:64: False -> True",
+      "interop_task.py:67: False -> True",
+      "interop_task.py:100: False -> True",
+      "interop_task.py:296: 'error: %s already exists; use --overwrite to replace it' % path -> 'error: %s already exists; use --overwrite to replace it' // path",
+      "interop_task.py:282: True -> False",
+      "interop_task.py:282: True -> False"
     ],
     "assets": [
       {
@@ -209,7 +211,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -286,20 +288,20 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/interop-task/interop_task.py": "sha256:0916d712e0bbe94cf57c11541dd73d8585d9a5e5cd5e276e866ed4269445f6cf",
-    "verification/interop-task/generated-test/test_ac_itask_001.py": "sha256:99e9af7364a32f36ff203f7cc62800b39a59f20d3dc2ceec5ae7871b82b1de02",
-    "verification/interop-task/generated-test/test_ac_itask_002.py": "sha256:1018383921d44ee0b5244bb8921385a8c42996559ace8174e79d8059fbaa555f",
-    "verification/interop-task/generated-test/test_ac_itask_003.py": "sha256:acfbd4b81fdf4428a3575d7f3509d8aef2f21b030b3668cb177d4f9bf0f336b6",
-    "verification/interop-task/generated-test/test_ac_itask_004.py": "sha256:4bbf63bc366ebd60cfd04c926a5dd7c58ee1f4c65b66d26910be8616dc60c39c",
-    "verification/interop-task/generated-test/test_ac_itask_005.py": "sha256:cca47c6cf6190f9b80be8ae5a8bb14df914cd32c1649a95e850dbd9f4fe16f1e",
-    "verification/interop-task/generated-test/test_ac_itask_006.py": "sha256:df1e898b231dd544f8b9ce10ef617eff5dc07ee771f33adf34dd3443216ed22e",
-    "verification/interop-task/generated-test/test_ac_itask_007.py": "sha256:36d53707fe539db144b2ad06c082e51587e37f7ffc85f8907e5ae53181f6e8c0",
-    "verification/interop-task/generated-test/test_ac_itask_008.py": "sha256:c48f4c081123ee489bfe81758ed1ebc53642e44c4c2ab699603553359a675931",
-    "verification/interop-task/generated-test/test_ac_itask_009.py": "sha256:4e4b4bc9fbbb501944b6e5c3597e2e3cacb1995d0979924be088a3f7122a4846",
-    "verification/interop-task/generated-test/test_ac_itask_010.py": "sha256:a7a8d40adac5dc65ac9032b3cea093a4624e8a7c2e3cfb6cc1f8342669ca9895",
-    "verification/interop-task/generated-test/test_ac_itask_011.py": "sha256:a70c4a945aa201e6800e9a340b70f61d37e983aab304ad8d9471fdbf5f54634c",
-    "verification/interop-task/generated-test/test_ac_itask_012.py": "sha256:7f9ccccaf7724e689886e2c473112885b3b37d4c092774fb24ff89b9075da0da",
-    "verification/interop-task/generated-test/test_ac_itask_013.py": "sha256:b7f0c29cdc97c7c733dfc856cd71445eef0505b3d88db7578a8d592a7199848d",
-    "verification/interop-task/generated-test/test_ac_itask_014.py": "sha256:0b9f2be8b69be7c920c589ba73fd26f90bb035ab11738019fd7f5ab59a0c808d"
+    "gen/interop-task/interop_task.py": "sha256:45e424ae5316bf3cad38464c65ecda5d1134365b1d6fb91236b4e6eed95e83ba",
+    "verification/interop-task/generated-test/test_ac_itask_001.py": "sha256:b290e2204a241fea0b05bfd8edbefb124e9e27598a94cd5cc6cb2ea0769180d3",
+    "verification/interop-task/generated-test/test_ac_itask_002.py": "sha256:bbb728b06ef6bdc8f9ed6b6a3d22c93919b25b1ee2bf44b10696ec7218726894",
+    "verification/interop-task/generated-test/test_ac_itask_003.py": "sha256:0ad86221ce8f40bbe6284ff59a03aa96dbac2c4a74fc664f5842327ef2d1d0bd",
+    "verification/interop-task/generated-test/test_ac_itask_004.py": "sha256:d6acafa64d853dfa512d6f891cd0c36edf3b7d542acc5374c3f4c8dd203a834c",
+    "verification/interop-task/generated-test/test_ac_itask_005.py": "sha256:e9fd3e33084747468f0a2005bf8a7c86de4a1cf50b1f81934ccb5b549cb5543d",
+    "verification/interop-task/generated-test/test_ac_itask_006.py": "sha256:16d11987b411dc2d8fb3bd42950809b0aff5a554d3d044135593fbdfe3c3be00",
+    "verification/interop-task/generated-test/test_ac_itask_007.py": "sha256:6a9ac5d5cb068d1eafaccdc65c2e9b029ff721e486651290416670be4176f364",
+    "verification/interop-task/generated-test/test_ac_itask_008.py": "sha256:d1032d4ba7306cf1e5e93e81f136a513d7913cc4f8fd2cc4d5559f8452d826b4",
+    "verification/interop-task/generated-test/test_ac_itask_009.py": "sha256:f05da910e9354291f5433d0d350097c13b21111651e2ff0d138add4b8df3e67b",
+    "verification/interop-task/generated-test/test_ac_itask_010.py": "sha256:80492edf08322de8b525fd6d8e7ecb6e62c594350375852c33ef3a2094b26a8d",
+    "verification/interop-task/generated-test/test_ac_itask_011.py": "sha256:7ba03ee362b060ee305b859e4db3b030bf06cebd927ed76e5240bb41376f7078",
+    "verification/interop-task/generated-test/test_ac_itask_012.py": "sha256:e106bcb04b596c8d38472aff8e3f808a8d4ff5b68a1a9fee8da8809be30baa23",
+    "verification/interop-task/generated-test/test_ac_itask_013.py": "sha256:6cb75ec04aef40548cf17e2188ebea637f823b6189f33e81ad13f88fe91b6236",
+    "verification/interop-task/generated-test/test_ac_itask_014.py": "sha256:4af543a9d742fe2e42ba275e8d8e8fc78aa3b35fa745f12a91b9f3805bbc4a99"
   }
 }

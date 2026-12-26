@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:67b32f93106fd60ac9668d7cd5a72c4c73cd610c7e9d64a81a4b83507b02fdcb",
+  "spec_bundle_hash": "sha256:0693c4b03459335247fee5621e06e77c2167e10e9c6f0969122d8f13827b136f",
   "spec_bundle_parts": {
-    "spec": "sha256:ae204b5287f58787697c91966e2647ced045ce5481abda1c8bb940f9f20e8684",
-    "dependency_code": "sha256:38fe2b12e1eed5a21b703494e07a0ea84a4b7192c4b7d7924dee8cc393eda9a5"
+    "spec": "sha256:115ae2e33fbc7643928c9ca685ed340d6701ffc12e3560011aaca9e1d25537c5",
+    "dependency_code": "sha256:35ec9c0de2bfd86e5b60df945da2ac4cd65a8d36aa4920f6beb160757c687f16"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-26T07:03:33Z",
+  "generated_at": "2026-12-26T10:16:39Z",
   "verification_run_id": "deploy-executor-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-executor",
@@ -100,6 +100,18 @@
         "covers": "R-EXEC-009",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-EXEC-011",
+        "covers": "R-EXEC-002",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       }
     ],
     "requirement_results": {
@@ -115,17 +127,18 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9230769230769231,
+    "mutation_score": 0.88,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 65,
-    "mutation_killed": 60,
+    "mutation_mutants": 50,
+    "mutation_killed": 44,
     "mutation_survivors": [
-      "deploy_executor.py:49: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == path -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == path",
-      "deploy_executor.py:111: dt.microsecond // 1000 -> dt.microsecond % 1000",
-      "deploy_executor.py:286: False -> True",
-      "deploy_executor.py:258: (time.monotonic() - before) * 1000 -> (time.monotonic() - before) / 1000",
-      "deploy_executor.py:258: time.monotonic() - before -> time.monotonic() + before"
+      "deploy_executor.py:48: existing_file and os.path.realpath(existing_file) == path -> existing_file or os.path.realpath(existing_file) == path",
+      "deploy_executor.py:151: audit_schema not in names -> audit_schema in names",
+      "deploy_executor.py:216: False -> True",
+      "deploy_executor.py:232: (time.monotonic() - before) * 1000 -> (time.monotonic() - before) / 1000",
+      "deploy_executor.py:296: False -> True",
+      "deploy_executor.py:232: time.monotonic() - before -> time.monotonic() + before"
     ],
     "assets": [
       {
@@ -181,7 +194,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -258,9 +271,9 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/deploy-executor/deploy_executor.py": "sha256:2c89be4e80aa3019fae18377d4a28bdd54ef8eb6f4238bc249b41efe0dcad5ad",
+    "gen/deploy-executor/deploy_executor.py": "sha256:7001bcdcd80712a1e324b5ad71c087c85e35e15255d3ec78a4944d85f98776f4",
     "verification/deploy-executor/generated-test/test_ac_exec_001.py": "sha256:33d3fbdb2f8cbb32faab25eadcde4c11af717ac004dc53b750ca7129db1f5de1",
-    "verification/deploy-executor/generated-test/test_ac_exec_002.py": "sha256:0ac86b7bb7742282d856bfcd7a2401eaafddef25b3cf6bcfce41e240cda80efa",
+    "verification/deploy-executor/generated-test/test_ac_exec_002.py": "sha256:393d0fddf0b60dde6eea4ab7cf4b240d69e4744c6d7ebe5cdeaa003ba2e412e5",
     "verification/deploy-executor/generated-test/test_ac_exec_003.py": "sha256:8f084a05ff3a916b82a123929ec6246f73fdcf1a9555cada65977a2408b8ef68",
     "verification/deploy-executor/generated-test/test_ac_exec_004.py": "sha256:02b73ef308f95161c38a1d6bf75280a69f9e54d522b46bc9181b0ee70a0f8887",
     "verification/deploy-executor/generated-test/test_ac_exec_005.py": "sha256:0065af8e26a6059226b348ad5287b816b0c484fb3d85e0e246335bb088b13c5c",
@@ -268,6 +281,7 @@
     "verification/deploy-executor/generated-test/test_ac_exec_007.py": "sha256:b253b5ed9eac964ec24c0ed46e1572e82c3389871dcd114f8782b1a740605df9",
     "verification/deploy-executor/generated-test/test_ac_exec_008.py": "sha256:67d55efa7f8ed67f1be906c4aba96a62285aebfb09995dcdff232ed5dd5c880f",
     "verification/deploy-executor/generated-test/test_ac_exec_009.py": "sha256:8bad93cf8cb8df09eb6864815187f915450a8a3726396292a168dfa8993e309a",
-    "verification/deploy-executor/generated-test/test_ac_exec_010.py": "sha256:15f483105df6c5086514231da9813254ade255ba2620f392eab3559445c81b47"
+    "verification/deploy-executor/generated-test/test_ac_exec_010.py": "sha256:15f483105df6c5086514231da9813254ade255ba2620f392eab3559445c81b47",
+    "verification/deploy-executor/generated-test/test_ac_exec_011.py": "sha256:a6a89f706fc3999189da155916cd961fca7af7861efbbf30cca86cce13c1bd0e"
   }
 }
