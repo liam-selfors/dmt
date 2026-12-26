@@ -1,16 +1,6 @@
-# hotdocs-criterion: sha256:e67d4203620fe1162bb7f50f1a4910f66a2b19bea82c13eca8b33688149cb95f
-"""CS-SAFE-013: adding a described nullable column converges and sets its comment.
+# hotdocs-criterion: sha256:f35434c37f056131abba72120ed9437d69ee2a17a4b29295cbc4aed44468a5ad
+"""CS-SAFE-013: adding a nullable, described column converges and sets its comment (issue #42)."""
 
-For each of a duckdb target and a postgres target: a project with entity
-"item" (id bigint primary key, name string) is applied and the row
-(1, 'a') inserted; then the nullable string column "note" with the
-description "A note" is added, "dmt apply" runs and then
-"dmt plan --detailed-exitcode". The apply exits 0 with "Converged" in its
-output, the plan exits 0, and the comment of item.note in the database is
-"A note" (issue #42).
-"""
-
-import json
 import os
 import uuid
 from pathlib import Path
@@ -20,198 +10,151 @@ import pytest
 import deploy_task
 
 
-BASE_MODEL = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: item\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: name\n"
-    "        type: string\n"
-)
-
-NOTE_COLUMN = (
-    "      - name: note\n"
-    "        type: string\n"
-    "        description: " + json.dumps("A note") + "\n"
-)
+POSTGRES_DSN_VAR = "DMT_TEST_POSTGRES_DSN"
 
 
-def write_project(project_dir, output_lines):
-    project_dir = Path(project_dir)
-    (project_dir / "models").mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+def _write(path, text):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(text, encoding="utf-8")
+
+
+def _model_text(with_note):
+    text = (
+        "version: 1\n"
+        "entities:\n"
+        "  - name: item\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: name\n"
+        "        type: string\n"
     )
-    profiles = (
+    if with_note:
+        text += (
+            "      - name: note\n"
+            "        type: string\n"
+            "        description: " + '"A note"' + "\n"
+        )
+    return text
+
+
+def _profiles_text(adapter, project_dir, pg_schema):
+    if adapter == "duckdb":
+        db_path = str(Path(project_dir) / "dev.duckdb")
+        output = (
+            "      type: duckdb\n"
+            "      path: " + repr(db_path) + "\n"
+            "      schema: main\n"
+        )
+    else:
+        dsn = os.environ[POSTGRES_DSN_VAR]
+        output = (
+            "      type: postgres\n"
+            "      dsn: " + repr(dsn) + "\n"
+            "      schema: " + pg_schema + "\n"
+        )
+    return (
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
-        "    dev:\n"
+        "    dev:\n" + output
     )
-    for key, value in output_lines:
-        profiles += "      " + key + ": " + json.dumps(value) + "\n"
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
-    (project_dir / "models" / "item.yml").write_text(BASE_MODEL, encoding="utf-8")
 
 
-def run_dmt(capfd, project_dir, verb, *args):
+def _run(capfd, project_dir, verb, *args):
     capfd.readouterr()
-    argv = [verb] + list(args) + [
-        "--project-dir",
-        str(project_dir),
-        "--profiles-dir",
-        str(project_dir),
-    ]
-    code = deploy_task.main(argv)
+    code = deploy_task.main(
+        [verb] + list(args) + ["--project-dir", str(project_dir), "--profiles-dir", str(project_dir)]
+    )
     captured = capfd.readouterr()
     return code, captured.out + captured.err
 
 
-class DuckDBTarget:
-    name = "duckdb"
+def _duckdb_execute(project_dir, sql, fetch=False):
+    import duckdb
 
-    def __init__(self, project_dir):
-        self.duckdb = pytest.importorskip("duckdb")
-        self.project_dir = Path(project_dir)
-        self.path = str(self.project_dir.resolve() / "dev.duckdb")
-
-    def output(self):
-        return [("type", "duckdb"), ("path", self.path), ("schema", "main")]
-
-    def insert_row(self):
-        con = self.duckdb.connect(database=self.path)
-        try:
-            con.execute("INSERT INTO main.item (id, name) VALUES (1, 'a')")
-        finally:
-            con.close()
-
-    def note_comment(self):
-        con = self.duckdb.connect(database=self.path)
-        try:
-            rows = con.execute(
-                "SELECT comment FROM duckdb_columns() "
-                "WHERE schema_name = 'main' AND table_name = 'item' "
-                "AND column_name = 'note'"
-            ).fetchall()
-        finally:
-            con.close()
-        assert len(rows) == 1, "item.note not found in the duckdb catalog: " + repr(rows)
-        return rows[0][0]
-
-    def row_count(self):
-        con = self.duckdb.connect(database=self.path)
-        try:
-            return con.execute(
-                "SELECT count(*) FROM main.item WHERE id = 1 AND name = 'a'"
-            ).fetchall()[0][0]
-        finally:
-            con.close()
-
-    def cleanup(self):
-        pass
+    con = duckdb.connect(database=str(Path(project_dir) / "dev.duckdb"))
+    try:
+        cur = con.execute(sql)
+        return cur.fetchall() if fetch else None
+    finally:
+        con.close()
 
 
-class PostgresTarget:
-    name = "postgres"
+def _pg_execute(sql, params=None, fetch=False):
+    import psycopg
 
-    def __init__(self, project_dir):
-        dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
-        if not dsn:
-            pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-        self.psycopg = pytest.importorskip("psycopg")
-        self.dsn = dsn
-        self.schema = "dmt_cs013_" + uuid.uuid4().hex[:12]
-
-    def output(self):
-        return [("type", "postgres"), ("dsn", self.dsn), ("schema", self.schema)]
-
-    def _connect(self):
-        return self.psycopg.connect(self.dsn, autocommit=True)
-
-    def insert_row(self):
-        with self._connect() as con:
-            con.execute(
-                'INSERT INTO "' + self.schema + '".item (id, name) VALUES (1, %s)',
-                ["a"],
-            )
-
-    def note_comment(self):
-        with self._connect() as con:
-            rows = con.execute(
-                "SELECT col_description(c.oid, a.attnum) "
-                "FROM pg_class c "
-                "JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "JOIN pg_attribute a ON a.attrelid = c.oid "
-                "WHERE n.nspname = %s AND c.relname = 'item' "
-                "AND a.attname = 'note' AND NOT a.attisdropped",
-                [self.schema],
-            ).fetchall()
-        assert len(rows) == 1, "item.note not found in the postgres catalog: " + repr(rows)
-        return rows[0][0]
-
-    def row_count(self):
-        with self._connect() as con:
-            return con.execute(
-                'SELECT count(*) FROM "' + self.schema + '".item '
-                "WHERE id = 1 AND name = 'a'"
-            ).fetchall()[0][0]
-
-    def cleanup(self):
-        try:
-            with self._connect() as con:
-                con.execute('DROP SCHEMA IF EXISTS "' + self.schema + '" CASCADE')
-        except Exception:
-            pass
+    with psycopg.connect(os.environ[POSTGRES_DSN_VAR], autocommit=True) as con:
+        with con.cursor() as cur:
+            cur.execute(sql, params)
+            return cur.fetchall() if fetch else None
 
 
-@pytest.fixture(params=["duckdb", "postgres"])
-def target(request, tmp_path):
+def _insert_row(adapter, project_dir, pg_schema):
+    if adapter == "duckdb":
+        _duckdb_execute(project_dir, "INSERT INTO main.item (id, name) VALUES (1, 'a')")
+    else:
+        _pg_execute('INSERT INTO "' + pg_schema + '".item (id, name) VALUES (1, %s)', ["a"])
+
+
+def _note_comment(adapter, project_dir, pg_schema):
+    if adapter == "duckdb":
+        rows = _duckdb_execute(
+            project_dir,
+            "SELECT comment FROM duckdb_columns() "
+            "WHERE schema_name = 'main' AND table_name = 'item' AND column_name = 'note'",
+            fetch=True,
+        )
+    else:
+        rows = _pg_execute(
+            "SELECT col_description(c.oid, a.attnum) "
+            "FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "JOIN pg_attribute a ON a.attrelid = c.oid "
+            "WHERE n.nspname = %s AND c.relname = 'item' AND a.attname = 'note' "
+            "AND NOT a.attisdropped",
+            [pg_schema],
+            fetch=True,
+        )
+    assert rows, "column item.note not found in the database"
+    assert len(rows) == 1
+    return rows[0][0]
+
+
+@pytest.mark.parametrize("adapter", ["duckdb", "postgres"])
+def test_cs_safe_013_added_nullable_column_gets_comment(adapter, tmp_path, capfd):
+    pg_schema = None
+    if adapter == "postgres":
+        if not os.environ.get(POSTGRES_DSN_VAR):
+            pytest.skip(POSTGRES_DSN_VAR + " is not set")
+        pg_schema = "dmt_cs_safe_013_" + uuid.uuid4().hex[:12]
+
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    if request.param == "duckdb":
-        t = DuckDBTarget(project_dir)
-    else:
-        t = PostgresTarget(project_dir)
-    write_project(project_dir, t.output())
-    t.project_dir = project_dir
-    yield t
-    t.cleanup()
+    _write(project_dir / "dmt_project.yml", "name: shop\nconfig-version: 1\n")
+    _write(project_dir / "profiles.yml", _profiles_text(adapter, str(project_dir), pg_schema))
+    _write(project_dir / "models" / "item.yml", _model_text(with_note=False))
 
+    try:
+        # Given: the project applied, and the row (1, 'a') inserted.
+        code, output = _run(capfd, project_dir, "apply")
+        assert code == 0, "initial apply failed:\n" + output
+        _insert_row(adapter, project_dir, pg_schema)
 
-def test_cs_safe_013_added_described_column_converges_with_comment(target, capfd):
-    project_dir = target.project_dir
+        # When: the nullable string column note with description "A note" is added.
+        _write(project_dir / "models" / "item.yml", _model_text(with_note=True))
+        apply_code, apply_output = _run(capfd, project_dir, "apply")
+        plan_code, plan_output = _run(capfd, project_dir, "plan", "--detailed-exitcode")
 
-    # Given: the project with entity "item" applied, and the row (1, 'a') inserted.
-    code, out = run_dmt(capfd, project_dir, "apply")
-    assert code == 0, "initial apply exited " + repr(code) + ":\n" + out
-    target.insert_row()
-
-    # When: the nullable string column "note" with description "A note" is added.
-    model_path = Path(project_dir) / "models" / "item.yml"
-    model_path.write_text(BASE_MODEL + NOTE_COLUMN, encoding="utf-8")
-
-    apply_code, apply_out = run_dmt(capfd, project_dir, "apply")
-    plan_code, plan_out = run_dmt(capfd, project_dir, "plan", "--detailed-exitcode")
-
-    # Then: the apply exits 0 and its output contains "Converged".
-    assert apply_code == 0, (
-        "apply on " + target.name + " exited " + repr(apply_code) + ":\n" + apply_out
-    )
-    assert "Converged" in apply_out, (
-        "apply output on " + target.name + " lacks 'Converged':\n" + apply_out
-    )
-
-    # The plan exits 0 (nothing left to change).
-    assert plan_code == 0, (
-        "plan --detailed-exitcode on " + target.name + " exited "
-        + repr(plan_code) + ":\n" + plan_out
-    )
-
-    # The comment of item.note in the database is "A note".
-    assert target.note_comment() == "A note"
-
-    # The existing row survived the additive change.
-    assert target.row_count() == 1
+        # Then
+        assert apply_code == 0, "apply exited " + repr(apply_code) + ":\n" + apply_output
+        assert "Converged" in apply_output, apply_output
+        assert plan_code == 0, "plan exited " + repr(plan_code) + ":\n" + plan_output
+        assert _note_comment(adapter, project_dir, pg_schema) == "A note"
+    finally:
+        if adapter == "postgres":
+            try:
+                _pg_execute('DROP SCHEMA IF EXISTS "' + pg_schema + '" CASCADE')
+            except Exception:
+                pass

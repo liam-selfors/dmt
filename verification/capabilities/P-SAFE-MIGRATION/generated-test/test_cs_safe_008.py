@@ -1,104 +1,108 @@
-# hotdocs-criterion: sha256:6bcd42d6b2bd1b568d628dc22eba3ca39791976880aa9319cbc79f561cfedff4
+# hotdocs-criterion: sha256:c7093bf768be469fc6856aaa50521fa2a665575394f252ef0a992636199a6e4c
 """CS-SAFE-008: widening accepted_values applies freely; narrowing them is a
-rebuild of the table, refused without --allow-destructive, and no rows are
-lost either way."""
+rebuild of the table and is refused without --allow-destructive."""
 
-import json
+import os
 
-import duckdb
 import pytest
 
+import catalog_introspector  # noqa: F401
+import connectors  # noqa: F401
 import deploy_task
+
+duckdb = pytest.importorskip("duckdb")
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def write_project(project_dir, values):
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n"
-    )
-    db_path = str(project_dir / "dev.duckdb")
-    (project_dir / "profiles.yml").write_text(
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n"
-    )
-    models = project_dir / "models"
-    models.mkdir(exist_ok=True)
-    (models / "ticket.yml").write_text(
-        "version: 1\n"
-        "entities:\n"
-        "  - name: ticket\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: kind\n"
-        "        type: string\n"
-        "        accepted_values: [" + ", ".join(values) + "]\n"
-    )
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: shop\nconfig-version: 1\n")
+    db_path = os.path.join(project_dir, "dev.duckdb")
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write(
+            "shop:\n"
+            "  target: dev\n"
+            "  outputs:\n"
+            "    dev:\n"
+            "      type: duckdb\n"
+            "      path: " + repr(db_path) + "\n"
+            "      schema: main\n"
+        )
+    models = os.path.join(project_dir, "models")
+    os.makedirs(models, exist_ok=True)
+    with open(os.path.join(models, "ticket.yml"), "w") as f:
+        f.write(
+            "version: 1\n"
+            "entities:\n"
+            "  - name: ticket\n"
+            "    columns:\n"
+            "      - name: id\n"
+            "        type: bigint\n"
+            "        primary_key: true\n"
+            "      - name: kind\n"
+            "        type: string\n"
+            "        accepted_values: [" + ", ".join(values) + "]\n"
+        )
     return db_path
 
 
-def run(capfd, project_dir, *args):
+def run(capfd, project_dir, verb, *args):
     capfd.readouterr()
-    argv = list(args) + [
-        "--project-dir",
-        str(project_dir),
-        "--profiles-dir",
-        str(project_dir),
+    argv = [verb] + list(args) + [
+        "--project-dir", project_dir, "--profiles-dir", project_dir,
     ]
     code = deploy_task.main(argv)
-    captured = capfd.readouterr()
-    return code, captured.out + captured.err
-
-
-def rows(db_path):
-    con = duckdb.connect(database=db_path)
-    try:
-        return sorted(
-            con.execute("SELECT id, kind FROM main.ticket").fetchall()
-        )
-    finally:
-        con.close()
+    out, err = capfd.readouterr()
+    return code, out + err
 
 
 def execute(db_path, sql):
-    con = duckdb.connect(database=db_path)
+    con = duckdb.connect(db_path)
     try:
         con.execute(sql)
     finally:
         con.close()
 
 
-def test_cs_safe_008_accepted_values_widen_then_narrow(tmp_path, capfd):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    db_path = write_project(project_dir, ["bug", "task"])
+def rows(db_path):
+    con = duckdb.connect(db_path)
+    try:
+        return sorted(
+            tuple(r) for r in con.execute("SELECT id, kind FROM main.ticket").fetchall()
+        )
+    finally:
+        con.close()
 
-    code, out = run(capfd, project_dir, "apply")
-    assert code == 0, out
+
+def test_cs_safe_008(tmp_path, capfd):
+    project_dir = str(tmp_path / "project")
+    os.makedirs(project_dir)
+
+    db_path = write_project(project_dir, ["bug", "task"])
+    code, output = run(capfd, project_dir, "apply")
+    assert code == 0, output
 
     execute(db_path, "INSERT INTO main.ticket VALUES (1, 'bug'), (2, 'task')")
     assert rows(db_path) == [(1, "bug"), (2, "task")]
 
-    # Widen: [bug, task] -> [bug, task, idea]
+    # Widen accepted_values: applies without --allow-destructive.
     write_project(project_dir, ["bug", "task", "idea"])
-    code, out = run(capfd, project_dir, "apply")
-    assert code == 0, out
-    assert "Converged" in out, out
+    code, output = run(capfd, project_dir, "apply")
+    assert code == 0, output
+    assert "Converged" in output, output
     assert rows(db_path) == [(1, "bug"), (2, "task")]
-
     execute(db_path, "INSERT INTO main.ticket VALUES (3, 'idea')")
     assert rows(db_path) == [(1, "bug"), (2, "task"), (3, "idea")]
 
-    # Narrow: [bug, task, idea] -> [bug, idea], a rebuild, refused
+    # Narrow accepted_values: a rebuild of ticket, refused.
     write_project(project_dir, ["bug", "idea"])
-    code, out = run(capfd, project_dir, "apply")
-    assert code == 2, out
-    lines = [line.lower() for line in out.splitlines()]
-    assert any("rebuild" in line and "ticket" in line for line in lines), out
-
+    code, output = run(capfd, project_dir, "apply")
+    assert code == 2, output
+    assert any(
+        "rebuild" in line.lower() and "ticket" in line
+        for line in output.splitlines()
+    ), output
     assert rows(db_path) == [(1, "bug"), (2, "task"), (3, "idea")]

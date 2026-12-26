@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:fb7f4146bcf20d035e4d9719f78a629f8a09c582cc6b5eb15562f1c4448c61b5
+# hotdocs-criterion: sha256:ab73137e33586d80ee856fcc1860605c4d715d57c315e76c809f9924315760ae
+"""CS-MPD-002: on a synapse target, an offline plan renders no FOREIGN KEY
+and lists the orders-to-customer foreign key with enforcement mode "test"."""
+
 import json
 import os
 
@@ -9,40 +12,20 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-MODEL = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: customer\n"
-    "    description: Customers\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: email\n"
-    "        type: string(320)\n"
-    "        nullable: false\n"
-    "  - name: orders\n"
-    "    description: Orders\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        nullable: false\n"
-    "        references: \"ref('customer')\"\n"
-    "      - name: amount\n"
-    "        type: \"decimal(12,2)\"\n"
-)
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def _write_project(d):
-    with open(os.path.join(d, "dmt_project.yml"), "w") as f:
-        f.write("name: shop\nconfig-version: 1\n")
-    duck_path = os.path.join(d, "dev.duckdb")
-    profiles = (
+def build_project(root):
+    root = os.path.abspath(str(root))
+    write(os.path.join(root, "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
+    duck_path = os.path.join(root, "dev.duckdb")
+    write(
+        os.path.join(root, "profiles.yml"),
         "shop:\n"
-        "  target: dev\n"
+        "  target: synapse\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
@@ -50,49 +33,80 @@ def _write_project(d):
         "      schema: main\n"
         "    synapse:\n"
         "      type: synapse\n"
-        "      schema: main\n"
+        "      schema: main\n",
     )
-    with open(os.path.join(d, "profiles.yml"), "w") as f:
-        f.write(profiles)
-    os.makedirs(os.path.join(d, "models"), exist_ok=True)
-    with open(os.path.join(d, "models", "shop.yml"), "w") as f:
-        f.write(MODEL)
+    write(
+        os.path.join(root, "models", "shop.yml"),
+        "version: 1\n"
+        "entities:\n"
+        "  - name: customer\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: email\n"
+        "        type: string(320)\n"
+        "        nullable: false\n"
+        "  - name: orders\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        nullable: false\n"
+        "        references: \"ref('customer')\"\n"
+        "      - name: amount\n"
+        "        type: \"decimal(12,2)\"\n",
+    )
+    return root
 
 
 def test_cs_mpd_002_synapse_foreign_key_is_test_mode(tmp_path, capsys):
-    d = str(tmp_path)
-    _write_project(d)
+    root = build_project(tmp_path / "project")
 
     code = deploy_task.main(
-        ["plan", "--offline", "--target", "synapse",
-         "--project-dir", d, "--profiles-dir", d]
+        ["plan", "--offline", "--project-dir", root, "--profiles-dir", root]
     )
-    out = capsys.readouterr()
-    output = out.out + out.err
-    assert code == 0, output
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert code == 0, "dmt plan --offline exited " + repr(code) + ":\n" + output
 
-    plan_path = os.path.join(d, "target", "plan.json")
-    assert os.path.isfile(plan_path), output
-    with open(plan_path) as f:
-        plan = json.load(f)
+    plan_path = os.path.join(root, "target", "plan.json")
+    assert os.path.isfile(plan_path), "plan.json not written:\n" + output
+    with open(plan_path, encoding="utf-8") as fh:
+        plan = json.load(fh)
 
-    assert plan["adapter_type"] == "synapse"
+    assert field(plan, "adapter_type") == "synapse"
 
-    steps = plan["steps"]
+    steps = field(plan, "steps")
     assert steps, "plan has no steps"
     for step in steps:
-        sql = step["sql"] or ""
-        assert "FOREIGN KEY" not in sql.upper(), sql
+        sql = field(step, "sql") or ""
+        assert "FOREIGN KEY" not in sql.upper(), (
+            "step renders a FOREIGN KEY on synapse: " + sql
+        )
 
-    sql_path = os.path.join(d, "target", "plan.sql")
+    sql_path = os.path.join(root, "target", "plan.sql")
     if os.path.isfile(sql_path):
-        with open(sql_path) as f:
-            assert "FOREIGN KEY" not in f.read().upper()
+        with open(sql_path, encoding="utf-8") as fh:
+            assert "FOREIGN KEY" not in fh.read().upper()
 
-    enforcement = plan["enforcement"]
-    orders_ids = [uid for uid in enforcement if uid.split(".")[-1] == "orders"]
-    assert orders_ids, enforcement
-    modes = enforcement[orders_ids[0]]
-    fk_names = [n for n in modes if "customer" in n.lower()]
-    assert fk_names, modes
-    assert all(modes[n] == "test" for n in fk_names), modes
+    enforcement = field(plan, "enforcement")
+    orders_keys = [k for k in enforcement if k.split(".")[-1] == "orders"]
+    assert orders_keys, "no orders entity in enforcement: " + repr(enforcement)
+    orders_modes = enforcement[orders_keys[0]]
+
+    fk_entries = {
+        name: mode
+        for name, mode in orders_modes.items()
+        if "customer" in name.lower() and not name.lower().startswith("pk")
+    }
+    assert fk_entries, (
+        "orders-to-customer foreign key not listed in enforcement: "
+        + repr(orders_modes)
+    )
+    for name, mode in fk_entries.items():
+        assert mode == "test", (
+            "foreign key " + repr(name) + " has mode " + repr(mode) + ", expected 'test'"
+        )

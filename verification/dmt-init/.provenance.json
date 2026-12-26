@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:dc2b4624bd9a952aa461d0fc2a24e2da3684053acb512afc11f1ffe5a87fc9d1",
+  "spec_bundle_hash": "sha256:9e331424a3eb26824c73d5165c8048b111f0977a33d093a76601fa0f8bf116c7",
   "spec_bundle_parts": {
     "spec": "sha256:88097640392a7fa356f2b92287f5c6d892c08ae0653d53454a5864cd0e58ef73",
-    "dependency_code": "sha256:a704a83bfa9ebb31011526c6cf84b2f5640f841de66c27dd19716acb866b4cc9"
+    "dependency_code": "sha256:9a120fe98b56b197b84ea3cacd0812f50851df92255e82dce260bdac5406d2fd"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -60,7 +60,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-26T04:49:47Z",
+  "generated_at": "2026-12-26T11:59:45Z",
   "verification_run_id": "dmt-init-attempt-12",
   "verification_report": {
     "component_id": "comp-dmt-init",
