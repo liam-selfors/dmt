@@ -63,3 +63,4 @@ None.
 - `build_catalog` keeps tables whose names differ only in case apart and marks them; `align_names` refuses a model that names them (R-DCORE-017, AC-DCORE-025, #81).
 - Index method and opclass, and the catalog `platform` (D18, R-DCORE-018, AC-DCORE-026, #75).
 - Catalog rows may list every schema, read into `platform.postgres.schemas` (D19, R-DCORE-018, AC-DCORE-026).
+- `build_catalog` reads enum labels, generated columns and views, and lists what a model can't hold in `meta.unmodelled` (D21, R-DCORE-019, R-DCORE-020, AC-DCORE-027, AC-DCORE-028, AC-DCORE-029, AC-DCORE-030, #80).

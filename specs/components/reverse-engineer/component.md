@@ -3,7 +3,7 @@ id: comp-reverse-engineer
 title: Reverse Engineer
 status: draft
 owners: [dmt-core]
-depends_on: [comp-manifest-types, comp-model-schema]
+depends_on: [comp-manifest-types, comp-model-schema, comp-model-compiler]
 realizes: [P-REVERSE-ENGINEER]
 sealed: false
 ---
@@ -57,3 +57,4 @@ None.
 - dmt's own audit tables are never imported, and index names are kept apart from constraint names (R-REV-001, R-REV-003, AC-REV-001, AC-REV-003, liam-selfors/dmt#73).
 - Tables whose names differ only in case are skipped and named (R-REV-009, AC-REV-010, #81).
 - Index `postgres` options and installed extensions are imported or listed (D18, R-REV-010, AC-REV-011, #75).
+- An enum's labels and dmt's own accepted-value checks are written as `accepted_values`, a default that isn't portable as raw SQL, and what a model can't hold is left out and named by `skipped_objects` (D21, R-REV-001, R-REV-003, R-REV-010, R-REV-011, R-REV-012, R-REV-013, AC-REV-012 to AC-REV-017, #79, #80).

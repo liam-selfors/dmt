@@ -13,6 +13,12 @@ Dataclasses, fields in this order:
  "warnings": []}
 ```
 
+`unmanaged` lists, sorted, the relation keys of the catalog tables that
+nothing in the model matches and dmt did not deploy, and, as `<kind>
+<name> on <relation key>`, what a plan leaves alone on a table it does
+manage because no model can hold it (R-DIFF-020, D21), such as `column
+price_with_tax on shop.product`.
+
 | `kind` | Class | `detail` |
 | --- | --- | --- |
 | `create_table` | additive | `{}` |

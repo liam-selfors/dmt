@@ -1,0 +1,3 @@
+# R-COMP-025
+
+**R-COMP-025** — `check_problem(expression, columns, adapter_type)` MUST apply exactly the parsing and column rules of R-COMP-015, and MUST return `it doesn't parse as SQL` for an expression that would be `E216`, `it names <c>, which isn't a column of the model` for one that would be `E211` (`<c>` the first such column in the expression), and `None` otherwise. `default_problem(text)` MUST return `None` when `text` is one of the literals and keywords that R-COMP-016 accepts as a string default, else `it isn't a literal, current_timestamp or current_date`; `default_problem(text, raw=True)` MUST return `None` when R-COMP-023 accepts `{sql: <text>}`, else that requirement's `<reason>`. The compiler itself MUST use these rules, not a second copy of them (D21).

@@ -1,0 +1,3 @@
+# R-PLAN-023
+
+**R-PLAN-023** — When `dialect.capabilities.index_blocks_alter` is true and a catalog table whose `meta.unmodelled` lists an `index` (dialect-core `Unmodelled.md`) gets a step for which R-PLAN-010 drops the table's indexes, `plan` MUST raise `PlanError` with the message `<relation key>: <dialect name> can't change a table that has an index, and the model can't hold <names>; drop it by hand first`, `<names>` being the names of those indexes joined by `, `. The plan can't put such an index back, so it doesn't drop it, and without this the apply would fail on the database's own error. A plan with no such step for the table, or one that rebuilds or drops it, is not refused for this (D21).

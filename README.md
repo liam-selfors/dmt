@@ -106,8 +106,10 @@ models/*.yml ──compile──▶ target/manifest.json
   refusals. `--check` exits 1 when the committed app is stale. The app
   runs without dmt.
 - **Adoption**: `dmt import warehouse` reverse-engineers YAML from a live
-  schema and `dmt import ddl` from DDL files. `dmt lint` applies
-  configurable governance rules.
+  schema and `dmt import ddl` from DDL files. An imported schema compiles
+  and plans no changes, and the import names each thing it can't describe
+  ([what it writes and leaves out](https://github.com/liam-selfors/dmt/blob/main/docs/importing.md)).
+  `dmt lint` applies configurable governance rules.
 
 ## Install
 

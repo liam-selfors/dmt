@@ -67,3 +67,5 @@ None.
 - Extensions are created first, and opclasses resolve to one schema (D18, R-PLAN-019, R-PLAN-020, AC-PLAN-036, AC-PLAN-037, #75).
 - An opclass that declared extensions in different schemas could provide gets its own message (D18, R-PLAN-020, AC-PLAN-037).
 - No `create_schema` step for a schema that exists on PostgreSQL (D19, R-PLAN-019, R-PLAN-021, AC-PLAN-038).
+- A rebuild that would lose something the model can't hold is never `safe`, and a warning names what it loses (D21, R-PLAN-016, R-PLAN-022, AC-PLAN-039, #80).
+- Where an index blocks an ALTER, a change of a table with an index the model can't hold is refused when it is planned (D21, R-PLAN-023, AC-PLAN-040, #80).

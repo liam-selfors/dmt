@@ -1,0 +1,7 @@
+# R-DIFF-020
+
+**R-DIFF-020** — An entry of a matched catalog node's `meta.unmodelled` (dialect-core `Unmodelled.md`: `kind`, `name`, `reason`) of kind `column`, `primary_key`, `unique`, `foreign_key`, `check` or `index` MUST be left alone when nothing in the desired node matches it: no `drop_column`, `drop_constraint` or `drop_index` for it, and `<kind> <name> on <relation key>`, the relation key being the desired node's, in the change set's `unmanaged`. A catalog check that matches no desired check and whose expression doesn't parse (R-DIFF-007's `sqlglot.parse_one`) MUST be left alone the same way, since no model can hold it either.
+
+The exception is what dmt deployed itself: when the entity's node in `previous` has a column, key, foreign key, check or index of that kind and that name (compared ignoring case; for a primary key, any), the drop MUST be produced as for any other object.
+
+A desired index whose name, compared as in R-DIFF-016, is that of a listed `index` MUST produce no `add_index` and the warning `index <name> on <relation key> exists, but <reason>; the plan leaves it as it is`, and is then not in `unmanaged`. A desired column, key, foreign key or check that matches a listed one is compared as if it were not listed. An entry of kind `default` (its `name` is a column's) MUST likewise produce no `alter_column_default` and be in `unmanaged` when the desired column has no default, with the same exception when that column has a default in `previous`. A `meta.unmodelled` that is missing means nothing is left alone (D21).

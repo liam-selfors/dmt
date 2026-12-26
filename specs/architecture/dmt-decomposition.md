@@ -38,7 +38,7 @@ Components are a flat namespace; the layers below are for reading only.
 | runtime | `deploy-executor` | Applies a Plan: lock, audit, run results. | `migration-planner`, `connectors`, `dialect-core`, `manifest-types`, `dmt-logging` |
 | runtime | `integrity-tests` | Builds and runs integrity tests; reports results. | `dialect-core`, `manifest-types` |
 | runtime | `constraint-fixtures` | Loads fixture files and runs each one in a transaction that is rolled back: rejected, caught or accepted. | `manifest-types`, `dialect-core`, `integrity-tests` |
-| interop | `reverse-engineer` | Catalog → model files. | `manifest-types`, `model-schema` |
+| interop | `reverse-engineer` | Catalog → model files. | `manifest-types`, `model-schema`, `model-compiler` |
 | interop | `ddl-importer` | DDL text → Catalog (via sqlglot). | `manifest-types`, `dialect-registry` |
 | interop | `dbt-exporter` | Manifest → dbt sources and model contract YAML. | `manifest-types`, `dialect-core` |
 | interop | `dbt-importer` | dbt `manifest.json` → lineage overlay. | — |
@@ -87,3 +87,4 @@ Components are a flat namespace; the layers below are for reading only.
 - Initial draft.
 - `psycopg` is an optional driver, no longer a runtime package (D10).
 - The API components, the `export` verb and `constraint-fixtures` are listed (D11).
+- `reverse-engineer` asks `model-compiler` what it would refuse (D21).

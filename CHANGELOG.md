@@ -18,6 +18,33 @@ below.
   selected entities. `dmt import --help` and `dmt dbt --help` describe
   their subcommands, and counts of one read "1 relationship" and
   "1 existing row violates".
+- A plan no longer drops or changes what a model can't describe: a
+  generated column, a column of a type dmt has no logical type for, an
+  expression or partial index, and the keys, checks and foreign keys that
+  need one. `plan.json` lists them under `unmanaged`. Before, leaving such
+  a column out of the model planned a destructive drop. What dmt deployed
+  itself is still dropped when the model no longer has it, and a rebuild
+  that would lose one is destructive and says so (D21).
+- A PostgreSQL `serial` column counts as an identity column, so a model
+  with `identity: true` plans it without a warning (#80).
+- On a `postgres` target, a check may use PostgreSQL's own operators, such
+  as `~`, and two tables may each have a check or foreign key of the same
+  name.
+- `dmt plan` and `dmt apply` of a project with no entities exit 1 and
+  point to `dmt import warehouse`. On PostgreSQL they failed with a raw
+  SQL error, and on DuckDB the plan said "No changes." (#89).
+
+### Fixed
+- `dmt import warehouse` writes models that always compile, and a plan
+  right after it has no changes. `serial` becomes `identity: true`, a
+  default such as `gen_random_uuid()` becomes `{sql: ...}`, an enum type
+  becomes `string` with `accepted_values` while the column keeps its type,
+  and each thing left out, such as a generated column, a view or a partial
+  index, is named on standard error (D21, #80). A partial index used to
+  be imported as a plain one.
+- A check that dmt made from `accepted_values` is imported as
+  `accepted_values`, and a check written exactly as the database prints it
+  plans no change (#79).
 
 ## 0.1.0a14 (2026-12-26)
 
