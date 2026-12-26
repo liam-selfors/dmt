@@ -1,15 +1,11 @@
-# hotdocs-criterion: sha256:2a711bb3a4934e56fa2aaff90a3ff5f302602dd42c885c5d1ebd06324c9e5e99
+# hotdocs-criterion: sha256:8e8f9366edd9a50e5a24d6756258e957a473528fec8316d768cfc0a9c9e487bd
 import dataclasses
 import importlib.util
-import os
 import sys
+import types
 from pathlib import Path
 
 import dialect_core
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -20,115 +16,89 @@ def load_module(path, module_name):
     return module
 
 
-_MT = []
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _candidate_gen_dirs():
-    seen = []
-    starts = []
-    try:
-        starts.append(Path(dialect_core.__file__).resolve())
-    except Exception:
-        pass
-    starts.append(Path(os.getcwd()).resolve() / "x")
-    for start in starts:
-        for p in start.parents:
-            if p.name == "gen" and p not in seen:
-                seen.append(p)
-            g = p / "gen"
-            if g.is_dir() and g not in seen:
-                seen.append(g)
-    return seen
-
-
-def _mt():
-    if _MT:
-        return _MT[0]
-    existing = sys.modules.get("manifest_types")
-    if existing is not None and hasattr(existing, "Node") and hasattr(existing, "Manifest"):
-        _MT.append(existing)
-        return existing
-    for gen in _candidate_gen_dirs():
-        base = gen / "manifest-types"
-        flat = base / "manifest_types.py"
-        pkg = base / "manifest_types" / "__init__.py"
-        path = flat if flat.is_file() else (pkg if pkg.is_file() else None)
-        if path is None:
-            continue
-        mod = load_module(str(path), "manifest_types")
-        _MT.append(mod)
-        return mod
-    raise RuntimeError("manifest-types not found")
-
-
-def _customer():
-    mt = _mt()
-    return mt.Node(
-        unique_id="entity.shop.customer",
-        resource_type="entity",
-        package="shop",
-        name="customer",
-        database=None,
-        schema="core",
-        columns=[mt.Column(name="id", type="bigint", nullable=False)],
+def _is_mt(mod):
+    return isinstance(mod, types.ModuleType) and all(
+        hasattr(mod, n) for n in ("Node", "Column", "ForeignKey", "Manifest")
     )
 
 
-def _orders(**kw):
-    mt = _mt()
-    cols = kw.pop("columns", None)
-    if cols is None:
-        cols = [mt.Column(name="customer_id", type="bigint")]
-    return mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        columns=cols,
-        **kw
+_MT_CACHE = []
+
+
+def _manifest_types():
+    if _MT_CACHE:
+        return _MT_CACHE[0]
+    found = None
+    for value in list(vars(dialect_core).values()):
+        if _is_mt(value):
+            found = value
+            break
+    if found is None:
+        existing = sys.modules.get("manifest_types")
+        if _is_mt(existing):
+            found = existing
+    if found is None:
+        try:
+            here = Path(dialect_core.__file__).resolve()
+            gens = [p for p in here.parents if p.name == "gen"]
+            candidates = []
+            for g in gens:
+                candidates.append(g / "manifest-types")
+            candidates.append(here.parent.parent / "manifest-types")
+            for base in candidates:
+                flat = base / "manifest_types.py"
+                pkg = base / "manifest_types" / "__init__.py"
+                path = flat if flat.is_file() else pkg
+                if path.is_file():
+                    found = load_module(str(path), "manifest_types")
+                    break
+        except Exception:
+            found = None
+    _MT_CACHE.append(found)
+    return found
+
+
+def _make(cls_name, **kwargs):
+    mt = _manifest_types()
+    if mt is not None:
+        return getattr(mt, cls_name)(**kwargs)
+    return types.SimpleNamespace(**kwargs)
+
+
+def _column(name, type_, nullable=True, description=""):
+    mt = _manifest_types()
+    if mt is not None:
+        return mt.Column(name=name, type=type_, nullable=nullable, description=description)
+    return types.SimpleNamespace(
+        name=name, type=type_, nullable=nullable, default=None, identity=False,
+        description=description, classification=None, tags=[], accepted_values=None,
+        meta={}, renamed_from=None, default_sql=False,
     )
 
 
-def _manifest():
-    mt = _mt()
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={
-            "entity.shop.customer": _customer(),
-            "entity.shop.orders": _orders(),
-        },
+def _node(unique_id, name, columns, foreign_keys=None, description=""):
+    mt = _manifest_types()
+    if mt is not None:
+        return mt.Node(
+            unique_id=unique_id, resource_type="entity", package="shop",
+            name=name, database=None, schema="core", description=description,
+            columns=columns, foreign_keys=foreign_keys or [],
+        )
+    return types.SimpleNamespace(
+        unique_id=unique_id, resource_type="entity", package="shop", name=name,
+        database=None, schema="core", source_name=None, description=description,
+        subject_area=None, tags=[], owner=None, meta={}, columns=columns,
+        primary_key=None, unique_keys=[], foreign_keys=foreign_keys or [],
+        checks=[], indexes=[], physical={}, grants=[], renamed_from=None,
+        original_file_path=None,
     )
 
 
-def _fk():
-    return _mt().ForeignKey(
-        name="fk_o_c",
-        columns=["customer_id"],
-        ref_unique_id="entity.shop.customer",
-        referenced_columns=["id"],
-        on_delete="set_null",
-        on_update="cascade",
-    )
-
-
-def _fk0():
-    return _mt().ForeignKey(
-        name="fk_o_c",
-        columns=["customer_id"],
-        ref_unique_id="entity.shop.customer",
-        referenced_columns=["id"],
-        on_delete="no_action",
-        on_update="no_action",
-    )
-
-
-EXPECTED_CAPS = {
+CAPS_JSON = {
     "dialect": "ansi",
     "modes": {"primary_key": ["native"], "unique": ["native"],
               "foreign_key": ["native"], "check": ["native"]},
@@ -143,6 +113,57 @@ EXPECTED_CAPS = {
     "max_identifier_length": 63,
 }
 
+FK_NATIVE = "FOREIGN KEY (customer_id) REFERENCES core.customer (id) ON DELETE SET NULL ON UPDATE CASCADE"
+FK_PLAIN = "FOREIGN KEY (customer_id) REFERENCES core.customer (id)"
+
+
+def _customer():
+    return _node("entity.shop.customer", "customer",
+                 [_column("id", "bigint", nullable=False)])
+
+
+def _orders(foreign_keys=None, columns=None):
+    cols = columns if columns is not None else [_column("customer_id", "bigint")]
+    return _node("entity.shop.orders", "orders", cols, foreign_keys=foreign_keys)
+
+
+def _fk(on_delete="set_null", on_update="cascade", name="fk_o_c", enforcement="auto"):
+    kwargs = dict(
+        name=name, columns=["customer_id"], ref_unique_id="entity.shop.customer",
+        referenced_columns=["id"], on_delete=on_delete, on_update=on_update,
+        enforcement=enforcement,
+    )
+    mt = _manifest_types()
+    if mt is not None:
+        return mt.ForeignKey(**kwargs)
+    kwargs.update(cardinality="many_to_one", optional=False)
+    return types.SimpleNamespace(**kwargs)
+
+
+def _manifest():
+    customer = _customer()
+    orders = _orders()
+    nodes = {customer.unique_id: customer, orders.unique_id: orders}
+    mt = _manifest_types()
+    if mt is not None:
+        metadata = mt.new_metadata() if hasattr(mt, "new_metadata") else {}
+        return mt.Manifest(
+            metadata=metadata, project_name="shop", target_name="dev",
+            adapter_type="duckdb",
+            defaults={"enforcement": "auto", "strict_constraints": False},
+            nodes=nodes,
+        )
+    return types.SimpleNamespace(
+        metadata={}, project_name="shop", target_name="dev", adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes, api=None, platform=None,
+    )
+
+
+def _bound(dialect):
+    result = dialect.bind(_manifest())
+    return result if result is not None else dialect
+
 
 def _norm(value):
     if isinstance(value, dict):
@@ -154,72 +175,53 @@ def _norm(value):
 
 def test_capabilities_defaults_match_document():
     caps = dialect_core.Capabilities()
-    for name, expected in EXPECTED_CAPS.items():
-        assert _norm(field(caps, name)) == expected, name
-    d = dialect_core.BaseDialect().bind(_manifest())
+    for key, expected in CAPS_JSON.items():
+        assert _norm(field(caps, key)) == expected, key
+    d = _bound(dialect_core.BaseDialect())
     assert d.capabilities == dialect_core.Capabilities()
 
 
-def test_constraint_body_foreign_key_actions():
-    d = dialect_core.BaseDialect()
-    d = d.bind(_manifest())
-    plain = "FOREIGN KEY (customer_id) REFERENCES core.customer (id)"
-    assert d.constraint_body("foreign_key", _fk(), mode="native") == (
-        plain + " ON DELETE SET NULL ON UPDATE CASCADE"
-    )
-    assert d.constraint_body("foreign_key", _fk(), mode="informational") == plain
-    assert d.constraint_body("foreign_key", _fk0()) == plain
+def test_foreign_key_body_modes_and_actions():
+    d = _bound(dialect_core.BaseDialect())
+    fk = _fk()
+    fk0 = _fk(on_delete="no_action", on_update="no_action")
+    assert d.constraint_body("foreign_key", fk, mode="native") == FK_NATIVE
+    assert d.constraint_body("foreign_key", fk, mode="informational") == FK_PLAIN
+    assert d.constraint_body("foreign_key", fk0) == FK_PLAIN
 
 
-def test_constraint_body_without_fk_actions_capability():
+def test_subclass_without_fk_actions_omits_actions():
     caps = dataclasses.replace(dialect_core.Capabilities(), fk_actions=False)
 
-    class NoActions(dialect_core.BaseDialect):
-        @property
-        def capabilities(self):
-            return caps
+    class NoFkActions(dialect_core.BaseDialect):
+        capabilities = property(lambda self: caps, lambda self, value: None)
 
-        @capabilities.setter
-        def capabilities(self, value):
-            pass
-
-    d = NoActions()
-    d = d.bind(_manifest())
-    assert d.constraint_body("foreign_key", _fk(), mode="native") == (
-        "FOREIGN KEY (customer_id) REFERENCES core.customer (id)"
-    )
+    d = _bound(NoFkActions())
+    assert field(d.capabilities, "fk_actions") is False
+    assert d.constraint_body("foreign_key", _fk(), mode="native") == FK_PLAIN
 
 
-def test_comment_column_empty_and_set():
-    mt = _mt()
-    d = dialect_core.BaseDialect()
-    d = d.bind(_manifest())
-    col_empty = mt.Column(name="amount", type="decimal(18,2)", description="")
-    node1 = _orders(description="", columns=[col_empty])
-    assert list(d.comment_column(node1, col_empty)) == []
-
-    col_net = mt.Column(name="amount", type="decimal(18,2)", description="Net")
-    node2 = _orders(description="", columns=[col_net])
-    assert list(d.comment_column(node2, col_net)) == [
+def test_comment_column_empty_and_described():
+    d = _bound(dialect_core.BaseDialect())
+    empty_col = _column("amount", "decimal(18,2)", description="")
+    node = _orders(columns=[_column("customer_id", "bigint"), empty_col])
+    assert list(d.comment_column(node, empty_col)) == []
+    net_col = _column("amount", "decimal(18,2)", description="Net")
+    node2 = _orders(columns=[_column("customer_id", "bigint"), net_col])
+    assert list(d.comment_column(node2, net_col)) == [
         "COMMENT ON COLUMN core.orders.amount IS 'Net'"
     ]
 
 
 def test_resolve_enforcement_strict_defaults_false():
-    mt = _mt()
     base = dialect_core.Capabilities()
     modes = {k: list(v) for k, v in field(base, "modes").items()}
     modes["foreign_key"] = ["informational"]
-    caps = dataclasses.replace(base, modes=modes)
-
-    fk_b = mt.ForeignKey(
-        name="fk_b",
-        columns=["customer_id"],
-        ref_unique_id="entity.shop.customer",
-        referenced_columns=["id"],
-        enforcement="native",
-    )
-    node = _orders(foreign_keys=[fk_b])
+    defaults = dict(field(base, "defaults"))
+    defaults["foreign_key"] = "informational"
+    caps = dataclasses.replace(base, modes=modes, defaults=defaults)
+    node = _orders(foreign_keys=[_fk(name="fk_b", enforcement="native")])
     result = dialect_core.resolve_enforcement(node, caps)
-    errors = field(result, "errors")
-    assert len(list(errors)) == 1, errors
+    errors = list(field(result, "errors"))
+    assert len(errors) == 1, errors
+    assert "strict_constraints" not in errors[0]

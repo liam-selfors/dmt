@@ -1,10 +1,13 @@
-# hotdocs-criterion: sha256:e735edb3c8820f0d730ddee54a9b7b36372f0ef76c31d705a5b5544092666823
+# hotdocs-criterion: sha256:18a7555e3aa646bea4b3ec4521a6f8cc3b9a22a9fc8dfaa35a59ed10d58262a5
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
 import dialect_core
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,10 +18,6 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _manifest_types():
     gen = next(
         p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
@@ -27,13 +26,28 @@ def _manifest_types():
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+    if existing is not None and getattr(existing, "__file__", None):
+        if Path(existing.__file__).resolve() == path.resolve():
             return existing
+    if existing is not None and hasattr(existing, "Node"):
+        return existing
     return load_module(str(path), "manifest_types")
+
+
+def _column(mt, name, ctype, nullable=True, accepted_values=None):
+    return mt.Column(
+        name=name,
+        type=ctype,
+        nullable=nullable,
+        default=None,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=accepted_values,
+        meta={},
+        renamed_from=None,
+    )
 
 
 def _node(mt):
@@ -51,16 +65,11 @@ def _node(mt):
         owner=None,
         meta={},
         columns=[
-            mt.Column(name="id", type="bigint", nullable=False),
-            mt.Column(name="a", type="string", nullable=True),
-            mt.Column(name="p_id", type="bigint", nullable=True),
-            mt.Column(name="amount", type="integer", nullable=True),
-            mt.Column(
-                name="status",
-                type="string",
-                nullable=True,
-                accepted_values=["a", "b"],
-            ),
+            _column(mt, "id", "bigint", nullable=False),
+            _column(mt, "a", "string"),
+            _column(mt, "p_id", "bigint"),
+            _column(mt, "amount", "integer"),
+            _column(mt, "status", "string", accepted_values=["a", "b"]),
         ],
         primary_key=mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="auto"),
         unique_keys=[

@@ -1,7 +1,4 @@
-# hotdocs-criterion: sha256:6d38a87692dcf6e6326fb4228c56bef44826632bbb94609f29a8f383ec1c148c
-"""AC-DCORE-022: build_catalog sets default_printed (whitespace-stripped,
-never normalized, None when null) alongside the normalized default."""
-
+# hotdocs-criterion: sha256:7339c5df9155b1218235a025b7ad110838737f90bd9aa6e037133008d910f8fd
 import dialect_core
 
 
@@ -11,12 +8,12 @@ def field(value, name):
 
 RAW_DEFAULTS = ["  ('2020-01-01'::date + 1) ", "'a'::text", None]
 EXPECTED_PRINTED = ["('2020-01-01'::date + 1)", "'a'::text", None]
+DATA_TYPES = ["DATE", "TEXT", "INTEGER"]
 
 
 def _rows():
-    data_types = ["DATE", "VARCHAR", "INTEGER"]
     columns = []
-    for i, (raw, dtype) in enumerate(zip(RAW_DEFAULTS, data_types), start=1):
+    for i, (raw, dtype) in enumerate(zip(RAW_DEFAULTS, DATA_TYPES), start=1):
         columns.append(
             {
                 "table_schema": "core",
@@ -48,18 +45,18 @@ def _find_table(catalog):
     return matches[0]
 
 
-def test_default_printed_is_stripped_raw_and_default_is_normalized():
+def test_ac_dcore_022_default_printed_is_trimmed_and_not_normalized():
     dialect = dialect_core.BaseDialect()
     catalog = dialect.build_catalog(_rows())
     node = _find_table(catalog)
-    columns = list(field(node, "columns"))
-    assert [field(c, "name").lower() for c in columns] == ["c1", "c2", "c3"]
+    columns = field(node, "columns")
+    assert [field(c, "name") for c in columns] == ["c1", "c2", "c3"]
 
     printed = [field(c, "default_printed") for c in columns]
     assert printed == EXPECTED_PRINTED
 
-    expected_defaults = [dialect.normalize_default(raw) for raw in RAW_DEFAULTS]
+    normalizer = dialect_core.BaseDialect()
+    expected_defaults = [normalizer.normalize_default(raw) for raw in RAW_DEFAULTS]
     defaults = [field(c, "default") for c in columns]
     assert defaults == expected_defaults
     assert defaults[2] is None
-    assert printed[2] is None

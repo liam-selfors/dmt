@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:10bd91987ade03902937aeca3bc5c0df024f598cea8afb38239cc8b729ecf69a
+# hotdocs-criterion: sha256:b372f1fae45265bfe9101df71e32b8012c2e8b6bd6952b6771d724d74361aa54
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -21,74 +20,73 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types():
-    module_name = "manifest_types"
-    path = None
-    gen = None
-    for p in Path(dialect_core.__file__).resolve().parents:
-        if p.name == "gen":
-            gen = p
-            break
-    if gen is not None:
-        base = gen / "manifest-types"
-        flat = base / (module_name + ".py")
-        if flat.is_file():
-            path = flat
-        elif (base / module_name / "__init__.py").is_file():
-            path = base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if path is None:
-            return existing
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
-            return existing
-    if path is None:
-        pytest.fail("manifest-types module not found")
-    return load_module(str(path), module_name)
+_PG = []
 
 
-def _make_pg():
-    class Pg(dialect_core.BaseDialect):
-        def fold_identifier(self, name):
-            return name.lower()
+def _pg_class():
+    if not _PG:
+        class Pg(dialect_core.BaseDialect):
+            def fold_identifier(self, name):
+                return name.lower()
 
-    return Pg
+        _PG.append(Pg)
+    return _PG[0]
 
 
-def _rows():
-    tables = []
-    columns = []
-    for name in ("Orders", "orders", "Customer"):
-        tables.append(
-            {"table_schema": "shop", "table_name": name, "comment": None}
-        )
-        columns.append(
-            {
-                "table_schema": "shop",
-                "table_name": name,
-                "column_name": "id",
-                "ordinal_position": 1,
-                "data_type": "INTEGER",
-                "is_nullable": "NO",
-                "column_default": None,
-                "comment": None,
-                "is_identity": "NO",
-            }
-        )
+def _pg():
+    return _pg_class()()
+
+
+def _column_row(table_name):
     return {
-        "tables": tables,
-        "columns": columns,
-        "key_constraints": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
+        "table_schema": "shop",
+        "table_name": table_name,
+        "column_name": "id",
+        "ordinal_position": 1,
+        "data_type": "INTEGER",
+        "is_nullable": "NO",
+        "column_default": None,
+        "comment": None,
+        "is_identity": "NO",
     }
 
 
-def _entity(mt, name, renamed_from=None, foreign_keys=None):
+def _rows():
+    names = ["Orders", "orders", "Customer"]
+    return {
+        "tables": [
+            {"table_schema": "shop", "table_name": n, "comment": None} for n in names
+        ],
+        "columns": [_column_row(n) for n in names],
+    }
+
+
+def _catalog():
+    return _pg().build_catalog(_rows())
+
+
+def _types_module(catalog):
+    """The manifest-types module whose classes the catalog itself uses."""
+    if not isinstance(catalog, dict):
+        mod = sys.modules.get(type(catalog).__module__)
+        if mod is not None and hasattr(mod, "Node") and hasattr(mod, "ForeignKey"):
+            return mod
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(str(path), "manifest_types")
+
+
+def _entity(mt, name, *, renamed_from=None, foreign_keys=None):
+    col = mt.Column(name="id", type="integer", nullable=False)
     return mt.Node(
         unique_id="entity.shop." + name,
         resource_type="entity",
@@ -96,42 +94,25 @@ def _entity(mt, name, renamed_from=None, foreign_keys=None):
         name=name,
         database=None,
         schema="shop",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=[
-            mt.Column(
-                name="id",
-                type="integer",
-                nullable=False,
-                default=None,
-                identity=False,
-                description="",
-                classification=None,
-                tags=[],
-                accepted_values=None,
-                meta={},
-                renamed_from=None,
-            )
-        ],
-        primary_key=None,
-        unique_keys=[],
+        columns=[col],
         foreign_keys=list(foreign_keys or []),
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
         renamed_from=renamed_from,
         original_file_path="models/" + name + ".yml",
     )
 
 
 def _manifest(mt, entities):
+    try:
+        metadata = mt.new_metadata()
+    except Exception:
+        metadata = {
+            "dmt_schema_version": 1,
+            "dmt_version": "0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "x",
+        }
     return mt.Manifest(
-        metadata=mt.new_metadata(),
+        metadata=metadata,
         project_name="shop",
         target_name="dev",
         adapter_type="postgres",
@@ -141,53 +122,58 @@ def _manifest(mt, entities):
 
 
 EXPECTED_MESSAGE = (
-    'tables shop."Orders", shop.orders differ only in case; '
-    "dmt can't manage them"
+    'tables shop."Orders", shop.orders differ only in case; dmt can\'t manage them'
 )
 
 
-def test_ac_dcore_025_case_clash_tables():
-    Pg = _make_pg()
-    mt = _manifest_types()
-    catalog = Pg().build_catalog(_rows())
+def test_build_catalog_keeps_case_clashing_tables_apart():
+    catalog = _catalog()
     nodes = field(catalog, "nodes")
-
     assert len(nodes) == 3
     assert set(nodes.keys()) == {
         "table.shop.Orders",
         "table.shop.orders",
         "table.shop.customer",
     }
-
+    for uid in nodes:
+        assert field(nodes[uid], "unique_id") == uid
     for uid in ("table.shop.Orders", "table.shop.orders"):
-        node = nodes[uid]
-        assert field(node, "unique_id") == uid
-        meta = field(node, "meta")
+        meta = field(nodes[uid], "meta")
         assert meta["case_clash"] == ['shop."Orders"', "shop.orders"]
+    assert "case_clash" not in (field(nodes["table.shop.customer"], "meta") or {})
 
-    customer = nodes["table.shop.customer"]
-    assert field(customer, "unique_id") == "table.shop.customer"
-    assert "case_clash" not in (field(customer, "meta") or {})
 
-    # A manifest naming only shop.Customer is fine.
-    ok = _manifest(mt, [_entity(mt, "Customer")])
-    dialect_core.align_names(ok, catalog, Pg())
+def test_align_names_unclashed_entity_ok():
+    catalog = _catalog()
+    mt = _types_module(catalog)
+    manifest = _manifest(mt, [_entity(mt, "Customer")])
+    dialect_core.align_names(manifest, catalog, _pg())
 
-    # A desired entity whose relation key is the clash group's.
-    bad = _manifest(mt, [_entity(mt, "orders")])
-    with pytest.raises(ValueError) as exc:
-        dialect_core.align_names(bad, catalog, Pg())
-    assert str(exc.value) == EXPECTED_MESSAGE
 
-    # An entity renamed from the clashing table.
-    renamed = _manifest(mt, [_entity(mt, "order_line", renamed_from="orders")])
-    with pytest.raises(ValueError) as exc:
-        dialect_core.align_names(renamed, catalog, Pg())
-    assert str(exc.value) == EXPECTED_MESSAGE
+def test_align_names_clashing_entity_raises():
+    catalog = _catalog()
+    mt = _types_module(catalog)
+    manifest = _manifest(mt, [_entity(mt, "orders")])
+    with pytest.raises(ValueError) as excinfo:
+        dialect_core.align_names(manifest, catalog, _pg())
+    assert str(excinfo.value) == EXPECTED_MESSAGE
 
-    # An entity whose foreign key targets an entity shop.ORDERS.
+
+def test_align_names_clashing_renamed_from_raises():
+    catalog = _catalog()
+    mt = _types_module(catalog)
+    manifest = _manifest(mt, [_entity(mt, "order_line", renamed_from="orders")])
+    with pytest.raises(ValueError) as excinfo:
+        dialect_core.align_names(manifest, catalog, _pg())
+    assert str(excinfo.value) == EXPECTED_MESSAGE
+
+
+def test_align_names_clashing_foreign_key_target_raises():
+    catalog = _catalog()
+    mt = _types_module(catalog)
+    target = _entity(mt, "ORDERS")
     fk = mt.ForeignKey(
-        name="fk_line_orders",
+        name="fk_order_line_orders",
         columns=["id"],
         ref_unique_id="entity.shop.ORDERS",
         referenced_columns=["id"],
@@ -197,10 +183,8 @@ def test_ac_dcore_025_case_clash_tables():
         optional=False,
         enforcement="auto",
     )
-    fk_manifest = _manifest(
-        mt,
-        [_entity(mt, "line", foreign_keys=[fk]), _entity(mt, "ORDERS")],
-    )
-    with pytest.raises(ValueError) as exc:
-        dialect_core.align_names(fk_manifest, catalog, Pg())
-    assert str(exc.value) == EXPECTED_MESSAGE
+    child = _entity(mt, "order_line", foreign_keys=[fk])
+    manifest = _manifest(mt, [child, target])
+    with pytest.raises(ValueError) as excinfo:
+        dialect_core.align_names(manifest, catalog, _pg())
+    assert str(excinfo.value) == EXPECTED_MESSAGE
