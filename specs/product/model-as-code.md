@@ -134,8 +134,8 @@ Then the apply exits 0 with "Converged: a fresh plan has no changes.",
 When the index's postgres becomes {method: gist, opclass: [gist_trgm_ops]}
 Then "dmt plan" shows the index dropped and created again, classified
   safe, and after "dmt apply" a fresh plan has no changes
-And on a duckdb target the same project applies with a plain index ix_label,
-  warns that extensions in dmt_project.yml are used only on PostgreSQL and
-  that the index's postgres options are not used on duckdb, and plans no
-  changes after the apply
+And on a duckdb target "dmt plan" prints the warnings that extensions in
+  dmt_project.yml are used only on PostgreSQL and that the index's postgres
+  options are not used on duckdb, "dmt apply" creates a plain index
+  ix_label, and a fresh plan has no changes
 ```
