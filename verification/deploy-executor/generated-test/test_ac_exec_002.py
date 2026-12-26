@@ -1,11 +1,16 @@
-# hotdocs-criterion: sha256:8da566feeec3a44ddb6255c35e238c2746907c1c29be7701d2062063f07cc3f2
+# hotdocs-criterion: sha256:e92986bf561703d69e8b7430b4c6b50afb35686501645b8e07e477c04a952972
 import importlib.util
 import json
+import os
 import sys
-import types
 from pathlib import Path
+from types import SimpleNamespace
 
 import deploy_executor
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -16,79 +21,70 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def find_gen():
+    here = Path(deploy_executor.__file__).resolve()
+    for p in here.parents:
+        if p.name == "gen":
+            return p
+    for p in here.parents:
+        cand = p / "gen"
+        if (cand / "connectors").is_dir():
+            return cand
+    for p in [Path.cwd()] + list(Path.cwd().parents):
+        cand = p / "gen"
+        if (cand / "connectors").is_dir():
+            return cand
+    raise RuntimeError("cannot locate gen directory")
 
 
-def _gen_dir():
-    return next(p for p in Path(deploy_executor.__file__).resolve().parents if p.name == "gen")
-
-
-def _load_dep(slug):
+def load_dep(gen, slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
 
 
-def _target_config():
-    values = {
-        "profile_name": "shop",
-        "target_name": "dev",
-        "type": "duckdb",
-        "schema": "main",
-        "database": None,
-        "threads": 1,
-        "credentials": {"path": ":memory:"},
-    }
+def make_target(gen):
+    values = dict(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=1,
+        credentials={"path": ":memory:"},
+    )
     try:
-        project_config = _load_dep("project-config")
+        project_config = load_dep(gen, "project-config")
         cls = getattr(project_config, "TargetConfig", None)
         if cls is not None:
             return cls(**values)
     except Exception:
         pass
-    return types.SimpleNamespace(**values)
+    return SimpleNamespace(**values)
 
 
-def _table_names(conn, schema):
-    rows = conn.query(
-        "SELECT table_name FROM information_schema.tables "
-        "WHERE lower(table_schema) = ?",
-        [schema.lower()],
-    )
-    return {str(r["table_name"]).lower() for r in rows}
+def make_manifest(manifest_types):
+    d = {
+        "metadata": manifest_types.new_metadata(),
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {},
+    }
+    return manifest_types.manifest_from_dict(d)
 
 
-def test_ac_exec_002_audit_tables_created_once_and_runs_recorded(tmp_path):
-    connectors = _load_dep("connectors")
-    dialect_core = _load_dep("dialect-core")
-    manifest_types = _load_dep("manifest-types")
-    migration_planner = _load_dep("migration-planner")
-
-    metadata = manifest_types.new_metadata()
-
-    manifest = manifest_types.manifest_from_dict(
-        {
-            "metadata": metadata,
-            "project_name": "shop",
-            "target_name": "dev",
-            "adapter_type": "duckdb",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {},
-        }
-    )
-
-    plan_dict = {
-        "metadata": metadata,
+def make_empty_plan(migration_planner, manifest_types, tmp_path, name):
+    d = {
+        "metadata": manifest_types.new_metadata(),
         "project_name": "shop",
         "target_name": "dev",
         "adapter_type": "duckdb",
@@ -99,43 +95,61 @@ def test_ac_exec_002_audit_tables_created_once_and_runs_recorded(tmp_path):
         "warnings": [],
         "unmanaged": [],
     }
-    plan_path = tmp_path / "plan.json"
-    plan_path.write_text(json.dumps(plan_dict), encoding="utf-8")
-    empty_plan = migration_planner.read_plan(str(plan_path))
-    assert list(field(empty_plan, "steps")) == []
+    path = tmp_path / name
+    path.write_text(json.dumps(d), encoding="utf-8")
+    return migration_planner.read_plan(str(path))
 
-    dialect = dialect_core.BaseDialect()
-    conn = connectors.connect(_target_config())
+
+def audit_tables(conn):
+    rows = conn.query(
+        "SELECT table_name FROM information_schema.tables "
+        "WHERE lower(table_schema) = 'dmt_meta'"
+    )
+    return {str(r["table_name"]).lower() for r in rows}
+
+
+def test_ac_exec_002_audit_tables_created_once(tmp_path):
+    gen = find_gen()
+    connectors = load_dep(gen, "connectors")
+    dialect_core = load_dep(gen, "dialect-core")
+    manifest_types = load_dep(gen, "manifest-types")
+    migration_planner = load_dep(gen, "migration-planner")
+
+    conn = connectors.connect(make_target(gen))
     try:
-        first = deploy_executor.apply(
-            empty_plan, conn, dialect, manifest=manifest, audit_schema="dmt_meta"
+        dialect = dialect_core.BaseDialect()
+        manifest = make_manifest(manifest_types)
+
+        plan1 = make_empty_plan(migration_planner, manifest_types, tmp_path, "plan1.json")
+        r1 = deploy_executor.apply(
+            plan1, conn, dialect, manifest=manifest, audit_schema="dmt_meta"
         )
+        assert field(r1, "status") == "success"
 
-        names = _table_names(conn, "dmt_meta")
-        assert "dmt_audit" in names
-        assert "dmt_deploy_lock" in names
+        tables = audit_tables(conn)
+        assert "dmt_audit" in tables
+        assert "dmt_deploy_lock" in tables
 
-        # Second run must not try to create the audit tables again (no error).
-        second = deploy_executor.apply(
-            empty_plan, conn, dialect, manifest=manifest, audit_schema="dmt_meta"
+        plan2 = make_empty_plan(migration_planner, manifest_types, tmp_path, "plan2.json")
+        r2 = deploy_executor.apply(
+            plan2, conn, dialect, manifest=manifest, audit_schema="dmt_meta"
         )
+        assert field(r2, "status") == "success"
 
-        names_after = _table_names(conn, "dmt_meta")
-        assert "dmt_audit" in names_after
-        assert "dmt_deploy_lock" in names_after
+        tables = audit_tables(conn)
+        assert "dmt_audit" in tables
+        assert "dmt_deploy_lock" in tables
 
-        id1 = field(first, "invocation_id")
-        id2 = field(second, "invocation_id")
-        assert id1
-        assert id2
+        id1 = field(r1, "invocation_id")
+        id2 = field(r2, "invocation_id")
+        assert id1 and id2
         assert id1 != id2
 
-        for inv in (id1, id2):
-            rows = conn.query(
-                "SELECT COUNT(*) AS n FROM dmt_meta.dmt_audit WHERE invocation_id = ?",
-                [inv],
-            )
-            assert int(rows[0]["n"]) == 1, inv
+        rows = conn.query("SELECT invocation_id FROM dmt_meta.dmt_audit")
+        ids = [r["invocation_id"] for r in rows]
+        assert sorted(ids) == sorted([id1, id2])
+        assert ids.count(id1) == 1
+        assert ids.count(id2) == 1
 
         lock_rows = conn.query("SELECT COUNT(*) AS n FROM dmt_meta.dmt_deploy_lock")
         assert int(lock_rows[0]["n"]) == 0

@@ -120,9 +120,11 @@ Covers: P-MODEL-AS-CODE
 Kind: generated-test
 
 ```gherkin
-Given a postgres target (`{type: postgres, dsn: <DMT_TEST_POSTGRES_DSN>,
-  schema: <a fresh schema>}`), with pg_trgm not installed (the scenario
-  is skipped when it is, and drops pg_trgm and its schema at the end), a
+Given a database of the scenario's own on the DMT_TEST_POSTGRES_DSN
+  server (a fresh name, created by the scenario and dropped at the end
+  even when it fails; skipped when the variable is unset or the role
+  can't create databases), a postgres target (`{type: postgres, dsn:
+  <the DSN of that database>, schema: <a fresh schema>}`), a
   fresh schema name x that needs quotes (mixed case with a space, such as
   "Trgm Ext <suffix>"), a dmt_project.yml with postgres: {extensions:
   [{name: pg_trgm, schema: <x>}]}, and an entity candidate (id bigint

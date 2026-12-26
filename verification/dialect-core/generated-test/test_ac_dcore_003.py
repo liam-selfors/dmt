@@ -1,9 +1,16 @@
-# hotdocs-criterion: sha256:a158a2d628de1c89f99b042b623bea304cc9bc586fcc1b77c39a451b85856784
+# hotdocs-criterion: sha256:c4dd6d936c1f2d6964a33e88ba9cc36c3927b884bab364dfb3a5d7a0b35f31ff
+"""AC-DCORE-003: accepted_value_checks renders one check per column with accepted values."""
+
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import dialect_core
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,25 +21,38 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _dependency_path(gen, slug):
+    module_name = slug.replace("-", "_")
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    if flat.is_file():
+        return flat, module_name
+    return base / module_name / "__init__.py", module_name
 
 
-def _manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+def _load_manifest_types():
+    gen = next(
+        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
+    )
+    repo_gen = Path.cwd() / "gen"
+    candidates = []
+    if (repo_gen / "manifest-types").is_dir():
+        candidates.append(repo_gen)
+    candidates.append(gen)
+    for g in candidates:
+        path, module_name = _dependency_path(g, "manifest-types")
+        if not path.is_file():
+            continue
+        existing = sys.modules.get(module_name)
+        existing_file = getattr(existing, "__file__", None) if existing else None
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
-    return load_module(str(path), "manifest_types")
+        return load_module(str(path), module_name)
+    raise AssertionError("manifest-types module not found")
 
 
-def _orders_node():
-    mt = _manifest_types()
+def _build_node():
+    mt = _load_manifest_types()
     columns = [
         mt.Column(name="status", type="string", accepted_values=["new", "it's"]),
         mt.Column(name="qty", type="decimal(10,2)", accepted_values=[1, 2.5]),
@@ -44,7 +64,6 @@ def _orders_node():
         resource_type="entity",
         package="shop",
         name="orders",
-        database=None,
         schema="core",
         columns=columns,
         original_file_path="models/orders.yml",
@@ -52,16 +71,20 @@ def _orders_node():
 
 
 def test_ac_dcore_003_accepted_value_checks():
-    node = _orders_node()
-    checks = dialect_core.accepted_value_checks(node)
-    checks = list(checks)
+    node = _build_node()
 
-    got = [
-        (field(c, "name"), field(c, "expression"), field(c, "enforcement"))
-        for c in checks
+    checks = dialect_core.accepted_value_checks(node)
+
+    checks = list(checks)
+    assert len(checks) == 3
+
+    expected = [
+        ("ck_orders_status_values", "status IN ('new', 'it''s')"),
+        ("ck_orders_qty_values", "qty IN (1, 2.5)"),
+        ("ck_orders_flag_values", "flag IN (TRUE)"),
     ]
-    assert got == [
-        ("ck_orders_status_values", "status IN ('new', 'it''s')", "auto"),
-        ("ck_orders_qty_values", "qty IN (1, 2.5)", "auto"),
-        ("ck_orders_flag_values", "flag IN (TRUE)", "auto"),
-    ]
+    actual = [(field(c, "name"), field(c, "expression")) for c in checks]
+    assert actual == expected
+
+    for c in checks:
+        assert field(c, "enforcement") == "auto"

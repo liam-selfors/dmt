@@ -1,21 +1,46 @@
-# hotdocs-criterion: sha256:d6b039def22c06d318d88f53313d89f5c4b6d4cd6c6c1c3ea3fc916f54867668
-"""CS-SAFE-014: adding a NOT NULL column without a default to a non-empty
-table is refused with E501 by both plan and apply; with a default it applies."""
-
+# hotdocs-criterion: sha256:54a850b55a15e75d2f0d2fdd8638c296d16434e40e2ba9b692b577a6821e193e
 import json
 import os
+import shutil
+import tempfile
 import uuid
+from pathlib import Path
 
 import pytest
 
+import catalog_introspector
+import conformance_task
+import connectors
+import dependency_graph
+import deploy_executor
 import deploy_task
+import dialect_bigquery
+import dialect_databricks
+import dialect_duckdb
+import dialect_oracle
+import dialect_postgres
+import dialect_redshift
+import dialect_snowflake
+import dialect_tsql
+import diff_engine
+import migration_planner
+import type_system
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-BASE_COLUMNS = (
+def q(value):
+    # JSON strings are valid YAML double-quoted scalars.
+    return json.dumps(value)
+
+
+MODEL_BASE = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: item\n"
+    "    columns:\n"
     "      - name: id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
@@ -23,25 +48,13 @@ BASE_COLUMNS = (
     "        type: string\n"
 )
 
-
-def model_text(extra_columns=""):
-    return (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: item\n"
-        "    columns:\n"
-        + BASE_COLUMNS
-        + extra_columns
-    )
-
-
-QTY_NO_DEFAULT = (
+MODEL_QTY_NO_DEFAULT = MODEL_BASE + (
     "      - name: qty\n"
     "        type: integer\n"
     "        nullable: false\n"
 )
 
-QTY_WITH_DEFAULT = (
+MODEL_QTY_DEFAULT = MODEL_BASE + (
     "      - name: qty\n"
     "        type: integer\n"
     "        nullable: false\n"
@@ -49,158 +62,193 @@ QTY_WITH_DEFAULT = (
 )
 
 
-def write_model(project_dir, text):
-    models = os.path.join(project_dir, "models")
-    os.makedirs(models, exist_ok=True)
-    with open(os.path.join(models, "item.yml"), "w") as f:
-        f.write(text)
+class DuckTarget:
+    def __init__(self, project_dir):
+        self.path = str(Path(project_dir) / "dev.duckdb")
 
-
-def make_project(project_dir, adapter):
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
-        f.write("name: shop\nconfig-version: 1\n")
-    info = {"adapter": adapter}
-    if adapter == "duckdb":
-        db_path = os.path.join(project_dir, "dev.duckdb")
-        output = (
+    def output_yaml(self):
+        return (
             "      type: duckdb\n"
-            "      path: " + json.dumps(db_path) + "\n"
+            "      path: " + q(self.path) + "\n"
             "      schema: main\n"
         )
-        info["path"] = db_path
-        info["schema"] = "main"
-    else:
-        dsn = os.environ["DMT_TEST_POSTGRES_DSN"]
-        schema = "dmt_cs_safe_014_" + uuid.uuid4().hex[:12]
-        output = (
-            "      type: postgres\n"
-            "      dsn: " + json.dumps(dsn) + "\n"
-            "      schema: " + json.dumps(schema) + "\n"
-        )
-        info["dsn"] = dsn
-        info["schema"] = schema
-    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
-        f.write(
-            "shop:\n"
-            "  target: dev\n"
-            "  outputs:\n"
-            "    dev:\n" + output
-        )
-    write_model(project_dir, model_text())
-    return info
 
-
-def run(capfd, project_dir, verb, *args):
-    capfd.readouterr()
-    code = deploy_task.main(
-        [verb, *args, "--project-dir", project_dir, "--profiles-dir", project_dir]
-    )
-    captured = capfd.readouterr()
-    return code, captured.out, captured.err
-
-
-def db_execute(info, sql, fetch=False):
-    if info["adapter"] == "duckdb":
+    def _connect(self):
         import duckdb
+        return duckdb.connect(database=self.path)
 
-        con = duckdb.connect(database=info["path"])
+    def execute(self, sql):
+        con = self._connect()
         try:
             con.execute(sql)
-            return con.fetchall() if fetch else None
         finally:
             con.close()
-    else:
-        import psycopg
 
-        with psycopg.connect(info["dsn"], autocommit=True) as con:
-            cur = con.execute(sql)
-            return cur.fetchall() if fetch else None
-
-
-def qualified_item(info):
-    return '"' + info["schema"] + '".item'
-
-
-def item_columns(info):
-    rows = db_execute(
-        info,
-        "SELECT column_name FROM information_schema.columns "
-        "WHERE table_schema = '" + info["schema"] + "' AND table_name = 'item'",
-        fetch=True,
-    )
-    return [str(r[0]).lower() for r in rows]
-
-
-def find_refusals(obj, out):
-    if isinstance(obj, dict):
-        if "code" in obj:
-            out.append(obj)
-        for v in obj.values():
-            find_refusals(v, out)
-    elif isinstance(obj, list):
-        for v in obj:
-            find_refusals(v, out)
-    return out
-
-
-@pytest.fixture(params=["duckdb", "postgres"])
-def project(request, tmp_path):
-    adapter = request.param
-    if adapter == "postgres" and not os.environ.get("DMT_TEST_POSTGRES_DSN"):
-        pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-    project_dir = str(tmp_path / "proj")
-    os.makedirs(project_dir)
-    info = make_project(project_dir, adapter)
-    info["dir"] = project_dir
-    yield info
-    if adapter == "postgres":
+    def query(self, sql):
+        con = self._connect()
         try:
-            db_execute(info, 'DROP SCHEMA IF EXISTS "' + info["schema"] + '" CASCADE')
+            return con.execute(sql).fetchall()
+        finally:
+            con.close()
+
+    def item(self):
+        return "main.item"
+
+    def item_columns(self):
+        rows = self.query(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'main' AND table_name = 'item'"
+        )
+        return [str(r[0]).lower() for r in rows]
+
+    def cleanup(self):
+        pass
+
+
+class PgTarget:
+    def __init__(self, dsn):
+        self.dsn = dsn
+        self.schema = "dmt_cs_safe_014_" + uuid.uuid4().hex[:12]
+
+    def output_yaml(self):
+        return (
+            "      type: postgres\n"
+            "      dsn: " + q(self.dsn) + "\n"
+            "      schema: " + q(self.schema) + "\n"
+        )
+
+    def _connect(self):
+        import psycopg
+        return psycopg.connect(self.dsn, autocommit=True)
+
+    def execute(self, sql):
+        con = self._connect()
+        try:
+            con.execute(sql)
+        finally:
+            con.close()
+
+    def query(self, sql, params=None):
+        con = self._connect()
+        try:
+            cur = con.execute(sql, params)
+            return cur.fetchall()
+        finally:
+            con.close()
+
+    def item(self):
+        return '"' + self.schema + '".item'
+
+    def item_columns(self):
+        rows = self.query(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = %s AND table_name = 'item'",
+            [self.schema],
+        )
+        return [str(r[0]).lower() for r in rows]
+
+    def cleanup(self):
+        try:
+            self.execute('DROP SCHEMA IF EXISTS "' + self.schema + '" CASCADE')
         except Exception:
             pass
 
 
-def test_cs_safe_014_not_null_column_without_default_is_refused(project, capfd):
-    project_dir = project["dir"]
+def find_refusals(obj):
+    found = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == "refusals" and isinstance(v, list):
+                found.append(v)
+            else:
+                found.extend(find_refusals(v))
+    elif isinstance(obj, list):
+        for v in obj:
+            found.extend(find_refusals(v))
+    return found
 
-    code, out, err = run(capfd, project_dir, "apply")
-    assert code == 0, out + err
 
-    db_execute(project, "INSERT INTO " + qualified_item(project) + " VALUES (1, 'a')")
-
-    write_model(project_dir, model_text(QTY_NO_DEFAULT))
-
-    plan_code, plan_out, plan_err = run(capfd, project_dir, "plan")
-    assert plan_code == 2, plan_out + plan_err
-    assert "error E501" in plan_err, plan_err
-    assert "Cannot add" in plan_err, plan_err
-    assert "item.qty" in plan_err, plan_err
-
-    apply_code, apply_out, apply_err = run(capfd, project_dir, "apply")
-    assert apply_code == 2, apply_out + apply_err
-    assert "error E501" in apply_err, apply_err
-    assert "Cannot add" in apply_err, apply_err
-    assert "item.qty" in apply_err, apply_err
-
-    plan_path = os.path.join(project_dir, "target", "plan.json")
-    assert os.path.isfile(plan_path)
-    with open(plan_path) as f:
-        plan_doc = json.load(f)
-    e501 = [r for r in find_refusals(plan_doc, []) if r.get("code") == "E501"]
-    assert len(e501) == 1, plan_doc
-    assert e501[0].get("column") == "qty", e501[0]
-
-    assert "qty" not in item_columns(project)
-
-    write_model(project_dir, model_text(QTY_WITH_DEFAULT))
-
-    code, out, err = run(capfd, project_dir, "apply")
-    assert code == 0, out + err
-    assert "Converged" in out + err, out + err
-
-    rows = db_execute(
-        project,
-        "SELECT id, qty FROM " + qualified_item(project) + " ORDER BY id",
-        fetch=True,
+@pytest.fixture(params=["duckdb", "postgres"])
+def setup(request):
+    project_dir = tempfile.mkdtemp(prefix="cs_safe_014_")
+    if request.param == "duckdb":
+        target = DuckTarget(project_dir)
+    else:
+        dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
+        if not dsn:
+            shutil.rmtree(project_dir, ignore_errors=True)
+            pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
+        target = PgTarget(dsn)
+    p = Path(project_dir)
+    (p / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (p / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n" + target.output_yaml()
     )
-    assert [(int(r[0]), int(r[1])) for r in rows] == [(1, 0)]
+    (p / "models").mkdir()
+    (p / "models" / "item.yml").write_text(MODEL_BASE)
+    try:
+        yield project_dir, target
+    finally:
+        target.cleanup()
+        shutil.rmtree(project_dir, ignore_errors=True)
+
+
+def test_cs_safe_014_non_nullable_column_without_default_refused(setup, capfd):
+    project_dir, target = setup
+
+    def run(verb, *args):
+        capfd.readouterr()
+        rc = deploy_task.main(
+            [verb] + list(args)
+            + ["--project-dir", project_dir, "--profiles-dir", project_dir]
+        )
+        out = capfd.readouterr()
+        return rc, out.out, out.err
+
+    rc, out, err = run("apply")
+    assert rc == 0, out + err
+
+    target.execute("INSERT INTO " + target.item() + " (id, name) VALUES (1, 'a')")
+
+    (Path(project_dir) / "models" / "item.yml").write_text(MODEL_QTY_NO_DEFAULT)
+
+    # dmt plan
+    rc, out, err = run("plan")
+    assert rc == 2, out + err
+    assert "error E501" in err, err
+    assert "Cannot add" in err, err
+    assert "item.qty" in err, err
+
+    plan_path = Path(project_dir) / "target" / "plan.json"
+    assert plan_path.is_file()
+    plan_doc = json.loads(plan_path.read_text())
+    lists = find_refusals(plan_doc)
+    assert len(lists) >= 1, plan_doc
+    refusals = [r for lst in lists for r in lst]
+    assert len(refusals) == 1, refusals
+    refusal = refusals[0]
+    assert field(refusal, "code") == "E501", refusal
+    assert field(refusal, "column") == "qty", refusal
+
+    # dmt apply
+    rc, out, err = run("apply")
+    assert rc == 2, out + err
+    assert "error E501" in err, err
+    assert "Cannot add" in err, err
+    assert "item.qty" in err, err
+
+    assert "qty" not in target.item_columns()
+
+    # with a default
+    (Path(project_dir) / "models" / "item.yml").write_text(MODEL_QTY_DEFAULT)
+    rc, out, err = run("apply")
+    assert rc == 0, out + err
+    assert "Converged" in (out + err), out + err
+
+    assert "qty" in target.item_columns()
+    rows = target.query("SELECT qty FROM " + target.item() + " WHERE id = 1")
+    assert len(rows) == 1
+    assert rows[0][0] == 0

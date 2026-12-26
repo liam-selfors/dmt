@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:d8e72492c75594de569dbe626600d41568c715ae55a725c931af21f1e4329373
-"""CS-REV-001: importing a duckdb warehouse yields model files that compile
-and a plan against the same database with no steps."""
+# hotdocs-criterion: sha256:ee5d868537beae907d3c02bb4928d6e23f6e9c42d6d8044fe2c749de01feb65b
+"""CS-REV-001: importing a duckdb warehouse yields model files that compile,
+and a plan against the same database contains no steps."""
 
 import importlib.util
 import json
@@ -29,14 +29,19 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_dmt_cli():
-    gen = next(
+def _gen_dir():
+    return next(
         p for p in Path(catalog_introspector.__file__).resolve().parents
         if p.name == "gen"
     )
-    base = gen / "dmt-cli"
+
+
+def _load_cli():
+    base = _gen_dir() / "dmt-cli"
     flat = base / "dmt_cli.py"
     path = flat if flat.is_file() else base / "dmt_cli" / "__init__.py"
+    if not path.is_file():
+        pytest.fail("dmt-cli is not generated at " + str(base))
     existing = sys.modules.get("dmt_cli")
     if existing is not None and getattr(existing, "__file__", None):
         if Path(existing.__file__).resolve() == path.resolve():
@@ -44,19 +49,32 @@ def _load_dmt_cli():
     return load_module(str(path), "dmt_cli")
 
 
+def _run(cli, capsys, verb_args, project):
+    argv = list(verb_args) + [
+        "--project-dir", str(project),
+        "--profiles-dir", str(project),
+    ]
+    try:
+        code = cli.main(argv)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+    captured = capsys.readouterr()
+    return code, captured.out + captured.err
+
+
 def _write_project(project):
     (project / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
     )
-    db_path = str((project / "dev.duckdb").resolve())
+    db_path = str(project / "dev.duckdb")
     profiles = (
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + json.dumps(db_path) + "\n"
-        "      schema: main\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: duckdb\n"
+        + "      path: " + json.dumps(db_path) + "\n"
+        + "      schema: main\n"
     )
     (project / "profiles.yml").write_text(profiles, encoding="utf-8")
     (project / "models").mkdir()
@@ -68,89 +86,66 @@ def _create_database(db_path):
     con = duckdb.connect(database=db_path)
     try:
         con.execute(
-            "CREATE TABLE customer (id BIGINT PRIMARY KEY, name VARCHAR NOT NULL)"
+            "CREATE TABLE main.customer ("
+            + "id BIGINT PRIMARY KEY, "
+            + "email VARCHAR NOT NULL)"
         )
         con.execute(
-            "CREATE TABLE orders ("
-            "id BIGINT PRIMARY KEY, "
-            "customer_id BIGINT REFERENCES customer(id), "
-            "amount DECIMAL(12,2))"
+            "CREATE TABLE main.orders ("
+            + "id BIGINT PRIMARY KEY, "
+            + "customer_id BIGINT NOT NULL REFERENCES main.customer (id), "
+            + "amount DECIMAL(12,2))"
         )
     finally:
         con.close()
 
 
-def _run(dmt_cli, project, argv, capsys):
-    full = list(argv) + [
-        "--project-dir", str(project),
-        "--profiles-dir", str(project),
-    ]
-    code = dmt_cli.main(full)
-    captured = capsys.readouterr()
-    return code, captured.out + captured.err
-
-
-def _steps_of(plan):
-    if isinstance(plan, list):
-        return plan
-    if isinstance(plan, dict):
-        for key in ("steps", "changes"):
-            if key in plan:
-                return plan[key]
-        return None
-    return None
-
-
-def test_cs_rev_001_import_then_plan_has_no_steps(tmp_path, monkeypatch, capsys):
+def test_cs_rev_001_import_compiles_and_plan_is_empty(tmp_path, capsys, monkeypatch):
     project = tmp_path / "project"
     project.mkdir()
     db_path = _write_project(project)
     _create_database(db_path)
     monkeypatch.chdir(project)
 
-    dmt_cli = _load_dmt_cli()
+    cli = _load_cli()
 
-    code, output = _run(
-        dmt_cli,
-        project,
+    # dmt import warehouse --schema main --out models/imported
+    code, out = _run(
+        cli, capsys,
         ["import", "warehouse", "--schema", "main", "--out", "models/imported"],
-        capsys,
+        project,
     )
-    assert code == 0, "import failed (" + repr(code) + "):\n" + output
+    assert code == 0, "import failed (" + repr(code) + "):\n" + out
 
-    out_dir = project / "models" / "imported"
-    assert out_dir.is_dir(), "import wrote no output directory:\n" + output
-    written = sorted(out_dir.rglob("*.yml")) + sorted(out_dir.rglob("*.yaml"))
-    assert written, "import wrote no model files:\n" + output
-    stems = {p.stem.lower() for p in written}
-    assert "customer" in stems, "no customer model file in " + repr(written)
-    assert "orders" in stems, "no orders model file in " + repr(written)
+    imported = project / "models" / "imported"
+    assert imported.is_dir(), "import wrote no directory models/imported:\n" + out
+    written = sorted(p.name for p in imported.rglob("*.yml"))
+    assert "customer.yml" in written, written
+    assert "orders.yml" in written, written
+
+    orders_text = next(imported.rglob("orders.yml")).read_text(encoding="utf-8")
+    assert "ref('customer')" in orders_text or 'ref("customer")' in orders_text, orders_text
 
     # The imported model files compile.
-    code, output = _run(dmt_cli, project, ["compile"], capsys)
-    assert code == 0, "compile of imported models failed (" + repr(code) + "):\n" + output
+    code, out = _run(cli, capsys, ["compile"], project)
+    assert code == 0, "compile of imported model failed (" + repr(code) + "):\n" + out
     manifest_path = project / "target" / "manifest.json"
-    assert manifest_path.is_file(), "compile wrote no manifest:\n" + output
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    nodes = field(manifest, "nodes")
-    names = set()
-    for uid, node in (nodes.items() if isinstance(nodes, dict) else []):
-        if str(uid).startswith("entity."):
-            names.add(str(uid).split(".")[-1].lower())
-    assert "customer" in names and "orders" in names, (
-        "compiled manifest lacks customer/orders entities: " + repr(sorted(names))
-    )
+    assert manifest_path.is_file(), "compile wrote no target/manifest.json"
+    manifest_text = manifest_path.read_text(encoding="utf-8")
+    assert "entity.shop.customer" in manifest_text
+    assert "entity.shop.orders" in manifest_text
 
-    # The plan against the same database contains no steps.
-    code, output = _run(dmt_cli, project, ["plan"], capsys)
-    assert code == 0, "plan failed (" + repr(code) + "):\n" + output
+    # dmt plan against the same database contains no steps.
+    code, out = _run(cli, capsys, ["plan"], project)
+    assert code == 0, "plan failed (" + repr(code) + "):\n" + out
     plan_path = project / "target" / "plan.json"
-    assert plan_path.is_file(), "plan wrote no plan.json:\n" + output
+    assert plan_path.is_file(), "plan wrote no target/plan.json:\n" + out
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    steps = _steps_of(plan)
-    assert steps is not None, "plan.json has no steps list: " + repr(plan)
-    assert len(steps) == 0, (
-        "plan of imported models has steps:\n"
-        + json.dumps(steps, indent=2, default=str)
-        + "\n" + output
-    )
+    if isinstance(plan, dict) and "steps" in plan:
+        assert plan["steps"] == [], "plan has steps: " + json.dumps(plan["steps"], indent=2)
+    if isinstance(plan, dict) and "changes" in plan:
+        assert plan["changes"] == [], "plan has changes: " + json.dumps(plan["changes"], indent=2)
+
+    # A detailed-exitcode plan confirms no changes independent of plan.json's shape.
+    code, out = _run(cli, capsys, ["plan", "--detailed-exitcode"], project)
+    assert code == 0, "plan --detailed-exitcode reported changes (" + repr(code) + "):\n" + out

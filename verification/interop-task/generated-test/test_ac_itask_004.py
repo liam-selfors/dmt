@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:967cbb55e07a333b9e2636371157e83503708bc36c2f05bc1a16e60dbe9e51cf
+# hotdocs-criterion: sha256:f6cb1679dff94e5408a4a1b5077219c144ee75b14e1c6e74379fc69146eb25fb
 import os
-from pathlib import Path
 
 import interop_task
 
@@ -13,8 +12,8 @@ PROFILES_YML = (
     "  outputs:\n"
     "    dev:\n"
     "      type: duckdb\n"
-    "      schema: main\n"
     "      path: dev.duckdb\n"
+    "      schema: main\n"
 )
 
 MODEL_YML = (
@@ -25,8 +24,6 @@ MODEL_YML = (
     "      - name: customer_id\n"
     "        type: integer\n"
     "        primary_key: true\n"
-    "      - name: score\n"
-    "        type: integer\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: order_id\n"
@@ -34,62 +31,74 @@ MODEL_YML = (
     "        primary_key: true\n"
     "      - name: customer_id\n"
     "        type: integer\n"
-    "        nullable: false\n"
     "        references: \"ref('customer')\"\n"
 )
 
 
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
 def _make_project(root):
-    project = root / "shop"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(PROJECT_YML)
-    (project / "profiles.yml").write_text(PROFILES_YML)
-    (project / "models" / "shop.yml").write_text(MODEL_YML)
+    project = os.path.join(str(root), "shop")
+    os.makedirs(project)
+    _write(os.path.join(project, "dmt_project.yml"), PROJECT_YML)
+    _write(os.path.join(project, "profiles.yml"), PROFILES_YML)
+    _write(os.path.join(project, "models", "shop.yml"), MODEL_YML)
     return project
 
 
-def _lines(text):
-    return [line.strip() for line in text.splitlines() if line.strip()]
+def _snapshot(directory):
+    result = {}
+    for base, _dirs, files in os.walk(directory):
+        for name in files:
+            full = os.path.join(base, name)
+            with open(full, "rb") as fh:
+                result[os.path.relpath(full, directory)] = fh.read()
+    return result
 
 
 def test_ac_itask_004_dbt_export_writes_refuses_then_overwrites(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-
     project = _make_project(tmp_path)
-    directory = str(project)
-    monkeypatch.chdir(directory)
+    monkeypatch.chdir(project)
 
+    # First run: writes sources/<schema>.yml and prints its relative path.
     capsys.readouterr()
-
-    # First run: writes the sources file and prints its relative path.
-    rc1 = interop_task.main(["dbt", "export", "--project-dir", directory, "--out", "dbt"])
+    rc1 = interop_task.main(["dbt", "export", "--project-dir", project, "--out", "dbt"])
     out1 = capsys.readouterr().out
     assert rc1 == 0, out1
 
-    sources_dir = project / "dbt" / "sources"
-    assert sources_dir.is_dir(), "dbt/sources was not written under the current directory"
-    source_files = sorted(p.name for p in sources_dir.glob("*.yml"))
+    sources_dir = os.path.join(project, "dbt", "sources")
+    assert os.path.isdir(sources_dir), "dbt/sources was not written under the current directory"
+    source_files = sorted(n for n in os.listdir(sources_dir) if n.endswith(".yml"))
     assert len(source_files) == 1, source_files
-    schema = source_files[0][: -len(".yml")]
-    assert (sources_dir / (schema + ".yml")).is_file()
+    source_name = source_files[0]
+    schema = source_name[: -len(".yml")]
+    assert schema
 
-    expected_line = os.path.join("dbt", "sources/" + schema + ".yml")
-    assert expected_line == "dbt/sources/" + schema + ".yml"
-    assert expected_line in _lines(out1), out1
+    lines = [line.strip() for line in out1.splitlines()]
+    expected_line = os.path.join("dbt", "sources", source_name)
+    assert expected_line == "dbt/sources/" + source_name or os.sep != "/"
+    assert expected_line in lines, out1
 
-    # Second run: files exist and --overwrite is absent -> refused.
-    rc2 = interop_task.main(["dbt", "export", "--project-dir", directory, "--out", "dbt"])
+    before = _snapshot(os.path.join(project, "dbt"))
+
+    # Second run: files exist, no --overwrite -> refuse with 1, nothing written.
+    rc2 = interop_task.main(["dbt", "export", "--project-dir", project, "--out", "dbt"])
     capsys.readouterr()
     assert rc2 == 1
+    assert _snapshot(os.path.join(project, "dbt")) == before
 
-    # Third run: --overwrite and --contracts -> succeeds and writes the staging model.
+    # Third run: --overwrite --contracts -> 0 and the staging model is written.
     rc3 = interop_task.main(
-        ["dbt", "export", "--project-dir", directory, "--out", "dbt", "--overwrite", "--contracts"]
+        ["dbt", "export", "--project-dir", project, "--out", "dbt", "--overwrite", "--contracts"]
     )
     out3 = capsys.readouterr().out
     assert rc3 == 0, out3
-
-    stg_orders = Path(directory) / "dbt" / "models" / schema / "stg_orders.sql"
-    assert stg_orders.is_file(), "dbt/models/" + schema + "/stg_orders.sql was not written"
-    assert (sources_dir / (schema + ".yml")).is_file()
+    stg_orders = os.path.join(project, "dbt", "models", schema, "stg_orders.sql")
+    assert os.path.isfile(stg_orders), out3
+    assert os.path.isfile(os.path.join(sources_dir, source_name))

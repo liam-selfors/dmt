@@ -1,17 +1,18 @@
-# hotdocs-criterion: sha256:ef92596b97a31e10ca1f360daa0df212440b95c3323cab2b6939ce8f881bd1e8
-"""CS-REV-004: DDL import keeps Jinja-like text verbatim through compile.
+# hotdocs-criterion: sha256:079d9753fb0fa339967ab8f5976d403a196508e8c6a150154042ccb5063b9bed
+"""CS-REV-004: DDL import keeps template-like text verbatim through compile.
 
-Given a file holding CREATE TABLE item (id BIGINT PRIMARY KEY, note
-VARCHAR DEFAULT '{{x}}') followed by COMMENT ON TABLE item IS
-'Total {{ 7 * 7 }}', when "dmt import ddl --dialect postgres <file>
---out models/imported" runs, then "dmt compile", both exit 0, and the
-compiled manifest has the description "Total {{ 7 * 7 }}" and the
-default "'{{x}}'" exactly.
+Given a file holding
+    CREATE TABLE item (id BIGINT PRIMARY KEY, note VARCHAR DEFAULT '{{x}}')
+followed by
+    COMMENT ON TABLE item IS 'Total {{ 7 * 7 }}'
+When "dmt import ddl --dialect postgres <file> --out models/imported" runs,
+then "dmt compile"
+Then both exit 0, and the compiled manifest has the description
+"Total {{ 7 * 7 }}" and the default "'{{x}}'" exactly.
 """
 
 import importlib.util
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -22,6 +23,11 @@ import diff_engine  # noqa: F401
 import interop_task
 import reverse_engineer  # noqa: F401
 
+
+DDL_TEXT = (
+    "CREATE TABLE item (id BIGINT PRIMARY KEY, note VARCHAR DEFAULT '{{x}}');\n"
+    "COMMENT ON TABLE item IS 'Total {{ 7 * 7 }}';\n"
+)
 
 EXPECTED_DESCRIPTION = "Total {{ 7 * 7 }}"
 EXPECTED_DEFAULT = "'{{x}}'"
@@ -39,27 +45,28 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+def get_field(value, name, default=None):
+    if isinstance(value, dict):
+        return value.get(name, default)
+    return getattr(value, name, default)
+
+
 def _gen_dir():
     return next(
         p for p in Path(interop_task.__file__).resolve().parents if p.name == "gen"
     )
 
 
-def _component_path(slug):
-    base = _gen_dir() / slug
-    module_name = slug.replace("-", "_")
-    flat = base / (module_name + ".py")
-    if flat.is_file():
-        return flat, module_name
-    pkg = base / module_name / "__init__.py"
-    if pkg.is_file():
-        return pkg, module_name
-    return None, module_name
-
-
 def _load_component(slug):
-    path, module_name = _component_path(slug)
-    if path is None:
+    module_name = slug.replace("-", "_")
+    base = _gen_dir() / slug
+    flat = base / (module_name + ".py")
+    package = base / module_name / "__init__.py"
+    if flat.is_file():
+        path = flat
+    elif package.is_file():
+        path = package
+    else:
         return None
     existing = sys.modules.get(module_name)
     if existing is not None:
@@ -70,130 +77,124 @@ def _load_component(slug):
 
 
 def _compile_main():
-    module = _load_component("compile-task")
-    if module is not None and hasattr(module, "main"):
-        return module.main
-    module = _load_component("dmt-cli")
-    assert module is not None and hasattr(module, "main"), (
-        "neither compile-task nor dmt-cli could be found under gen/"
-    )
-    return module.main
+    compile_task = _load_component("compile-task")
+    if compile_task is not None and hasattr(compile_task, "main"):
+        return compile_task.main
+    dmt_cli = _load_component("dmt-cli")
+    assert dmt_cli is not None, "neither compile-task nor dmt-cli could be found"
+    return dmt_cli.main
 
 
-def _write_project(project):
-    (project / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+def _write_project(project_dir):
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "models").mkdir(exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n"
     )
-    profiles = (
+    db_path = str(project_dir / "dev.duckdb")
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
         + "      type: duckdb\n"
         + "      path: "
-        + json.dumps(str(project / "dev.duckdb"))
+        + repr(db_path)
         + "\n"
         + "      schema: main\n"
     )
-    (project / "profiles.yml").write_text(profiles, encoding="utf-8")
-    (project / "models").mkdir(exist_ok=True)
 
 
-def _iter_nodes(manifest):
-    nodes = manifest.get("nodes", {}) if isinstance(manifest, dict) else {}
+def _nodes(manifest):
+    nodes = get_field(manifest, "nodes")
+    if nodes is None:
+        return []
     if isinstance(nodes, dict):
-        for uid, node in nodes.items():
-            yield uid, node
-    elif isinstance(nodes, list):
-        for node in nodes:
-            uid = node.get("unique_id") if isinstance(node, dict) else None
-            yield uid, node
+        return list(nodes.values())
+    return list(nodes)
 
 
 def _find_item_entity(manifest):
-    for uid, node in _iter_nodes(manifest):
-        if not isinstance(node, dict):
-            continue
-        name = node.get("name")
-        is_entity = node.get("resource_type") in (None, "entity") or (
-            isinstance(uid, str) and uid.startswith("entity.")
-        )
-        if is_entity and isinstance(name, str) and name.lower() == "item":
+    for node in _nodes(manifest):
+        uid = str(get_field(node, "unique_id", "") or "")
+        name = get_field(node, "name")
+        resource = get_field(node, "resource_type")
+        is_entity = uid.startswith("entity.") or resource == "entity"
+        if is_entity and (name == "item" or uid.endswith(".item")):
             return node
     return None
 
 
-def _find_column(entity, column_name):
-    columns = entity.get("columns")
-    if isinstance(columns, dict):
-        for key, col in columns.items():
-            name = col.get("name", key) if isinstance(col, dict) else key
-            if isinstance(name, str) and name.lower() == column_name:
-                return col
-    elif isinstance(columns, list):
-        for col in columns:
-            if isinstance(col, dict):
-                name = col.get("name")
-                if isinstance(name, str) and name.lower() == column_name:
-                    return col
-    return None
+def _columns(node):
+    cols = get_field(node, "columns")
+    if cols is None:
+        return []
+    if isinstance(cols, dict):
+        out = []
+        for key, col in cols.items():
+            if isinstance(col, dict) and "name" not in col:
+                col = dict(col)
+                col["name"] = key
+            out.append(col)
+        return out
+    return list(cols)
 
 
-def test_cs_rev_004_ddl_import_keeps_braces_verbatim(tmp_path, capsys):
-    project = tmp_path / "project"
-    project.mkdir()
-    _write_project(project)
+def test_cs_rev_004_import_ddl_keeps_template_text_verbatim(tmp_path):
+    project_dir = tmp_path / "project"
+    _write_project(project_dir)
 
-    ddl = (
-        "CREATE TABLE item (\n"
-        + "    id BIGINT PRIMARY KEY,\n"
-        + "    note VARCHAR DEFAULT '{{x}}'\n"
-        + ");\n"
-        + "\n"
-        + "COMMENT ON TABLE item IS 'Total {{ 7 * 7 }}';\n"
+    ddl_dir = tmp_path / "ddl"
+    ddl_dir.mkdir()
+    ddl_file = ddl_dir / "item.sql"
+    ddl_file.write_text(DDL_TEXT)
+
+    common = [
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
+    ]
+
+    import_code = interop_task.main(
+        [
+            "import",
+            "ddl",
+            "--dialect",
+            "postgres",
+            str(ddl_file),
+            "--out",
+            "models/imported",
+        ]
+        + common
     )
-    ddl_file = tmp_path / "item.sql"
-    ddl_file.write_text(ddl, encoding="utf-8")
+    assert import_code == 0, "dmt import ddl exited " + repr(import_code)
 
-    common = ["--project-dir", str(project), "--profiles-dir", str(project)]
-
-    import_rc = interop_task.main(
-        ["import", "ddl", "--dialect", "postgres", str(ddl_file),
-         "--out", "models/imported"] + common
-    )
-    import_out = capsys.readouterr()
-    assert import_rc == 0, (
-        "import exited " + repr(import_rc)
-        + "\nstdout:\n" + import_out.out + "\nstderr:\n" + import_out.err
-    )
-
-    written = [p for p in (project / "models" / "imported").rglob("*.yml")]
+    imported_dir = project_dir / "models" / "imported"
+    written = [p for p in imported_dir.rglob("*.yml")] if imported_dir.exists() else []
     assert written, "dmt import ddl wrote no model files under models/imported"
 
     compile_main = _compile_main()
-    compile_rc = compile_main(["compile"] + common)
-    compile_out = capsys.readouterr()
-    assert compile_rc == 0, (
-        "compile exited " + repr(compile_rc)
-        + "\nstdout:\n" + compile_out.out + "\nstderr:\n" + compile_out.err
-    )
+    compile_code = compile_main(["compile"] + common)
+    assert compile_code == 0, "dmt compile exited " + repr(compile_code)
 
-    manifest_path = project / "target" / "manifest.json"
+    manifest_path = project_dir / "target" / "manifest.json"
     assert manifest_path.is_file(), "dmt compile wrote no target/manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = json.loads(manifest_path.read_text())
 
-    entity = _find_item_entity(manifest)
-    assert entity is not None, "the compiled manifest has no entity item"
+    item = _find_item_entity(manifest)
+    assert item is not None, "the compiled manifest has no entity item"
 
-    assert entity.get("description") == EXPECTED_DESCRIPTION, (
-        "description is " + repr(entity.get("description"))
-        + ", expected " + repr(EXPECTED_DESCRIPTION)
+    assert get_field(item, "description") == EXPECTED_DESCRIPTION, (
+        "entity description is " + repr(get_field(item, "description"))
     )
 
-    note = _find_column(entity, "note")
+    note = None
+    for col in _columns(item):
+        if get_field(col, "name") == "note":
+            note = col
+            break
     assert note is not None, "entity item has no column note"
-    assert isinstance(note, dict)
-    assert note.get("default") == EXPECTED_DEFAULT, (
-        "default is " + repr(note.get("default"))
-        + ", expected " + repr(EXPECTED_DEFAULT)
+    assert get_field(note, "default") == EXPECTED_DEFAULT, (
+        "column note default is " + repr(get_field(note, "default"))
     )

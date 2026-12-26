@@ -9,6 +9,17 @@ dmt dbt lineage [common] --dbt-manifest FILE
 
 `[common]` is `compile-task`'s; `import ddl` needs no target.
 
+## Subcommands
+
+Each subcommand carries, as its `argparse` `help`, exactly this text, so `dmt import --help` and `dmt dbt --help` describe it.
+
+| Subcommand | Help |
+| --- | --- |
+| `import warehouse` | Write model files for the tables of a database target |
+| `import ddl` | Write model files for the CREATE TABLE statements in SQL files |
+| `dbt export` | Write dbt YAML (sources and tests) for the model |
+| `dbt lineage` | List the dbt sources and models linked to each entity |
+
 ## Help
 
 Each option and positional argument carries, as its `argparse` `help`, exactly the text below (none contains `%`). `-h` or `--help` after the verb and subcommand prints the help to stdout and returns 0.

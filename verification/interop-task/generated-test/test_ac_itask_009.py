@@ -1,69 +1,61 @@
-# hotdocs-criterion: sha256:1866b2fb4f0a49b39dc8ce7a3e6565367437f2a8fe189a30c86fadb17636ab73
-"""AC-ITASK-009: `dmt dbt export` returns 1 on a compile failure, reports it
-on stderr, and writes nothing."""
-
+# hotdocs-criterion: sha256:2c0f8888678bdf9a4bfa9f1c31fdcb0f8637bdee64d7dbb079648929fe36cec3
 import os
 
 import interop_task
 
 
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
+
+PROFILES_YML = (
+    "shop:\n"
+    "  target: dev\n"
+    "  outputs:\n"
+    "    dev:\n"
+    "      type: duckdb\n"
+    "      path: dev.duckdb\n"
+    "      schema: main\n"
+)
+
+ORDERS_YML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: order_id\n"
+    "        type: integer\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: integer\n"
+    "    foreign_keys:\n"
+    "      - columns: [customer_id]\n"
+    "        references: ref('missing_entity')\n"
+)
+
+
 def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(str(path), "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def _make_project(project_dir):
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n",
-    )
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
-        "shop:\n"
-        + "  target: dev\n"
-        + "  outputs:\n"
-        + "    dev:\n"
-        + "      type: duckdb\n"
-        + "      path: ':memory:'\n"
-        + "      schema: main\n",
-    )
-    _write(
-        os.path.join(project_dir, "models", "orders.yml"),
-        "version: 1\n"
-        + "entities:\n"
-        + "  - name: orders\n"
-        + "    columns:\n"
-        + "      - name: order_id\n"
-        + "        type: integer\n"
-        + "      - name: customer_id\n"
-        + "        type: integer\n"
-        + "    primary_key: [order_id]\n"
-        + "    foreign_keys:\n"
-        + "      - columns: [customer_id]\n"
-        + "        references: ref('missing_entity')\n",
-    )
+def test_ac_itask_009_unresolved_reference_fails_and_writes_nothing(tmp_path, monkeypatch, capfd):
+    project = tmp_path / "shop"
+    work = tmp_path / "work"
+    project.mkdir()
+    work.mkdir()
 
+    _write(project / "dmt_project.yml", PROJECT_YML)
+    _write(project / "profiles.yml", PROFILES_YML)
+    _write(project / "models" / "orders.yml", ORDERS_YML)
 
-def test_ac_itask_009_dbt_export_compile_failure(tmp_path, monkeypatch, capfd):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.chdir(str(work))
 
-    project_dir = str(tmp_path / "shop")
-    _make_project(project_dir)
+    rc = interop_task.main(["dbt", "export", "--project-dir", str(project), "--out", "dbt"])
 
-    work_dir = tmp_path / "work"
-    work_dir.mkdir()
-    monkeypatch.chdir(str(work_dir))
-
-    rc = interop_task.main(
-        ["dbt", "export", "--project-dir", project_dir, "--out", "dbt"]
-    )
     captured = capfd.readouterr()
-
     assert rc == 1
     assert "missing_entity" in captured.err
-    # --out is taken relative to the current directory; nothing must exist
-    # there, nor (defensively) under the project directory.
-    assert not (work_dir / "dbt").exists()
-    assert not os.path.exists(os.path.join(project_dir, "dbt"))
+    assert not os.path.exists(os.path.join(str(work), "dbt"))
+    assert not os.path.exists(os.path.join(str(project), "dbt"))

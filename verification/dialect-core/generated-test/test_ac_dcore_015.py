@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:90a268042dae7286778e29969f5dac94ff6d3be81c3bbea153d3f372fa747b43
+# hotdocs-criterion: sha256:5694b9c0ce6f73189dd4c923d947cd20c49807778ccbf4d4dc95eaf1a28337a6
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -14,22 +15,27 @@ def load_module(path, module_name):
     return module
 
 
-def _load_manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+def _manifest_types():
+    module_name = "manifest_types"
+    gen = next(
+        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
+    )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
+    existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
+            str(path)
+        ):
             return existing
-    return load_module(path, "manifest_types")
+    return load_module(str(path), module_name)
 
 
 def _build_node():
-    mt = _load_manifest_types()
-    amount = mt.Column(name="amount", type="bigint")
+    mt = _manifest_types()
+    column = mt.Column(name="amount", type="bigint")
     check = mt.Check(name="ck_t_amount", expression="amount >= 0")
     pk = mt.KeyConstraint(name="pk_t", columns=["amount"])
     node = mt.Node(
@@ -38,19 +44,21 @@ def _build_node():
         package="shop",
         name="t",
         schema="core",
-        columns=[amount],
+        columns=[column],
         primary_key=pk,
         checks=[check],
     )
     return node, check, pk
 
 
-def test_ac_dcore_015_base_add_constraint_warning_returns_none():
+def test_ac_dcore_015_add_constraint_warning_returns_none():
     dialect = dialect_core.BaseDialect()
     node, check, pk = _build_node()
 
     check_warning = dialect.add_constraint_warning(node, "check", check, "native")
-    pk_warning = dialect.add_constraint_warning(node, "primary_key", pk, "informational")
+    pk_warning = dialect.add_constraint_warning(
+        node, "primary_key", pk, "informational"
+    )
 
     assert check_warning is None
     assert pk_warning is None

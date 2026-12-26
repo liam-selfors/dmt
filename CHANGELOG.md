@@ -6,6 +6,19 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Changed
+- On PostgreSQL a plan no longer creates a schema that already exists, so
+  a role with CREATE on an existing schema can apply without CREATE on the
+  database. When that right is missing for a new schema, `dmt apply` says
+  which `GRANT` an administrator can run (D19). The extension hint after a
+  failed `CREATE EXTENSION` is shown only for a permission error.
+- After `dmt apply --select`, the convergence message says it covers the
+  selected entities. `dmt import --help` and `dmt dbt --help` describe
+  their subcommands, and counts of one read "1 relationship" and
+  "1 existing row violates".
+
 ## 0.1.0a14 (2026-12-26)
 
 ### Added

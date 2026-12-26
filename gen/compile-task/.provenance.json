@@ -1,16 +1,12 @@
 {
-  "spec_bundle_hash": "sha256:c40c86de3e38be901886d595a96a38f5667369b5d9037a9deb76a189dba36cf6",
+  "spec_bundle_hash": "sha256:943135176352412e7d0b595136ec80bf1030148ec8862d6801da07e27ed8931d",
   "spec_bundle_parts": {
-    "spec": "sha256:2a6b594769ecae026bd9023e708c824f0a3fc366eb17270f2275eb426aab77f9",
-    "dependency_code": "sha256:e2eb621f62cc0fbf0f8182a58c50c1ce1339de1cc507b360922bc3d7262f918b"
+    "spec": "sha256:952446e1d29802677048044630b3dcbe776666700522be4029621005dbeb0f55",
+    "dependency_code": "sha256:d9a78fd24361300c6f59ac359df57804339472e9883faa285b939a6aa107bc5c"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
-  "retry_feedback": [
-    "R-CTASK-004",
-    "R-CTASK-005",
-    "R-CTASK-006"
-  ],
+  "retry_feedback": null,
   "generation": {
     "mode": "single",
     "generator_version": "generator@3.2.0+v12",
@@ -19,28 +15,12 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 2,
+  "attempts": 1,
   "attempt_history": [
     {
       "number": 1,
-      "outcome": "verification_failed",
-      "retry_feedback": [],
-      "error_category": null,
-      "failed_requirements": [
-        "R-CTASK-004",
-        "R-CTASK-005",
-        "R-CTASK-006"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 2,
       "outcome": "passed",
-      "retry_feedback": [
-        "R-CTASK-004",
-        "R-CTASK-005",
-        "R-CTASK-006"
-      ],
+      "retry_feedback": [],
       "error_category": null,
       "failed_requirements": [],
       "transcript_sha256": null
@@ -56,8 +36,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-26T04:14:41Z",
-  "verification_run_id": "compile-task-attempt-2",
+  "generated_at": "2026-12-26T10:22:25Z",
+  "verification_run_id": "compile-task-attempt-1",
   "verification_report": {
     "component_id": "comp-compile-task",
     "criteria": [
@@ -155,18 +135,20 @@
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9032258064516129,
+    "mutation_score": 0.8857142857142857,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 62,
-    "mutation_killed": 56,
+    "mutation_mutants": 70,
+    "mutation_killed": 62,
     "mutation_survivors": [
-      "compile_task.py:77: False -> True",
-      "compile_task.py:204: args.log_format or os.environ.get('DMT_LOG_FORMAT') -> args.log_format and os.environ.get('DMT_LOG_FORMAT')",
-      "compile_task.py:442: column is None -> column is not None",
-      "compile_task.py:442: '%s.%s' % (node, column) -> '%s.%s' // (node, column)",
-      "compile_task.py:467: ' %s' % commit -> ' %s' // commit",
-      "compile_task.py:105: '--vars is not valid YAML: %s' % exc -> '--vars is not valid YAML: %s' // exc"
+      "compile_task.py:50: existing is not None and os.path.realpath(getattr(existing, '__file__', None) or '') == path -> existing is not None or os.path.realpath(getattr(existing, '__file__', None) or '') == path",
+      "compile_task.py:82: False -> True",
+      "compile_task.py:190: args.log_format or os.environ.get('DMT_LOG_FORMAT') -> args.log_format and os.environ.get('DMT_LOG_FORMAT')",
+      "compile_task.py:313: True -> False",
+      "compile_task.py:415: column is None -> column is not None",
+      "compile_task.py:415: '%s.%s' % (uid, column) -> '%s.%s' // (uid, column)",
+      "compile_task.py:437: ' %s' % commit -> ' %s' // commit",
+      "compile_task.py:111: 'invalid YAML: %s' % exc -> 'invalid YAML: %s' // exc"
     ],
     "assets": [
       {
@@ -222,7 +204,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -299,13 +281,13 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/compile-task/compile_task.py": "sha256:09d4c1ca520504957e7852a0176650b781ab2f0aa011ae7d001020995d077daa",
+    "gen/compile-task/compile_task.py": "sha256:2a693d346399ee701284885039c6383565789d2fc3b406cbbc1dab59ee73c060",
     "verification/compile-task/generated-test/test_ac_ctask_001.py": "sha256:ea0b262c0c53b97b3297deb44c93f84d1a519e7d037ffe46b4aea0cc4a41a187",
     "verification/compile-task/generated-test/test_ac_ctask_002.py": "sha256:4ab36d52c8fef9f042f7e9aba1e35ee7a642717433020615bbda4cf2189fcf85",
     "verification/compile-task/generated-test/test_ac_ctask_003.py": "sha256:11b41842b80526ae6b75e598bc816104cd901e3284f389f934dd9536c360387c",
     "verification/compile-task/generated-test/test_ac_ctask_004.py": "sha256:518b65a3f5dc14422fc224337e2daf96cd2d8aac21103a6f00ac51f7df5ac1c2",
     "verification/compile-task/generated-test/test_ac_ctask_005.py": "sha256:4b17eff9ba3d33a15911ecb65b1cf1056a903c4dbd8b17a1122979faf7a6e417",
-    "verification/compile-task/generated-test/test_ac_ctask_006.py": "sha256:19913aae966f0d7ab1e8dbd81b676d8b4b764a4c8d286e3f786ab69ae9c26be8",
+    "verification/compile-task/generated-test/test_ac_ctask_006.py": "sha256:e2eee0bfc0833a0deb3fa5d39594040ffa70938a4f660a8fe09c63144a48f287",
     "verification/compile-task/generated-test/test_ac_ctask_007.py": "sha256:f7cf7f604798c375238da2981492a4ada16d36e571661741bb21ee67ff1b989f",
     "verification/compile-task/generated-test/test_ac_ctask_008.py": "sha256:abc923a888dd9c811187e0ac2f4e2e2adc6c45e17f81154d0de4164fd0251a91",
     "verification/compile-task/generated-test/test_ac_ctask_009.py": "sha256:baf32d0efcee57356245c18e714616193eaca83a7ca42dcc1b6d4c1844acb350",

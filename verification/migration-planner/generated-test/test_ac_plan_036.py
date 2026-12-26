@@ -1,11 +1,8 @@
-# hotdocs-criterion: sha256:f0837790e683ea75047b9460dbc6b60ff270d1bf6cbe08c536c67b977df3ecd9
+# hotdocs-criterion: sha256:9ea0830b921bf7f823d259812a738ec5a334111db2ad600d24c271786d0d38be
 import dataclasses
 import importlib.util
-import os
 import sys
 from pathlib import Path
-
-import pytest
 
 import migration_planner
 
@@ -22,120 +19,97 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def gen_dirs():
+def _gen_candidates():
     out = []
     try:
-        here = Path(migration_planner.__file__).resolve()
-        for p in here.parents:
+        for p in Path(migration_planner.__file__).resolve().parents:
             if p.name == "gen":
                 out.append(p)
-                break
     except Exception:
         pass
-    for p in [Path.cwd() / "gen", Path(__file__).resolve().parent / "gen"]:
-        if p.is_dir() and p not in out:
-            out.append(p)
     for p in Path(__file__).resolve().parents:
-        if (p / "gen").is_dir() and (p / "gen") not in out:
-            out.append(p / "gen")
-    return out
+        if p.name == "gen":
+            out.append(p)
+        out.append(p / "gen")
+    out.append(Path.cwd() / "gen")
+    seen = []
+    for c in out:
+        if c not in seen:
+            seen.append(c)
+    return seen
 
 
-def load_dep(slug):
+def _dep_path(slug):
     module_name = slug.replace("-", "_")
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        return existing
-    for gen in gen_dirs():
-        base = gen / slug
+    for g in _gen_candidates():
+        base = g / slug
         flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
         pkg = base / module_name / "__init__.py"
-        path = flat if flat.is_file() else pkg
-        if path.is_file():
-            existing = sys.modules.get(module_name)
-            if existing is not None:
-                existing_file = getattr(existing, "__file__", None)
-                if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-                    return existing
-            return load_module(str(path), module_name)
-    raise RuntimeError("dependency " + slug + " not found")
+        if pkg.is_file():
+            return pkg
+    raise RuntimeError("cannot find dependency " + slug)
 
-
-UID = "entity.shop.t"
-SUFFIX = " (declared in dmt_project.yml, so created whatever --select selects)"
 
 _CACHE = {}
 
 
-def deps():
-    if not _CACHE:
-        _CACHE["dc"] = load_dep("dialect-core")
-        _CACHE["mt"] = load_dep("manifest-types")
-    return _CACHE["dc"], _CACHE["mt"]
+def _load_dep(slug):
+    if slug in _CACHE:
+        return _CACHE[slug]
+    module_name = slug.replace("-", "_")
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        _CACHE[slug] = existing
+        return existing
+    mod = load_module(str(_dep_path(slug)), module_name)
+    _CACHE[slug] = mod
+    return mod
 
 
-def _set_caps(obj):
-    caps = obj.capabilities
-    try:
-        caps = dataclasses.replace(caps, indexes=True)
-    except Exception:
+def _mt():
+    return _load_dep("manifest-types")
+
+
+def _dc():
+    return _load_dep("dialect-core")
+
+
+def _named_dialect(dialect_name, with_extension):
+    dc = _dc()
+    attrs = {"name": dialect_name}
+
+    def __init__(self, *, quoting=False):
+        dc.BaseDialect.__init__(self, quoting=quoting)
         try:
-            caps.indexes = True
-        except Exception:
+            self.name = dialect_name
+        except AttributeError:
             pass
-    try:
-        obj.capabilities = caps
-    except Exception:
-        pass
+        caps = self.capabilities
+        self.capabilities = dataclasses.replace(caps, dialect=dialect_name, indexes=True)
 
-
-def make_pg():
-    dc, _ = deps()
-
-    class Pg(dc.BaseDialect):
-        name = "postgres"
-
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            try:
-                self.name = "postgres"
-            except Exception:
-                pass
-            _set_caps(self)
-
+    attrs["__init__"] = __init__
+    if with_extension:
         def create_extension(self, name, schema):
             return ["CREATE EXTENSION IF NOT EXISTS " + name + (" SCHEMA " + schema if schema else "")]
 
-    return Pg()
+        attrs["create_extension"] = create_extension
+    cls = type("Pg" if with_extension else "Duck", (dc.BaseDialect,), attrs)
+    return cls()
 
 
-def make_duck():
-    dc, _ = deps()
+EXTENSIONS = [
+    {"name": "pg_trgm", "schema": "ext"},
+    {"name": "citext", "schema": None},
+    {"name": "btree_gin", "schema": "a"},
+]
 
-    class Duck(dc.BaseDialect):
-        name = "duckdb"
-
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            try:
-                self.name = "duckdb"
-            except Exception:
-                pass
-            _set_caps(self)
-
-    return Duck()
+UID = "entity.shop.t"
 
 
-def declared_platform():
-    return {"postgres": {"extensions": [
-        {"name": "pg_trgm", "schema": "ext"},
-        {"name": "citext", "schema": None},
-        {"name": "btree_gin", "schema": "a"},
-    ]}}
-
-
-def make_manifest(adapter_type, indexes=None):
-    _, mt = deps()
+def _manifest(adapter_type, indexes):
+    mt = _mt()
     node = mt.Node(
         unique_id=UID,
         resource_type="entity",
@@ -143,8 +117,10 @@ def make_manifest(adapter_type, indexes=None):
         name="t",
         database=None,
         schema="core",
+        source_name=None,
+        description="",
         columns=[mt.Column(name="id", type="integer", nullable=False)],
-        indexes=list(indexes or []),
+        indexes=indexes,
         original_file_path="models/t.yml",
     )
     return mt.Manifest(
@@ -154,12 +130,13 @@ def make_manifest(adapter_type, indexes=None):
         adapter_type=adapter_type,
         defaults={"enforcement": "auto", "strict_constraints": False},
         nodes={UID: node},
-        platform=declared_platform(),
+        api=None,
+        platform={"postgres": {"extensions": [dict(e) for e in EXTENSIONS]}},
     )
 
 
-def make_catalog(adapter_type, platform):
-    _, mt = deps()
+def _catalog(adapter_type, platform):
+    mt = _mt()
     return mt.Manifest(
         metadata=mt.new_metadata(),
         project_name=None,
@@ -167,104 +144,102 @@ def make_catalog(adapter_type, platform):
         adapter_type=adapter_type,
         defaults={"enforcement": "auto", "strict_constraints": False},
         nodes={},
+        api=None,
         platform=platform,
     )
 
 
-def pg_catalog():
-    return make_catalog("postgres", {"postgres": {
-        "extensions": [
+def _pg_catalog():
+    return _catalog(
+        "postgres",
+        {"postgres": {"extensions": [
             {"name": "citext", "schema": "public"},
             {"name": "btree_gin", "schema": "public"},
-        ],
-        "opclasses": [],
-    }})
+        ], "opclasses": []}},
+    )
 
 
-def statements(step):
+def _sql_list(step):
     sql = field(step, "sql")
-    if sql is None:
-        return []
-    if isinstance(sql, str):
-        return [sql]
-    return list(sql)
+    if isinstance(sql, (list, tuple)):
+        return list(sql)
+    return [sql]
 
 
-def leading_extension_steps(steps):
-    out = []
-    for s in steps:
-        if field(s, "kind") != "create_extension":
-            break
-        out.append(s)
-    return out
-
-
-def check_extension_steps(p, with_select):
+def _check_first_extension_group(p, dialect, expected_description):
     steps = list(field(p, "steps"))
     assert steps, "plan has no steps"
-    assert field(steps[0], "kind") == "create_extension"
-    ext_steps = leading_extension_steps(steps)
-    base_desc = "create extension pg_trgm in schema ext"
-    sql = []
-    for s in ext_steps:
-        desc = field(s, "description")
-        if with_select:
-            assert desc == base_desc + SUFFIX, desc
-            assert desc.endswith(SUFFIX)
-        else:
-            assert desc == base_desc, desc
-        assert field(s, "classification") == "additive"
-        assert field(s, "unique_id") is None
+    groups = migration_planner.group_steps(steps)
+    first = groups[0]
+    assert field(first, "kind") == "create_extension"
+    assert field(first, "classification") == "additive"
+    assert field(first, "unique_id") is None
+    assert field(first, "description") == expected_description
+    group_steps = list(field(first, "steps"))
+    for s in group_steps:
+        assert field(s, "kind") == "create_extension"
         assert field(s, "relation_key") is None
-        sql.extend(statements(s))
-    expected = list(make_pg().create_schema("ext")) + ["CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA ext"]
-    assert sql == expected, sql
+        assert field(s, "unique_id") is None
+    joined = "\n".join(x for s in group_steps for x in _sql_list(s))
+    schema_sql = dialect.create_schema("ext")[0]
+    ext_sql = "CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA ext"
+    assert schema_sql in joined
+    assert ext_sql in joined
+    assert joined.index(schema_sql) < joined.index(ext_sql)
+    stripped = joined.replace(schema_sql, "", 1).replace(ext_sql, "", 1)
+    assert stripped.strip(" ;\n") == ""
 
-    rest = steps[len(ext_steps):]
-    assert all(field(s, "kind") != "create_extension" for s in rest)
+    ext_positions = [i for i, s in enumerate(steps) if field(s, "kind") == "create_extension"]
     schema_positions = [i for i, s in enumerate(steps) if field(s, "kind") == "create_schema"]
-    assert schema_positions, "expected a create_schema step"
-    assert min(schema_positions) >= len(ext_steps)
+    assert schema_positions, "expected a create_schema step for core"
+    assert max(ext_positions) < min(schema_positions)
+    assert ext_positions == list(range(len(ext_positions)))
 
     for s in steps:
-        text = " ".join(statements(s)).lower() + " " + str(field(s, "description")).lower()
-        assert "citext" not in text, s
-        assert "btree_gin" not in text, s
+        desc = field(s, "description") or ""
+        assert "citext" not in desc
+        assert "btree_gin" not in desc
+        for stmt in _sql_list(s):
+            low = (stmt or "").lower()
+            assert not ("extension" in low and ("citext" in low or "btree_gin" in low))
+    return steps
 
 
-def test_postgres_extensions_created_first_and_warnings():
-    p = migration_planner.plan(make_manifest("postgres"), pg_catalog(), make_pg())
-    check_extension_steps(p, with_select=False)
+def test_ac_plan_036_postgres_extensions():
+    dialect = _named_dialect("postgres", True)
+    p = migration_planner.plan(_manifest("postgres", []), _pg_catalog(), dialect)
+    _check_first_extension_group(p, dialect, "create extension pg_trgm in schema ext")
     warnings = list(field(p, "warnings"))
-    assert "extension btree_gin is installed in schema public, not a; dmt doesn't move it" in warnings, warnings
+    assert "extension btree_gin is installed in schema public, not a; dmt doesn't move it" in warnings
 
 
-def test_postgres_extensions_with_select():
-    p = migration_planner.plan(make_manifest("postgres"), pg_catalog(), make_pg(), select=[UID])
-    check_extension_steps(p, with_select=True)
+def test_ac_plan_036_postgres_extensions_with_select():
+    dialect = _named_dialect("postgres", True)
+    p = migration_planner.plan(_manifest("postgres", []), _pg_catalog(), dialect, select=[UID])
+    expected = ("create extension pg_trgm in schema ext"
+                " (declared in dmt_project.yml, so created whatever --select selects)")
+    steps = _check_first_extension_group(p, dialect, expected)
+    assert field(steps[0], "description").endswith(
+        "(declared in dmt_project.yml, so created whatever --select selects)")
 
 
-def test_non_postgres_dialect_ignores_extensions_and_index_options():
-    _, mt = deps()
-    ix = mt.Index(
-        name="ix_l", columns=["id"], unique=False,
-        postgres={"method": "gin", "opclass": [None]},
-    )
-    manifest = make_manifest("duckdb", indexes=[ix])
-    catalog = make_catalog("duckdb", None)
-    p = migration_planner.plan(manifest, catalog, make_duck())
+def test_ac_plan_036_other_dialect():
+    mt = _mt()
+    dialect = _named_dialect("duckdb", False)
+    index = mt.Index(name="ix_l", columns=["id"], unique=False,
+                     postgres={"method": "gin", "opclass": [None]})
+    catalog = _catalog("duckdb", None)
+    p = migration_planner.plan(_manifest("duckdb", [index]), catalog, dialect)
     steps = list(field(p, "steps"))
     assert all(field(s, "kind") != "create_extension" for s in steps)
-
-    index_sql = []
-    for s in steps:
-        for stmt in statements(s):
-            if "INDEX" in stmt.upper() and "ix_l" in stmt:
-                index_sql.append(stmt)
+    index_sql = [stmt for s in steps for stmt in _sql_list(s)
+                 if stmt and "INDEX" in stmt.upper() and "ix_l" in stmt]
     assert index_sql, "expected the create_index SQL for ix_l"
     for stmt in index_sql:
-        assert "USING" not in stmt.upper(), stmt
-
+        assert "USING" not in stmt.upper()
+    for s in steps:
+        for stmt in _sql_list(s):
+            assert "EXTENSION" not in (stmt or "").upper()
     warnings = list(field(p, "warnings"))
-    assert "extensions in dmt_project.yml are used only on PostgreSQL" in warnings, warnings
-    assert "index ix_l of core.t: its postgres options are not used on duckdb" in warnings, warnings
+    assert warnings.count("extensions in dmt_project.yml are used only on PostgreSQL") == 1
+    assert "index ix_l of core.t: its postgres options are not used on duckdb" in warnings
