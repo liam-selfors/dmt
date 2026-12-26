@@ -65,3 +65,4 @@ None.
 - On a dialect that can't drop constraints, a rebuild no longer drops the table's foreign keys first, a rebuild that removes a foreign key is `safe` and its reason names the key (R-PLAN-005, R-PLAN-016, AC-PLAN-033, D15, liam-selfors/dmt#65).
 - Plans use `align_names`, so a stored name the platform would fold is quoted and matched (R-PLAN-018, AC-PLAN-035, #81).
 - Extensions are created first, and opclasses resolve to one schema (D18, R-PLAN-019, R-PLAN-020, AC-PLAN-036, AC-PLAN-037, #75).
+- An opclass that declared extensions in different schemas could provide gets its own message (D18, R-PLAN-020, AC-PLAN-037).
