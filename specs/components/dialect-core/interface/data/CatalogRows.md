@@ -16,6 +16,7 @@ requested schemas.
 | `indexes` | `table_schema`, `table_name`, `index_name`, `is_unique`, `column_name`, `ordinal_position`, and optionally `method` and `opclass` (D18) |
 | `extensions` (optional) | `name`, `schema` |
 | `opclasses` (optional) | `name`, `schema`, `method`, `is_visible` |
+| `schemas` (optional) | `schema_name`: every schema in the database, empty ones too, as stored (D19) |
 
 `build_catalog` returns a `Manifest` with `project_name` `null` and one
 `table` node per `tables` row, unique id `table.<relation_key>`, columns

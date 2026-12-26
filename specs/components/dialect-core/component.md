@@ -62,3 +62,4 @@ None.
 - `fold_identifier`, `with_stored_names` and `align_names` (R-DCORE-015, R-DCORE-016, #81).
 - `build_catalog` keeps tables whose names differ only in case apart and marks them; `align_names` refuses a model that names them (R-DCORE-017, AC-DCORE-025, #81).
 - Index method and opclass, and the catalog `platform` (D18, R-DCORE-018, AC-DCORE-026, #75).
+- Catalog rows may list every schema, read into `platform.postgres.schemas` (D19, R-DCORE-018, AC-DCORE-026).

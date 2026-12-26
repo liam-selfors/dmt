@@ -22,6 +22,15 @@ below.
   unconverged, it prints the exact line to put in the model (D16).
 
 ### Changed
+- On PostgreSQL a plan no longer creates a schema that already exists, so
+  a role with CREATE on an existing schema can apply without CREATE on the
+  database. When that right is missing for a new schema, `dmt apply` says
+  which `GRANT` an administrator can run (D19). The extension hint after a
+  failed `CREATE EXTENSION` is shown only for a permission error.
+- After `dmt apply --select`, the convergence message says it covers the
+  selected entities. `dmt import --help` and `dmt dbt --help` describe
+  their subcommands, and counts of one read "1 relationship" and
+  "1 existing row violates".
 - Unquoted numbers and booleans are accepted as defaults and used as
   written (`default: 0.10` stays `0.10`); `yes`, `no`, `on` and `off` must
   be quoted (#82). A number with a leading zero (`010`) is refused, since

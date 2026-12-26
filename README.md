@@ -265,6 +265,9 @@ run are very welcome as issues.
   while it runs. On a large table, plan for that.
 - **Extensions** are only ever created, never dropped, altered or moved.
   Creating one needs the right to do so on the database.
+- **Rights on PostgreSQL:** applying to schemas that already exist needs
+  only CREATE and USAGE on those schemas. Creating a schema needs CREATE
+  on the database, and `dmt apply` names the `GRANT` when it's missing.
 - **Package schemas** are set from the root project
   (`models: {<package>: {+schema: ...}}`). A package's own
   `dmt_project.yml` defaults do not apply.

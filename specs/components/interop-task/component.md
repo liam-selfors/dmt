@@ -54,3 +54,4 @@ None.
 - `dmt import warehouse` writes `enforcement: native` on foreign keys where the dialect's default isn't native, so a fresh import plans nothing on DuckDB (R-ITASK-002, D15, liam-selfors/dmt#65).
 - `import warehouse` warns about tables it skipped because their names differ only in case (R-ITASK-008, #81).
 - `import warehouse` notes installed extensions (D18, R-ITASK-009, #75).
+- Subcommands carry help text, and the extension import test uses a database of its own (D19, R-ITASK-006, AC-ITASK-011, AC-ITASK-014).

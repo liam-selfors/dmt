@@ -121,7 +121,7 @@ Given that time_entry project applied to a postgres target, a row
   (1, 22) inserted into time_entry, and the check then changed to
   "hours > 0 and hours <= 20"
 When "dmt plan --preflight" runs, then "dmt apply --preflight"
-Then the plan exits 1 and its output contains "1 existing rows violate";
+Then the plan exits 1 and its output contains "1 existing row violates";
   the apply exits 2 and applies nothing, so inserting the row (2, 23)
   into time_entry still succeeds
 ```

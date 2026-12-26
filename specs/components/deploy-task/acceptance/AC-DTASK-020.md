@@ -8,7 +8,7 @@ The project: a minimal project "shop" with a duckdb file target (schema `main`) 
 ```gherkin
 Given that project applied once, then rows (1, 'a@x', 'A'), (2, 'a@x', NULL) and (3, 'c@x', 'C') inserted into main.customer, then the model changed so that email has unique: true and name has nullable: false
 When main(["plan", "--project-dir", dir, "--preflight"]) runs
-Then it returns 1, stdout contains "Preflight: 1 existing rows violate name on main.customer", another line starting "Preflight: " and containing "existing rows violate" and "on main.customer" for the unique key on email, and a last Preflight line matching "Preflight: [0-9]+ constraint\(s\) checked, 2 violated"
+Then it returns 1, stdout contains "Preflight: 1 existing row violates name on main.customer", another line starting "Preflight: " and containing "existing row" and "on main.customer" for the unique key on email, and a last Preflight line matching "Preflight: [0-9]+ constraint\(s\) checked, 2 violated"
 
 Given the same project after the row with id 2 is deleted
 When main(["plan", "--project-dir", dir, "--preflight"]) runs
