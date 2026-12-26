@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:8351a904c8ef18cff6a87e6156c42a86b921ce0a747c92e437ba629226d37192",
+  "spec_bundle_hash": "sha256:525d3b94d926cf72801ace05fefd766f5570745472aec56823033db1a15266b2",
   "spec_bundle_parts": {
-    "spec": "sha256:4333e52abd4fe6ba097ec96a3d95c3b185e5efb38c9a88827b7dc2dc53479493",
-    "dependency_code": "sha256:7e5e4b4a53622b5cc20903173283b2c02b57da68a37ff6cd7fe77fc196736ac6"
+    "spec": "sha256:59389152639ef17eef72ff14d7bb214ac57cc5e8726e88054c6433372119f7a6",
+    "dependency_code": "sha256:c8af9db09e1d1aced0d0a419eb1b2460ea878d82a8d704255dc0a17447168c4b"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T06:36:45Z",
+  "generated_at": "2026-12-26T02:43:24Z",
   "verification_run_id": "model-compiler-attempt-1",
   "verification_report": {
     "component_id": "comp-model-compiler",
@@ -226,6 +226,12 @@
         "covers": "R-COMP-016",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-COMP-032",
+        "covers": "R-COMP-024",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -251,50 +257,45 @@
       "R-COMP-020": "pass",
       "R-COMP-021": "pass",
       "R-COMP-022": "pass",
-      "R-COMP-023": "pass"
+      "R-COMP-023": "pass",
+      "R-COMP-024": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8763636363636363,
+    "mutation_score": 0.8777292576419214,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 275,
-    "mutation_killed": 241,
+    "mutation_mutants": 229,
+    "mutation_killed": 201,
     "mutation_survivors": [
-      "model_compiler.py:59: existing is not None -> existing is None",
-      "model_compiler.py:63: os.path.basename(path) == '__init__.py' -> os.path.basename(path) != '__init__.py'",
-      "model_compiler.py:139: ch.isalnum() or ch in '_$' -> ch.isalnum() and ch in '_$'",
-      "model_compiler.py:61: f and os.path.realpath(f) == path -> f or os.path.realpath(f) == path",
-      "model_compiler.py:89: True -> False",
-      "model_compiler.py:139: ch in '_$' -> ch not in '_$'",
-      "model_compiler.py:576: _get(self.project, 'defaults') or {} -> _get(self.project, 'defaults') and {}",
-      "model_compiler.py:61: os.path.realpath(f) == path -> os.path.realpath(f) != path",
-      "model_compiler.py:169: i == 0 or not _is_ident(text[i - 1]) -> i == 0 and (not _is_ident(text[i - 1]))",
-      "model_compiler.py:534: True -> False",
-      "model_compiler.py:830: path is not None and os.path.isabs(path) -> path is not None or os.path.isabs(path)",
-      "model_compiler.py:169: i + 1 -> i - 1",
-      "model_compiler.py:169: i == 0 -> i != 0",
-      "model_compiler.py:353: 'type' not in c -> 'type' in c",
-      "model_compiler.py:394: False -> True",
-      "model_compiler.py:417: m.get('description') or '' -> m.get('description') and ''",
-      "model_compiler.py:583: e.get('description') or '' -> e.get('description') and ''",
-      "model_compiler.py:599: 'entity %s has the same relation as entity %s, first declared in %s' % (uid, first[0], first[1]) -> 'entity %s has the same relation as entity %s, first declared in %s' // (uid, first[0], first[1])",
-      "model_compiler.py:619: t.get('description') or '' -> t.get('description') and ''",
-      "model_compiler.py:175: ch == '$' and _DOLLAR.match(text, i) -> ch == '$' or _DOLLAR.match(text, i)",
-      "model_compiler.py:402: False -> True",
-      "model_compiler.py:471: True -> False",
-      "model_compiler.py:523: 'unknown template %s' % tname -> 'unknown template %s' // tname",
-      "model_compiler.py:584: sa is None -> sa is not None",
-      "model_compiler.py:585: owner is None -> owner is not None",
-      "model_compiler.py:678: 'foreign key %s of %s references %s, a source table that declares no columns, so it must give referenced_columns' % (nm, name, tuid) -> 'foreign key %s of %s references %s, a source table that declares no columns, so it must give referenced_columns' // (nm, name, tuid)",
-      "model_compiler.py:768: p == '' -> p != ''",
-      "model_compiler.py:153: j + 1 -> j - 1",
-      "model_compiler.py:174: i + 1 -> i - 1",
-      "model_compiler.py:704: cr is None or pr is None or cr['lt'] is None or (pr['lt'] is None) -> cr is None and pr is None and (cr['lt'] is None) and (pr['lt'] is None)",
-      "model_compiler.py:812: d.path or '' -> d.path and ''",
-      "model_compiler.py:812: d.line or 0 -> d.line and 0",
-      "model_compiler.py:169: i - 1 -> i + 1",
-      "model_compiler.py:358: n - 1 -> n + 1"
+      "model_compiler.py:163: one is not None and kind == 'ref' -> one is not None or kind == 'ref'",
+      "model_compiler.py:188: not rest or not rest[0].isdigit() -> not rest and (not rest[0].isdigit())",
+      "model_compiler.py:86: os.path.realpath(existing) == path -> os.path.realpath(existing) != path",
+      "model_compiler.py:112: True -> False",
+      "model_compiler.py:281: True -> False",
+      "model_compiler.py:751: subject_area is None -> subject_area is not None",
+      "model_compiler.py:754: owner is None -> owner is not None",
+      "model_compiler.py:43: value == 'auto' -> value != 'auto'",
+      "model_compiler.py:516: True -> False",
+      "model_compiler.py:967: path and os.path.isabs(path) -> path or os.path.isabs(path)",
+      "model_compiler.py:204: j + 1 -> j - 1",
+      "model_compiler.py:216: i + 1 -> i - 1",
+      "model_compiler.py:326: ptr == '' -> ptr != ''",
+      "model_compiler.py:389: False -> True",
+      "model_compiler.py:392: False -> True",
+      "model_compiler.py:395: True -> False",
+      "model_compiler.py:476: False -> True",
+      "model_compiler.py:869: cc is None or pc is None or cc.lt is None or (pc.lt is None) -> cc is None and pc is None and (cc.lt is None) and (pc.lt is None)",
+      "model_compiler.py:400: True -> False",
+      "model_compiler.py:450: False -> True",
+      "model_compiler.py:458: False -> True",
+      "model_compiler.py:857: rc_w is not None -> rc_w is None",
+      "model_compiler.py:916: True -> False",
+      "model_compiler.py:221: i + 1 -> i - 1",
+      "model_compiler.py:374: d.path or '' -> d.path and ''",
+      "model_compiler.py:469: False -> True",
+      "model_compiler.py:756: gr.get('to') or [] -> gr.get('to') and []",
+      "model_compiler.py:374: d.line is not None -> d.line is None"
     ],
     "assets": [
       {
@@ -355,21 +356,8 @@
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
-      {
-        "rule_id": "Hex High Entropy String",
-        "risk_tier": "low",
-        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
-        "line": 7
-      },
-      {
-        "rule_id": "Hex High Entropy String",
-        "risk_tier": "low",
-        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
-        "line": 72
-      }
-    ],
+    "flagged": false,
+    "matches": [],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",
@@ -440,7 +428,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/model-compiler/model_compiler.py": "sha256:3c12eb4c031c6afbb7fa397680d738cc3d9671f8ade610eed36883978fd02ebf",
+    "gen/model-compiler/model_compiler.py": "sha256:afcbc47f35a402a49add375c52412d98d87345970c1853517262fe1a80d397ff",
     "verification/model-compiler/generated-test/test_ac_comp_001.py": "sha256:329b44ddbad4886f5ccbd34740db4b155acc1ecba809c072e130fbaab3e8bf93",
     "verification/model-compiler/generated-test/test_ac_comp_002.py": "sha256:954ce38579f2c1863227410c0091b1acc28d3197f32b283cf664e613b4efc7ac",
     "verification/model-compiler/generated-test/test_ac_comp_003.py": "sha256:8a4644b00e5201fa54bc1cb0d245f118a5beeee3dcbe8f907315cc3da34ed411",
@@ -471,6 +459,7 @@
     "verification/model-compiler/generated-test/test_ac_comp_028.py": "sha256:42e79c8f59b77e5315ccd22bb29b7ee76fae7bbf1be698b73fb3e8e69d1936de",
     "verification/model-compiler/generated-test/test_ac_comp_029.py": "sha256:24d4197411524ad39d6991f84f3f976d4505dfdedaa9d795f66109559934511d",
     "verification/model-compiler/generated-test/test_ac_comp_030.py": "sha256:e8d7846e93cf5c08d70e3a2bb2c6752eca33cf7a6c2a34d2513751234e662043",
-    "verification/model-compiler/generated-test/test_ac_comp_031.py": "sha256:50eba750d32361d768535ee29badb3217f5a6779420d4490fdaa5a770a398e71"
+    "verification/model-compiler/generated-test/test_ac_comp_031.py": "sha256:50eba750d32361d768535ee29badb3217f5a6779420d4490fdaa5a770a398e71",
+    "verification/model-compiler/generated-test/test_ac_comp_032.py": "sha256:8aee47bae41f8e902708069bb2c4d0bba85a2d4d8a0700822df605a774469cc3"
   }
 }

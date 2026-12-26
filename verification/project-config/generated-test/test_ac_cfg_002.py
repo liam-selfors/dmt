@@ -1,5 +1,5 @@
-# hotdocs-criterion: sha256:1a6c39c3a422b3bbf42a026b04096cbe4cdffb0775591dc6b6a30103c5c800ad
-"""AC-CFG-002: load_project raises ConfigError for each invalid dmt_project.yml."""
+# hotdocs-criterion: sha256:32e7ed2712af22f076a3b5b7fefdf0cbcbbc7ff1a462235e9df1b4e485e00c7c
+"""AC-CFG-002: load_project raises ConfigError for invalid dmt_project.yml files."""
 
 import pytest
 
@@ -29,8 +29,10 @@ CASES = [
 ]
 
 
-@pytest.mark.parametrize("case_id,content,expected", CASES, ids=[c[0] for c in CASES])
-def test_ac_cfg_002_invalid_project_raises_config_error(tmp_path, case_id, content, expected):
+@pytest.mark.parametrize(
+    "case_id,content,expected", CASES, ids=[c[0] for c in CASES]
+)
+def test_load_project_rejects_invalid_project_file(tmp_path, case_id, content, expected):
     project_dir = tmp_path / case_id
     project_dir.mkdir()
     (project_dir / "dmt_project.yml").write_text(content, encoding="utf-8")
@@ -43,11 +45,11 @@ def test_ac_cfg_002_invalid_project_raises_config_error(tmp_path, case_id, conte
     message = field(err, "message")
 
     assert path is not None
-    assert str(path).endswith("dmt_project.yml"), path
-    assert isinstance(message, str) and message.strip(), message
+    assert str(path).endswith("dmt_project.yml")
+    assert isinstance(message, str) and message.strip()
 
     if expected is None:
         # The YAML problem: the message includes the parser problem and line.
-        assert "line" in message.lower(), message
+        assert "line" in message.lower()
     else:
-        assert expected in message, message
+        assert expected in message

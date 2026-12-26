@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:3fad50ea82525b5d9ca0eae7fad59cc505f27cd659840db6fbf9e0a03331f4c0",
+  "spec_bundle_hash": "sha256:b89772877f87498a561a3a70b53e897c88af41e8199279b7bc4f17838f45c6ae",
   "spec_bundle_parts": {
-    "spec": "sha256:3e3a80592d06b5b7075142d184b0a89c3bf9af56186fc219aba27d7bbc0194cd",
-    "dependency_code": "sha256:64d5e66bcbb6f176237a8a72d82e859856792c0e942009c7de92400333cac06d"
+    "spec": "sha256:3593def3e8c18177b3af71bcf7587ea9248bbb167bd68dceb60c2f0da12ea8a0",
+    "dependency_code": "sha256:ef6bf07f63ae1ccaddba278d8092cbc3f36e8f438c8db257eb35b6a278fdbfd8"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -44,7 +44,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T06:49:09Z",
+  "generated_at": "2026-12-26T02:55:05Z",
   "verification_run_id": "export-task-attempt-2",
   "verification_report": {
     "component_id": "comp-export-task",
@@ -150,26 +150,13 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
     "gate_version": "secret_scanner@4.0.0+detect-secrets.1.5.0",
-    "flagged": true,
-    "matches": [
-      {
-        "rule_id": "Hex High Entropy String",
-        "risk_tier": "low",
-        "file": "specs/components/diff-engine/acceptance/AC-DIFF-029.md",
-        "line": 7
-      },
-      {
-        "rule_id": "Hex High Entropy String",
-        "risk_tier": "low",
-        "file": "verification/diff-engine/generated-test/test_ac_diff_029.py",
-        "line": 72
-      }
-    ],
+    "flagged": false,
+    "matches": [],
     "allowed": [
       {
         "rule_id": "Basic Auth Credentials",

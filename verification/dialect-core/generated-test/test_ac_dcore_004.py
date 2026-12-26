@@ -1,17 +1,7 @@
-# hotdocs-criterion: sha256:eaa570bac048d4aec9671d4ff8f13e36c93c7be7ba1db9966dd49eed07b29b3a
-"""AC-DCORE-004: sql_string wraps a value in single quotes, doubling every single quote."""
-
+# hotdocs-criterion: sha256:3dcda0abe9312f26cd9a3400182dcf52cea6e9e474a5093978ee43f34683d94f
 import dialect_core
 
 
-def test_sql_string_plain_value():
+def test_ac_dcore_004_sql_string_quotes_and_doubles_single_quotes():
     assert dialect_core.sql_string("abc") == "'abc'"
-
-
-def test_sql_string_doubles_embedded_single_quote():
     assert dialect_core.sql_string("O'Brien") == "'O''Brien'"
-
-
-def test_sql_string_both_values_together():
-    results = [dialect_core.sql_string(v) for v in ("abc", "O'Brien")]
-    assert results == ["'abc'", "'O''Brien'"]

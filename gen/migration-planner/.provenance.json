@@ -1,14 +1,13 @@
 {
-  "spec_bundle_hash": "sha256:50eb6cefedaceb7db9b675bf6df889b8a7e92dbe915c443ca84a8ad10ac2a720",
+  "spec_bundle_hash": "sha256:280893d33e8bd1a03221b122e2de42bb22b26ee910f4b0c998536dc37abee88c",
   "spec_bundle_parts": {
-    "spec": "sha256:6528d5b2c1fe44929f4144b41784653b844dabc8fcba40ce27b8b9cf2215f980",
-    "dependency_code": "sha256:028d88719596dc94af0477437c224ecf44452651458c11f5c19d7025482aa7b2"
+    "spec": "sha256:e26e0d871c17934d71e49226e019c4d4a512e2ba475007f7b5e66584effc4def",
+    "dependency_code": "sha256:04ee8875ab1c63cefce1f0e924e7a8e38732e629f295e474bd1a76663f2fbad0"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": [
-    "R-PLAN-013",
-    "R-PLAN-018"
+    "R-PLAN-013"
   ],
   "generation": {
     "mode": "single",
@@ -18,7 +17,7 @@
     "tool_calls": 0,
     "isolation": null
   },
-  "attempts": 3,
+  "attempts": 2,
   "attempt_history": [
     {
       "number": 1,
@@ -32,22 +31,9 @@
     },
     {
       "number": 2,
-      "outcome": "verification_failed",
-      "retry_feedback": [
-        "R-PLAN-013"
-      ],
-      "error_category": null,
-      "failed_requirements": [
-        "R-PLAN-018"
-      ],
-      "transcript_sha256": null
-    },
-    {
-      "number": 3,
       "outcome": "passed",
       "retry_feedback": [
-        "R-PLAN-013",
-        "R-PLAN-018"
+        "R-PLAN-013"
       ],
       "error_category": null,
       "failed_requirements": [],
@@ -64,8 +50,8 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-24T13:18:09Z",
-  "verification_run_id": "migration-planner-attempt-3",
+  "generated_at": "2026-12-26T02:26:00Z",
+  "verification_run_id": "migration-planner-attempt-2",
   "verification_report": {
     "component_id": "comp-migration-planner",
     "criteria": [
@@ -278,6 +264,18 @@
         "covers": "R-PLAN-018",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-PLAN-036",
+        "covers": "R-PLAN-019",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-PLAN-037",
+        "covers": "R-PLAN-020",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -298,38 +296,54 @@
       "R-PLAN-015": "pass",
       "R-PLAN-016": "pass",
       "R-PLAN-017": "pass",
-      "R-PLAN-018": "pass"
+      "R-PLAN-018": "pass",
+      "R-PLAN-019": "pass",
+      "R-PLAN-020": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8580645161290322,
+    "mutation_score": 0.8392857142857143,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 155,
-    "mutation_killed": 133,
+    "mutation_mutants": 224,
+    "mutation_killed": 188,
     "mutation_survivors": [
-      "migration_planner.py:129: mod is not None and os.path.realpath(getattr(mod, '__file__', None) or '') == real -> mod is not None or os.path.realpath(getattr(mod, '__file__', None) or '') == real",
-      "migration_planner.py:181: child is None -> child is not None",
-      "migration_planner.py:317: b is None -> b is not None",
-      "migration_planner.py:319: c['kind'] == 'drop_constraint' and c['constraint_kind'] == 'foreign_key' -> c['kind'] == 'drop_constraint' or c['constraint_kind'] == 'foreign_key'",
-      "migration_planner.py:350: found is None -> found is not None",
-      "migration_planner.py:538: u['phase'] == 'add_constraint' -> u['phase'] != 'add_constraint'",
-      "migration_planner.py:180: _g(it, 'child') or _g(it, 'child_unique_id') or _g(it, 'unique_id') -> _g(it, 'child') and _g(it, 'child_unique_id') and _g(it, 'unique_id')",
-      "migration_planner.py:193: c['kind'] == 'add_constraint' and c['detail'].get('widens') -> c['kind'] == 'add_constraint' or c['detail'].get('widens')",
-      "migration_planner.py:196: c['kind'] == 'add_constraint' and bool(c['detail'].get('widens')) -> c['kind'] == 'add_constraint' or bool(c['detail'].get('widens'))",
-      "migration_planner.py:197: c['kind'] == 'add_column' and c['column'] in ident -> c['kind'] == 'add_column' or c['column'] in ident",
-      "migration_planner.py:198: c['kind'] == 'drop_constraint' and c['constraint_kind'] == 'foreign_key' -> c['kind'] == 'drop_constraint' or c['constraint_kind'] == 'foreign_key'",
-      "migration_planner.py:244: False -> True",
-      "migration_planner.py:319: c['kind'] == 'drop_constraint' -> c['kind'] != 'drop_constraint'",
-      "migration_planner.py:319: c['constraint_kind'] == 'foreign_key' -> c['constraint_kind'] != 'foreign_key'",
-      "migration_planner.py:412: [x.lower() for x in _g(dfk, 'columns')] == low and rk(nodes[_g(dfk, 'ref_unique_id')]).lower() == ref.lower() -> [x.lower() for x in _g(dfk, 'columns')] == low or rk(nodes[_g(dfk, 'ref_unique_id')]).lower() == ref.lower()",
-      "migration_planner.py:160: k is not None and _g(k, 'name') == name -> k is not None or _g(k, 'name') == name",
-      "migration_planner.py:184: _g(nd, 'foreign_keys') or [] -> _g(nd, 'foreign_keys') and []",
-      "migration_planner.py:185: fk is it or _g(fk, 'name') == name -> fk is it and _g(fk, 'name') == name",
-      "migration_planner.py:352: rk(x).lower() == want -> rk(x).lower() != want",
-      "migration_planner.py:185: fk is it -> fk is not it",
-      "migration_planner.py:185: _g(fk, 'name') == name -> _g(fk, 'name') != name",
-      "migration_planner.py:468: c['kind'] == 'drop_constraint' and c['constraint_kind'] == 'foreign_key' -> c['kind'] == 'drop_constraint' or c['constraint_kind'] == 'foreign_key'"
+      "migration_planner.py:99: False -> True",
+      "migration_planner.py:203: _g(item, 'unique_id') or _g(item, 'child') or _g(item, 'child_unique_id') -> _g(item, 'unique_id') and _g(item, 'child') and _g(item, 'child_unique_id')",
+      "migration_planner.py:204: uid is None -> uid is not None",
+      "migration_planner.py:230: False -> True",
+      "migration_planner.py:568: op is None or '.' in op -> op is None and '.' in op",
+      "migration_planner.py:268: _spell(c).lower() == key.lower() -> _spell(c).lower() != key.lower()",
+      "migration_planner.py:505: same_cols and dref is not None and (self._rk(dref).lower() == refkey.lower()) -> same_cols or dref is not None or self._rk(dref).lower() == refkey.lower()",
+      "migration_planner.py:518: kind(c) == 'add_column' and bool(_g(_find(_g(n, 'columns') or [], _g(c, 'column')), 'identity', False)) -> kind(c) == 'add_column' or bool(_g(_find(_g(n, 'columns') or [], _g(c, 'column')), 'identity', False))",
+      "migration_planner.py:583: len(declared) == 1 and None not in declared -> len(declared) == 1 or None not in declared",
+      "migration_planner.py:585: declared == {None} -> declared != {None}",
+      "migration_planner.py:652: b == B_VALIDATE -> b != B_VALIDATE",
+      "migration_planner.py:658: b in _ADD_BUCKETS -> b not in _ADD_BUCKETS",
+      "migration_planner.py:258: _g(c, 'classification') == 'destructive' -> _g(c, 'classification') != 'destructive'",
+      "migration_planner.py:290: _g(c, 'kind') == 'rename_column' and str((_g(c, 'detail') or {}).get('to')).lower() == str(cname).lower() -> _g(c, 'kind') == 'rename_column' or str((_g(c, 'detail') or {}).get('to')).lower() == str(cname).lower()",
+      "migration_planner.py:406: False -> True",
+      "migration_planner.py:437: False -> True",
+      "migration_planner.py:437: False -> True",
+      "migration_planner.py:461: False -> True",
+      "migration_planner.py:571: _g(o, 'name') == op and _g(o, 'method') == method -> _g(o, 'name') == op or _g(o, 'method') == method",
+      "migration_planner.py:614: schema is not None and _g(found, 'schema') != schema -> schema is not None or _g(found, 'schema') != schema",
+      "migration_planner.py:632: pg and pg.get('opclass') -> pg or pg.get('opclass')",
+      "migration_planner.py:861: False -> True",
+      "migration_planner.py:863: d.get('warnings') or [] -> d.get('warnings') and []",
+      "migration_planner.py:864: d.get('unmanaged') or [] -> d.get('unmanaged') and []",
+      "migration_planner.py:285: _g(change, 'detail') or {} -> _g(change, 'detail') and {}",
+      "migration_planner.py:300: True -> False",
+      "migration_planner.py:544: _g(c, 'kind') == 'drop_constraint' and _g(c, 'constraint_kind') == 'foreign_key' -> _g(c, 'kind') == 'drop_constraint' or _g(c, 'constraint_kind') == 'foreign_key'",
+      "migration_planner.py:206: item in (_g(n, 'foreign_keys') or []) -> item not in (_g(n, 'foreign_keys') or [])",
+      "migration_planner.py:281: self.dl.accepted_value_checks(node) or [] -> self.dl.accepted_value_checks(node) and []",
+      "migration_planner.py:519: False -> True",
+      "migration_planner.py:796: _g(cs, 'warnings') or [] -> _g(cs, 'warnings') and []",
+      "migration_planner.py:206: _g(n, 'foreign_keys') or [] -> _g(n, 'foreign_keys') and []",
+      "migration_planner.py:797: _g(cs, 'unmanaged') or [] -> _g(cs, 'unmanaged') and []",
+      "migration_planner.py:654: e['uid'] not in pos -> e['uid'] in pos",
+      "migration_planner.py:676: _g(c, 'meta') or {} -> _g(c, 'meta') and {}",
+      "migration_planner.py:382: ck == 'foreign_key' -> ck != 'foreign_key'"
     ],
     "assets": [
       {
@@ -462,7 +476,7 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/migration-planner/migration_planner.py": "sha256:d8c042476177eb6d53788fa499f525416534823c93979713000c12a32c092e53",
+    "gen/migration-planner/migration_planner.py": "sha256:eb764b39f62aca4029a353ebe685b74355a63299f1f7d7b3f4261df89a7400fe",
     "verification/migration-planner/generated-test/test_ac_plan_001.py": "sha256:c2198cadaffcabf2b200c3ee98cbc87c13f344bb0a4faa34a163578f61dade7b",
     "verification/migration-planner/generated-test/test_ac_plan_002.py": "sha256:6e72d57777bf76a12844866ffb9172cf7d4dae49c6a7ad7600c030724ae67549",
     "verification/migration-planner/generated-test/test_ac_plan_003.py": "sha256:aa84e964b4d9e0725e67ac81060d986dc539541b43efba8211da0d9474ecb53d",
@@ -497,6 +511,8 @@
     "verification/migration-planner/generated-test/test_ac_plan_032.py": "sha256:606e0a1c6ebc253d14e2cdc302c48bd7159db206616e842b64d27a85f5c06ec9",
     "verification/migration-planner/generated-test/test_ac_plan_033.py": "sha256:c72df2f5c15e8ba98ba057c64dd684e5b6dc82a3ba969fa37eafce54c34d9881",
     "verification/migration-planner/generated-test/test_ac_plan_034.py": "sha256:e87347b1b0348892047ebb261d159be56ba1e59f0f104f15f8960b624f13a387",
-    "verification/migration-planner/generated-test/test_ac_plan_035.py": "sha256:e0cfec62b1cce7d4927ba9f6d705131e7c350d2adca3e647cac84b1f6be4409a"
+    "verification/migration-planner/generated-test/test_ac_plan_035.py": "sha256:e0cfec62b1cce7d4927ba9f6d705131e7c350d2adca3e647cac84b1f6be4409a",
+    "verification/migration-planner/generated-test/test_ac_plan_036.py": "sha256:38488e7681728075abca9e1037aa7f779977e0f3f4dc93067087fa55202235d6",
+    "verification/migration-planner/generated-test/test_ac_plan_037.py": "sha256:2758b041f054bebbbf684fc501f8ed0e0d3eb0e879ad37c3bdc5a560d448d01f"
   }
 }
