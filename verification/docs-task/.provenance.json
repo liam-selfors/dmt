@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:1bca2328cea4dfab132c248b8ae638c2fd19d3b1851e4779cdc5920eb4b63c64",
+  "spec_bundle_hash": "sha256:b84ab00fc3637009abfb3aa64e3205915b44a3c4606b1c594fdcdb3eda148f06",
   "spec_bundle_parts": {
-    "spec": "sha256:47b8f087e7821d1fac5bbd7942b9fdd1db316760f096572283336363886ba528",
-    "dependency_code": "sha256:697b6c9aecef1e52ba39ed3b46eac30cb10677351408bf8416d3b815491de501"
+    "spec": "sha256:1aee9797f8219e4772cc2269cde0fddbc99cc39818cf1dbdf20cadb26d769cd6",
+    "dependency_code": "sha256:81c43b15ce8b49ac89c7112f4ae66b05e7d3af8a69686c0792ccc6f823233cbc"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-25T23:31:35Z",
+  "generated_at": "2026-12-26T04:53:25Z",
   "verification_run_id": "docs-task-attempt-22",
   "verification_report": {
     "component_id": "comp-docs-task",
@@ -186,7 +186,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
@@ -195,31 +195,31 @@
     "matches": [],
     "allowed": [
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 61,
-        "rule_id": "Basic Auth Credentials"
+        "line": 61
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 49,
-        "rule_id": "Basic Auth Credentials"
+        "line": 49
       }
     ],
     "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "assets": [
     {

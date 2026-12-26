@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:6aa5a7295d31d40618163a373fb38469f4959403568ed7b30aac9320e71b5469",
+  "spec_bundle_hash": "sha256:7a5374fc84307268a18b5b80340eb6bdc4a8bfd0792aae7bde356db0816ad92f",
   "spec_bundle_parts": {
     "spec": "sha256:e7b01e437b8e81b8c4cc053e80f945347c8d2c685d63a636437e492d7d0a90dc",
-    "dependency_code": "sha256:7a3e636d90e8332f79297524a9ccf1d09b854c0a61260a84b389c9f7c4bfd7b8"
+    "dependency_code": "sha256:70571129f3ebaba8fa4d535d14df5c1f01ba69c80f9d67b275dcc95c7e3b1001"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-26T03:00:21Z",
+  "generated_at": "2026-12-26T04:18:29Z",
   "verification_run_id": "interop-task-attempt-1",
   "verification_report": {
     "component_id": "comp-interop-task",
@@ -209,7 +209,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": false
+    "cache_hit": true
   },
   "secret_scan": {
     "scope": "full",
