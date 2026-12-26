@@ -8,7 +8,7 @@ Kind: generated-test
 ```gherkin
 Given Nv() and that manifest with defaults constraint_validation "deferred"
 When plan is called
-Then the add_constraint steps for fk_orders_customer and ck_orders_1 end with " NOT VALID", the step for uq_orders_amount and the create_table of core.items do not contain "NOT VALID"; the last two steps are in phase validate with kind validate_constraint and classification safe, their sql "ALTER TABLE core.orders VALIDATE CONSTRAINT ck_orders_1" and "ALTER TABLE core.orders VALIDATE CONSTRAINT fk_orders_customer" and their descriptions "validate check ck_orders_1 on core.orders" and "validate foreign_key fk_orders_customer on core.orders"; and summary counts those two groups as safe
+Then the add_constraint steps for fk_orders_customer and ck_orders_1 end with " NOT VALID", the step for uq_orders_amount and the create_table of core.items do not contain "NOT VALID"; the last two steps are in phase validate with kind validate_constraint and classification safe, their sql "ALTER TABLE core.orders VALIDATE CONSTRAINT ck_orders_1" and "ALTER TABLE core.orders VALIDATE CONSTRAINT fk_orders_customer" and their descriptions "validate check ck_orders_1 on core.orders" and "validate foreign_key fk_orders_customer on core.orders"; and summary is {"additive": 2, "safe": 5, "destructive": 0}, the additive ones being the schema and core.items
 
 Given Nv() and that manifest with defaults constraint_validation "immediate", and again with no constraint_validation key in defaults
 When plan is called

@@ -9,6 +9,14 @@ below.
 ## Unreleased
 
 ### Changed
+- `safe` now has one meaning: the change loses no data (D20). A
+  constraint added to an existing table is `safe`, as making a column NOT
+  NULL already was. It used to be `additive`, so a CI gate that lets only
+  `additive` plans through now stops on one. Each step in `plan.json` has
+  `can_be_refused`, true when existing rows can make it fail, and the plan
+  summary counts those changes: `Plan: 0 to add, 3 safe, 0 destructive (2
+  can be refused by existing rows)`. What needs `--allow-destructive` is
+  the same as before.
 - On PostgreSQL a plan no longer creates a schema that already exists, so
   a role with CREATE on an existing schema can apply without CREATE on the
   database. When that right is missing for a new schema, `dmt apply` says

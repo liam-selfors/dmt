@@ -69,3 +69,4 @@ None.
 - No `create_schema` step for a schema that exists on PostgreSQL (D19, R-PLAN-019, R-PLAN-021, AC-PLAN-038).
 - A rebuild that would lose something the model can't hold is never `safe`, and a warning names what it loses (D21, R-PLAN-016, R-PLAN-022, AC-PLAN-039, #80).
 - Where an index blocks an ALTER, a change of a table with an index the model can't hold is refused when it is planned (D21, R-PLAN-023, AC-PLAN-040, #80).
+- Every step says whether existing rows can make it fail, in `can_be_refused`, and a constraint added to an existing table counts as `safe` (D20, R-PLAN-024, AC-PLAN-003, AC-PLAN-018, AC-PLAN-041, AC-PLAN-042).
