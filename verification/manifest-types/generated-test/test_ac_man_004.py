@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:8312dda205346e07fde82b220ea0cf3f282855eb2cce60119cd06084030f45fd
-"""AC-MAN-004: node_checksum ignores original_file_path, reflects any other change."""
-
+# hotdocs-criterion: sha256:68585abd655ee676385705522652b4a738b985ede1fbab734bb503c86cf525d4
 import copy
 import re
 
@@ -14,82 +12,71 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _column_dict(name, type_, description):
-    return {
-        "name": name,
-        "type": type_,
-        "nullable": False,
-        "default": None,
-        "identity": False,
-        "description": description,
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
+def make_node_a():
+    Column = manifest_types.Column
+    Node = manifest_types.Node
+    KeyConstraint = manifest_types.KeyConstraint
+    columns = [
+        Column(
+            name="order_id",
+            type="bigint",
+            nullable=False,
+            description="The order identifier",
+        ),
+        Column(
+            name="customer_id",
+            type="bigint",
+            nullable=False,
+            description="The customer who placed the order",
+        ),
+        Column(
+            name="amount",
+            type="decimal(12,2)",
+            nullable=True,
+            description="Order amount",
+        ),
+    ]
+    return Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database=None,
+        schema="core",
+        source_name=None,
+        description="Orders placed by customers",
+        subject_area=None,
+        tags=["sales"],
+        owner=None,
+        meta={},
+        columns=columns,
+        primary_key=KeyConstraint(
+            name="pk_orders", columns=["order_id"], enforcement="auto"
+        ),
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path="models/orders.yml",
+    )
 
 
-def _node_dict(original_file_path, customer_description):
-    return {
-        "unique_id": "entity.shop.orders",
-        "resource_type": "entity",
-        "package": "shop",
-        "name": "orders",
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": [
-            _column_dict("order_id", "bigint", "Order identifier"),
-            _column_dict("customer_id", "bigint", customer_description),
-        ],
-        "primary_key": {
-            "name": "pk_orders",
-            "columns": ["order_id"],
-            "enforcement": "auto",
-        },
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": original_file_path,
-    }
+def test_ac_man_004_node_checksum_ignores_only_original_file_path():
+    node_a = make_node_a()
 
+    node_b = copy.deepcopy(node_a)
+    node_b.original_file_path = "models/other/place/orders_moved.yml"
+    assert field(node_b, "original_file_path") != field(node_a, "original_file_path")
 
-def _manifest_dict(node):
-    return {
-        "metadata": {
-            "dmt_schema_version": 1,
-            "dmt_version": manifest_types.dmt_version(),
-            "generated_at": "2026-11-16T10:00:00Z",
-            "invocation_id": "00000000-0000-0000-0000-000000000000",
-        },
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {node["unique_id"]: copy.deepcopy(node)},
-    }
-
-
-def _load_node(node):
-    manifest = manifest_types.manifest_from_dict(_manifest_dict(node))
-    nodes = field(manifest, "nodes")
-    return nodes[node["unique_id"]]
-
-
-def test_ac_man_004_checksum_ignores_original_file_path_only():
-    node_a = _load_node(_node_dict("models/orders.yml", "Customer reference"))
-    node_b = _load_node(_node_dict("models/other/orders_moved.yml", "Customer reference"))
-    node_c = _load_node(_node_dict("models/orders.yml", "The ordering customer"))
+    node_c = copy.deepcopy(node_a)
+    col = field(node_c, "columns")[1]
+    col.description = "A different description of the customer column"
+    assert field(field(node_c, "columns")[1], "description") != field(
+        field(node_a, "columns")[1], "description"
+    )
 
     checksum_a = manifest_types.node_checksum(node_a)
     checksum_b = manifest_types.node_checksum(node_b)
@@ -101,3 +88,4 @@ def test_ac_man_004_checksum_ignores_original_file_path_only():
 
     assert checksum_a == checksum_b
     assert checksum_c != checksum_a
+    assert checksum_c != checksum_b

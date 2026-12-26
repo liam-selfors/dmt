@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:df9c636546a13f3b8e36a284c272c78d3d0ed54cf9a46aca26a969b366dea74a
+# hotdocs-criterion: sha256:b3dae90bd0cbfd85488029e5b6e37d44f49f48453f837a1eb38e23343104d539
 import json
 
 import manifest_types
@@ -24,19 +24,7 @@ def build_manifest():
         owner=None,
         meta={},
         columns=[
-            mt.Column(
-                name="customer_id",
-                type="bigint",
-                nullable=False,
-                default=None,
-                identity=False,
-                description="",
-                classification=None,
-                tags=[],
-                accepted_values=None,
-                meta={},
-                renamed_from=None,
-            ),
+            mt.Column(name="customer_id", type="bigint", nullable=False),
         ],
         primary_key=mt.KeyConstraint(
             name="pk_customer", columns=["customer_id"], enforcement="auto"
@@ -64,47 +52,19 @@ def build_manifest():
         owner=None,
         meta={},
         columns=[
-            mt.Column(
-                name="customer_id",
-                type="bigint",
-                nullable=False,
-                default=None,
-                identity=False,
-                description="",
-                classification=None,
-                tags=[],
-                accepted_values=None,
-                meta={},
-                renamed_from=None,
-            ),
+            mt.Column(name="order_id", type="bigint", nullable=False),
+            mt.Column(name="customer_id", type="bigint", nullable=False),
+            mt.Column(name="amount", type="decimal(10,2)"),
             mt.Column(
                 name="status",
-                type="varchar",
-                nullable=True,
-                default=None,
-                identity=False,
-                description="",
-                classification=None,
-                tags=[],
+                type="text",
                 accepted_values=["a", "b"],
                 meta={"x": 1},
-                renamed_from=None,
-            ),
-            mt.Column(
-                name="amount",
-                type="bigint",
-                nullable=True,
-                default=None,
-                identity=False,
-                description="",
-                classification=None,
-                tags=[],
-                accepted_values=None,
-                meta={},
-                renamed_from=None,
             ),
         ],
-        primary_key=None,
+        primary_key=mt.KeyConstraint(
+            name="pk_orders", columns=["order_id"], enforcement="auto"
+        ),
         unique_keys=[],
         foreign_keys=[
             mt.ForeignKey(
@@ -117,15 +77,15 @@ def build_manifest():
                 cardinality="many_to_one",
                 optional=False,
                 enforcement="auto",
-            ),
+            )
         ],
         checks=[
-            mt.Check(name="ck_orders_1", expression="amount >= 0", enforcement="auto"),
+            mt.Check(name="ck_orders_1", expression="amount >= 0", enforcement="auto")
         ],
         indexes=[
             mt.Index(
                 name="ix_orders_customer_id", columns=["customer_id"], unique=False
-            ),
+            )
         ],
         physical={},
         grants=[mt.Grant(privilege="select", to=["analyst"])],
@@ -142,10 +102,11 @@ def build_manifest():
     )
 
 
-def test_manifest_round_trips_through_dict():
+def test_ac_man_001_round_trip():
     m = build_manifest()
 
-    result = manifest_types.manifest_from_dict(manifest_types.manifest_to_dict(m))
+    d = manifest_types.manifest_to_dict(m)
+    result = manifest_types.manifest_from_dict(d)
 
     assert result == m
 
@@ -158,8 +119,5 @@ def test_manifest_round_trips_through_dict():
     fks = field(orders, "foreign_keys")
     assert len(fks) == 1
     assert isinstance(fks[0], manifest_types.ForeignKey)
-
-    customer = nodes["entity.shop.customer"]
-    assert isinstance(field(customer, "primary_key"), manifest_types.KeyConstraint)
 
     json.dumps(manifest_types.manifest_to_dict(m))

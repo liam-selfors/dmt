@@ -1,4 +1,6 @@
-# hotdocs-criterion: sha256:bfa155d8946ca09b8fa6e5e8d242c26044e9a4e19d51e6330bce0d89981249a4
+# hotdocs-criterion: sha256:9bc75b14632d937a284219283f61fb52388d75d3cf09eb99eeffb10ade22e948
+"""AC-SCH-004: validation messages name the violated rule plainly (R-SCH-004)."""
+
 import copy
 
 import model_schema
@@ -11,23 +13,11 @@ def field(value, name):
 def base_document():
     return {
         "version": 1,
-        "sources": [
-            {
-                "name": "erp",
-                "schema": "raw",
-                "tables": [
-                    {
-                        "name": "regions",
-                        "columns": [{"name": "id", "type": "integer"}],
-                    }
-                ],
-            }
-        ],
         "entities": [
             {
                 "name": "customer",
                 "columns": [
-                    {"name": "id", "type": "integer"},
+                    {"name": "id", "type": "integer", "primary_key": True},
                     {"name": "region_id", "type": "integer"},
                 ],
             }
@@ -35,27 +25,24 @@ def base_document():
     }
 
 
-def messages(issues):
+def messages_of(data):
+    issues = model_schema.validate(data)
     assert isinstance(issues, list)
     return [field(issue, "message") for issue in issues]
 
 
-def test_base_document_is_valid():
-    assert model_schema.validate(base_document()) == []
-
-
-def test_version_other_than_one():
+def test_version_other_than_1():
     doc = base_document()
     doc["version"] = 2
-    msgs = messages(model_schema.validate(doc))
-    assert "version must be 1" in msgs, msgs
+    messages = messages_of(doc)
+    assert "version must be 1" in messages, messages
 
 
 def test_entity_missing_name():
     doc = base_document()
     del doc["entities"][0]["name"]
-    msgs = messages(model_schema.validate(doc))
-    assert "missing required key name" in msgs, msgs
+    messages = messages_of(doc)
+    assert "missing required key name" in messages, messages
 
 
 def test_foreign_key_on_delete_outside_enumeration():
@@ -63,31 +50,36 @@ def test_foreign_key_on_delete_outside_enumeration():
     doc["entities"][0]["foreign_keys"] = [
         {
             "columns": ["region_id"],
-            "references": "source('erp', 'regions')",
+            "references": "ref('customer')",
             "on_delete": "explode",
         }
     ]
-    msgs = messages(model_schema.validate(doc))
-    matching = [m for m in msgs if m.startswith("must be one of") and "cascade" in m]
-    assert matching, msgs
+    messages = messages_of(doc)
+    matching = [
+        m for m in messages
+        if isinstance(m, str) and m.startswith("must be one of") and "cascade" in m
+    ]
+    assert matching, messages
 
 
-def test_entity_name_pattern_failure():
+def test_entity_with_invalid_name():
     doc = base_document()
     doc["entities"][0]["name"] = "9x"
-    msgs = messages(model_schema.validate(doc))
-    assert "invalid name 9x" in msgs, msgs
+    messages = messages_of(doc)
+    assert "invalid name 9x" in messages, messages
 
 
-def test_column_invalid_reference():
+def test_column_with_invalid_reference():
     doc = base_document()
     doc["entities"][0]["columns"][1]["references"] = "ref(customer)"
-    msgs = messages(model_schema.validate(doc))
-    assert "invalid reference ref(customer)" in msgs, msgs
+    messages = messages_of(doc)
+    assert "invalid reference ref(customer)" in messages, messages
 
 
-def test_column_source_reference_with_double_quotes_is_valid():
-    doc = base_document()
+def test_column_with_valid_source_reference_reports_no_issues():
+    doc = copy.deepcopy(base_document())
     doc["entities"][0]["columns"][1]["references"] = 'source("erp", "regions")'
-    issues = model_schema.validate(copy.deepcopy(doc))
-    assert issues == [], messages(issues)
+    issues = model_schema.validate(doc)
+    assert issues == [], [
+        (field(i, "pointer"), field(i, "message")) for i in issues
+    ]

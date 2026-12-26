@@ -1,42 +1,55 @@
-"""In-memory shape of a compiled dmt model, its JSON form, artifact metadata,
-node checksums and relation keys."""
+"""Manifest types: in-memory compiled model, its JSON form, metadata and checksums."""
 
-import copy
+from __future__ import annotations
+
 import functools
 import hashlib
 import importlib.metadata
 import json
-import os
 import tomllib
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+
+__all__ = [
+    "Check",
+    "Column",
+    "ForeignKey",
+    "Grant",
+    "Index",
+    "KeyConstraint",
+    "Manifest",
+    "ManifestFormatError",
+    "Node",
+    "dmt_version",
+    "manifest_from_dict",
+    "manifest_to_dict",
+    "new_metadata",
+    "node_checksum",
+    "read_manifest",
+    "relation_key",
+    "write_manifest",
+]
 
 
 class ManifestFormatError(ValueError):
-    """Raised when a manifest document or file cannot be read."""
+    """A manifest document or file is not in the expected format."""
 
 
-# ---------------------------------------------------------------------------
-# Data classes
-# ---------------------------------------------------------------------------
-
-
-@dataclass
+@dataclass(eq=True)
 class Check:
     name: str | None = None
     expression: str | None = None
     enforcement: str = "auto"
 
 
-@dataclass
+@dataclass(eq=True)
 class Column:
     name: str | None = None
     type: str | None = None
     nullable: bool = True
-    default: Any = None
+    default: object = None
     identity: bool = False
     description: str = ""
     classification: str | None = None
@@ -48,7 +61,7 @@ class Column:
     default_printed: str | None = None
 
 
-@dataclass
+@dataclass(eq=True)
 class ForeignKey:
     name: str | None = None
     columns: list = field(default_factory=list)
@@ -61,27 +74,28 @@ class ForeignKey:
     enforcement: str = "auto"
 
 
-@dataclass
+@dataclass(eq=True)
 class Grant:
     privilege: str | None = None
     to: list = field(default_factory=list)
 
 
-@dataclass
+@dataclass(eq=True)
 class Index:
     name: str | None = None
     columns: list = field(default_factory=list)
     unique: bool = False
+    postgres: dict | None = None
 
 
-@dataclass
+@dataclass(eq=True)
 class KeyConstraint:
     name: str | None = None
     columns: list = field(default_factory=list)
     enforcement: str = "auto"
 
 
-@dataclass
+@dataclass(eq=True)
 class Node:
     unique_id: str | None = None
     resource_type: str | None = None
@@ -107,7 +121,7 @@ class Node:
     original_file_path: str | None = None
 
 
-@dataclass
+@dataclass(eq=True)
 class Manifest:
     metadata: dict = field(default_factory=dict)
     project_name: str | None = None
@@ -116,62 +130,57 @@ class Manifest:
     defaults: dict = field(default_factory=dict)
     nodes: dict = field(default_factory=dict)
     api: dict | None = None
+    platform: dict | None = None
 
 
-# ---------------------------------------------------------------------------
-# To dict
-# ---------------------------------------------------------------------------
+def _names(cls) -> tuple:
+    return tuple(f.name for f in fields(cls))
 
 
-def _check_to_dict(c: Check) -> dict:
-    return {"name": c.name, "expression": c.expression, "enforcement": c.enforcement}
+_CHECK_FIELDS = _names(Check)
+_FK_FIELDS = _names(ForeignKey)
+_GRANT_FIELDS = _names(Grant)
+_KEY_FIELDS = _names(KeyConstraint)
+_COLUMN_BASE_FIELDS = tuple(
+    n for n in _names(Column) if n not in ("default_sql", "default_printed")
+)
+_COLUMN_FIELDS = _names(Column)
+_INDEX_BASE_FIELDS = ("name", "columns", "unique")
+_INDEX_FIELDS = _names(Index)
+_NODE_FIELDS = _names(Node)
+_NODE_REQUIRED = ("unique_id", "resource_type", "name", "columns")
+
+
+def _copy(v):
+    if isinstance(v, dict):
+        return {k: _copy(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_copy(x) for x in v]
+    return v
+
+
+def _simple_to_dict(obj, names: tuple) -> dict:
+    return {n: _copy(getattr(obj, n)) for n in names}
+
+
+def _simple_from_dict(cls, d: dict, names: tuple):
+    return cls(**{n: _copy(d[n]) for n in names if n in d})
 
 
 def _column_to_dict(c: Column) -> dict:
-    d = {
-        "name": c.name,
-        "type": c.type,
-        "nullable": c.nullable,
-        "default": copy.deepcopy(c.default),
-        "identity": c.identity,
-        "description": c.description,
-        "classification": c.classification,
-        "tags": list(c.tags),
-        "accepted_values": copy.deepcopy(c.accepted_values),
-        "meta": copy.deepcopy(c.meta),
-        "renamed_from": c.renamed_from,
-    }
+    out = _simple_to_dict(c, _COLUMN_BASE_FIELDS)
     if c.default_sql:
-        d["default_sql"] = True
+        out["default_sql"] = True
     if c.default_printed is not None:
-        d["default_printed"] = c.default_printed
-    return d
+        out["default_printed"] = c.default_printed
+    return out
 
 
-def _fk_to_dict(f: ForeignKey) -> dict:
-    return {
-        "name": f.name,
-        "columns": list(f.columns),
-        "ref_unique_id": f.ref_unique_id,
-        "referenced_columns": list(f.referenced_columns),
-        "on_delete": f.on_delete,
-        "on_update": f.on_update,
-        "cardinality": f.cardinality,
-        "optional": f.optional,
-        "enforcement": f.enforcement,
-    }
-
-
-def _grant_to_dict(g: Grant) -> dict:
-    return {"privilege": g.privilege, "to": list(g.to)}
-
-
-def _index_to_dict(i: Index) -> dict:
-    return {"name": i.name, "columns": list(i.columns), "unique": i.unique}
-
-
-def _key_to_dict(k: KeyConstraint) -> dict:
-    return {"name": k.name, "columns": list(k.columns), "enforcement": k.enforcement}
+def _index_to_dict(ix: Index) -> dict:
+    out = _simple_to_dict(ix, _INDEX_BASE_FIELDS)
+    if ix.postgres is not None:
+        out["postgres"] = _copy(ix.postgres)
+    return out
 
 
 def _node_to_dict(n: Node) -> dict:
@@ -185,196 +194,122 @@ def _node_to_dict(n: Node) -> dict:
         "source_name": n.source_name,
         "description": n.description,
         "subject_area": n.subject_area,
-        "tags": list(n.tags),
+        "tags": _copy(n.tags),
         "owner": n.owner,
-        "meta": copy.deepcopy(n.meta),
+        "meta": _copy(n.meta),
         "columns": [_column_to_dict(c) for c in n.columns],
-        "primary_key": None if n.primary_key is None else _key_to_dict(n.primary_key),
-        "unique_keys": [_key_to_dict(k) for k in n.unique_keys],
-        "foreign_keys": [_fk_to_dict(f) for f in n.foreign_keys],
-        "checks": [_check_to_dict(c) for c in n.checks],
-        "indexes": [_index_to_dict(i) for i in n.indexes],
-        "physical": copy.deepcopy(n.physical),
-        "grants": [_grant_to_dict(g) for g in n.grants],
+        "primary_key": None
+        if n.primary_key is None
+        else _simple_to_dict(n.primary_key, _KEY_FIELDS),
+        "unique_keys": [_simple_to_dict(k, _KEY_FIELDS) for k in n.unique_keys],
+        "foreign_keys": [_simple_to_dict(k, _FK_FIELDS) for k in n.foreign_keys],
+        "checks": [_simple_to_dict(k, _CHECK_FIELDS) for k in n.checks],
+        "indexes": [_index_to_dict(ix) for ix in n.indexes],
+        "physical": _copy(n.physical),
+        "grants": [_simple_to_dict(g, _GRANT_FIELDS) for g in n.grants],
         "renamed_from": n.renamed_from,
         "original_file_path": n.original_file_path,
     }
 
 
+def _node_from_dict(key, d: dict) -> Node:
+    for req in _NODE_REQUIRED:
+        if req not in d:
+            raise ManifestFormatError(f"node {key!r} lacks required key {req!r}")
+    kwargs = {}
+    for n in _NODE_FIELDS:
+        if n not in d:
+            continue
+        v = d[n]
+        if n == "columns":
+            v = [_simple_from_dict(Column, c, _COLUMN_FIELDS) for c in v]
+        elif n == "primary_key":
+            v = None if v is None else _simple_from_dict(KeyConstraint, v, _KEY_FIELDS)
+        elif n == "unique_keys":
+            v = [_simple_from_dict(KeyConstraint, k, _KEY_FIELDS) for k in v]
+        elif n == "foreign_keys":
+            v = [_simple_from_dict(ForeignKey, k, _FK_FIELDS) for k in v]
+        elif n == "checks":
+            v = [_simple_from_dict(Check, k, _CHECK_FIELDS) for k in v]
+        elif n == "indexes":
+            v = [_simple_from_dict(Index, k, _INDEX_FIELDS) for k in v]
+        elif n == "grants":
+            v = [_simple_from_dict(Grant, k, _GRANT_FIELDS) for k in v]
+        else:
+            v = _copy(v)
+        kwargs[n] = v
+    return Node(**kwargs)
+
+
 def manifest_to_dict(m: Manifest) -> dict:
-    d = {
-        "metadata": copy.deepcopy(m.metadata),
+    out = {
+        "metadata": _copy(m.metadata),
         "project_name": m.project_name,
         "target_name": m.target_name,
         "adapter_type": m.adapter_type,
-        "defaults": copy.deepcopy(m.defaults),
-        "nodes": {uid: _node_to_dict(m.nodes[uid]) for uid in sorted(m.nodes)},
+        "defaults": _copy(m.defaults),
+        "nodes": {k: _node_to_dict(m.nodes[k]) for k in sorted(m.nodes)},
     }
     if m.api is not None:
-        d["api"] = copy.deepcopy(m.api)
-    return d
-
-
-# ---------------------------------------------------------------------------
-# From dict
-# ---------------------------------------------------------------------------
-
-
-def _check_from_dict(d: dict) -> Check:
-    return Check(
-        name=d.get("name"),
-        expression=d.get("expression"),
-        enforcement=d.get("enforcement", "auto"),
-    )
-
-
-def _column_from_dict(d: dict) -> Column:
-    return Column(
-        name=d.get("name"),
-        type=d.get("type"),
-        nullable=d.get("nullable", True),
-        default=copy.deepcopy(d.get("default")),
-        identity=d.get("identity", False),
-        description=d.get("description", ""),
-        classification=d.get("classification"),
-        tags=list(d.get("tags", [])),
-        accepted_values=copy.deepcopy(d.get("accepted_values")),
-        meta=copy.deepcopy(d.get("meta", {})),
-        renamed_from=d.get("renamed_from"),
-        default_sql=d.get("default_sql", False),
-        default_printed=d.get("default_printed"),
-    )
-
-
-def _fk_from_dict(d: dict) -> ForeignKey:
-    return ForeignKey(
-        name=d.get("name"),
-        columns=list(d.get("columns", [])),
-        ref_unique_id=d.get("ref_unique_id"),
-        referenced_columns=list(d.get("referenced_columns", [])),
-        on_delete=d.get("on_delete", "no_action"),
-        on_update=d.get("on_update", "no_action"),
-        cardinality=d.get("cardinality", "many_to_one"),
-        optional=d.get("optional", False),
-        enforcement=d.get("enforcement", "auto"),
-    )
-
-
-def _grant_from_dict(d: dict) -> Grant:
-    return Grant(privilege=d.get("privilege"), to=list(d.get("to", [])))
-
-
-def _index_from_dict(d: dict) -> Index:
-    return Index(
-        name=d.get("name"),
-        columns=list(d.get("columns", [])),
-        unique=d.get("unique", False),
-    )
-
-
-def _key_from_dict(d: dict) -> KeyConstraint:
-    return KeyConstraint(
-        name=d.get("name"),
-        columns=list(d.get("columns", [])),
-        enforcement=d.get("enforcement", "auto"),
-    )
-
-
-_REQUIRED_NODE_KEYS = ("unique_id", "resource_type", "name", "columns")
-
-
-def _node_from_dict(key: str, d: dict) -> Node:
-    for k in _REQUIRED_NODE_KEYS:
-        if k not in d:
-            raise ManifestFormatError(f"node {key!r} lacks required key {k!r}")
-    pk = d.get("primary_key")
-    return Node(
-        unique_id=d["unique_id"],
-        resource_type=d["resource_type"],
-        package=d.get("package"),
-        name=d["name"],
-        database=d.get("database"),
-        schema=d.get("schema"),
-        source_name=d.get("source_name"),
-        description=d.get("description", ""),
-        subject_area=d.get("subject_area"),
-        tags=list(d.get("tags", [])),
-        owner=d.get("owner"),
-        meta=copy.deepcopy(d.get("meta", {})),
-        columns=[_column_from_dict(c) for c in d["columns"]],
-        primary_key=None if pk is None else _key_from_dict(pk),
-        unique_keys=[_key_from_dict(k) for k in d.get("unique_keys", [])],
-        foreign_keys=[_fk_from_dict(f) for f in d.get("foreign_keys", [])],
-        checks=[_check_from_dict(c) for c in d.get("checks", [])],
-        indexes=[_index_from_dict(i) for i in d.get("indexes", [])],
-        physical=copy.deepcopy(d.get("physical", {})),
-        grants=[_grant_from_dict(g) for g in d.get("grants", [])],
-        renamed_from=d.get("renamed_from"),
-        original_file_path=d.get("original_file_path"),
-    )
+        out["api"] = _copy(m.api)
+    if m.platform is not None:
+        out["platform"] = _copy(m.platform)
+    return out
 
 
 def manifest_from_dict(d: dict) -> Manifest:
     metadata = d.get("metadata") or {}
-    if "dmt_schema_version" not in metadata:
-        raise ManifestFormatError("metadata.dmt_schema_version is missing")
-    version = metadata["dmt_schema_version"]
+    version = metadata.get("dmt_schema_version")
     if version != 1:
         raise ManifestFormatError(
-            f"unsupported metadata.dmt_schema_version {version!r} (expected 1)"
+            f"unsupported dmt_schema_version {version!r} (expected 1)"
         )
+    nodes = {k: _node_from_dict(k, v) for k, v in (d.get("nodes") or {}).items()}
     return Manifest(
-        metadata=copy.deepcopy(metadata),
+        metadata=_copy(metadata),
         project_name=d.get("project_name"),
         target_name=d.get("target_name"),
         adapter_type=d.get("adapter_type"),
-        defaults=copy.deepcopy(d.get("defaults", {})),
-        nodes={k: _node_from_dict(k, v) for k, v in d.get("nodes", {}).items()},
-        api=copy.deepcopy(d.get("api")),
+        defaults=_copy(d.get("defaults") or {}),
+        nodes=nodes,
+        api=_copy(d.get("api")),
+        platform=_copy(d.get("platform")),
     )
 
 
-# ---------------------------------------------------------------------------
-# Files
-# ---------------------------------------------------------------------------
-
-
 def write_manifest(m: Manifest, path: str) -> None:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(manifest_to_dict(m), indent=2, ensure_ascii=False) + "\n"
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
+    p.write_bytes(text.encode("utf-8"))
 
 
 def read_manifest(path: str) -> Manifest:
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            d = json.load(f)
-    except (OSError, ValueError) as e:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except OSError as e:
         raise ManifestFormatError(f"{path}: cannot read manifest: {e}") from e
+    except json.JSONDecodeError as e:
+        raise ManifestFormatError(f"{path}: invalid JSON: {e}") from e
     try:
-        return manifest_from_dict(d)
+        return manifest_from_dict(data)
     except ManifestFormatError as e:
         raise ManifestFormatError(f"{path}: {e}") from e
-
-
-# ---------------------------------------------------------------------------
-# Checksums, keys, metadata
-# ---------------------------------------------------------------------------
 
 
 def node_checksum(n: Node) -> str:
     d = _node_to_dict(n)
     del d["original_file_path"]
-    text = json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+    canon = json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return "sha256:" + hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 
 def relation_key(n: Node) -> str:
-    key = f"{n.schema}.{n.name}".lower()
-    if n.database:
-        key = f"{n.database}.".lower() + key
-    return key
+    key = f"{n.schema}.{n.name}"
+    if n.database is not None:
+        key = f"{n.database}.{key}"
+    return key.lower()
 
 
 def _source_root() -> Path | None:
@@ -390,8 +325,8 @@ def dmt_version() -> str:
     if root is not None:
         pyproject = root / "pyproject.toml"
         if pyproject.is_file():
-            with open(pyproject, "rb") as f:
-                project = tomllib.load(f).get("project", {})
+            with open(pyproject, "rb") as fh:
+                project = tomllib.load(fh).get("project", {})
             if project.get("name") == "biform-dmt":
                 return str(project["version"])
     try:
