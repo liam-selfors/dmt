@@ -58,13 +58,13 @@ models/*.yml ──compile──▶ target/manifest.json
   plan that would rebuild a table another table's native foreign key
   references is refused the same way with `E502`, which names the key
   and says how to apply it in two steps.
-- **PostgreSQL extensions and index methods** (unreleased):
+- **PostgreSQL extensions and index methods**:
   `dmt_project.yml` can declare `postgres: {extensions: [pg_trgm]}`, which
   dmt creates before any table, and an index can say
   `postgres: {method: gin, opclass: [gin_trgm_ops]}`. Other targets get a
   plain index and a warning. A changed method or operator class drops
   and re-creates the index.
-- **Column defaults** (unreleased): a number or boolean default is used
+- **Column defaults**: a number or boolean default is used
   exactly as written (`default: 0.10`), and `default: {sql: "..."}` is
   raw SQL for the target, compared with the database's own form of it.
 - **Audited, locked deploys**: `dmt apply` takes a deploy lock, runs in a
