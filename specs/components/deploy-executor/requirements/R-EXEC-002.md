@@ -1,3 +1,3 @@
 # R-EXEC-002
 
-**R-EXEC-002** — `apply` MUST first ensure the audit tables exist: run `dialect.create_schema(audit_schema)`, then the dialect's `tables` introspection query for `[audit_schema]`, and `create_table` (all modes native or the dialect's defaults, via `dialect-core` `resolve_enforcement`) for each of `audit_nodes` not present.
+**R-EXEC-002** — `apply` MUST first ensure the audit tables exist: when `dialect.introspection_queries([audit_schema])` has a `schemas` query, run it first and run `dialect.create_schema(audit_schema)` only when no row's `schema_name` is `audit_schema` or `dialect.fold_identifier(audit_schema)`; when it has none, run `dialect.create_schema(audit_schema)` as before (D19); then the dialect's `tables` introspection query for `[audit_schema]`, and `create_table` (all modes native or the dialect's defaults, via `dialect-core` `resolve_enforcement`) for each of `audit_nodes` not present.
