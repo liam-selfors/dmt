@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:722bc2eeffa9c73d865032a7bcb4144a316978b4c5360af4e7bc6e9548637e6b
+# hotdocs-criterion: sha256:9cb87e9d35e64ec0740759a5d6899c1a5d906f0d68657d2e05c9198df984a8d1
+"""AC-PG-017: create_index renders method and schema-qualified opclass; introspection
+reads method/opclass per index plus installed extensions and operator classes."""
+
 import importlib.util
 import os
 import sys
@@ -22,27 +25,28 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types():
+def _load_dependency(slug):
+    module_name = slug.replace("-", "_")
     gen = next(p for p in Path(dialect_postgres.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    path = base / "manifest_types.py"
-    if not path.is_file():
-        path = base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
+    base = gen / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    existing = sys.modules.get(module_name)
     if existing is not None and getattr(existing, "__file__", None):
         try:
             if Path(existing.__file__).resolve() == path.resolve():
                 return existing
         except OSError:
             pass
-    return load_module(str(path), "manifest_types")
+    return load_module(str(path), module_name)
 
 
 def _connect(dsn):
     try:
         import psycopg  # type: ignore
 
-        return psycopg.connect(dsn, autocommit=True)
+        conn = psycopg.connect(dsn, autocommit=True)
+        return conn
     except ImportError:
         pass
     try:
@@ -54,137 +58,131 @@ def _connect(dsn):
     return conn
 
 
-def _execute(conn, sql):
+def _execute(conn, sql, params=None):
     cur = conn.cursor()
     try:
-        cur.execute(sql)
-    finally:
-        cur.close()
-
-
-def _fetch(conn, sql):
-    cur = conn.cursor()
-    try:
-        cur.execute(sql)
+        if params is None:
+            cur.execute(sql)
+        else:
+            cur.execute(sql, params)
+        if cur.description is None:
+            return []
         names = [d[0] for d in cur.description]
         return [dict(zip(names, row)) for row in cur.fetchall()]
     finally:
         cur.close()
 
 
-def _as_dict(value):
-    if value is None or isinstance(value, dict):
-        return value
-    return {k: getattr(value, k) for k in ("method", "opclass")}
-
-
-def _contains(entries, expected):
-    for e in entries or []:
+def _includes(entries, expected):
+    for entry in entries or []:
         try:
-            if all(field(e, k) == v for k, v in expected.items()):
+            if all(field(entry, k) == v for k, v in expected.items()):
                 return True
         except (KeyError, AttributeError):
             continue
     return False
 
 
-def test_ac_pg_017_index_methods_opclasses_and_extensions():
+def test_ac_pg_017_gin_trgm_opclass_roundtrip():
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
 
+    mt = _load_dependency("manifest-types")
     conn = _connect(dsn)
-    s = "dmt_ac17_s_" + uuid.uuid4().hex[:10]
-    x = "dmt_ac17_x_" + uuid.uuid4().hex[:10]
-    created_ext = False
-    try:
-        installed = _fetch(
-            conn,
-            "SELECT n.nspname AS schema FROM pg_extension e "
-            "JOIN pg_namespace n ON n.oid = e.extnamespace "
-            "WHERE e.extname = 'pg_trgm'",
-        )
-        if installed:
-            pytest.skip("pg_trgm is already installed in another schema")
-        available = _fetch(
-            conn, "SELECT name FROM pg_available_extensions WHERE name = 'pg_trgm'"
-        )
-        if not available:
-            pytest.skip("pg_trgm is not available on this server")
 
+    suffix = uuid.uuid4().hex[:12]
+    s = "dmt_ac017_s_" + suffix
+    x = "dmt_ac017_x_" + suffix
+
+    existing = _execute(
+        conn,
+        "SELECT n.nspname AS schema FROM pg_extension e "
+        "JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_trgm'",
+    )
+    if existing:
+        conn.close()
+        pytest.skip("pg_trgm is already installed in schema " + str(existing[0]["schema"]))
+
+    created_extension = False
+    try:
         _execute(conn, "CREATE SCHEMA " + s)
         _execute(conn, "CREATE SCHEMA " + x)
-        _execute(conn, "CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA " + x)
-        created_ext = True
-
-        mt = _manifest_types()
-        node_dict = {
-            "unique_id": "entity.p.t", "resource_type": "entity", "package": "p",
-            "name": "t", "database": None, "schema": s, "source_name": None,
-            "description": "", "subject_area": None, "tags": [], "owner": None,
-            "meta": {},
-            "columns": [
-                {"name": "id", "type": "bigint", "nullable": True, "default": None,
-                 "identity": False, "description": "", "classification": None,
-                 "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None},
-                {"name": "label", "type": "string", "nullable": True, "default": None,
-                 "identity": False, "description": "", "classification": None,
-                 "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None},
-            ],
-            "primary_key": None, "unique_keys": [], "foreign_keys": [], "checks": [],
-            "indexes": [
-                {"name": "ix_l", "columns": ["label"], "unique": False,
-                 "postgres": {"method": "gin", "opclass": [x + ".gin_trgm_ops"]}},
-                {"name": "ix_i", "columns": ["id"], "unique": False},
-            ],
-            "physical": {}, "grants": [], "renamed_from": None,
-            "original_file_path": "models/t.yml",
-        }
-        manifest = mt.manifest_from_dict({
-            "metadata": mt.new_metadata(),
-            "project_name": "p", "target_name": "dev", "adapter_type": "postgres",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {"entity.p.t": node_dict},
-        })
-        node = field(manifest, "nodes")["entity.p.t"]
-        indexes = {field(i, "name"): i for i in field(node, "indexes")}
+        try:
+            _execute(conn, "CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA " + x)
+        except Exception as exc:  # extension not available on this server
+            pytest.skip("cannot create pg_trgm: " + str(exc))
+        created_extension = True
 
         d = dialect_postgres.dialect()
-        d.bind(manifest)
+
+        ix_l = mt.Index(
+            name="ix_l",
+            columns=["label"],
+            unique=False,
+            postgres={"method": "gin", "opclass": [x + ".gin_trgm_ops"]},
+        )
+        ix_i = mt.Index(name="ix_i", columns=["id"], unique=False)
+        node = mt.Node(
+            unique_id="entity.p.t",
+            resource_type="entity",
+            package="p",
+            name="t",
+            schema=s,
+            columns=[
+                mt.Column(name="id", type="bigint"),
+                mt.Column(name="label", type="string"),
+            ],
+            indexes=[ix_l, ix_i],
+            original_file_path="models/t.yml",
+        )
 
         for stmt in d.create_table(node, {}, indexes=False):
             _execute(conn, stmt)
 
-        ix_l_sql = d.create_index(node, indexes["ix_l"])
+        ix_l_sql = d.create_index(node, ix_l)
         assert ix_l_sql == [
             "CREATE INDEX ix_l ON " + s + ".t USING gin (label " + x + ".gin_trgm_ops)"
         ]
-        ix_i_sql = d.create_index(node, indexes["ix_i"])
-        for stmt in list(ix_l_sql) + list(ix_i_sql):
+        for stmt in ix_l_sql:
+            _execute(conn, stmt)
+        for stmt in d.create_index(node, ix_i):
             _execute(conn, stmt)
 
         queries = d.introspection_queries([s])
-        rows = {name: _fetch(conn, sql) for name, sql in queries.items()}
+        rows = {}
+        for qname, sql in queries.items():
+            rows[qname] = _execute(conn, sql)
         catalog = d.build_catalog(rows)
 
-        tnode = None
-        for n in field(catalog, "nodes").values():
-            if str(field(n, "name")).lower() == "t" and str(field(n, "schema")).lower() == s:
-                tnode = n
-        assert tnode is not None
-        cat_ix = {str(field(i, "name")).lower(): i for i in field(tnode, "indexes")}
-        assert _as_dict(field(cat_ix["ix_l"], "postgres")) == {
-            "method": "gin", "opclass": [x + ".gin_trgm_ops"]
-        }
-        assert field(cat_ix["ix_i"], "postgres") is None
+        nodes = field(catalog, "nodes")
+        matches = [
+            n
+            for n in nodes.values()
+            if str(field(n, "name")).lower() == "t"
+            and str(field(n, "schema")).lower() == s.lower()
+        ]
+        assert len(matches) == 1, list(nodes.keys())
+        table = matches[0]
+        indexes = {field(i, "name"): i for i in field(table, "indexes")}
+        assert "ix_l" in indexes and "ix_i" in indexes, list(indexes.keys())
+
+        pg_l = field(indexes["ix_l"], "postgres")
+        assert pg_l is not None
+        assert field(pg_l, "method") == "gin"
+        assert list(field(pg_l, "opclass")) == [x + ".gin_trgm_ops"]
+        assert field(indexes["ix_i"], "postgres") is None
 
         platform = field(catalog, "platform")
+        assert platform is not None
         pg = field(platform, "postgres")
-        assert _contains(field(pg, "extensions"), {"name": "pg_trgm", "schema": x})
-        assert _contains(
-            field(pg, "opclasses"),
+        extensions = field(pg, "extensions")
+        opclasses = field(pg, "opclasses")
+        assert _includes(extensions, {"name": "pg_trgm", "schema": x}), extensions
+        assert _includes(
+            opclasses,
             {"name": "gin_trgm_ops", "schema": x, "method": "gin", "is_visible": False},
-        )
+        ), [o for o in opclasses if field(o, "name") == "gin_trgm_ops"]
 
         assert d.create_extension("pg_trgm", "ext") == [
             "CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA ext"
@@ -192,15 +190,12 @@ def test_ac_pg_017_index_methods_opclasses_and_extensions():
     finally:
         try:
             _execute(conn, "DROP SCHEMA IF EXISTS " + s + " CASCADE")
-        except Exception:
-            pass
-        if created_ext:
+        finally:
             try:
-                _execute(conn, "DROP EXTENSION IF EXISTS pg_trgm")
-            except Exception:
-                pass
-        try:
-            _execute(conn, "DROP SCHEMA IF EXISTS " + x + " CASCADE")
-        except Exception:
-            pass
-        conn.close()
+                if created_extension:
+                    _execute(conn, "DROP EXTENSION IF EXISTS pg_trgm")
+            finally:
+                try:
+                    _execute(conn, "DROP SCHEMA IF EXISTS " + x + " CASCADE")
+                finally:
+                    conn.close()
