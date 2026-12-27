@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -15,6 +15,8 @@ permissions:
 jobs:
   # Links, commands and the decomposition table, and the script's own tests.
   check:
+    # Skipped while a pull request is a draft; it runs once it's ready.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # A newer commit cancels an older one's run.
     concurrency:
       group: docs-check-${{ github.ref }}
