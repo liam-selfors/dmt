@@ -59,3 +59,4 @@ None.
 - Index `postgres` options and installed extensions are imported or listed (D18, R-REV-010, AC-REV-011, #75).
 - An enum's labels and dmt's own accepted-value checks are written as `accepted_values`, a default that isn't portable as raw SQL, and what a model can't hold is left out and named by `skipped_objects` (D21, R-REV-001, R-REV-003, R-REV-010, R-REV-011, R-REV-012, R-REV-013, AC-REV-012 to AC-REV-017, #79, #80).
 - A string default that contains a quote is written in double quotes, `default: "'new'"`, so it reads as the SQL it is (D21, R-REV-001, AC-REV-018).
+- AC-REV-018's raw default holds a single quote, as the double-quoted rule of R-REV-001 needs; the behaviour is unchanged.
