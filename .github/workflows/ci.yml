@@ -1,5 +1,5 @@
 # Hand-authored CI (hotdocs `tools/`-style repo config, not generated).
-# Runs dmt's acceptance tests outside hotdocs on every PR and push to main,
+# Runs dmt's acceptance tests outside hotdocs on every PR that isn't a draft and every push to main,
 # with a live PostgreSQL so DMT_TEST_POSTGRES_DSN tests run, and checks
 # that a built wheel installs and runs the README quick start.
 # Mutation, license and secret gates still run under `hotdocs verify`.
@@ -9,6 +9,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +22,8 @@ concurrency:
 jobs:
   acceptance:
     name: Acceptance tests (Python ${{ matrix.python }})
+    # A draft pull request runs nothing; marking it ready runs every job.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -64,6 +67,7 @@ jobs:
 
   lockfile:
     name: Lockfile matches requirements.txt
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,6 +88,7 @@ jobs:
 
   package:
     name: Build and smoke-test the wheel
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
