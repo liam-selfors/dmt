@@ -17,7 +17,7 @@ Dataclasses, fields in this order:
 key, after a rename), except for `drop_table`. `column` is the column's
 name for a column change, else `null`. `constraint` is the name of the
 constraint or index a change is about (the desired name, or the
-catalog's for a drop or a validation), else `null`, and
+catalog's for a drop), else `null`, and
 `constraint_kind` its kind: `primary_key`, `unique`, `foreign_key`,
 `check` or `index`. An entity with no catalog table gets `create_table`
 and its grants only; its columns, keys and indexes are part of that
