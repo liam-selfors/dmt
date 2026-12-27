@@ -18,5 +18,5 @@ Then table.shop.item has all ten columns, and meta.unmodelled is exactly
    {"kind": "column", "name": "empty_mood", "reason": "type shop.nothing can't be modelled yet"}]
 Given rows for the tables shop.ok (column id integer), "my-shop".t (column id integer), shop."Order Line" (column id integer) and shop.only (one column, ip "inet")
 When BaseDialect().build_catalog(rows) runs
-Then shop.ok has no meta key unmodelled, the nodes of "my-shop".t and shop."Order Line" have [{"kind": "table", "name": "t", "reason": "its name can't be used in a model"}] and [{"kind": "table", "name": "Order Line", "reason": "its name can't be used in a model"}], and shop.only has the table entry {"kind": "table", "name": "only", "reason": "none of its columns can be modelled"} followed by the column entry for ip
+Then shop.ok has no meta key unmodelled, the nodes of "my-shop".t and shop."Order Line" have [{"kind": "table", "name": "t", "reason": "its schema's name can't be written in a model file"}] and [{"kind": "table", "name": "Order Line", "reason": "its name can't be used in a model"}], and shop.only has the table entry {"kind": "table", "name": "only", "reason": "none of its columns can be modelled"} followed by the column entry for ip
 ```

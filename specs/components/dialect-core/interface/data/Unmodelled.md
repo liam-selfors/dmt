@@ -14,7 +14,8 @@ characters, as in `model-schema`'s `ModelFile.md`.
 
 | `kind` | Listed when (the first that applies) | `reason` |
 | --- | --- | --- |
-| `table` | its schema or its name is not a model name | `its name can't be used in a model` |
+| `table` | its schema is not a model name | `its schema's name can't be written in a model file` |
+| | its name is not a model name | `its name can't be used in a model` |
 | | every column of it is listed, or it has none | `none of its columns can be modelled` |
 | `column` | its name is not a model name | `its name can't be used in a model` |
 | | an earlier column that is not listed has the same name in another case | `its name differs only in case from <that column>` |

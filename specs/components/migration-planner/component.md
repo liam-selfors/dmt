@@ -67,6 +67,8 @@ None.
 - Extensions are created first, and opclasses resolve to one schema (D18, R-PLAN-019, R-PLAN-020, AC-PLAN-036, AC-PLAN-037, #75).
 - An opclass that declared extensions in different schemas could provide gets its own message (D18, R-PLAN-020, AC-PLAN-037).
 - No `create_schema` step for a schema that exists on PostgreSQL (D19, R-PLAN-019, R-PLAN-021, AC-PLAN-038).
+- A schema exists only when `stored_name` of the modelled name is in the catalog's list, so `Sales` rendered unquoted no longer matches a stored `"Sales"`; the same rule decides whether an extension is installed in its declared schema (D19, R-PLAN-019, R-PLAN-021, AC-PLAN-043).
 - A rebuild that would lose something the model can't hold is never `safe`, and a warning names what it loses (D21, R-PLAN-016, R-PLAN-022, AC-PLAN-039, #80).
 - Where an index blocks an ALTER, a change of a table with an index the model can't hold is refused when it is planned (D21, R-PLAN-023, AC-PLAN-040, #80).
+- Opclasses are resolved only when the catalog's platform has `postgres`, so a catalog with only `views` leaves them as written (D18, D21, R-PLAN-020, AC-PLAN-044).
 - Every step says whether existing rows can make it fail, in `can_be_refused`, and a constraint added to an existing table counts as `safe` (D20, R-PLAN-024, AC-PLAN-003, AC-PLAN-018, AC-PLAN-041, AC-PLAN-042).
