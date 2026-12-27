@@ -1,161 +1,121 @@
-# hotdocs-criterion: sha256:149ab169c0dde3f2b4e6c37f6700eec8ea8b1c6916f1f9106b63c2a63293ccec
+# hotdocs-criterion: sha256:bcd046505070233f50a574639e51c07157f09de7bb4d286467c050abda9b2d01
+"""CS-SAFE-005: a held lock makes "dmt apply" fail fast with a lock timeout,
+and the apply succeeds once the lock is released (P-SAFE-MIGRATION)."""
+
 import json
 import os
-import threading
 import time
 import uuid
+from pathlib import Path
 
 import pytest
 
-import catalog_introspector
-import conformance_task
-import connectors
-import dependency_graph
-import deploy_executor
 import deploy_task
-import dialect_bigquery
-import dialect_databricks
-import dialect_duckdb
-import dialect_oracle
-import dialect_postgres
-import dialect_redshift
-import dialect_snowflake
-import dialect_tsql
-import diff_engine
-import migration_planner
-import type_system
+
+DSN_VAR = "DMT_TEST_POSTGRES_DSN"
 
 
-DSN = os.environ.get("DMT_TEST_POSTGRES_DSN")
+MODEL_BASE = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: time_entry\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: hours\n"
+    "        type: integer\n"
+)
+
+MODEL_NOTE = (
+    "      - name: note\n"
+    "        type: string\n"
+)
+
+MODEL_CHECKS = (
+    "    checks:\n"
+    "      - expression: \"hours > 0 and hours <= 24\"\n"
+)
 
 
-def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def _model_text(with_note):
-    text = (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: time_entry\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: hours\n"
-        "        type: integer\n"
+def write_project(project_dir, dsn, schema, with_note):
+    project_dir = Path(project_dir)
+    (project_dir / "models").mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n"
     )
-    if with_note:
-        text += (
-            "      - name: note\n"
-            "        type: string\n"
-        )
-    text += (
-        "    checks:\n"
-        "      - expression: " + json.dumps("hours > 0 and hours <= 24") + "\n"
+    (project_dir / "profiles.yml").write_text(
+        "shop:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "      type: postgres\n"
+        + "      dsn: " + json.dumps(dsn) + "\n"
+        + "      schema: " + schema + "\n"
+        + "      lock_timeout: 1\n"
     )
-    return text
+    model = MODEL_BASE + (MODEL_NOTE if with_note else "") + MODEL_CHECKS
+    (project_dir / "models" / "time_entry.yml").write_text(model)
 
 
-def _run(argv_verb_args, project_dir, capfd):
+def run_dmt(verb_args, project_dir, capfd):
     capfd.readouterr()
-    argv = list(argv_verb_args) + [
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(project_dir),
+    argv = list(verb_args) + [
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
     ]
-    code = deploy_task.main(argv)
-    out, err = capfd.readouterr()
-    return code, out + err
+    rc = deploy_task.main(argv)
+    captured = capfd.readouterr()
+    return rc, captured.out + captured.err
 
 
-@pytest.mark.skipif(not DSN, reason="DMT_TEST_POSTGRES_DSN is not set")
 def test_cs_safe_005_lock_timeout_then_success(tmp_path, capfd):
+    dsn = os.environ.get(DSN_VAR)
+    if not dsn:
+        pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
 
-    schema = "dmt_cs_safe_005_" + uuid.uuid4().hex[:10]
+    schema = "dmt_cs_safe_005_" + uuid.uuid4().hex[:12]
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    (project_dir / "models").mkdir()
 
-    _write(
-        project_dir / "dmt_project.yml",
-        "name: shop\nconfig-version: 1\n",
-    )
-    _write(
-        project_dir / "profiles.yml",
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: postgres\n"
-        "      dsn: " + json.dumps(DSN) + "\n"
-        "      schema: " + schema + "\n"
-        "      lock_timeout: 1\n",
-    )
-    model_path = project_dir / "models" / "time_entry.yml"
-    _write(model_path, _model_text(False))
-
-    blocker = None
+    session = None
     try:
-        code, output = _run(["apply"], project_dir, capfd)
-        assert code == 0, output
+        write_project(project_dir, dsn, schema, with_note=False)
+        rc, out = run_dmt(["apply"], project_dir, capfd)
+        assert rc == 0, "initial apply failed:\n" + out
 
-        # Second session: BEGIN, SELECT from time_entry, keep transaction open.
-        blocker = psycopg.connect(DSN, autocommit=True)
-        blocker.execute("BEGIN")
-        blocker.execute('SELECT * FROM "' + schema + '"."time_entry"').fetchall()
+        # Second session holds an ACCESS SHARE lock on time_entry.
+        session = psycopg.connect(dsn, autocommit=True)
+        session.execute("BEGIN")
+        session.execute('SELECT * FROM "' + schema + '"."time_entry"')
 
-        _write(model_path, _model_text(True))
-
-        result = {}
-
-        def target():
-            try:
-                result["code"] = deploy_task.main([
-                    "apply",
-                    "--project-dir", str(project_dir),
-                    "--profiles-dir", str(project_dir),
-                ])
-            except BaseException as exc:  # noqa: BLE001
-                result["exc"] = exc
-
-        capfd.readouterr()
+        write_project(project_dir, dsn, schema, with_note=True)
         started = time.monotonic()
-        worker = threading.Thread(target=target, daemon=True)
-        worker.start()
-        worker.join(timeout=60)
+        rc, out = run_dmt(["apply"], project_dir, capfd)
         elapsed = time.monotonic() - started
-        if worker.is_alive():
-            blocker.execute("ROLLBACK")
-            worker.join(timeout=60)
-            pytest.fail("dmt apply did not finish within 60 seconds while the lock was held")
-        out, err = capfd.readouterr()
-        output = out + err
 
-        if "exc" in result:
-            raise result["exc"]
-        assert result["code"] == 1, output
-        assert elapsed <= 30, "apply took " + repr(elapsed) + " seconds"
-        assert "lock timeout" in output, output
+        assert rc == 1, "expected exit 1, got " + repr(rc) + ":\n" + out
+        assert elapsed < 30, "apply took " + repr(elapsed) + " seconds"
+        assert "lock timeout" in out.lower(), out
 
-        # The second session rolls back; apply now succeeds.
-        blocker.execute("ROLLBACK")
+        session.execute("ROLLBACK")
+        session.close()
+        session = None
 
-        code, output = _run(["apply"], project_dir, capfd)
-        assert code == 0, output
+        rc, out = run_dmt(["apply"], project_dir, capfd)
+        assert rc == 0, "apply after rollback failed:\n" + out
     finally:
-        if blocker is not None:
+        if session is not None:
             try:
-                blocker.execute("ROLLBACK")
+                session.execute("ROLLBACK")
             except Exception:
                 pass
             try:
-                blocker.close()
+                session.close()
             except Exception:
                 pass
-        try:
-            with psycopg.connect(DSN, autocommit=True) as cleanup:
-                cleanup.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
-        except Exception:
-            pass
+        with psycopg.connect(dsn, autocommit=True) as cleanup:
+            cleanup.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
