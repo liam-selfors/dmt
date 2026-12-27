@@ -48,6 +48,8 @@ below.
 - A check that dmt made from `accepted_values` is imported as
   `accepted_values`, and a check written exactly as the database prints it
   plans no change (#79).
+- A text default is written as `default: "'new'"`, no longer as
+  `default: '''new'''`.
 
 ## 0.1.0a14 (2026-12-26)
 

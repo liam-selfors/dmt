@@ -70,3 +70,4 @@ None.
 - A schema exists only when `stored_name` of the modelled name is in the catalog's list, so `Sales` rendered unquoted no longer matches a stored `"Sales"`; the same rule decides whether an extension is installed in its declared schema (D19, R-PLAN-019, R-PLAN-021, AC-PLAN-043).
 - A rebuild that would lose something the model can't hold is never `safe`, and a warning names what it loses (D21, R-PLAN-016, R-PLAN-022, AC-PLAN-039, #80).
 - Where an index blocks an ALTER, a change of a table with an index the model can't hold is refused when it is planned (D21, R-PLAN-023, AC-PLAN-040, #80).
+- Opclasses are resolved only when the catalog's platform has `postgres`, so a catalog with only `views` leaves them as written (D18, D21, R-PLAN-020, AC-PLAN-044).

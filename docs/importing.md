@@ -16,6 +16,9 @@ tables reference each other in one command, with `--schema` repeated.
 | A check that dmt made from `accepted_values` | `accepted_values` |
 | Any other check | a check, with the expression as the database prints it |
 
+A default with a quote in it is written in double quotes, so it reads as
+the SQL it is: `default: "'it''s'"`.
+
 The column of an enum type keeps that type. The plan leaves it alone for
 as long as the model's `accepted_values` are the enum's labels, in any
 order. When they differ, the plan changes the column to text with a check,
@@ -37,7 +40,10 @@ warning: skipped view shop.open_orders: dmt doesn't model views
 
 The same goes for a name that model files don't allow, such as one with a
 space, for a key, check or index that uses a column that was left out,
-and for a foreign key to a table outside the imported schemas.
+and for a foreign key to a table outside the imported schemas. A schema
+whose name needs quotes, such as `My Sales`, can't be written in a model
+file yet, so its tables are skipped, each with a line
+(liam-selfors/dmt#98).
 
 A plan leaves these things alone: it never drops or changes a column,
 constraint or index that a model can't describe, unless dmt deployed it
