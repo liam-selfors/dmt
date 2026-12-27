@@ -17,18 +17,6 @@ below.
   summary counts those changes: `Plan: 0 to add, 3 safe, 0 destructive (2
   can be refused by existing rows)`. What needs `--allow-destructive` is
   the same as before.
-- On PostgreSQL a plan no longer creates a schema that already exists, so
-  a role with CREATE on an existing schema can apply without CREATE on the
-  database. When that right is missing for a new schema, `dmt apply` says
-  which `GRANT` an administrator can run (D19). The extension hint after a
-  failed `CREATE EXTENSION` is shown only for a permission error.
-  A schema counts as existing only when it is the one the SQL refers to:
-  `schema: Sales` refers to `sales`, as PostgreSQL folds it, so a stored
-  `"Sales"` doesn't count and `sales` is created as before.
-- After `dmt apply --select`, the convergence message says it covers the
-  selected entities. `dmt import --help` and `dmt dbt --help` describe
-  their subcommands, and counts of one read "1 relationship" and
-  "1 existing row violates".
 - A plan no longer drops or changes what a model can't describe: a
   generated column, a column of a type dmt has no logical type for, an
   expression or partial index, and the keys, checks and foreign keys that
@@ -58,6 +46,22 @@ below.
   plans no change (#79).
 - A text default is written as `default: "'new'"`, no longer as
   `default: '''new'''`.
+
+## 0.1.0a15 (2026-12-27)
+
+### Changed
+- On PostgreSQL a plan no longer creates a schema that already exists, so
+  a role with CREATE on an existing schema can apply without CREATE on the
+  database. When that right is missing for a new schema, `dmt apply` says
+  which `GRANT` an administrator can run (D19). The extension hint after a
+  failed `CREATE EXTENSION` is shown only for a permission error.
+  A schema counts as existing only when it is the one the SQL refers to:
+  `schema: Sales` refers to `sales`, as PostgreSQL folds it, so a stored
+  `"Sales"` doesn't count and `sales` is created as before.
+- After `dmt apply --select`, the convergence message says it covers the
+  selected entities. `dmt import --help` and `dmt dbt --help` describe
+  their subcommands, and counts of one read "1 relationship" and
+  "1 existing row violates".
 
 ## 0.1.0a14 (2026-12-26)
 
