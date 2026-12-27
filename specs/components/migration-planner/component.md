@@ -72,3 +72,4 @@ None.
 - Where an index blocks an ALTER, a change of a table with an index the model can't hold is refused when it is planned (D21, R-PLAN-023, AC-PLAN-040, #80).
 - Opclasses are resolved only when the catalog's platform has `postgres`, so a catalog with only `views` leaves them as written (D18, D21, R-PLAN-020, AC-PLAN-044).
 - Every step says whether existing rows can make it fail, in `can_be_refused`, and a constraint added to an existing table counts as `safe` (D20, R-PLAN-024, AC-PLAN-003, AC-PLAN-018, AC-PLAN-041, AC-PLAN-042).
+- The foreign keys that a cycle moves out of `create_table` stay `additive`, with `can_be_refused` false, since their table is new (D20, R-PLAN-004, AC-PLAN-045).
