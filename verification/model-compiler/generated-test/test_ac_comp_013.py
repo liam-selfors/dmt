@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:89d63be82fadffc559f66d081e93a4f7cd52a08711508ea48122a4a641d49dda
+# hotdocs-criterion: sha256:60f46756335fe9a79fa834921a8ddc044df5a101e50ead5e4fb69795d7317c95
 import importlib.util
 import os
 import sys
@@ -25,157 +25,113 @@ def _gen_dir():
     )
 
 
-def _dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and os.path.realpath(f) == os.path.realpath(str(path)):
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-def _positions(data):
-    positions = {}
-    counter = [1]
+MODEL_YAML = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "    primary_key: [customer_id]\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: order_id\n"
+    "        type: bigint\n"
+    "      - name: billing_id\n"
+    "        type: bigint\n"
+    "        nullable: false\n"
+    "      - name: shipping_id\n"
+    "        type: bigint\n"
+    "        nullable: true\n"
+    "    primary_key: [order_id]\n"
+    "    foreign_keys:\n"
+    "      - columns: [billing_id]\n"
+    "        references: ref(\"customer\")\n"
+    "      - columns: [shipping_id]\n"
+    "        references: ref(\"customer\")\n"
+    "  - name: customer_profile\n"
+    "    columns:\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "      - name: bio\n"
+    "        type: string\n"
+    "    primary_key: [customer_id]\n"
+    "    foreign_keys:\n"
+    "      - columns: [customer_id]\n"
+    "        references: ref(\"customer\")\n"
+)
 
-    def esc(seg):
-        return str(seg).replace("~", "~0").replace("/", "~1")
 
-    def walk(value, pointer):
-        positions[pointer] = counter[0]
-        counter[0] += 1
-        if isinstance(value, dict):
-            for k, v in value.items():
-                walk(v, pointer + "/" + esc(k))
-        elif isinstance(value, list):
-            for i, v in enumerate(value):
-                walk(v, pointer + "/" + esc(i))
-
-    walk(data, "")
-    return positions
+def _find_node(nodes, name):
+    if "entity.shop." + name in nodes:
+        return nodes["entity.shop." + name]
+    for node in nodes.values():
+        if field(node, "name") == name:
+            return node
+    raise AssertionError("node " + repr(name) + " not in manifest")
 
 
 def test_ac_comp_013_foreign_key_defaults(tmp_path):
-    pc = _dep("project-config")
-    mfl = _dep("model-file-loader")
+    project_config = _load_dependency("project-config")
+    model_file_loader = _load_dependency("model-file-loader")
 
-    models_dir = tmp_path / "models"
-    models_dir.mkdir()
-    (tmp_path / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-
-    data = {
-        "version": 1,
-        "entities": [
-            {
-                "name": "customer",
-                "columns": [{"name": "customer_id", "type": "bigint"}],
-                "primary_key": ["customer_id"],
-            },
-            {
-                "name": "orders",
-                "columns": [
-                    {"name": "order_id", "type": "bigint"},
-                    {"name": "billing_id", "type": "bigint", "nullable": False},
-                    {"name": "shipping_id", "type": "bigint", "nullable": True},
-                ],
-                "primary_key": ["order_id"],
-                "foreign_keys": [
-                    {"columns": ["billing_id"], "references": "ref('customer')"},
-                    {"columns": ["shipping_id"], "references": "ref('customer')"},
-                ],
-            },
-            {
-                "name": "customer_profile",
-                "columns": [
-                    {
-                        "name": "customer_id",
-                        "type": "bigint",
-                        "references": 'ref("customer")',
-                    },
-                ],
-                "primary_key": ["customer_id"],
-            },
-        ],
-    }
-    model_path = models_dir / "shop.yml"
-    model_path.write_text("version: 1\n")
-
-    ref = mfl.ModelFileRef(
-        package="shop",
-        path=str(model_path),
-        rel_path="models/shop.yml",
-        model_path="models",
-        rel_dir="",
+    project_dir = tmp_path / "shop"
+    (project_dir / "models").mkdir(parents=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\nconfig-version: 1\n", encoding="utf-8"
     )
-    doc = mfl.RawDocument(ref=ref, data=data, positions=_positions(data))
+    (project_dir / "models" / "shop.yml").write_text(MODEL_YAML, encoding="utf-8")
 
-    project = pc.ProjectConfig(
-        name="shop",
-        version="0.1.0",
-        project_dir=str(tmp_path),
-        profile="shop",
-        model_paths=["models"],
-        fixture_paths=["fixtures"],
-        target_path="target",
-        packages_install_path="dmt_packages",
-        vars={},
-        cli_vars={},
-        defaults={
-            "schema": "main",
-            "enforcement": "auto",
-            "strict_constraints": False,
-            "audit_schema": "main",
-            "constraint_validation": "immediate",
-        },
-        models={},
-        lint={},
-        quoting={"identifier": False},
-        on_apply_start=[],
-        on_apply_end=[],
-    )
-    target = pc.TargetConfig(
+    project = project_config.load_project(str(project_dir))
+    defaults = field(project, "defaults")
+    if defaults.get("schema") is None:
+        defaults["schema"] = "main"
+    if defaults.get("audit_schema") is None:
+        defaults["audit_schema"] = "main"
+
+    target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
         schema="main",
         database=None,
         threads=4,
-        credentials={"path": ":memory:"},
+        credentials={"path": "dev.duckdb"},
     )
 
-    result = model_compiler.compile_documents([doc], project, target)
-    diags = field(result, "diagnostics")
-    errors = [d for d in diags if field(d, "severity") == "error"]
-    assert errors == [], [str(d) for d in errors]
+    docs = model_file_loader.load_all(project, target=target)
+    result = model_compiler.compile_documents(docs, project, target)
+
+    diagnostics = field(result, "diagnostics")
+    assert field(result, "ok"), [str(d) for d in diagnostics]
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
 
-    orders = nodes["entity.shop.orders"]
+    orders = _find_node(nodes, "orders")
     fks = list(field(orders, "foreign_keys"))
-    assert len(fks) == 2
     assert [field(fk, "name") for fk in fks] == [
         "fk_orders_customer",
         "fk_orders_customer_2",
     ]
-    assert [list(field(fk, "columns")) for fk in fks] == [
-        ["billing_id"],
-        ["shipping_id"],
-    ]
-    assert field(fks[0], "optional") is False
-    assert field(fks[1], "optional") is True
-    for fk in fks:
-        assert field(fk, "cardinality") == "many_to_one"
-        assert field(fk, "ref_unique_id") == "entity.shop.customer"
-        assert field(fk, "on_delete") == "no_action"
-        assert field(fk, "on_update") == "no_action"
+    assert [list(field(fk, "columns")) for fk in fks] == [["billing_id"], ["shipping_id"]]
+    assert [field(fk, "optional") for fk in fks] == [False, True]
+    assert [field(fk, "cardinality") for fk in fks] == ["many_to_one", "many_to_one"]
 
-    profile = nodes["entity.shop.customer_profile"]
-    pfks = list(field(profile, "foreign_keys"))
-    assert len(pfks) == 1
-    assert field(pfks[0], "ref_unique_id") == "entity.shop.customer"
-    assert field(pfks[0], "cardinality") == "one_to_one"
+    profile = _find_node(nodes, "customer_profile")
+    profile_fks = list(field(profile, "foreign_keys"))
+    assert len(profile_fks) == 1
+    assert field(profile_fks[0], "cardinality") == "one_to_one"

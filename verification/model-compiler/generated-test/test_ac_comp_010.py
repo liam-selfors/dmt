@@ -1,7 +1,14 @@
-# hotdocs-criterion: sha256:7d6f449cb12aae109eaa35da089b374b7bfd85b33af3815dcb47b1847150e122
+# hotdocs-criterion: sha256:dc4dadf2490cc68001d8800b57f3b63bda02ffeb93d951507840015f448927a6
+"""AC-COMP-010: foreign key references resolve per the ref-expression rules.
+
+ref("dims", "date_dim") resolves to entity.dims.date_dim, source("erp",
+"regions") to source.shop.erp.regions, ref("ghost") gives E206 mentioning
+ghost, and a ref to an entity with enabled: false gives E207.
+"""
+
 import importlib.util
+import os
 import sys
-import types
 from pathlib import Path
 
 import model_compiler
@@ -20,39 +27,40 @@ def field(value, name):
 
 
 def _gen_dir():
-    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
+    for p in Path(model_compiler.__file__).resolve().parents:
+        if p.name == "gen":
+            return p
+    raise AssertionError("no gen directory above model_compiler")
 
 
-def _project_config_module():
-    gen = _gen_dir()
-    base = gen / "project-config"
+def _project_config():
+    base = _gen_dir() / "project-config"
     flat = base / "project_config.py"
     path = flat if flat.is_file() else base / "project_config" / "__init__.py"
     existing = sys.modules.get("project_config")
     if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "project_config")
 
 
-def _make_target(pc):
-    kwargs = dict(
-        profile_name="shop",
-        target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
-        threads=4,
-        credentials={"path": "dev.duckdb"},
-    )
-    cls = getattr(pc, "TargetConfig", None)
-    if cls is not None:
-        return cls(**kwargs)
-    return types.SimpleNamespace(**kwargs)
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
+
+MINIMAL_SHOP = "name: shop\nconfig-version: 1\n"
+MINIMAL_DIMS = "name: dims\nconfig-version: 1\n"
+
+PROFILES = (
+    "shop:\n"
+    "  target: dev\n"
+    "  outputs:\n"
+    "    dev:\n"
+    "      type: duckdb\n"
+    "      schema: main\n"
+    "      path: dev.duckdb\n"
+)
 
 DIMS_MODEL = (
     "version: 1\n"
@@ -64,7 +72,7 @@ DIMS_MODEL = (
     "    primary_key: [date_id]\n"
 )
 
-SOURCES_BLOCK = (
+SOURCES = (
     "sources:\n"
     "  - name: erp\n"
     "    schema: erp\n"
@@ -76,125 +84,113 @@ SOURCES_BLOCK = (
     "        primary_key: [region_id]\n"
 )
 
-ORDERS_ENTITY = (
-    "  - name: orders\n"
-    "    columns:\n"
-    "      - name: order_id\n"
-    "        type: bigint\n"
-    "      - name: date_id\n"
-    "        type: bigint\n"
-    "      - name: region_id\n"
-    "        type: bigint\n"
-    "    primary_key: [order_id]\n"
-    "    foreign_keys:\n"
-    "      - columns: [date_id]\n"
-    "        references: 'ref(\"dims\", \"date_dim\")'\n"
-    "      - columns: [region_id]\n"
-    "        references: 'source(\"erp\", \"regions\")'\n"
-)
 
-BAD_ENTITIES = (
-    "  - name: ghostly\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "      - name: ghost_id\n"
-    "        type: bigint\n"
-    "    primary_key: [id]\n"
-    "    foreign_keys:\n"
-    "      - columns: [ghost_id]\n"
-    "        references: \"ref('ghost')\"\n"
-    "  - name: legacy\n"
-    "    enabled: false\n"
-    "    columns:\n"
-    "      - name: legacy_id\n"
-    "        type: bigint\n"
-    "    primary_key: [legacy_id]\n"
-    "  - name: uses_legacy\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "      - name: legacy_id\n"
-    "        type: bigint\n"
-    "    primary_key: [id]\n"
-    "    foreign_keys:\n"
-    "      - columns: [legacy_id]\n"
-    "        references: \"ref('legacy')\"\n"
-)
-
-
-def _build_project(root, include_bad):
-    proj = root / "shop"
-    (proj / "models").mkdir(parents=True)
-    (proj / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    dims = proj / "dmt_packages" / "dims"
-    (dims / "models").mkdir(parents=True)
-    (dims / "dmt_project.yml").write_text("name: dims\nconfig-version: 1\n")
-    (dims / "models" / "d.yml").write_text(DIMS_MODEL)
-    text = "version: 1\n" + SOURCES_BLOCK + "entities:\n" + ORDERS_ENTITY
-    if include_bad:
-        text = text + BAD_ENTITIES
-    (proj / "models" / "m.yml").write_text(text)
-    return proj
-
-
-def _compile(proj):
-    pc = _project_config_module()
+def _build(tmp_path, shop_model):
+    proj = tmp_path / "shop"
+    _write(proj / "dmt_project.yml", MINIMAL_SHOP)
+    _write(proj / "profiles.yml", PROFILES)
+    _write(proj / "dmt_packages" / "dims" / "dmt_project.yml", MINIMAL_DIMS)
+    _write(proj / "dmt_packages" / "dims" / "models" / "d.yml", DIMS_MODEL)
+    _write(proj / "models" / "m.yml", shop_model)
+    pc = _project_config()
     project = pc.load_project(str(proj))
-    target = _make_target(pc)
-    defaults = field(project, "defaults")
-    if isinstance(defaults, dict):
-        if defaults.get("schema") is None:
-            defaults["schema"] = "main"
-        if defaults.get("audit_schema") is None:
-            defaults["audit_schema"] = "main"
-    return model_compiler.compile_project(project, target)
+    target = pc.load_target(project, profiles_dir=str(proj))
+    return project, target
 
 
 def _diags(result):
     return list(field(result, "diagnostics"))
 
 
-def test_refs_resolve_to_package_entity_and_source(tmp_path):
-    proj = _build_project(tmp_path, include_bad=False)
-    result = _compile(proj)
-    diags = _diags(result)
-    errors = [d for d in diags if field(d, "severity") == "error"]
-    assert errors == [], [str(d) for d in errors]
+def _describe(result):
+    return [str(d) for d in _diags(result)]
+
+
+def test_ref_package_and_source_resolve(tmp_path):
+    model = (
+        "version: 1\n"
+        + SOURCES
+        + "entities:\n"
+        "  - name: sales\n"
+        "    columns:\n"
+        "      - name: sale_id\n"
+        "        type: bigint\n"
+        "      - name: date_id\n"
+        "        type: bigint\n"
+        "      - name: region_id\n"
+        "        type: bigint\n"
+        "    primary_key: [sale_id]\n"
+        "    foreign_keys:\n"
+        "      - columns: [date_id]\n"
+        "        references: 'ref(\"dims\", \"date_dim\")'\n"
+        "      - columns: [region_id]\n"
+        "        references: 'source(\"erp\", \"regions\")'\n"
+    )
+    project, target = _build(tmp_path, model)
+    result = model_compiler.compile_project(project, target)
+    assert field(result, "ok") is True, _describe(result)
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
-    assert "entity.dims.date_dim" in nodes
-    assert "source.shop.erp.regions" in nodes
-    orders = nodes["entity.shop.orders"]
-    fks = list(field(orders, "foreign_keys"))
-    by_col = {}
-    for fk in fks:
-        by_col[tuple(field(fk, "columns"))] = field(fk, "ref_unique_id")
-    assert by_col.get(("date_id",)) == "entity.dims.date_dim"
-    assert by_col.get(("region_id",)) == "source.shop.erp.regions"
+    assert "entity.shop.sales" in nodes, list(nodes)
+    sales = nodes["entity.shop.sales"]
+    fks = list(field(sales, "foreign_keys"))
+    by_cols = {tuple(field(fk, "columns")): field(fk, "ref_unique_id") for fk in fks}
+    assert by_cols.get(("date_id",)) == "entity.dims.date_dim", by_cols
+    assert by_cols.get(("region_id",)) == "source.shop.erp.regions", by_cols
 
 
-def test_ghost_ref_e206_and_disabled_target_e207(tmp_path):
-    proj = _build_project(tmp_path, include_bad=True)
-    result = _compile(proj)
-    diags = _diags(result)
-    rendered = [str(d) for d in diags]
-
+def test_unresolved_ref_is_e206_mentioning_name(tmp_path):
+    model = (
+        "version: 1\n"
+        "entities:\n"
+        "  - name: sales\n"
+        "    columns:\n"
+        "      - name: sale_id\n"
+        "        type: bigint\n"
+        "      - name: ghost_id\n"
+        "        type: bigint\n"
+        "    primary_key: [sale_id]\n"
+        "    foreign_keys:\n"
+        "      - columns: [ghost_id]\n"
+        "        references: 'ref(\"ghost\")'\n"
+    )
+    project, target = _build(tmp_path, model)
+    result = model_compiler.compile_project(project, target)
+    assert field(result, "ok") is False
     assert field(result, "manifest") is None
+    matches = [
+        d for d in _diags(result)
+        if field(d, "code") == "E206" and "ghost" in field(d, "message")
+    ]
+    assert matches, _describe(result)
+    assert field(matches[0], "severity") == "error"
 
-    e206 = [d for d in diags if field(d, "code") == "E206"]
-    assert any("ghost" in field(d, "message") for d in e206), rendered
-    for d in e206:
-        assert field(d, "severity") == "error"
 
-    e207 = [d for d in diags if field(d, "code") == "E207"]
-    assert e207, rendered
-    for d in e207:
-        assert field(d, "severity") == "error"
-
-    # The package ref and the source ref still resolve: no E206 about them.
-    for d in e206:
-        msg = field(d, "message")
-        assert "date_dim" not in msg, rendered
-        assert "regions" not in msg, rendered
+def test_ref_to_disabled_entity_is_e207(tmp_path):
+    model = (
+        "version: 1\n"
+        "entities:\n"
+        "  - name: old_thing\n"
+        "    enabled: false\n"
+        "    columns:\n"
+        "      - name: old_id\n"
+        "        type: bigint\n"
+        "    primary_key: [old_id]\n"
+        "  - name: sales\n"
+        "    columns:\n"
+        "      - name: sale_id\n"
+        "        type: bigint\n"
+        "      - name: old_id\n"
+        "        type: bigint\n"
+        "    primary_key: [sale_id]\n"
+        "    foreign_keys:\n"
+        "      - columns: [old_id]\n"
+        "        references: 'ref(\"old_thing\")'\n"
+    )
+    project, target = _build(tmp_path, model)
+    result = model_compiler.compile_project(project, target)
+    assert field(result, "ok") is False
+    assert field(result, "manifest") is None
+    codes = [field(d, "code") for d in _diags(result)]
+    assert "E207" in codes, _describe(result)

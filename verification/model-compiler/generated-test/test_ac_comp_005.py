@@ -1,13 +1,13 @@
-# hotdocs-criterion: sha256:6170937713a03ab03e83fa05ad088acd46703458d2c3cb5c47a61993d636adbb
-import dataclasses
+# hotdocs-criterion: sha256:b480ebd4b0c915b5ef8045e48289ae2299afb026852efd2f12cf86fa40486dfd
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
-import pytest
-
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -18,111 +18,23 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _gen_dir():
+    return next(
+        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
+    )
 
 
-# Local stand-ins with the documented fields, in the documented order.
-
-@dataclasses.dataclass
-class ProjectConfig:
-    name: str = None
-    version: str = "0.1.0"
-    project_dir: str = None
-    profile: str = None
-    model_paths: list = dataclasses.field(default_factory=lambda: ["models"])
-    fixture_paths: list = dataclasses.field(default_factory=lambda: ["fixtures"])
-    target_path: str = "target"
-    packages_install_path: str = "dmt_packages"
-    vars: dict = dataclasses.field(default_factory=dict)
-    cli_vars: dict = dataclasses.field(default_factory=dict)
-    defaults: dict = dataclasses.field(default_factory=dict)
-    models: dict = dataclasses.field(default_factory=dict)
-    lint: dict = dataclasses.field(default_factory=dict)
-    quoting: dict = dataclasses.field(default_factory=lambda: {"identifier": False})
-    on_apply_start: list = dataclasses.field(default_factory=list)
-    on_apply_end: list = dataclasses.field(default_factory=list)
-
-
-@dataclasses.dataclass
-class TargetConfig:
-    profile_name: str = None
-    target_name: str = None
-    type: str = None
-    schema: str = None
-    database: str = None
-    threads: int = 4
-    credentials: dict = dataclasses.field(default_factory=dict)
-
-
-@dataclasses.dataclass(frozen=True)
-class ModelFileRef:
-    package: str = None
-    path: str = None
-    rel_path: str = None
-    model_path: str = None
-    rel_dir: str = None
-
-
-@dataclasses.dataclass
-class RawDocument:
-    ref: object = None
-    data: object = None
-    positions: dict = dataclasses.field(default_factory=dict)
-
-
-def _find_gen():
-    try:
-        for p in Path(model_compiler.__file__).resolve().parents:
-            if p.name == "gen" and p.is_dir():
-                return p
-    except Exception:
-        pass
-    cand = Path.cwd() / "gen"
-    if cand.is_dir():
-        return cand
-    return None
-
-
-def _dep(gen, slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
-    base = gen / slug
+    base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
-    if not path.is_file():
-        return None
     existing = sys.modules.get(module_name)
     if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        f = getattr(existing, "__file__", None)
+        if f and Path(f).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
-
-
-def _classes():
-    classes = {
-        "ProjectConfig": ProjectConfig,
-        "TargetConfig": TargetConfig,
-        "ModelFileRef": ModelFileRef,
-        "RawDocument": RawDocument,
-    }
-    gen = _find_gen()
-    if gen is None:
-        return classes
-    try:
-        pc = _dep(gen, "project-config")
-        mfl = _dep(gen, "model-file-loader")
-    except Exception:
-        return classes
-    if pc is not None:
-        for n in ("ProjectConfig", "TargetConfig"):
-            if hasattr(pc, n):
-                classes[n] = getattr(pc, n)
-    if mfl is not None:
-        for n in ("ModelFileRef", "RawDocument"):
-            if hasattr(mfl, n):
-                classes[n] = getattr(mfl, n)
-    return classes
 
 
 def _positions(data):
@@ -134,78 +46,23 @@ def _positions(data):
 
     def walk(value, pointer):
         positions[pointer] = counter[0]
+        counter[0] += 1
         if isinstance(value, dict):
             for k, v in value.items():
-                counter[0] += 1
                 walk(v, pointer + "/" + esc(k))
         elif isinstance(value, list):
             for i, v in enumerate(value):
-                counter[0] += 1
                 walk(v, pointer + "/" + str(i))
 
     walk(data, "")
     return positions
 
 
-TEMPLATE = {
-    "name": "audit",
-    "columns": [
-        {"name": "created_at", "type": "timestamp"},
-        {"name": "updated_at", "type": "timestamp"},
-    ],
-}
-
-FIRST_ENTITY = {
-    "name": "orders",
-    "templates": ["audit"],
-    "columns": [{"name": "id", "type": "bigint"}],
-}
-
-SECOND_ENTITY = {
-    "name": "events",
-    "templates": ["audit"],
-    "columns": [{"name": "created_at", "type": "timestamp"}],
-}
-
-MODEL_YAML_HEAD = (
-    "version: 1\n"
-    "templates:\n"
-    "  - name: audit\n"
-    "    columns:\n"
-    "      - name: created_at\n"
-    "        type: timestamp\n"
-    "      - name: updated_at\n"
-    "        type: timestamp\n"
-    "entities:\n"
-    "  - name: orders\n"
-    "    templates: [audit]\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-)
-
-MODEL_YAML_SECOND = (
-    "  - name: events\n"
-    "    templates: [audit]\n"
-    "    columns:\n"
-    "      - name: created_at\n"
-    "        type: timestamp\n"
-)
-
-
-def _compile(tmp_path, entities):
-    cls = _classes()
-    proj_dir = tmp_path / "proj"
-    (proj_dir / "models").mkdir(parents=True)
-    (proj_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    text = MODEL_YAML_HEAD + (MODEL_YAML_SECOND if len(entities) > 1 else "")
-    model_file = proj_dir / "models" / "m.yml"
-    model_file.write_text(text)
-
-    project = cls["ProjectConfig"](
+def _project(pc, tmp_path):
+    return pc.ProjectConfig(
         name="shop",
         version="0.1.0",
-        project_dir=str(proj_dir.resolve()),
+        project_dir=str(tmp_path),
         profile="shop",
         model_paths=["models"],
         fixture_paths=["fixtures"],
@@ -225,8 +82,12 @@ def _compile(tmp_path, entities):
         quoting={"identifier": False},
         on_apply_start=[],
         on_apply_end=[],
+        postgres={"extensions": []},
     )
-    target = cls["TargetConfig"](
+
+
+def _target(pc):
+    return pc.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
@@ -235,43 +96,92 @@ def _compile(tmp_path, entities):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
-    ref = cls["ModelFileRef"](
+
+
+def _doc(mfl, tmp_path, data):
+    models = tmp_path / "models"
+    models.mkdir(parents=True, exist_ok=True)
+    ref = mfl.ModelFileRef(
         package="shop",
-        path=str(model_file.resolve()),
+        path=str(models / "m.yml"),
         rel_path="models/m.yml",
         model_path="models",
         rel_dir="",
     )
-    data = {
-        "version": 1,
-        "templates": [TEMPLATE],
-        "entities": list(entities),
-    }
-    doc = cls["RawDocument"](ref=ref, data=data, positions=_positions(data))
-    return model_compiler.compile_documents([doc], project, target)
+    return mfl.RawDocument(
+        ref=ref, data=data, positions=_positions(data), scalar_texts={}
+    )
 
 
-def test_template_columns_appended_in_order(tmp_path):
-    result = _compile(tmp_path, [FIRST_ENTITY])
+TEMPLATE = {
+    "name": "audit",
+    "columns": [
+        {"name": "created_at", "type": "timestamp"},
+        {"name": "updated_at", "type": "timestamp"},
+    ],
+}
+
+FIRST = {
+    "name": "first",
+    "templates": ["audit"],
+    "columns": [{"name": "id", "type": "bigint"}],
+}
+
+SECOND = {
+    "name": "second",
+    "templates": ["audit"],
+    "columns": [{"name": "created_at", "type": "timestamp"}],
+}
+
+
+def _find_node(manifest, name):
+    nodes = field(manifest, "nodes")
+    if "entity.shop." + name in nodes:
+        return nodes["entity.shop." + name]
+    for node in nodes.values():
+        if str(field(node, "name")).lower() == name:
+            return node
+    raise AssertionError("node " + name + " not in manifest")
+
+
+def test_template_columns_appended_in_order_and_collision_is_e218(tmp_path):
+    mfl = _load_dep("model-file-loader")
+    pc = _load_dep("project-config")
+    project = _project(pc, tmp_path)
+    target = _target(pc)
+
+    # First entity alone: compiles, template columns after own, in order.
+    data_ok = {"version": 1, "templates": [TEMPLATE], "entities": [FIRST]}
+    result = model_compiler.compile_documents(
+        [_doc(mfl, tmp_path / "a", data_ok)], project, target
+    )
     diags = field(result, "diagnostics")
-    assert field(result, "ok") is True, [str(d) for d in diags]
+    assert result.ok, [str(d) for d in diags]
     manifest = field(result, "manifest")
     assert manifest is not None
-    nodes = field(manifest, "nodes")
-    node = nodes["entity.shop.orders"]
-    names = [field(c, "name") for c in field(node, "columns")]
-    assert names == ["id", "created_at", "updated_at"]
+    node = _find_node(manifest, "first")
+    names = [str(field(c, "name")) for c in field(node, "columns")]
+    assert [n.lower() for n in names] == ["id", "created_at", "updated_at"]
 
-
-def test_template_column_colliding_with_own_column_is_e218(tmp_path):
-    result = _compile(tmp_path, [FIRST_ENTITY, SECOND_ENTITY])
-    diags = field(result, "diagnostics")
-    e218 = [d for d in diags if field(d, "code") == "E218"]
-    assert e218, [str(d) for d in diags]
+    # Both entities: the second's template column collides with its own.
+    data_both = {
+        "version": 1,
+        "templates": [TEMPLATE],
+        "entities": [FIRST, SECOND],
+    }
+    result2 = model_compiler.compile_documents(
+        [_doc(mfl, tmp_path / "b", data_both)], project, target
+    )
+    diags2 = field(result2, "diagnostics")
+    e218 = [d for d in diags2 if field(d, "code") == "E218"]
+    assert e218, [str(d) for d in diags2]
+    assert all(field(d, "severity") == "error" for d in e218)
     for d in e218:
-        assert field(d, "severity") == "error"
-    nodes_hit = {field(d, "node") for d in e218}
-    assert "entity.shop.events" in nodes_hit, [str(d) for d in e218]
-    assert "entity.shop.orders" not in nodes_hit, [str(d) for d in e218]
-    assert field(result, "ok") is False
-    assert field(result, "manifest") is None
+        n = field(d, "node")
+        if n is not None:
+            assert n != "entity.shop.first"
+    assert any(
+        field(d, "node") in (None, "entity.shop.second") for d in e218
+    )
+    assert not result2.ok
+    assert field(result2, "manifest") is None

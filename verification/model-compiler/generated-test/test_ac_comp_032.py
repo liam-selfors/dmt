@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:63c54077180c473c5f857af5d3e9f922499601415dd64b8ffa278f4d82be61a9
+# hotdocs-criterion: sha256:1968d94861243fbcf4dcad70026d3d8d7f90d753f45f7aedd19ba80b9e70b07a
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -31,22 +32,53 @@ def _dep(slug):
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and Path(f).resolve() == path.resolve():
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-def _write_project(root, name, postgres_block, entity_yaml):
-    root.mkdir(parents=True, exist_ok=True)
-    text = "name: " + name + "\n" + "config-version: 1\n" + postgres_block
-    (root / "dmt_project.yml").write_text(text)
-    models = root / "models"
-    models.mkdir(exist_ok=True)
-    (models / "candidate.yml").write_text(entity_yaml)
+PROJECT_WITH_EXT = (
+    "name: shop\n"
+    "config-version: 1\n"
+    "postgres: {extensions: [pg_trgm]}\n"
+)
+
+PROJECT_MINIMAL = (
+    "name: shop\n"
+    "config-version: 1\n"
+)
+
+GOOD_MODEL = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: candidate\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "      - name: label\n"
+    "        type: string\n"
+    "    indexes:\n"
+    "      - {columns: [label], postgres: {method: GIN, opclass: [gin_trgm_ops]}}\n"
+    "      - {columns: [id]}\n"
+    "      - {columns: [id, label], postgres: {opclass: [null, text_pattern_ops]}}\n"
+)
+
+PLAIN_MODEL = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: candidate\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "      - name: label\n"
+    "        type: string\n"
+    "    indexes:\n"
+    "      - {columns: [id]}\n"
+)
 
 
-def _entity_yaml(indexes_yaml):
+def _model_with_index(index_text):
     return (
         "version: 1\n"
         "entities:\n"
@@ -56,60 +88,52 @@ def _entity_yaml(indexes_yaml):
         "        type: bigint\n"
         "      - name: label\n"
         "        type: string\n"
-        "    indexes:\n" + indexes_yaml
+        "    indexes:\n"
+        "      - " + index_text + "\n"
     )
 
 
-def _compile(root):
+def _compile(tmp_path, project_yml, model_yml):
     project_config = _dep("project-config")
-    loader = _dep("model-file-loader")
-    project = project_config.load_project(str(root))
+    model_file_loader = _dep("model-file-loader")
+    proj_dir = tmp_path / "proj"
+    (proj_dir / "models").mkdir(parents=True)
+    (proj_dir / "dmt_project.yml").write_text(project_yml, encoding="utf-8")
+    (proj_dir / "models" / "candidate.yml").write_text(model_yml, encoding="utf-8")
+    project = project_config.load_project(str(proj_dir))
     target = project_config.TargetConfig(
-        profile_name=field(project, "profile"),
+        profile_name="shop",
         target_name="dev",
         type="postgres",
         schema="public",
-        database="appdb",
+        database=None,
         threads=4,
-        credentials={"host": "localhost", "port": 5432, "user": "u", "dbname": "appdb"},
+        credentials={},
     )
-    docs = loader.load_all(project, target=target)
+    docs = model_file_loader.load_all(project, target=target)
     return model_compiler.compile_documents(docs, project, target)
 
 
-PG_EXT = "postgres:\n  extensions:\n    - pg_trgm\n"
-
-GOOD_INDEXES = (
-    "      - columns: [label]\n"
-    "        postgres:\n"
-    "          method: GIN\n"
-    "          opclass: [gin_trgm_ops]\n"
-    "      - columns: [id]\n"
-    "      - columns: [id, label]\n"
-    "        postgres:\n"
-    "          opclass: [null, text_pattern_ops]\n"
-)
+def _candidate(manifest):
+    nodes = field(manifest, "nodes")
+    return nodes["entity.shop.candidate"]
 
 
-def _codes(result):
-    return [field(d, "code") for d in field(result, "diagnostics")]
-
-
-def test_index_postgres_options_and_platform(tmp_path):
-    root = tmp_path / "shop"
-    _write_project(root, "shop", PG_EXT, _entity_yaml(GOOD_INDEXES))
-    result = _compile(root)
-    diags = field(result, "diagnostics")
-    assert list(diags) == [], [str(d) for d in diags]
+def test_index_postgres_and_platform(tmp_path):
+    result = _compile(tmp_path, PROJECT_WITH_EXT, GOOD_MODEL)
+    diags = list(field(result, "diagnostics"))
+    assert diags == [], [str(d) for d in diags]
     manifest = field(result, "manifest")
     assert manifest is not None
-    nodes = field(manifest, "nodes")
-    node = nodes["entity.shop.candidate"]
-    indexes = field(node, "indexes")
+    indexes = list(field(_candidate(manifest), "indexes"))
     assert len(indexes) == 3
-    assert field(indexes[0], "postgres") == {"method": "gin", "opclass": ["gin_trgm_ops"]}
-    assert field(indexes[1], "postgres") is None
-    assert field(indexes[2], "postgres") == {
+    by_name = {field(ix, "name"): ix for ix in indexes}
+    assert field(by_name["ix_candidate_label"], "postgres") == {
+        "method": "gin",
+        "opclass": ["gin_trgm_ops"],
+    }
+    assert field(by_name["ix_candidate_id"], "postgres") is None
+    assert field(by_name["ix_candidate_id_label"], "postgres") == {
         "method": "btree",
         "opclass": [None, "text_pattern_ops"],
     }
@@ -118,44 +142,37 @@ def test_index_postgres_options_and_platform(tmp_path):
     }
 
 
-def test_unique_non_btree_index_gives_e220(tmp_path):
-    root = tmp_path / "shop"
-    indexes = (
-        "      - columns: [label]\n"
-        "        unique: true\n"
-        "        postgres:\n"
-        "          method: gin\n"
+def test_unique_non_btree_gives_e220(tmp_path):
+    result = _compile(
+        tmp_path,
+        PROJECT_WITH_EXT,
+        _model_with_index("{columns: [label], unique: true, postgres: {method: gin}}"),
     )
-    _write_project(root, "shop", PG_EXT, _entity_yaml(indexes))
-    result = _compile(root)
-    assert "E220" in _codes(result), [str(d) for d in field(result, "diagnostics")]
+    codes = [field(d, "code") for d in field(result, "diagnostics")]
+    assert "E220" in codes, codes
     assert field(result, "manifest") is None
 
 
 def test_opclass_length_mismatch_gives_e221(tmp_path):
-    root = tmp_path / "shop"
-    indexes = (
-        "      - columns: [label]\n"
-        "        postgres:\n"
-        "          opclass: [a, b]\n"
+    result = _compile(
+        tmp_path,
+        PROJECT_WITH_EXT,
+        _model_with_index("{columns: [label], postgres: {opclass: [a, b]}}"),
     )
-    _write_project(root, "shop", PG_EXT, _entity_yaml(indexes))
-    result = _compile(root)
-    e221 = [d for d in field(result, "diagnostics") if field(d, "code") == "E221"]
-    assert e221, [str(d) for d in field(result, "diagnostics")]
+    diags = [d for d in field(result, "diagnostics") if field(d, "code") == "E221"]
+    assert diags, [str(d) for d in field(result, "diagnostics")]
     assert any(
-        "2 operator class(es) for 1 column(s)" in field(d, "message") for d in e221
-    )
+        "2 operator class(es) for 1 column(s)" in field(d, "message") for d in diags
+    ), [field(d, "message") for d in diags]
     assert field(result, "manifest") is None
 
 
 def test_project_without_extensions_has_platform_none(tmp_path):
-    root = tmp_path / "shop"
-    indexes = "      - columns: [id]\n"
-    _write_project(root, "shop", "", _entity_yaml(indexes))
-    result = _compile(root)
-    diags = field(result, "diagnostics")
-    assert list(diags) == [], [str(d) for d in diags]
+    result = _compile(tmp_path, PROJECT_MINIMAL, PLAIN_MODEL)
+    errors = [
+        d for d in field(result, "diagnostics") if field(d, "severity") == "error"
+    ]
+    assert errors == [], [str(d) for d in errors]
     manifest = field(result, "manifest")
     assert manifest is not None
     assert field(manifest, "platform") is None

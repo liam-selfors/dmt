@@ -1,9 +1,15 @@
-# hotdocs-criterion: sha256:fde1f958202cd205636ac1a5c0334824e920a379cd092edcde856c89193c6a20
+# hotdocs-criterion: sha256:5b4a0a84299425f4436c1c5f097971ede7d5c372f7f47a2ac6f736d877c30a06
 import importlib.util
+import os
+import re
 import sys
 from pathlib import Path
 
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,39 +20,58 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _candidate_roots():
+    roots = []
+    mc_file = getattr(model_compiler, "__file__", None)
+    if mc_file:
+        for p in Path(mc_file).resolve().parents:
+            roots.append(p)
+    for p in [Path(os.getcwd()).resolve()] + list(Path(os.getcwd()).resolve().parents):
+        roots.append(p)
+    seen = []
+    for r in roots:
+        if r not in seen:
+            seen.append(r)
+    return seen
 
 
-def _load_dependency(slug):
+def _dep_path(slug):
     module_name = slug.replace("-", "_")
-    gen = next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
+    for root in _candidate_roots():
+        bases = []
+        if root.name == "gen":
+            bases.append(root / slug)
+        bases.append(root / "gen" / slug)
+        for base in bases:
+            flat = base / (module_name + ".py")
+            if flat.is_file():
+                return flat
+            pkg = base / module_name / "__init__.py"
+            if pkg.is_file():
+                return pkg
+    return None
+
+
+def _project_config():
+    existing = sys.modules.get("project_config")
+    if existing is not None and hasattr(existing, "load_project") and hasattr(existing, "TargetConfig"):
+        return existing
+    path = _dep_path("project-config")
+    assert path is not None, "project-config module not found"
+    existing = sys.modules.get("project_config")
     if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(str(path), module_name)
+        if Path(existing.__file__).resolve() == path.resolve():
+            return existing
+    return load_module(str(path), "project_config")
 
 
 def _make_project(tmp_path, model_text):
+    project_config = _project_config()
     project_dir = tmp_path / "proj"
     (project_dir / "models").mkdir(parents=True)
     (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
     (project_dir / "models" / "sources.yml").write_text(model_text)
-    project_config = _load_dependency("project-config")
     project = project_config.load_project(str(project_dir))
-    defaults = field(project, "defaults")
-    if isinstance(defaults, dict):
-        if defaults.get("schema") is None:
-            defaults["schema"] = "main"
-        if defaults.get("audit_schema") is None:
-            defaults["audit_schema"] = "main"
     target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
@@ -59,8 +84,8 @@ def _make_project(tmp_path, model_text):
     return project, target
 
 
-def _errors(result):
-    return [d for d in field(result, "diagnostics") if field(d, "severity") == "error"]
+def _names(message, word):
+    return re.search(r"(?<![A-Za-z0-9_$])" + re.escape(word) + r"(?![A-Za-z0-9_$])", message) is not None
 
 
 def test_undeclared_source_key_columns_are_e211(tmp_path):
@@ -70,12 +95,12 @@ def test_undeclared_source_key_columns_are_e211(tmp_path):
         "  - name: raw\n"
         "    schema: raw\n"
         "    tables:\n"
-        "      - name: t1\n"
+        "      - name: t_pk\n"
         "        columns:\n"
         "          - name: a\n"
         "            type: integer\n"
         "        primary_key: [zz]\n"
-        "      - name: t2\n"
+        "      - name: t_uq\n"
         "        columns:\n"
         "          - name: a\n"
         "            type: integer\n"
@@ -85,16 +110,17 @@ def test_undeclared_source_key_columns_are_e211(tmp_path):
     project, target = _make_project(tmp_path, model_text)
     result = model_compiler.compile_project(project, target)
 
-    errors = _errors(result)
-    codes = [field(d, "code") for d in errors]
-    assert len(errors) == 2, [str(d) for d in errors]
-    assert codes == ["E211", "E211"] or sorted(codes) == ["E211", "E211"], codes
+    diagnostics = list(field(result, "diagnostics"))
+    errors = [d for d in diagnostics if field(d, "severity") == "error"]
+    rendered = [str(d) for d in errors]
 
-    zz = [d for d in errors if "zz" in field(d, "message") and "yy" not in field(d, "message")]
-    yy = [d for d in errors if "yy" in field(d, "message") and "zz" not in field(d, "message")]
-    assert len(zz) == 1, [str(d) for d in errors]
-    assert len(yy) == 1, [str(d) for d in errors]
-
+    assert len(errors) == 2, rendered
+    assert all(field(d, "code") == "E211" for d in errors), rendered
+    zz = [d for d in errors if _names(field(d, "message"), "zz")]
+    yy = [d for d in errors if _names(field(d, "message"), "yy")]
+    assert len(zz) == 1, rendered
+    assert len(yy) == 1, rendered
+    assert zz[0] is not yy[0], rendered
     assert result.ok is False
     assert field(result, "manifest") is None
 
@@ -106,23 +132,25 @@ def test_source_without_columns_keeps_keys_as_written(tmp_path):
         "  - name: raw\n"
         "    schema: raw\n"
         "    tables:\n"
-        "      - name: t1\n"
+        "      - name: t_bare\n"
         "        columns: []\n"
         "        primary_key: [zz]\n"
     )
     project, target = _make_project(tmp_path, model_text)
     result = model_compiler.compile_project(project, target)
 
-    assert result.ok is True, [str(d) for d in field(result, "diagnostics")]
-    assert _errors(result) == []
+    diagnostics = list(field(result, "diagnostics"))
+    assert result.ok is True, [str(d) for d in diagnostics]
 
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
-    source_nodes = [n for n in nodes.values() if field(n, "resource_type") == "source"]
-    assert len(source_nodes) == 1
-    node = source_nodes[0]
-    assert field(node, "unique_id") == "source.shop.raw.t1"
+    sources = [
+        n for n in nodes.values()
+        if field(n, "resource_type") == "source" and field(n, "name") == "t_bare"
+    ]
+    assert len(sources) == 1, list(nodes.keys())
+    node = sources[0]
     pk = field(node, "primary_key")
     assert pk is not None
     assert list(field(pk, "columns")) == ["zz"]

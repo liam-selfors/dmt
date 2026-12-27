@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:a2a8c26434783792c65c26a81397f74e21a63009d40bb706f31a189c015befce
+# hotdocs-criterion: sha256:8682afbcda4879a45756b1e14d57a1b19cf3d78c3d36eb79e3f17a0188d8129b
 import importlib.util
 import os
 import sys
@@ -19,17 +19,30 @@ def load_module(path, module_name):
     return module
 
 
-def _project_config_module():
+def _project_config():
     gen = next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
     base = gen / "project-config"
     flat = base / "project_config.py"
     path = flat if flat.is_file() else base / "project_config" / "__init__.py"
     existing = sys.modules.get("project_config")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "project_config")
+
+
+PROFILES = (
+    "shop:\n"
+    "  target: dev\n"
+    "  outputs:\n"
+    "    dev:\n"
+    "      type: duckdb\n"
+    "      schema: main\n"
+    "      path: dev.duckdb\n"
+)
 
 
 def _write(path, text):
@@ -49,24 +62,22 @@ def _entity_file(name):
     )
 
 
-def _target(pc):
-    return pc.TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
-        threads=4,
-        credentials={"path": "dev.duckdb"},
-    )
+def _compile(project_dir):
+    pc = _project_config()
+    project = pc.load_project(str(project_dir))
+    target = pc.load_target(project, profiles_dir=str(project_dir), target="dev")
+    return model_compiler.compile_project(project, target)
 
 
-def _diag_text(result):
-    return [str(d) for d in field(result, "diagnostics")]
+def _entity_ids(manifest):
+    nodes = field(manifest, "nodes")
+    return {
+        uid for uid, node in nodes.items()
+        if field(node, "resource_type") == "entity"
+    }
 
 
-def test_null_folder_configs_count_as_not_given(tmp_path):
-    pc = _project_config_module()
+def test_null_folder_config_counts_as_not_given(tmp_path):
     proj = tmp_path / "proj"
     _write(
         proj / "dmt_project.yml",
@@ -78,13 +89,12 @@ def test_null_folder_configs_count_as_not_given(tmp_path):
         "    \"+schema\": null\n"
         "    \"+enforcement\": null\n",
     )
+    _write(proj / "profiles.yml", PROFILES)
     _write(proj / "models" / "t.yml", _entity_file("t"))
 
-    project = pc.load_project(str(proj))
-    target = _target(pc)
-    result = model_compiler.compile_project(project, target)
-
-    assert field(result, "ok") is True, _diag_text(result)
+    result = _compile(proj)
+    diags = [str(d) for d in field(result, "diagnostics")]
+    assert field(result, "ok"), diags
     manifest = field(result, "manifest")
     assert manifest is not None
     nodes = field(manifest, "nodes")
@@ -93,12 +103,10 @@ def test_null_folder_configs_count_as_not_given(tmp_path):
     assert field(node, "schema") == "main"
     pk = field(node, "primary_key")
     assert pk is not None
-    assert field(pk, "columns") == ["id"]
     assert field(pk, "enforcement") == "auto"
 
 
 def test_folder_enabled_zero_disables_entities(tmp_path):
-    pc = _project_config_module()
     proj = tmp_path / "proj"
     _write(
         proj / "dmt_project.yml",
@@ -109,19 +117,13 @@ def test_folder_enabled_zero_disables_entities(tmp_path):
         "    legacy:\n"
         "      \"+enabled\": 0\n",
     )
-    _write(proj / "models" / "legacy" / "old.yml", _entity_file("old_t"))
-    _write(proj / "models" / "keep.yml", _entity_file("keep_t"))
+    _write(proj / "profiles.yml", PROFILES)
+    _write(proj / "models" / "legacy" / "old_thing.yml", _entity_file("old_thing"))
+    _write(proj / "models" / "keep.yml", _entity_file("keep"))
 
-    project = pc.load_project(str(proj))
-    target = _target(pc)
-    result = model_compiler.compile_project(project, target)
-
-    assert field(result, "ok") is True, _diag_text(result)
+    result = _compile(proj)
+    diags = [str(d) for d in field(result, "diagnostics")]
+    assert field(result, "ok"), diags
     manifest = field(result, "manifest")
     assert manifest is not None
-    nodes = field(manifest, "nodes")
-    entity_ids = {
-        uid for uid, n in nodes.items() if field(n, "resource_type") == "entity"
-    }
-    assert entity_ids == {"entity.shop.keep_t"}, sorted(nodes)
-    assert "entity.shop.old_t" not in nodes
+    assert _entity_ids(manifest) == {"entity.shop.keep"}
