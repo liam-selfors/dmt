@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:36a8f1354bc3b9ff158f17c8d4d3c307ffa844f0f533703383ad6f91df601fdf
+# hotdocs-criterion: sha256:f28545621c5b826d81949f382082a100c166692991681a620cab987f072ee36f
 import dialect_core
 
 
@@ -12,130 +12,80 @@ def base_rows():
             {"table_schema": "core", "table_name": "t", "comment": None},
         ],
         "columns": [
-            {
-                "table_schema": "core",
-                "table_name": "t",
-                "column_name": "id",
-                "ordinal_position": 1,
-                "data_type": "INTEGER",
-                "is_nullable": "NO",
-                "column_default": None,
-                "comment": None,
-                "is_identity": "NO",
-            },
-            {
-                "table_schema": "core",
-                "table_name": "t",
-                "column_name": "label",
-                "ordinal_position": 2,
-                "data_type": "VARCHAR",
-                "is_nullable": "YES",
-                "column_default": None,
-                "comment": None,
-                "is_identity": "NO",
-            },
+            {"table_schema": "core", "table_name": "t", "column_name": "id",
+             "ordinal_position": 1, "data_type": "INTEGER", "is_nullable": "NO",
+             "column_default": None, "comment": None, "is_identity": "NO"},
+            {"table_schema": "core", "table_name": "t", "column_name": "label",
+             "ordinal_position": 2, "data_type": "VARCHAR", "is_nullable": "YES",
+             "column_default": None, "comment": None, "is_identity": "NO"},
         ],
+        "key_constraints": [],
+        "foreign_keys": [],
+        "checks": [],
         "indexes": [
-            {
-                "table_schema": "core",
-                "table_name": "t",
-                "index_name": "ix_g",
-                "is_unique": False,
-                "column_name": "label",
-                "ordinal_position": 1,
-                "method": "gin",
-                "opclass": "gin_trgm_ops",
-            },
-            {
-                "table_schema": "core",
-                "table_name": "t",
-                "index_name": "ix_b",
-                "is_unique": False,
-                "column_name": "id",
-                "ordinal_position": 1,
-                "method": "btree",
-                "opclass": None,
-            },
-            {
-                "table_schema": "core",
-                "table_name": "t",
-                "index_name": "ix_n",
-                "is_unique": False,
-                "column_name": "id",
-                "ordinal_position": 1,
-            },
+            {"table_schema": "core", "table_name": "t", "index_name": "ix_g",
+             "is_unique": False, "column_name": "label", "ordinal_position": 1,
+             "method": "gin", "opclass": "gin_trgm_ops"},
+            {"table_schema": "core", "table_name": "t", "index_name": "ix_b",
+             "is_unique": False, "column_name": "id", "ordinal_position": 1,
+             "method": "btree", "opclass": None},
+            {"table_schema": "core", "table_name": "t", "index_name": "ix_n",
+             "is_unique": False, "column_name": "id", "ordinal_position": 1},
         ],
     }
 
 
-def find_table(catalog, name):
+def find_table(catalog):
     nodes = field(catalog, "nodes")
-    matches = [n for n in nodes.values() if field(n, "name") == name]
-    assert len(matches) == 1, matches
+    matches = [n for n in nodes.values() if field(n, "name") == "t"]
+    assert len(matches) == 1
     return matches[0]
 
 
-def find_index(node, name):
-    matches = [i for i in field(node, "indexes") if field(i, "name") == name]
-    assert len(matches) == 1, matches
-    return matches[0]
+def indexes_by_name(node):
+    return {field(i, "name"): i for i in field(node, "indexes")}
 
 
-def test_ac_dcore_026_postgres_index_and_platform():
+def test_ac_dcore_026():
     rows = base_rows()
     rows["extensions"] = [{"name": "pg_trgm", "schema": "ext"}]
-    rows["opclasses"] = [
-        {"name": "gin_trgm_ops", "schema": "ext", "method": "gin", "is_visible": False}
-    ]
-    rows["schemas"] = [
-        {"schema_name": "core"},
-        {"schema_name": "ext"},
-        {"schema_name": "Empty One"},
-    ]
+    rows["opclasses"] = [{"name": "gin_trgm_ops", "schema": "ext",
+                          "method": "gin", "is_visible": False}]
+    rows["schemas"] = [{"schema_name": "core"}, {"schema_name": "ext"},
+                       {"schema_name": "Empty One"}]
 
-    dialect = dialect_core.BaseDialect()
-    catalog = dialect.build_catalog(rows)
-
-    node = find_table(catalog, "t")
-    ix_g = find_index(node, "ix_g")
-    ix_b = find_index(node, "ix_b")
-    ix_n = find_index(node, "ix_n")
-
-    assert field(ix_g, "postgres") == {"method": "gin", "opclass": ["gin_trgm_ops"]}
-    assert field(ix_b, "postgres") is None
-    assert field(ix_n, "postgres") is None
+    catalog = dialect_core.BaseDialect().build_catalog(rows)
+    node = find_table(catalog)
+    idx = indexes_by_name(node)
+    assert set(idx) == {"ix_g", "ix_b", "ix_n"}
+    assert field(idx["ix_g"], "postgres") == {"method": "gin", "opclass": ["gin_trgm_ops"]}
+    assert field(idx["ix_b"], "postgres") is None
+    assert field(idx["ix_n"], "postgres") is None
 
     assert field(catalog, "platform") == {
         "postgres": {
             "extensions": [{"name": "pg_trgm", "schema": "ext"}],
-            "opclasses": [
-                {
-                    "name": "gin_trgm_ops",
-                    "schema": "ext",
-                    "method": "gin",
-                    "is_visible": False,
-                }
-            ],
+            "opclasses": [{"name": "gin_trgm_ops", "schema": "ext",
+                           "method": "gin", "is_visible": False}],
             "schemas": ["core", "ext", "Empty One"],
         }
     }
 
-    # The base create_index ignores postgres.
-    rel = dialect.relation(node)
-    assert rel == "core.t"
-    assert dialect.create_index(node, ix_g) == ["CREATE INDEX ix_g ON core.t (label)"]
-
-
-def test_ac_dcore_026_only_schemas_rows():
-    rows = base_rows()
-    rows["schemas"] = [{"schema_name": "core"}]
-    catalog = dialect_core.BaseDialect().build_catalog(rows)
-    assert field(catalog, "platform") == {
+    # Only schemas rows
+    rows2 = base_rows()
+    rows2["schemas"] = [{"schema_name": "core"}]
+    catalog2 = dialect_core.BaseDialect().build_catalog(rows2)
+    assert field(catalog2, "platform") == {
         "postgres": {"extensions": [], "opclasses": [], "schemas": ["core"]}
     }
 
+    # No extensions, opclasses or schemas
+    rows3 = base_rows()
+    catalog3 = dialect_core.BaseDialect().build_catalog(rows3)
+    assert field(catalog3, "platform") is None
 
-def test_ac_dcore_026_no_platform_rows_gives_none():
-    rows = base_rows()
-    catalog = dialect_core.BaseDialect().build_catalog(rows)
-    assert field(catalog, "platform") is None
+    # Base create_index ignores postgres
+    dialect = dialect_core.BaseDialect()
+    dialect.bind(catalog)
+    sql = dialect.create_index(node, idx["ix_g"])
+    assert list(sql) == ["CREATE INDEX ix_g ON core.t (label)"]

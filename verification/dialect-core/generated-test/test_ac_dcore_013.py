@@ -1,11 +1,10 @@
-# hotdocs-criterion: sha256:39082b08718c020e70af0da47565961c08fc7cb6f258fb8e7c7f56184ee1873f
+# hotdocs-criterion: sha256:f1c6a10ea907140b27beac66f6fa1a928038e7222b1fb9349ba6421bba7d186a
 import re
 
+import duckdb
 import pytest
 
 import dialect_core
-
-duckdb = pytest.importorskip("duckdb")
 
 
 def field(value, name):
@@ -13,6 +12,7 @@ def field(value, name):
 
 
 SIX = ["tables", "columns", "key_constraints", "foreign_keys", "checks", "indexes"]
+OPTIONAL_QUERIES = ["extensions", "opclasses", "schemas"]
 
 REQUIRED_COLUMNS = {
     "tables": ["table_schema", "table_name", "comment"],
@@ -45,20 +45,22 @@ OPTIONAL_COLUMNS = {
     "indexes": ["method", "opclass"],
 }
 
-OPTIONAL_QUERIES = {"extensions", "opclasses", "schemas"}
 
-
-def check_columns(name, cols):
-    required = REQUIRED_COLUMNS[name]
-    assert cols[: len(required)] == required, (name, cols)
-    rest = cols[len(required):]
-    optional = OPTIONAL_COLUMNS.get(name, [])
-    # any trailing columns must be documented optional ones, in documented order
-    positions = []
-    for c in rest:
-        assert c in optional, (name, cols)
-        positions.append(optional.index(c))
-    assert positions == sorted(positions) and len(set(positions)) == len(positions), (name, cols)
+def _columns_match(query_name, names):
+    required = REQUIRED_COLUMNS[query_name]
+    if names[: len(required)] != required:
+        return False
+    rest = names[len(required):]
+    optional = OPTIONAL_COLUMNS.get(query_name, [])
+    # rest must be an in-order subsequence of the optional columns
+    pos = 0
+    for name in rest:
+        while pos < len(optional) and optional[pos] != name:
+            pos += 1
+        if pos >= len(optional):
+            return False
+        pos += 1
+    return True
 
 
 @pytest.fixture
@@ -79,34 +81,35 @@ def con():
     c.close()
 
 
-def run_all(con, queries):
+def _run_all(con, queries):
     rows = {}
-    colnames = {}
-    for name, sql in queries.items():
+    descriptions = {}
+    for qname, sql in queries.items():
         cur = con.execute(sql)
-        cols = [desc[0] for desc in cur.description]
-        colnames[name] = cols
-        rows[name] = [dict(zip(cols, r)) for r in cur.fetchall()]
-    return rows, colnames
+        names = [d[0] for d in cur.description]
+        descriptions[qname] = names
+        rows[qname] = [dict(zip(names, r)) for r in cur.fetchall()]
+    return rows, descriptions
 
 
-def test_build_catalog_from_duckdb(con):
+def test_build_catalog_from_duckdb_introspection(con):
     d = dialect_core.BaseDialect()
     queries = d.introspection_queries(["CORE"])
+    assert isinstance(queries, dict)
     for name in SIX:
         assert name in queries, name
-    for name in queries:
-        assert name in SIX or name in OPTIONAL_QUERIES, name
 
-    rows, colnames = run_all(con, queries)
-    for name, cols in colnames.items():
-        check_columns(name, cols)
+    rows, descriptions = _run_all(con, queries)
+
+    for qname, names in descriptions.items():
+        assert qname in REQUIRED_COLUMNS, qname
+        assert _columns_match(qname, names), (qname, names)
 
     catalog = d.build_catalog(rows)
     nodes = field(catalog, "nodes")
     assert set(nodes.keys()) == {"table.core.customers", "table.core.orders"}
     for uid, node in nodes.items():
-        assert field(node, "description") == ""
+        assert field(node, "description") == "", uid
 
     orders = nodes["table.core.orders"]
     customers = nodes["table.core.customers"]
@@ -118,12 +121,12 @@ def test_build_catalog_from_duckdb(con):
     assert [field(c, "default") for c in cols] == [None, None, "0"]
     assert [field(c, "description") for c in cols] == ["", "", ""]
 
-    cpk = field(customers, "primary_key")
-    assert cpk is not None
-    assert list(field(cpk, "columns")) == ["id"]
-    cuks = field(customers, "unique_keys")
-    assert len(cuks) == 1
-    assert list(field(cuks[0], "columns")) == ["email"]
+    pk = field(customers, "primary_key")
+    assert pk is not None
+    assert list(field(pk, "columns")) == ["id"]
+    uks = field(customers, "unique_keys")
+    assert len(uks) == 1
+    assert list(field(uks[0], "columns")) == ["email"]
 
     opk = field(orders, "primary_key")
     assert opk is not None
@@ -138,7 +141,7 @@ def test_build_catalog_from_duckdb(con):
     assert field(fk, "on_update") == "no_action"
 
     checks = field(orders, "checks")
-    assert any("amount >= 0" in field(k, "expression") for k in checks), checks
+    assert any("amount >= 0" in field(ck, "expression") for ck in checks), checks
 
     for uid, node in nodes.items():
         assert list(field(node, "indexes")) == [], uid
@@ -147,13 +150,15 @@ def test_build_catalog_from_duckdb(con):
 def test_introspection_queries_with_database_prefix():
     d = dialect_core.BaseDialect()
     queries = d.introspection_queries(["core"], "wh")
+    assert isinstance(queries, dict)
     for name in SIX:
         assert name in queries, name
     for name in queries:
         assert name in SIX or name in OPTIONAL_QUERIES, name
-    total = 0
-    for name, sql in queries.items():
-        for m in re.finditer(r"information_schema", sql, re.IGNORECASE):
-            total += 1
-            assert sql[max(0, m.start() - 3):m.start()] == "wh.", (name, sql)
-    assert total > 0
+    for qname, sql in queries.items():
+        lowered = sql.lower()
+        positions = [m.start() for m in re.finditer("information_schema", lowered)]
+        for pos in positions:
+            assert lowered[max(0, pos - 3):pos] == "wh.", (qname, sql)
+    for name in SIX:
+        assert "information_schema" in queries[name].lower(), name
