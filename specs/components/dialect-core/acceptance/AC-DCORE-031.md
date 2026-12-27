@@ -1,6 +1,6 @@
-# AC-DCORE-027
+# AC-DCORE-031
 
-Covers: R-DCORE-019
+Covers: R-DCORE-021
 Kind: generated-test
 
 ```gherkin
