@@ -14,3 +14,8 @@ class PlanError(Exception)
 by `plan`). `select` is a list of entity unique ids or `None` for all.
 `PlanError` has attribute `messages` (list of str); `str()` joins them
 with newlines.
+
+When the dialect can't render a change of an existing table (it raises
+`UnsupportedOperation`), `plan` replaces all of that table's changes
+with one `rebuild_table` change rendered by `dialect.rebuild_table`
+(R-PLAN-005); it is `destructive` unless R-PLAN-016 makes it `safe`.

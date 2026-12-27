@@ -13,5 +13,5 @@ Then there is also one alter_column_default for id with detail {"from": "nextval
 When the desired id has identity True and no default
 Then id has no change and no warning
 When the desired id has neither identity nor a default
-Then warnings contains "cannot change identity of core.t.id"
+Then warnings contains "cannot change identity of core.t.id" (R-DIFF-005's warning for a matched column whose identity differs)
 ```

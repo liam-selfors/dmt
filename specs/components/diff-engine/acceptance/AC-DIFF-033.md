@@ -16,5 +16,5 @@ Then there are also a drop_column for ip and a drop_index for ix_expr, and neith
 When the desired table also has the index IX_EXPR on [id] and diff is called with previous None
 Then no change concerns ix_expr, unmanaged has no entry for it, and warnings is exactly ["index IX_EXPR on core.product exists, but r; the plan leaves it as it is"]
 When the desired table instead also has the column ip integer
-Then there is an alter_column_type for ip, destructive, and unmanaged has no entry for the column
+Then there is an alter_column_type for ip, destructive with change incompatible since INET is not a logical type (R-DIFF-004), and unmanaged has no entry for the column
 ```
