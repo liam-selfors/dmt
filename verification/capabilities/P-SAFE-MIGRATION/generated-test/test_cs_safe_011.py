@@ -1,11 +1,19 @@
-# hotdocs-criterion: sha256:928cf7f01601b5be6840f5603dc5d6a4443ff42703e5f39d2e28ec646871543a
-"""CS-SAFE-011: adding and removing named entity checks converges on duckdb
-and postgres, keeps existing rows, and the warehouse enforces exactly the
-checks of the model after each apply."""
+# hotdocs-criterion: sha256:83a3b916b97b9c50a00550cbf1456eeb553acc8ae59c185bacf64dda3448f93b
+"""CS-SAFE-011: adding and removing entity checks converges on duckdb and postgres.
 
-import json
+Given, for each of a duckdb target and a postgres target, a project with the
+entity "score" (id bigint primary key, n bigint) and the entity checks
+ck_a "n >= 0" and ck_b "n <= 100", applied, and the row (1, 5) inserted;
+when ck_c "n <> 7" is added and "dmt apply --allow-destructive" then
+"dmt plan --detailed-exitcode" run, then ck_b is removed and both run again;
+then both applies exit 0 with "Converged", both plans exit 0, after the first
+(2, 101) and (2, 7) are rejected, after the second (2, 7) and (2, -1) are
+rejected and (2, 101) is accepted, and the row (1, 5) is still there.
+"""
+
 import os
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -28,60 +36,85 @@ import migration_planner  # noqa: F401
 import type_system  # noqa: F401
 
 
-def q(value):
-    """A YAML double-quoted scalar (JSON strings are valid YAML)."""
-    return json.dumps(value)
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def write_project(project_dir, output_lines, checks):
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as fh:
-        fh.write("name: shop\nconfig-version: 1\n")
-    profiles = "shop:\n  target: dev\n  outputs:\n    dev:\n"
-    for key, value in output_lines:
-        profiles += "      " + key + ": " + q(value) + "\n"
-    with open(os.path.join(project_dir, "profiles.yml"), "w") as fh:
-        fh.write(profiles)
-    models = os.path.join(project_dir, "models")
-    os.makedirs(models, exist_ok=True)
+# ---------------------------------------------------------------- project files
+
+
+def write_project(project_dir, output_lines):
+    project_dir = Path(project_dir)
+    (project_dir / "models").mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n"
+    )
+    profiles = (
+        "shop:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
+        + "".join("      " + line + "\n" for line in output_lines)
+    )
+    (project_dir / "profiles.yml").write_text(profiles)
+
+
+def write_model(project_dir, checks):
     text = (
         "version: 1\n"
-        "entities:\n"
-        "  - name: score\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: n\n"
-        "        type: bigint\n"
-        "    checks:\n"
+        + "entities:\n"
+        + "  - name: score\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: n\n"
+        + "        type: bigint\n"
+        + "    checks:\n"
     )
     for name, expression in checks:
-        text += "      - name: " + q(name) + "\n"
-        text += "        expression: " + q(expression) + "\n"
-    with open(os.path.join(models, "score.yml"), "w") as fh:
-        fh.write(text)
+        text += (
+            "      - name: " + repr(name) + "\n"
+            + "        expression: " + repr(expression) + "\n"
+        )
+    (Path(project_dir) / "models" / "score.yml").write_text(text)
 
 
-def run(capfd, project_dir, verb, *args):
+# ---------------------------------------------------------------- running dmt
+
+
+def run_dmt(capfd, project_dir, *args):
     capfd.readouterr()
-    argv = [verb] + list(args) + [
-        "--project-dir", project_dir, "--profiles-dir", project_dir,
+    argv = [
+        *args,
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
     ]
     code = deploy_task.main(argv)
-    out, err = capfd.readouterr()
-    return code, out + err
+    captured = capfd.readouterr()
+    return code, captured.out + captured.err
+
+
+# ---------------------------------------------------------------- warehouse access
 
 
 class DuckDBTarget:
     def __init__(self, project_dir):
-        import duckdb  # noqa: F401
-        self.path = os.path.join(os.path.abspath(project_dir), "dev.duckdb")
-        self.output = [("type", "duckdb"), ("path", self.path), ("schema", "main")]
-        self.table = "main.score"
+        self.duckdb = pytest.importorskip("duckdb")
+        self.path = str(Path(project_dir) / "dev.duckdb")
+        self.relation = "main.score"
+
+    def output_lines(self):
+        return [
+            "type: duckdb",
+            "path: " + repr(self.path),
+            "schema: main",
+        ]
 
     def execute(self, sql, params=None):
-        import duckdb
-        con = duckdb.connect(self.path)
+        con = self.duckdb.connect(database=self.path)
         try:
             if params is None:
                 con.execute(sql)
@@ -90,7 +123,7 @@ class DuckDBTarget:
             try:
                 return con.fetchall()
             except Exception:
-                return []
+                return None
         finally:
             con.close()
 
@@ -103,19 +136,31 @@ class PostgresTarget:
         dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
         if not dsn:
             pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-        pytest.importorskip("psycopg")
+        self.psycopg = pytest.importorskip("psycopg")
         self.dsn = dsn
         self.schema = "dmt_cs_safe_011_" + uuid.uuid4().hex[:12]
-        self.output = [("type", "postgres"), ("dsn", dsn), ("schema", self.schema)]
-        self.table = '"' + self.schema + '".score'
+        self.relation = '"' + self.schema + '".score'
+
+    def output_lines(self):
+        return [
+            "type: postgres",
+            "dsn: " + repr(self.dsn),
+            "schema: " + repr(self.schema),
+        ]
 
     def execute(self, sql, params=None):
-        import psycopg
-        with psycopg.connect(self.dsn, autocommit=True) as con:
-            cur = con.execute(sql.replace("?", "%s"), params)
+        con = self.psycopg.connect(self.dsn, autocommit=True)
+        try:
+            cur = con.cursor()
+            if params is None:
+                cur.execute(sql)
+            else:
+                cur.execute(sql.replace("?", "%s"), params)
             if cur.description is None:
-                return []
+                return None
             return cur.fetchall()
+        finally:
+            con.close()
 
     def cleanup(self):
         try:
@@ -124,73 +169,74 @@ class PostgresTarget:
             pass
 
 
-def insert(target, id_value, n_value):
+def insert(target, row_id, n):
     target.execute(
-        "INSERT INTO " + target.table + " (id, n) VALUES (?, ?)",
-        [id_value, n_value],
+        "INSERT INTO " + target.relation + " (id, n) VALUES (?, ?)", [row_id, n]
     )
 
 
-def insert_fails(target, id_value, n_value):
+def insert_fails(target, row_id, n):
     try:
-        insert(target, id_value, n_value)
+        insert(target, row_id, n)
     except Exception:
         return True
     return False
 
 
-def rows(target):
-    return sorted(
-        tuple(int(v) for v in r)
-        for r in target.execute("SELECT id, n FROM " + target.table)
+def row_one(target):
+    rows = target.execute(
+        "SELECT id, n FROM " + target.relation + " WHERE id = 1"
     )
+    return [tuple(int(v) for v in r) for r in rows]
+
+
+# ---------------------------------------------------------------- the scenario
 
 
 @pytest.mark.parametrize("adapter", ["duckdb", "postgres"])
-def test_cs_safe_011_add_and_remove_named_checks(adapter, tmp_path, capfd):
-    project_dir = str(tmp_path / "project")
-    os.makedirs(project_dir)
-    if adapter == "duckdb":
-        target = DuckDBTarget(project_dir)
-    else:
-        target = PostgresTarget(project_dir)
+def test_cs_safe_011_add_and_remove_checks(adapter, tmp_path, capfd):
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    target = DuckDBTarget(project_dir) if adapter == "duckdb" else PostgresTarget(project_dir)
     try:
-        ck_a = ("ck_a", "n >= 0")
-        ck_b = ("ck_b", "n <= 100")
-        ck_c = ("ck_c", "n <> 7")
+        write_project(project_dir, target.output_lines())
+        write_model(project_dir, [("ck_a", "n >= 0"), ("ck_b", "n <= 100")])
 
-        # Given: the project with ck_a and ck_b, applied, and row (1, 5).
-        write_project(project_dir, target.output, [ck_a, ck_b])
-        code, output = run(capfd, project_dir, "apply")
-        assert code == 0, output
+        # Given: applied, and the row (1, 5) inserted.
+        code, out = run_dmt(capfd, project_dir, "apply")
+        assert code == 0, out
         insert(target, 1, 5)
-        assert rows(target) == [(1, 5)]
+        assert row_one(target) == [(1, 5)]
 
-        # When: ck_c is added, apply --allow-destructive, then plan.
-        write_project(project_dir, target.output, [ck_a, ck_b, ck_c])
-        code, output = run(capfd, project_dir, "apply", "--allow-destructive")
-        assert code == 0, output
-        assert "Converged" in output, output
-        code, output = run(capfd, project_dir, "plan", "--detailed-exitcode")
-        assert code == 0, output
+        # When: ck_c is added.
+        write_model(
+            project_dir,
+            [("ck_a", "n >= 0"), ("ck_b", "n <= 100"), ("ck_c", "n <> 7")],
+        )
+        code, out = run_dmt(capfd, project_dir, "apply", "--allow-destructive")
+        assert code == 0, out
+        assert "Converged" in out, out
 
-        assert insert_fails(target, 2, 101), "(2, 101) was accepted although ck_b exists"
-        assert insert_fails(target, 2, 7), "(2, 7) was accepted although ck_c exists"
-        assert rows(target) == [(1, 5)]
+        code, out = run_dmt(capfd, project_dir, "plan", "--detailed-exitcode")
+        assert code == 0, out
 
-        # Then ck_b is removed, apply --allow-destructive, then plan.
-        write_project(project_dir, target.output, [ck_a, ck_c])
-        code, output = run(capfd, project_dir, "apply", "--allow-destructive")
-        assert code == 0, output
-        assert "Converged" in output, output
-        code, output = run(capfd, project_dir, "plan", "--detailed-exitcode")
-        assert code == 0, output
+        assert insert_fails(target, 2, 101), "(2, 101) was accepted although ck_b holds"
+        assert insert_fails(target, 2, 7), "(2, 7) was accepted although ck_c holds"
+        assert row_one(target) == [(1, 5)]
 
-        assert insert_fails(target, 2, 7), "(2, 7) was accepted although ck_c exists"
-        assert insert_fails(target, 2, -1), "(2, -1) was accepted although ck_a exists"
-        insert(target, 2, 101)
+        # Then: ck_b is removed.
+        write_model(project_dir, [("ck_a", "n >= 0"), ("ck_c", "n <> 7")])
+        code, out = run_dmt(capfd, project_dir, "apply", "--allow-destructive")
+        assert code == 0, out
+        assert "Converged" in out, out
 
-        assert (1, 5) in rows(target)
-        assert rows(target) == [(1, 5), (2, 101)]
+        code, out = run_dmt(capfd, project_dir, "plan", "--detailed-exitcode")
+        assert code == 0, out
+
+        assert insert_fails(target, 2, 7), "(2, 7) was accepted although ck_c holds"
+        assert insert_fails(target, 2, -1), "(2, -1) was accepted although ck_a holds"
+        assert not insert_fails(target, 2, 101), "(2, 101) was rejected after ck_b was removed"
+
+        assert row_one(target) == [(1, 5)]
     finally:
         target.cleanup()
