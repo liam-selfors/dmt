@@ -6,7 +6,7 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
-## Unreleased
+## 0.1.0a15 (2026-12-27)
 
 ### Changed
 - On PostgreSQL a plan no longer creates a schema that already exists, so
