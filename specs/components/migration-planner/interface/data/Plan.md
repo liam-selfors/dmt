@@ -43,6 +43,7 @@ relation key of the desired node and `<old>` that of the catalog node
 
 | Step | `kind` | `classification` | `unique_id` | `relation_key` | `description` |
 | --- | --- | --- | --- | --- | --- |
+| extension created (R-PLAN-019) | `create_extension` | additive | null | null | `create extension <name>[ in schema <schema>]` |
 | schema of a created table | `create_schema` | additive | null | `<schema>`, or `<database>.<schema>` when the node has a database | `create schema <relation_key>` |
 | foreign key added after its table is created (R-PLAN-004) | `add_constraint` | additive | the entity's | `<new>` | `add foreign_key <name> on <new>` |
 | catalog foreign key dropped before a drop or rebuild | `drop_constraint` | safe | the change's | `<old>` | `drop foreign_key <name> on <old>` |
@@ -56,11 +57,15 @@ relation key of the desired node and `<old>` that of the catalog node
 has steps: every entity of the manifest, or with `select` only the
 selected ones.
 
-Phases, in execution order: `create_schema`, `drop_constraint`,
+Phases, in execution order: `create_extension` (PostgreSQL only), `create_schema`, `drop_constraint`,
 `rename`, `create_table`, `alter_column`, `rebuild`, `add_constraint`,
 `index`, `metadata` (comments, grants, revokes), `drop`, `validate`
 (checks and foreign keys added `NOT VALID`, validated after the rest of
-the plan commits; see `deploy-executor`).
+the plan commits; see `deploy-executor`). Validations come in the order
+of their entities' first `add_constraint` step, then by constraint name.
+`unmanaged` is the diff's `ChangeSet.unmanaged` plus the catalog tables
+whose names clash by case, sorted, and `warnings` begin
+with the diff's warnings.
 
 `StepGroup` (returned by `group_steps`, never serialized), fields in this
 order: `first` (int), `last` (int), `label` (str, `[<first>]` or

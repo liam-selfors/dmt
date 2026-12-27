@@ -61,3 +61,4 @@ None.
 - Index methods and opclass parts are quoted as names, so neither can add a statement (D18, R-PG-013, AC-PG-018).
 - Introspection lists every schema, and the extension test uses a database of its own (D19, R-PG-013, AC-PG-017).
 - Introspection reads `serial` columns as identity, enum labels, generated columns, the columns of a check, expression and partial indexes, and views; a cast to a schema-qualified type is stripped from a default (D21, R-PG-007, R-PG-008, R-PG-014, AC-PG-019, AC-PG-020, AC-PG-021, AC-PG-022, #80).
+- AC-PG-020 says that `views` is a top-level key of the catalog's platform, beside `postgres`; the behaviour is unchanged.
