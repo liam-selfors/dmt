@@ -1,10 +1,16 @@
-# hotdocs-criterion: sha256:10c5c687f9898a78437700937b624f7848c87744c3ef54a7cc211b8715dd6cca
+# hotdocs-criterion: sha256:5980ad96e6c6e8f486ee6ccf1ad22e37178d5a8fb8fa948072f6a63bda09799f
 import importlib.util
 import json
+import os
 import sys
+import types
 from pathlib import Path
 
 import deploy_executor
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,48 +21,21 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def gen_dir():
-    for p in Path(deploy_executor.__file__).resolve().parents:
-        if p.name == "gen":
-            return p
-    return Path(deploy_executor.__file__).resolve().parent.parent
+def _gen_dir():
+    return next(p for p in Path(deploy_executor.__file__).resolve().parents if p.name == "gen")
 
 
 def load_dep(slug):
     module_name = slug.replace("-", "_")
-    base = gen_dir() / slug
+    base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
-
-
-class Target:
-    """Stand-in for a TargetConfig: attribute and mapping access both work."""
-
-    def __init__(self, **kw):
-        self._d = dict(kw)
-        for k, v in kw.items():
-            setattr(self, k, v)
-
-    def __getitem__(self, key):
-        return self._d[key]
-
-    def get(self, key, default=None):
-        return self._d.get(key, default)
-
-    def __contains__(self, key):
-        return key in self._d
 
 
 class RecordingConnection:
@@ -87,6 +66,10 @@ class RecordingConnection:
     def close(self):
         return self._inner.close()
 
+    @property
+    def adapter_type(self):
+        return self._inner.adapter_type
+
     def __enter__(self):
         return self
 
@@ -95,32 +78,11 @@ class RecordingConnection:
         return False
 
     def __getattr__(self, name):
-        if name.startswith("_"):
-            raise AttributeError(name)
         return getattr(self._inner, name)
 
 
-def make_dialect_class(dialect_core):
-    class SchemaListingDialect(dialect_core.BaseDialect):
-        def introspection_queries(self, schemas, database=None):
-            queries = dict(super().introspection_queries(schemas, database))
-            queries["schemas"] = (
-                "SELECT 'main' AS schema_name UNION ALL SELECT 'dmt_meta' AS schema_name"
-            )
-            return queries
-
-        def fold_identifier(self, name):
-            return name.lower()
-
-    return SchemaListingDialect
-
-
-def norm(sql):
-    return sql.strip().rstrip(";").strip()
-
-
-def make_connection(connectors):
-    target = Target(
+def _target_config():
+    values = dict(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
@@ -129,21 +91,35 @@ def make_connection(connectors):
         threads=1,
         credentials={"path": ":memory:"},
     )
-    return connectors.connect(target)
+    try:
+        project_config = load_dep("project-config")
+        return project_config.TargetConfig(**values)
+    except Exception:
+        return types.SimpleNamespace(**values)
 
 
-def make_manifest(manifest_types):
-    return manifest_types.manifest_from_dict({
-        "metadata": manifest_types.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {},
-    })
+def _connect():
+    connectors = load_dep("connectors")
+    return connectors.connect(_target_config())
 
 
-def make_empty_plan(tmp_path, manifest_types, migration_planner, n):
+def _manifest():
+    manifest_types = load_dep("manifest-types")
+    return manifest_types.manifest_from_dict(
+        {
+            "metadata": manifest_types.new_metadata(),
+            "project_name": "shop",
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {},
+        }
+    )
+
+
+def _empty_plan(tmp_path):
+    manifest_types = load_dep("manifest-types")
+    migration_planner = load_dep("migration-planner")
     d = {
         "metadata": manifest_types.new_metadata(),
         "project_name": "shop",
@@ -156,62 +132,87 @@ def make_empty_plan(tmp_path, manifest_types, migration_planner, n):
         "warnings": [],
         "unmanaged": [],
     }
-    path = tmp_path / ("plan" + str(n) + ".json")
+    path = tmp_path / "plan.json"
     path.write_text(json.dumps(d), encoding="utf-8")
     return migration_planner.read_plan(str(path))
 
 
-def table_exists(conn, schema, table):
+def _table_exists(conn, schema, table):
     rows = conn.query(
-        "SELECT table_schema, table_name FROM information_schema.tables"
+        "SELECT table_name FROM information_schema.tables "
+        "WHERE table_schema = " + "'" + schema + "'"
+        + " AND table_name = " + "'" + table + "'"
     )
-    for r in rows:
-        if (str(r["table_schema"]).lower() == schema.lower()
-                and str(r["table_name"]).lower() == table.lower()):
-            return True
-    return False
+    return len(rows) > 0
 
 
-def test_ac_exec_011_schemas_query_skips_create_schema(tmp_path):
-    connectors = load_dep("connectors")
+def test_ac_exec_011_schemas_query_uses_stored_name(tmp_path):
     dialect_core = load_dep("dialect-core")
-    manifest_types = load_dep("manifest-types")
-    migration_planner = load_dep("migration-planner")
 
-    inner = make_connection(connectors)
+    class SchemasDialect(dialect_core.BaseDialect):
+        def introspection_queries(self, schemas, database=None):
+            queries = dict(super().introspection_queries(schemas, database))
+            queries["schemas"] = (
+                "SELECT 'main' AS schema_name UNION ALL "
+                "SELECT 'dmt_meta' AS schema_name"
+            )
+            return queries
+
+        def fold_identifier(self, name):
+            return name.lower()
+
+    inner = _connect()
     try:
         inner.execute("CREATE SCHEMA dmt_meta")
         conn = RecordingConnection(inner)
-        dialect = make_dialect_class(dialect_core)()
-        manifest = make_manifest(manifest_types)
+        dialect = SchemasDialect()
 
-        plan1 = make_empty_plan(tmp_path, manifest_types, migration_planner, 1)
-        result1 = deploy_executor.apply(plan1, conn, dialect, manifest=manifest,
-                                        audit_schema="dmt_meta")
-        plan2 = make_empty_plan(tmp_path, manifest_types, migration_planner, 2)
-        result2 = deploy_executor.apply(plan2, conn, dialect, manifest=manifest,
-                                        audit_schema="DMT_META")
+        result1 = deploy_executor.apply(
+            _empty_plan(tmp_path), conn, dialect,
+            manifest=_manifest(), audit_schema="dmt_meta",
+        )
+        result2 = deploy_executor.apply(
+            _empty_plan(tmp_path), conn, dialect,
+            manifest=_manifest(), audit_schema="DMT_META",
+        )
 
-        recorded = [norm(s) for s in conn.recorded]
-        forbidden = [norm(s) for s in dialect.create_schema("dmt_meta")]
-        forbidden += [norm(s) for s in dialect.create_schema("DMT_META")]
+        forbidden = set(dialect.create_schema("dmt_meta")) | set(dialect.create_schema("DMT_META"))
+        recorded = [s.strip() for s in conn.recorded]
         for stmt in forbidden:
-            assert stmt not in recorded, (stmt, conn.recorded)
+            assert stmt.strip() not in recorded, (stmt, conn.recorded)
 
         assert field(result1, "status") == "success"
         assert field(result2, "status") == "success"
-        assert table_exists(inner, "dmt_meta", "dmt_audit")
-
-        # Plain BaseDialect: no schemas query, create_schema runs.
-        conn.recorded.clear()
-        plain = dialect_core.BaseDialect()
-        plan3 = make_empty_plan(tmp_path, manifest_types, migration_planner, 3)
-        result3 = deploy_executor.apply(plan3, conn, plain, manifest=manifest,
-                                        audit_schema="dmt_meta2")
-        recorded = [norm(s) for s in conn.recorded]
-        for stmt in plain.create_schema("dmt_meta2"):
-            assert norm(stmt) in recorded, (stmt, conn.recorded)
-        assert table_exists(inner, "dmt_meta2", "dmt_audit")
-        assert field(result3, "status") == "success"
+        assert _table_exists(inner, "dmt_meta", "dmt_audit")
     finally:
-        inner.close()
+        try:
+            inner.close()
+        except Exception:
+            pass
+
+
+def test_ac_exec_011_plain_base_dialect_creates_schema(tmp_path):
+    dialect_core = load_dep("dialect-core")
+
+    inner = _connect()
+    try:
+        inner.execute("CREATE SCHEMA dmt_meta")
+        conn = RecordingConnection(inner)
+        dialect = dialect_core.BaseDialect()
+
+        deploy_executor.apply(
+            _empty_plan(tmp_path), conn, dialect,
+            manifest=_manifest(), audit_schema="dmt_meta2",
+        )
+
+        expected = dialect.create_schema("dmt_meta2")
+        recorded = [s.strip() for s in conn.recorded]
+        assert expected
+        for stmt in expected:
+            assert stmt.strip() in recorded, (stmt, conn.recorded)
+        assert _table_exists(inner, "dmt_meta2", "dmt_audit")
+    finally:
+        try:
+            inner.close()
+        except Exception:
+            pass

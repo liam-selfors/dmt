@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:18a7555e3aa646bea4b3ec4521a6f8cc3b9a22a9fc8dfaa35a59ed10d58262a5
+# hotdocs-criterion: sha256:d792467b015d51689b2ff3cd5d827812e5ff6c59110a093b1b1d1807cbeab82a
 import importlib.util
 import sys
 from pathlib import Path
@@ -19,25 +19,22 @@ def load_module(path, module_name):
 
 
 def _manifest_types():
-    gen = next(
-        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
-    if existing is not None and hasattr(existing, "Node"):
-        return existing
     return load_module(str(path), "manifest_types")
 
 
-def _column(mt, name, ctype, nullable=True, accepted_values=None):
+def _column(mt, name, type_text, nullable=True, accepted_values=None):
     return mt.Column(
         name=name,
-        type=ctype,
+        type=type_text,
         nullable=nullable,
         default=None,
         identity=False,
@@ -51,6 +48,12 @@ def _column(mt, name, ctype, nullable=True, accepted_values=None):
 
 
 def _node(mt):
+    columns = [
+        _column(mt, "id", "bigint", nullable=False),
+        _column(mt, "a", "string"),
+        _column(mt, "p_id", "bigint"),
+        _column(mt, "status", "string", accepted_values=["a", "b"]),
+    ]
     return mt.Node(
         unique_id="entity.shop.t",
         resource_type="entity",
@@ -64,17 +67,9 @@ def _node(mt):
         tags=[],
         owner=None,
         meta={},
-        columns=[
-            _column(mt, "id", "bigint", nullable=False),
-            _column(mt, "a", "string"),
-            _column(mt, "p_id", "bigint"),
-            _column(mt, "amount", "integer"),
-            _column(mt, "status", "string", accepted_values=["a", "b"]),
-        ],
+        columns=columns,
         primary_key=mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="auto"),
-        unique_keys=[
-            mt.KeyConstraint(name="uq_t_a", columns=["a"], enforcement="auto")
-        ],
+        unique_keys=[mt.KeyConstraint(name="uq_t_a", columns=["a"], enforcement="auto")],
         foreign_keys=[
             mt.ForeignKey(
                 name="fk_t_p",
@@ -88,9 +83,7 @@ def _node(mt):
                 enforcement="auto",
             )
         ],
-        checks=[
-            mt.Check(name="ck_t_1", expression="amount >= 0", enforcement="auto")
-        ],
+        checks=[mt.Check(name="ck_t_1", expression="id > 0", enforcement="auto")],
         indexes=[],
         physical={},
         grants=[],
@@ -99,15 +92,15 @@ def _node(mt):
     )
 
 
-def test_ac_dcore_002_resolved_constraints_are_exactly_the_nodes():
+def test_ac_dcore_002_resolves_exactly_all_constraints_with_kinds():
     mt = _manifest_types()
     node = _node(mt)
     caps = dialect_core.BaseDialect().capabilities
 
-    result = dialect_core.resolve_enforcement(node, caps)
+    resolved = dialect_core.resolve_enforcement(node, caps)
 
-    modes = field(result, "modes")
-    kinds = field(result, "kinds")
+    modes = field(resolved, "modes")
+    kinds = field(resolved, "kinds")
 
     expected_names = {"pk_t", "uq_t_a", "fk_t_p", "ck_t_1", "ck_t_status_values"}
     assert set(modes.keys()) == expected_names

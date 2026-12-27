@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:7339c5df9155b1218235a025b7ad110838737f90bd9aa6e037133008d910f8fd
+# hotdocs-criterion: sha256:515a5cd73f0b0ba7f260b5cb82d9dc5bc747e93b8b44b1de562e43f049a65fed
+"""AC-DCORE-022: build_catalog sets default_printed to the stripped,
+un-normalized column_default (None when null), alongside the normalized
+default (R-DCORE-014)."""
+
 import dialect_core
 
 
@@ -6,57 +10,75 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-RAW_DEFAULTS = ["  ('2020-01-01'::date + 1) ", "'a'::text", None]
-EXPECTED_PRINTED = ["('2020-01-01'::date + 1)", "'a'::text", None]
-DATA_TYPES = ["DATE", "TEXT", "INTEGER"]
-
-
-def _rows():
-    columns = []
-    for i, (raw, dtype) in enumerate(zip(RAW_DEFAULTS, DATA_TYPES), start=1):
-        columns.append(
-            {
-                "table_schema": "core",
-                "table_name": "t",
-                "column_name": "c" + str(i),
-                "ordinal_position": i,
-                "data_type": dtype,
-                "is_nullable": "YES",
-                "column_default": raw,
-                "comment": None,
-                "is_identity": "NO",
-            }
-        )
+def _column_row(name, position, data_type, default):
     return {
-        "tables": [{"table_schema": "core", "table_name": "t", "comment": None}],
-        "columns": columns,
+        "table_schema": "core",
+        "table_name": "t",
+        "column_name": name,
+        "ordinal_position": position,
+        "data_type": data_type,
+        "is_nullable": "YES",
+        "column_default": default,
+        "comment": None,
+        "is_identity": "NO",
     }
 
 
-def _find_table(catalog):
+RAW_DEFAULTS = {
+    "d": "  ('2020-01-01'::date + 1) ",
+    "s": "'a'::text",
+    "n": None,
+}
+
+EXPECTED_PRINTED = {
+    "d": "('2020-01-01'::date + 1)",
+    "s": "'a'::text",
+    "n": None,
+}
+
+
+def _rows():
+    return {
+        "tables": [{"table_schema": "core", "table_name": "t", "comment": None}],
+        "columns": [
+            _column_row("d", 1, "DATE", RAW_DEFAULTS["d"]),
+            _column_row("s", 2, "VARCHAR", RAW_DEFAULTS["s"]),
+            _column_row("n", 3, "INTEGER", RAW_DEFAULTS["n"]),
+        ],
+    }
+
+
+def _table_node(catalog):
     nodes = field(catalog, "nodes")
-    matches = [
-        n
-        for n in nodes.values()
-        if str(field(n, "name")).lower() == "t"
-        and str(field(n, "schema")).lower() == "core"
-    ]
-    assert len(matches) == 1, "expected exactly one node for core.t"
-    return matches[0]
+    assert len(nodes) == 1, nodes
+    node = list(nodes.values())[0]
+    assert field(node, "name") == "t"
+    assert str(field(node, "schema")).lower() == "core"
+    return node
 
 
-def test_ac_dcore_022_default_printed_is_trimmed_and_not_normalized():
+def test_default_printed_is_stripped_and_not_normalized():
     dialect = dialect_core.BaseDialect()
     catalog = dialect.build_catalog(_rows())
-    node = _find_table(catalog)
-    columns = field(node, "columns")
-    assert [field(c, "name") for c in columns] == ["c1", "c2", "c3"]
+    node = _table_node(catalog)
+    columns = {field(c, "name"): c for c in field(node, "columns")}
+    assert set(columns) == {"d", "s", "n"}
 
-    printed = [field(c, "default_printed") for c in columns]
-    assert printed == EXPECTED_PRINTED
+    for name, expected in EXPECTED_PRINTED.items():
+        column = columns[name]
+        assert field(column, "default_printed") == expected, name
 
-    normalizer = dialect_core.BaseDialect()
-    expected_defaults = [normalizer.normalize_default(raw) for raw in RAW_DEFAULTS]
-    defaults = [field(c, "default") for c in columns]
-    assert defaults == expected_defaults
-    assert defaults[2] is None
+
+def test_default_is_normalize_default_of_each_value():
+    dialect = dialect_core.BaseDialect()
+    catalog = dialect.build_catalog(_rows())
+    node = _table_node(catalog)
+    columns = {field(c, "name"): c for c in field(node, "columns")}
+
+    reference = dialect_core.BaseDialect()
+    for name, raw in RAW_DEFAULTS.items():
+        expected = reference.normalize_default(raw)
+        assert field(columns[name], "default") == expected, name
+
+    assert field(columns["n"], "default") is None
+    assert field(columns["n"], "default_printed") is None
