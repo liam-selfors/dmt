@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:947ff22170cf7fe2737f9ad67e10fbc94f85f8180148969c77c78a0ed666f5de",
+  "spec_bundle_hash": "sha256:71aa4f64d20d45e5d6a847e26606131a9dd5508ab0eaa78141ed8be35e6141a8",
   "spec_bundle_parts": {
-    "spec": "sha256:168ebc3169e4399ffc734e76576b82c4e8290352b6217dde526f30b2f12ec1e6",
-    "dependency_code": "sha256:e92af807757ec6f604d30edb47809d35e929210dc42011017bb58851bf418b1f"
+    "spec": "sha256:20e7735ea467919fafcbf90aa5c8a83aa3696e6dac0f6ecf0cd38407b67ff6e8",
+    "dependency_code": "sha256:b767c88d5dc4e6a932a0ceed9c19e1a40cfc2ee9399f7b236828cd3ea8fa9213"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-26T04:05:47Z",
+  "generated_at": "2026-12-27T23:37:19Z",
   "verification_run_id": "reverse-engineer-attempt-1",
   "verification_report": {
     "component_id": "comp-reverse-engineer",
@@ -106,6 +106,48 @@
         "covers": "R-REV-010",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-REV-012",
+        "covers": "R-REV-011",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-REV-013",
+        "covers": "R-REV-011",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-REV-014",
+        "covers": "R-REV-012",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-REV-015",
+        "covers": "R-REV-013",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-REV-016",
+        "covers": "R-REV-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-REV-017",
+        "covers": "R-REV-010",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-REV-018",
+        "covers": "R-REV-001",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -118,18 +160,37 @@
       "R-REV-007": "pass",
       "R-REV-008": "pass",
       "R-REV-009": "pass",
-      "R-REV-010": "pass"
+      "R-REV-010": "pass",
+      "R-REV-011": "pass",
+      "R-REV-012": "pass",
+      "R-REV-013": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.9622641509433962,
+    "mutation_score": 0.8983050847457628,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 53,
-    "mutation_killed": 51,
+    "mutation_mutants": 177,
+    "mutation_killed": 159,
     "mutation_survivors": [
-      "reverse_engineer.py:176: _get(catalog, 'nodes') or {} -> _get(catalog, 'nodes') and {}",
-      "reverse_engineer.py:34: True -> False"
+      "reverse_engineer.py:635: _g(catalog, 'nodes') or {} -> _g(catalog, 'nodes') and {}",
+      "reverse_engineer.py:683: _g(catalog, 'nodes') or {} -> _g(catalog, 'nodes') and {}",
+      "reverse_engineer.py:49: base and os.path.isdir(base) -> base or os.path.isdir(base)",
+      "reverse_engineer.py:58: os.path.realpath(current_file) == os.path.realpath(path) -> os.path.realpath(current_file) != os.path.realpath(path)",
+      "reverse_engineer.py:317: kind == 'qid' -> kind != 'qid'",
+      "reverse_engineer.py:379: kind == 'op' and value in ('+', '-') -> kind == 'op' or value in ('+', '-')",
+      "reverse_engineer.py:420: len(got) >= 63 and expected.startswith(got) -> len(got) >= 63 or expected.startswith(got)",
+      "reverse_engineer.py:457: pk is not None -> pk is None",
+      "reverse_engineer.py:104: True -> False",
+      "reverse_engineer.py:329: kind == 'id' and value.lower() in _TYPE_WORDS -> kind == 'id' or value.lower() in _TYPE_WORDS",
+      "reverse_engineer.py:379: kind == 'op' -> kind != 'op'",
+      "reverse_engineer.py:379: value in ('+', '-') -> value not in ('+', '-')",
+      "reverse_engineer.py:305: kind == 'qid' and value == self.column -> kind == 'qid' or value == self.column",
+      "reverse_engineer.py:491: True -> False",
+      "reverse_engineer.py:686: True -> False",
+      "reverse_engineer.py:686: True -> False",
+      "reverse_engineer.py:141: i + 1 -> i - 1",
+      "reverse_engineer.py:141: i + 2 -> i - 2"
     ],
     "assets": [
       {
@@ -185,7 +246,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -194,31 +255,31 @@
     "matches": [],
     "allowed": [
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 61,
-        "rule_id": "Basic Auth Credentials"
+        "line": 61
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 49,
-        "rule_id": "Basic Auth Credentials"
+        "line": 49
       }
     ],
     "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "assets": [
     {
@@ -262,17 +323,24 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/reverse-engineer/reverse_engineer.py": "sha256:737a8e183b69fcc9868a8ed106e54a9767ba7162bd9e3968a5c1a3d3ec191571",
-    "verification/reverse-engineer/generated-test/test_ac_rev_001.py": "sha256:7e42b3d78a2772c8ee2f8d823f5a5f26e3156de39247bd66c3ad4a91a8fb9f61",
-    "verification/reverse-engineer/generated-test/test_ac_rev_002.py": "sha256:ccbc48640d05b1166fa816eb1af0f3f74689ad585d80a8afb3c70c29e579dcff",
-    "verification/reverse-engineer/generated-test/test_ac_rev_003.py": "sha256:285898b6092dcf4dc7e5629ad8f7ebd68ed6ee30e1e3484f20f6832840e58fdd",
-    "verification/reverse-engineer/generated-test/test_ac_rev_004.py": "sha256:be522871152e319d63a656a067d31ebd3c9a74a657d1350d74c0cd46f19b6045",
-    "verification/reverse-engineer/generated-test/test_ac_rev_005.py": "sha256:21a1cda170742ca05152bf460e5f37b16baf268f20ee47da8955fd1d95eab5ae",
-    "verification/reverse-engineer/generated-test/test_ac_rev_006.py": "sha256:4dd7ada4aadf2023399f31426fe5eed97c5ccfbb833beeff4743a7963db33bd1",
-    "verification/reverse-engineer/generated-test/test_ac_rev_007.py": "sha256:a135de42befc0b92188784e267e24bad3ddeeb4dc9c10c9fc4fc633845476a40",
-    "verification/reverse-engineer/generated-test/test_ac_rev_008.py": "sha256:ad83d5be7114dfb7750e168eb4e072d5c2c3910df258a5a3c9bda38059947415",
-    "verification/reverse-engineer/generated-test/test_ac_rev_009.py": "sha256:cdafdfb6096131af101dd1586f42e33b282483c990bef7088765ef692648de09",
-    "verification/reverse-engineer/generated-test/test_ac_rev_010.py": "sha256:bb7dff9f6dff8c7f636ab122d796c54bf68fa05c9649e395ee4db4886481df66",
-    "verification/reverse-engineer/generated-test/test_ac_rev_011.py": "sha256:f48465c54452c3102effac92d0fe35ca003e8d1146432ca7ada56cc45756c24c"
+    "gen/reverse-engineer/reverse_engineer.py": "sha256:d2d384fafeb89dcee0d7dcec4b49859e85b905fae7304b3d9cb6c663d68d2729",
+    "verification/reverse-engineer/generated-test/test_ac_rev_001.py": "sha256:34d0d785bd6c1907c80663d0580188728f82d557e1a9ee6004e30805dba15b79",
+    "verification/reverse-engineer/generated-test/test_ac_rev_002.py": "sha256:dfecf03c9a20a6f4eeda6ca3060b94827f3fda680aa7f960469a297356afef7b",
+    "verification/reverse-engineer/generated-test/test_ac_rev_003.py": "sha256:b99ea6f373320abf54adea25aad258dfd5a6330b632b6d0da211a5ea48a9be9e",
+    "verification/reverse-engineer/generated-test/test_ac_rev_004.py": "sha256:ffe4f305f37b756ec6abee904ad25027e0f845e09b5d75cfc48454746bde7781",
+    "verification/reverse-engineer/generated-test/test_ac_rev_005.py": "sha256:981760b03083629475aa5a8d88c855ad91dd8ea536ce08554e68b3bf8f7de382",
+    "verification/reverse-engineer/generated-test/test_ac_rev_006.py": "sha256:2b8192c3eba07a2a2a0f0387355b6b7a3b3b01ad797d9cb0cfad1dbe2d1d3187",
+    "verification/reverse-engineer/generated-test/test_ac_rev_007.py": "sha256:9555bd1d54bb2083f1190f5f598ebac6747b56618b8c704e9305341e0c078d47",
+    "verification/reverse-engineer/generated-test/test_ac_rev_008.py": "sha256:1ffa2752b5a21c5cfca2f3de1f60c5ff3c1345351084bae5249387abb25aea32",
+    "verification/reverse-engineer/generated-test/test_ac_rev_009.py": "sha256:3d66ec2c0a00e2d5808592de8221534d7b1346a04ce6f25d7b4a30908a470aac",
+    "verification/reverse-engineer/generated-test/test_ac_rev_010.py": "sha256:425f867105bf73d6639305efb0fea4a8c80ed65dea2bddc2fa5af56d91a72631",
+    "verification/reverse-engineer/generated-test/test_ac_rev_011.py": "sha256:ff74ad4c0974d9908b41d51f4adbeaf74e35954aa9d472da689f17c3f07befb9",
+    "verification/reverse-engineer/generated-test/test_ac_rev_012.py": "sha256:570ca64feb03718ddbfa3efba0d989e129cf172b1d0bd5c94a087d9f98b7b944",
+    "verification/reverse-engineer/generated-test/test_ac_rev_013.py": "sha256:c4c2c96642873b638c534a2b05db25c5c3d6b9c46ff6429c506af5be70e85a6f",
+    "verification/reverse-engineer/generated-test/test_ac_rev_014.py": "sha256:9f2bcff8556075af0d821221061b741ef03611b19e3fbaf019c0e02ec3ca4e1c",
+    "verification/reverse-engineer/generated-test/test_ac_rev_015.py": "sha256:cdbbdaf424d94363174c02de257132ca4a958097280f37436a9aff5bc68accd1",
+    "verification/reverse-engineer/generated-test/test_ac_rev_016.py": "sha256:fcb4171bda4dda8c770137193796519838d343bf950b3a93191225f1cc9382da",
+    "verification/reverse-engineer/generated-test/test_ac_rev_017.py": "sha256:4fb78bec2b5394cc1f40151cfaa43c91b6a27844c97775c284172bd7e15fd071",
+    "verification/reverse-engineer/generated-test/test_ac_rev_018.py": "sha256:c0fbe03b5f1910d08b988692aab537adb7fd0931d8efe53eb0ff6e3ca3cd7ab9"
   }
 }

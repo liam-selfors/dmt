@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:dc301506042932677b30402971eff76ef837069482846cdad36650264162816b
+# hotdocs-criterion: sha256:9689c73c1f7b83edddf41d2a37bf566381403c8e0b641d9866f33b9a34426d63
 import importlib.util
 import sys
 from pathlib import Path
@@ -17,21 +17,39 @@ def load_module(path, module_name):
 
 
 def _manifest_types():
+    existing = sys.modules.get("manifest_types")
     gen = next(
         p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
     )
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "manifest_types")
 
 
-def _table_node(schema, name):
+def _column(name, type_, nullable):
+    return {
+        "name": name,
+        "type": type_,
+        "nullable": nullable,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+
+
+def _table(schema, name):
     return {
         "unique_id": "table." + schema + "." + name,
         "resource_type": "table",
@@ -46,25 +64,10 @@ def _table_node(schema, name):
         "owner": None,
         "meta": {},
         "columns": [
-            {
-                "name": "order_id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            }
+            _column("id", "bigint", False),
+            _column("note", "string", True),
         ],
-        "primary_key": {
-            "name": "pk_" + name,
-            "columns": ["order_id"],
-            "enforcement": "auto",
-        },
+        "primary_key": None,
         "unique_keys": [],
         "foreign_keys": [],
         "checks": [],
@@ -76,11 +79,11 @@ def _table_node(schema, name):
     }
 
 
-def _catalog():
+def test_ac_rev_005_same_table_name_in_two_schemas_raises():
     mt = _manifest_types()
-    core = _table_node("core", "orders")
-    sales = _table_node("sales", "orders")
-    data = {
+    core = _table("core", "orders")
+    sales = _table("sales", "orders")
+    catalog_dict = {
         "metadata": mt.new_metadata(),
         "project_name": None,
         "target_name": "dev",
@@ -91,14 +94,12 @@ def _catalog():
             sales["unique_id"]: sales,
         },
     }
-    return mt.manifest_from_dict(data)
+    catalog = mt.manifest_from_dict(catalog_dict)
 
-
-def test_ac_rev_005_same_table_name_in_two_schemas_raises():
-    catalog = _catalog()
     with pytest.raises(reverse_engineer.ReverseEngineerError) as excinfo:
         reverse_engineer.to_model_files(catalog)
-    assert isinstance(excinfo.value, ValueError)
+
     message = str(excinfo.value)
     assert "core.orders" in message
     assert "sales.orders" in message
+    assert isinstance(excinfo.value, ValueError)

@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:ac8ae5c9f38eda80895f93abd7e9cc933c9b93d82a72a03c3931a8cc4380f5fc
+# hotdocs-criterion: sha256:c49b695db670d523841517fcde5a836dfe114b5a4c812ae1db8c76ff90f6400a
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -14,25 +15,28 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types():
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _load_manifest_types():
     gen = next(p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    path = base / "manifest_types.py"
+    if not path.is_file():
+        path = base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
     return load_module(str(path), "manifest_types")
 
 
 def _column(name):
     return {
         "name": name,
-        "type": "bigint",
+        "type": "integer",
         "nullable": False,
         "default": None,
         "identity": False,
@@ -45,11 +49,11 @@ def _column(name):
     }
 
 
-def _node(name, meta):
+def _node(unique_id, name, meta):
     return {
-        "unique_id": "table.shop." + name,
+        "unique_id": unique_id,
         "resource_type": "table",
-        "package": "shop",
+        "package": None,
         "name": name,
         "database": None,
         "schema": "shop",
@@ -73,35 +77,31 @@ def _node(name, meta):
 
 
 def _catalog():
-    mt = _manifest_types()
+    mt = _load_manifest_types()
     clash = ['shop."Orders"', "shop.orders"]
-    nodes = {}
-    for n in (
-        _node("customer", {}),
-        _node("Orders", {"case_clash": list(clash)}),
-        _node("orders", {"case_clash": list(clash)}),
-    ):
-        nodes[n["unique_id"]] = n
-    d = {
+    data = {
         "metadata": mt.new_metadata(),
         "project_name": None,
         "target_name": "dev",
         "adapter_type": "postgres",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": nodes,
+        "nodes": {
+            "table.shop.customer": _node("table.shop.customer", "customer", {}),
+            "table.shop.Orders": _node("table.shop.Orders", "Orders", {"case_clash": list(clash)}),
+            "table.shop.orders": _node("table.shop.orders", "orders", {"case_clash": list(clash)}),
+        },
     }
-    return mt.manifest_from_dict(d)
+    return mt.manifest_from_dict(data)
 
 
-def test_ac_rev_010_case_clash_tables_skipped():
+def test_ac_rev_010_case_clash_tables_are_skipped_and_reported():
     catalog = _catalog()
 
     files = reverse_engineer.to_model_files(catalog)
     assert isinstance(files, dict)
-    assert list(files.keys()) == ["shop/customer.yml"]
+    assert sorted(files.keys()) == ["shop/customer.yml"]
 
     skipped = reverse_engineer.skipped_tables(catalog)
     assert list(skipped) == [
-        'tables shop."Orders", shop.orders differ only in case; '
-        "dmt can't manage them, so neither was imported"
+        'tables shop."Orders", shop.orders differ only in case; dmt can\'t manage them, so neither was imported'
     ]
