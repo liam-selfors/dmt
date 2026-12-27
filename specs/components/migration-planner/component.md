@@ -71,3 +71,4 @@ None.
 - A rebuild that would lose something the model can't hold is never `safe`, and a warning names what it loses (D21, R-PLAN-016, R-PLAN-022, AC-PLAN-039, #80).
 - Where an index blocks an ALTER, a change of a table with an index the model can't hold is refused when it is planned (D21, R-PLAN-023, AC-PLAN-040, #80).
 - Opclasses are resolved only when the catalog's platform has `postgres`, so a catalog with only `views` leaves them as written (D18, D21, R-PLAN-020, AC-PLAN-044).
+- Criteria for the order of drops and validations, an opclass of another method, and a rebuild that drops an unrelated check (R-PLAN-003, R-PLAN-016, R-PLAN-020, AC-PLAN-046 to AC-PLAN-048); the behaviour is unchanged.

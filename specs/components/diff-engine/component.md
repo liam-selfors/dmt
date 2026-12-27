@@ -68,3 +68,4 @@ None.
 - An exact-spelling name match wins over a case-insensitive one (R-DIFF-017, AC-DIFF-030, #81).
 - An index whose method or opclass changed is dropped and created again (D18, R-DIFF-018, AC-DIFF-031, #75).
 - An enum column matches a `string` whose `accepted_values` are its labels; what a model can't hold is left alone and listed in `unmanaged`; a generated column's type, nullability and default are never changed; a raw default that is a `serial` column's own is no identity warning; and a check written as the database prints it plans no change (D21, R-DIFF-007, R-DIFF-019, R-DIFF-020, R-DIFF-021, AC-DIFF-032 to AC-DIFF-036, #79, #80).
+- Criteria for comments, exact-spelling preference, text equivalence of checks that don't parse, and renames whose target already exists (R-DIFF-001, R-DIFF-003, R-DIFF-005, R-DIFF-007, R-DIFF-017, AC-DIFF-038 to AC-DIFF-042); the behaviour is unchanged.
