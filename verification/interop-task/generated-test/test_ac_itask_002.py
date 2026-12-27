@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8b6a6a2e8b941caa1078f751c384b6457e2a3975f9553fe491a12811e1b45db4
+# hotdocs-criterion: sha256:c993715647866236dd1b0b8e9ac2781bedd07a441196a2644a4263918bada8f1
 import re
 from pathlib import Path
 
@@ -11,11 +11,9 @@ def _make_project(tmp_path):
     duckdb = pytest.importorskip("duckdb")
     project = tmp_path / "shop"
     project.mkdir()
-    (project / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
-    )
-    db_path = str(project / "warehouse.duckdb")
-    con = duckdb.connect(database=db_path)
+    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    db_path = (tmp_path / "warehouse.duckdb").resolve()
+    con = duckdb.connect(database=str(db_path))
     try:
         con.execute("CREATE TABLE main.customer (id BIGINT PRIMARY KEY)")
         con.execute(
@@ -30,54 +28,42 @@ def _make_project(tmp_path):
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
+        "      path: " + repr(str(db_path)) + "\n"
         "      schema: main\n"
     )
-    (project / "profiles.yml").write_text(profiles, encoding="utf-8")
+    (project / "profiles.yml").write_text(profiles)
     return project
 
 
-def _argv(project, *extra):
-    return [
-        "import",
-        "warehouse",
-        "--project-dir",
-        str(project),
-        "--profiles-dir",
-        str(project),
-        "--schema",
-        "main",
-        "--out",
-        "models/imported",
-    ] + list(extra)
+def test_ac_itask_002_import_warehouse_duckdb(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    project = _make_project(tmp_path)
+    d = str(project)
+    argv = ["import", "warehouse", "--project-dir", d, "--schema", "main",
+            "--out", "models/imported"]
 
-
-def _check_files(project):
-    out = project / "models" / "imported" / "main"
-    customer = out / "customer.yml"
-    orders = out / "orders.yml"
+    capsys.readouterr()
+    rc1 = interop_task.main(list(argv))
+    out1 = capsys.readouterr().out
+    assert rc1 == 0
+    customer = project / "models" / "imported" / "main" / "customer.yml"
+    orders = project / "models" / "imported" / "main" / "orders.yml"
     assert customer.is_file()
     assert orders.is_file()
-    orders_text = orders.read_text(encoding="utf-8")
-    customer_text = customer.read_text(encoding="utf-8")
-    assert re.search(r"enforcement:\s*['\"]?native['\"]?\s*$", orders_text, re.M), orders_text
-    assert "enforcement" not in customer_text, customer_text
-
-
-def test_ac_itask_002_import_warehouse_duckdb(tmp_path, capsys):
-    project = _make_project(tmp_path)
-
-    rc1 = interop_task.main(_argv(project))
-    out1 = capsys.readouterr().out
-    assert rc1 == 0, out1
     assert "Imported 2 table(s)" in out1
-    _check_files(project)
 
-    rc2 = interop_task.main(_argv(project))
+    rc2 = interop_task.main(list(argv))
     capsys.readouterr()
     assert rc2 == 1
 
-    rc3 = interop_task.main(_argv(project, "--overwrite"))
-    out3 = capsys.readouterr().out
-    assert rc3 == 0, out3
-    _check_files(project)
+    rc3 = interop_task.main(list(argv) + ["--overwrite"])
+    capsys.readouterr()
+    assert rc3 == 0
+    assert customer.is_file()
+    assert orders.is_file()
+
+    orders_text = orders.read_text()
+    customer_text = customer.read_text()
+    assert re.search(r"""["']?enforcement["']?\s*:\s*["']?native\b""", orders_text), orders_text
+    assert "enforcement" not in customer_text, customer_text

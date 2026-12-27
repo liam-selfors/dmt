@@ -62,3 +62,4 @@ None.
 - An apply that doesn't converge on a raw default prints the exact `default: {sql: ...}` line to write (D16, R-DTASK-017, AC-DTASK-032).
 - `dmt test` and the has-rows check use `align_names` (R-DTASK-018, AC-DTASK-033, #81).
 - A failed extension step says what to ask for (D18, R-DTASK-019, AC-DTASK-034, #75).
+- A refused schema says which right to grant; the extension hint only on a permission error; convergence after `--select` says it covers the selection; singular preflight counts (D19, R-DTASK-010, R-DTASK-012, R-DTASK-019, R-DTASK-020, AC-DTASK-019, AC-DTASK-020, AC-DTASK-021, AC-DTASK-034, AC-DTASK-035).

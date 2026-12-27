@@ -22,7 +22,7 @@
       ]
     }
   },
-  "content_hash": "sha256:d532082ac1d9415c694a6a40e78be543fd281a57a391f65bc35d5694fa465429",
+  "content_hash": "sha256:8fc9bba6031cef7ae9b87c5f4adc790917609c5db87f0dcb76d168c876d05fe4",
   "environment": {
     "lockfile_sha256": null,
     "versions": {
@@ -60,7 +60,7 @@
     }
   },
   "gate_version": "capability_scenario_verifier@5.0.0",
-  "model": "claude-opus-5-5",
+  "model": "claude-cli:claude-opus-5-5",
   "realizing_components": [
     "comp-conformance-task",
     "comp-connectors",

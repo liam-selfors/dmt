@@ -1,5 +1,6 @@
-# hotdocs-criterion: sha256:a158a2d628de1c89f99b042b623bea304cc9bc586fcc1b77c39a451b85856784
+# hotdocs-criterion: sha256:20a4dc3f1521e73c6f4e62f5a0512aa8ca24542e3d0fbf37aed6cd4e470b2799
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -18,15 +19,24 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
+def _gen_dir():
+    for p in Path(dialect_core.__file__).resolve().parents:
+        if p.name == "gen":
+            return p
+    return None
+
+
 def _manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    gen = _gen_dir()
+    assert gen is not None, "no gen directory above dialect_core"
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    assert path.is_file(), "manifest-types not found under gen"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), "manifest_types")
 
@@ -35,7 +45,7 @@ def _orders_node():
     mt = _manifest_types()
     columns = [
         mt.Column(name="status", type="string", accepted_values=["new", "it's"]),
-        mt.Column(name="qty", type="decimal(10,2)", accepted_values=[1, 2.5]),
+        mt.Column(name="qty", type="float64", accepted_values=[1, 2.5]),
         mt.Column(name="flag", type="boolean", accepted_values=[True]),
         mt.Column(name="note", type="string", accepted_values=None),
     ]
@@ -44,7 +54,6 @@ def _orders_node():
         resource_type="entity",
         package="shop",
         name="orders",
-        database=None,
         schema="core",
         columns=columns,
         original_file_path="models/orders.yml",

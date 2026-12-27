@@ -1,10 +1,13 @@
-# hotdocs-criterion: sha256:e735edb3c8820f0d730ddee54a9b7b36372f0ef76c31d705a5b5544092666823
+# hotdocs-criterion: sha256:d792467b015d51689b2ff3cd5d827812e5ff6c59110a093b1b1d1807cbeab82a
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
 import dialect_core
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,28 +18,42 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _manifest_types():
-    gen = next(
-        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), "manifest_types")
 
 
+def _column(mt, name, type_text, nullable=True, accepted_values=None):
+    return mt.Column(
+        name=name,
+        type=type_text,
+        nullable=nullable,
+        default=None,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=accepted_values,
+        meta={},
+        renamed_from=None,
+    )
+
+
 def _node(mt):
+    columns = [
+        _column(mt, "id", "bigint", nullable=False),
+        _column(mt, "a", "string"),
+        _column(mt, "p_id", "bigint"),
+        _column(mt, "status", "string", accepted_values=["a", "b"]),
+    ]
     return mt.Node(
         unique_id="entity.shop.t",
         resource_type="entity",
@@ -50,22 +67,9 @@ def _node(mt):
         tags=[],
         owner=None,
         meta={},
-        columns=[
-            mt.Column(name="id", type="bigint", nullable=False),
-            mt.Column(name="a", type="string", nullable=True),
-            mt.Column(name="p_id", type="bigint", nullable=True),
-            mt.Column(name="amount", type="integer", nullable=True),
-            mt.Column(
-                name="status",
-                type="string",
-                nullable=True,
-                accepted_values=["a", "b"],
-            ),
-        ],
+        columns=columns,
         primary_key=mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="auto"),
-        unique_keys=[
-            mt.KeyConstraint(name="uq_t_a", columns=["a"], enforcement="auto")
-        ],
+        unique_keys=[mt.KeyConstraint(name="uq_t_a", columns=["a"], enforcement="auto")],
         foreign_keys=[
             mt.ForeignKey(
                 name="fk_t_p",
@@ -79,9 +83,7 @@ def _node(mt):
                 enforcement="auto",
             )
         ],
-        checks=[
-            mt.Check(name="ck_t_1", expression="amount >= 0", enforcement="auto")
-        ],
+        checks=[mt.Check(name="ck_t_1", expression="id > 0", enforcement="auto")],
         indexes=[],
         physical={},
         grants=[],
@@ -90,15 +92,15 @@ def _node(mt):
     )
 
 
-def test_ac_dcore_002_resolved_constraints_are_exactly_the_nodes():
+def test_ac_dcore_002_resolves_exactly_all_constraints_with_kinds():
     mt = _manifest_types()
     node = _node(mt)
     caps = dialect_core.BaseDialect().capabilities
 
-    result = dialect_core.resolve_enforcement(node, caps)
+    resolved = dialect_core.resolve_enforcement(node, caps)
 
-    modes = field(result, "modes")
-    kinds = field(result, "kinds")
+    modes = field(resolved, "modes")
+    kinds = field(resolved, "kinds")
 
     expected_names = {"pk_t", "uq_t_a", "fk_t_p", "ck_t_1", "ck_t_status_values"}
     assert set(modes.keys()) == expected_names

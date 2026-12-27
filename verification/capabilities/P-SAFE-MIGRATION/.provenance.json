@@ -73,11 +73,16 @@
           "id": "CS-SAFE-014",
           "kind": "generated-test",
           "result": "pass"
+        },
+        {
+          "id": "CS-SAFE-015",
+          "kind": "generated-test",
+          "result": "pass"
         }
       ]
     }
   },
-  "content_hash": "sha256:3adc09089e6fd8749af22342d19ebbbaabec83e1bed390bb661365b1475eb766",
+  "content_hash": "sha256:0926549deabfd4949be47ee898bd9cd487d1f21ba2ea0cdd06303fe865189897",
   "environment": {
     "lockfile_sha256": null,
     "versions": {
@@ -115,7 +120,7 @@
     }
   },
   "gate_version": "capability_scenario_verifier@5.0.0",
-  "model": "claude-opus-5-5",
+  "model": "claude-cli:claude-opus-5-5",
   "realizing_components": [
     "comp-catalog-introspector",
     "comp-conformance-task",

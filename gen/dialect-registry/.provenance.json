@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:03a76c887bb131d53ce0bb8726b9c1ef77ed84a9b373d51a9691acf980428e39",
+  "spec_bundle_hash": "sha256:4a712ce58c18c9196d08cac566c964e885092d991fc7462486183dad82b86187",
   "spec_bundle_parts": {
     "spec": "sha256:addc17cf2d47df756722a1cac12d7037af06cf08191c6b5cd14e498b476538c9",
-    "dependency_code": "sha256:f2823d9db7733ccd380669ae2335ae70a14ae74a269af92324407972f0a73904"
+    "dependency_code": "sha256:68c23b358edb54f98db5dd7a0f7275db6c42f0aee7b585147611cd320d62ab76"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-26T07:01:55Z",
+  "generated_at": "2026-12-26T11:56:10Z",
   "verification_run_id": "dialect-registry-attempt-7",
   "verification_report": {
     "component_id": "comp-dialect-registry",
@@ -126,7 +126,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -135,31 +135,31 @@
     "matches": [],
     "allowed": [
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-001.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "specs/components/package-manager/acceptance/AC-PKG-008.md",
-        "line": 7,
-        "rule_id": "Basic Auth Credentials"
+        "line": 7
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_001.py",
-        "line": 61,
-        "rule_id": "Basic Auth Credentials"
+        "line": 61
       },
       {
+        "rule_id": "Basic Auth Credentials",
         "file": "verification/package-manager/generated-test/test_ac_pkg_008.py",
-        "line": 49,
-        "rule_id": "Basic Auth Credentials"
+        "line": 49
       }
     ],
     "digests": [],
     "unused_allowlist_entries": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "assets": [
     {

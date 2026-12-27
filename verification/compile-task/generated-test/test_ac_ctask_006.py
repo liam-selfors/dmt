@@ -1,5 +1,7 @@
-# hotdocs-criterion: sha256:78a91390e98706f9a5ccce6c91024e3678e0e58b0c6125bf133ba7d5b51182c6
-import os
+# hotdocs-criterion: sha256:98b8f9c6c7de0a7d4f9eba763844f82e9a191d6cbb148345a64242fd45e73077
+import json
+import re
+from pathlib import Path
 
 import compile_task
 
@@ -16,7 +18,7 @@ PROFILES_YML = (
     "      path: dev.duckdb\n"
 )
 
-MODELS_YML = (
+CUSTOMER_YML = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -26,6 +28,11 @@ MODELS_YML = (
     "        primary_key: true\n"
     "      - name: customer_name\n"
     "        type: string\n"
+)
+
+ORDERS_HEAD = (
+    "version: 1\n"
+    "entities:\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: order_id\n"
@@ -33,57 +40,73 @@ MODELS_YML = (
     "        primary_key: true\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
-    "        references: ref('customer')\n"
+    "        references: \"ref('customer')\"\n"
 )
 
-MISSING_REF_COLUMN = (
-    "      - name: missing_id\n"
-    "        type: bigint\n"
-    "        references: ref('missing_entity')\n"
+ORDERS_YML = ORDERS_HEAD
+
+ORDERS_BROKEN_YML = (
+    ORDERS_HEAD
+    + "      - name: missing_id\n"
+    + "        type: bigint\n"
+    + "        references: 'ref(\"missing_entity\")'\n"
 )
 
 
 def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def test_ac_ctask_006_compile_writes_manifest_then_fails_on_missing_ref(tmp_path, monkeypatch, capfd):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+def _build_project(root):
+    _write(root / "dmt_project.yml", PROJECT_YML)
+    _write(root / "profiles.yml", PROFILES_YML)
+    _write(root / "models" / "customer.yml", CUSTOMER_YML)
+    _write(root / "models" / "orders.yml", ORDERS_YML)
+
+
+def test_ac_ctask_006_compile_writes_manifest_then_fails_on_missing_ref(
+    tmp_path, capsys, monkeypatch
+):
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    project = tmp_path / "shop"
+    _build_project(project)
+    monkeypatch.chdir(tmp_path)
 
-    project_dir = tmp_path / "shop"
-    project_dir.mkdir()
-    monkeypatch.chdir(str(project_dir))
+    argv = [
+        "compile",
+        "--project-dir",
+        str(project),
+        "--profiles-dir",
+        str(project),
+    ]
 
-    _write(str(project_dir / "dmt_project.yml"), PROJECT_YML)
-    _write(str(project_dir / "profiles.yml"), PROFILES_YML)
-    models_path = str(project_dir / "models" / "shop.yml")
-    _write(models_path, MODELS_YML)
+    # First run: valid project.
+    capsys.readouterr()
+    rc = compile_task.main(list(argv))
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
 
-    manifest_path = project_dir / "target" / "manifest.json"
+    assert rc == 0, output
+    manifest_path = project / "target" / "manifest.json"
+    assert manifest_path.is_file(), output
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert "entity.shop.customer" in data["nodes"]
+    assert "entity.shop.orders" in data["nodes"]
+    assert re.search(
+        r"Compiled 2 entities, 0 sources, 1 relationship(?!s)", output
+    ), output
 
-    # First run: success
-    rc = compile_task.main(["compile", "--project-dir", str(project_dir)])
-    out, err = capfd.readouterr()
-    combined = out + err
-    assert rc == 0, combined
-    assert manifest_path.is_file(), combined
-    assert "Compiled 2 entities, 0 sources, 1 relationships" in combined, combined
+    # Second run: add a reference to a missing entity.
+    manifest_path.unlink()
+    _write(project / "models" / "orders.yml", ORDERS_BROKEN_YML)
 
-    # Remove the first manifest so any write by the second run is detectable
-    os.remove(str(manifest_path))
-    assert not manifest_path.exists()
+    rc2 = compile_task.main(list(argv))
+    captured2 = capsys.readouterr()
+    output2 = captured2.out + captured2.err
 
-    # Second run: add a reference to a missing entity
-    _write(models_path, MODELS_YML + MISSING_REF_COLUMN)
-
-    rc2 = compile_task.main(["compile", "--project-dir", str(project_dir)])
-    out2, err2 = capfd.readouterr()
-    combined2 = out2 + err2
-    assert rc2 == 1, combined2
-    lines = combined2.splitlines()
-    assert any("missing_entity" in line for line in lines), combined2
-    assert not manifest_path.exists(), combined2
-    assert "Compiled " not in combined2, combined2
+    assert rc2 == 1, output2
+    assert any("missing_entity" in line for line in output2.splitlines()), output2
+    assert not manifest_path.exists(), output2
+    assert "Compiled " not in output2

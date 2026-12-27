@@ -1,6 +1,4 @@
-# hotdocs-criterion: sha256:9a0c0777a0ece5b9730096c6f55532c7dfb0e5670aa0ec7257cfd82a500d8959
-"""AC-DCORE-018: build_catalog keeps every constraint even when several share a name (R-DCORE-011)."""
-
+# hotdocs-criterion: sha256:d4aec35a5249eb18770c89bebcfd55d6a2a6b9a1c09258fe7bd7e17cc8f40455
 import dialect_core
 
 
@@ -8,7 +6,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _col(table, name, pos, data_type="INTEGER"):
+def _column(table, name, pos, data_type="INTEGER"):
     return {
         "table_schema": "main",
         "table_name": table,
@@ -22,22 +20,23 @@ def _col(table, name, pos, data_type="INTEGER"):
     }
 
 
-def _tables_and_columns():
-    tables = [
-        {"table_schema": "main", "table_name": "t", "comment": None},
-        {"table_schema": "main", "table_name": "p", "comment": None},
-        {"table_schema": "main", "table_name": "q", "comment": None},
-    ]
-    columns = [
-        _col("t", "a_b", 1),
-        _col("t", "c", 2),
-        _col("t", "a", 3),
-        _col("t", "b_c", 4),
-        _col("t", "r", 5),
-        _col("p", "id", 1),
-        _col("q", "id", 1),
-    ]
-    return tables, columns
+def _base_rows():
+    return {
+        "tables": [
+            {"table_schema": "main", "table_name": "t", "comment": None},
+            {"table_schema": "main", "table_name": "p", "comment": None},
+            {"table_schema": "main", "table_name": "q", "comment": None},
+        ],
+        "columns": [
+            _column("t", "a_b", 1),
+            _column("t", "c", 2),
+            _column("t", "a", 3),
+            _column("t", "b_c", 4),
+            _column("t", "r", 5),
+            _column("p", "id", 1),
+            _column("q", "id", 1),
+        ],
+    }
 
 
 def _key_row(column, pos, constraint_id=None, with_id=True):
@@ -52,15 +51,6 @@ def _key_row(column, pos, constraint_id=None, with_id=True):
     if with_id:
         row["constraint_id"] = constraint_id
     return row
-
-
-def _check_row(expr):
-    return {
-        "table_schema": "main",
-        "table_name": "t",
-        "constraint_name": "t_a_check",
-        "check_clause": expr,
-    }
 
 
 def _fk_row(constraint_id, ref_table):
@@ -79,45 +69,56 @@ def _fk_row(constraint_id, ref_table):
     }
 
 
-def _node(manifest, uid):
-    nodes = field(manifest, "nodes")
-    assert uid in nodes, sorted(nodes)
-    return nodes[uid]
-
-
-def test_same_named_constraints_are_all_kept():
-    tables, columns = _tables_and_columns()
-    rows = {
-        "tables": tables,
-        "columns": columns,
-        "checks": [_check_row("a > 0"), _check_row("a < 9"), _check_row("a <> 5")],
-        "key_constraints": [
-            _key_row("a_b", 1, 6),
-            _key_row("a", 1, 7),
-            _key_row("c", 2, 6),
-            _key_row("b_c", 2, 7),
-        ],
-        "foreign_keys": [_fk_row(10, "p"), _fk_row(11, "q")],
-        "indexes": [],
+def _check_row(clause):
+    return {
+        "table_schema": "main",
+        "table_name": "t",
+        "constraint_name": "t_a_check",
+        "check_clause": clause,
     }
-    catalog = dialect_core.BaseDialect().build_catalog(rows)
-    t = _node(catalog, "table.main.t")
 
-    checks = field(t, "checks")
+
+def _table(catalog, unique_id):
+    nodes = field(catalog, "nodes")
+    assert unique_id in nodes
+    return nodes[unique_id]
+
+
+def test_ac_dcore_018_constraints_sharing_a_name_are_kept():
+    rows = _base_rows()
+    rows["checks"] = [
+        _check_row("a > 0"),
+        _check_row("a < 9"),
+        _check_row("a <> 5"),
+    ]
+    rows["key_constraints"] = [
+        _key_row("a_b", 1, 6),
+        _key_row("a", 1, 7),
+        _key_row("c", 2, 6),
+        _key_row("b_c", 2, 7),
+    ]
+    rows["foreign_keys"] = [
+        _fk_row(10, "p"),
+        _fk_row(11, "q"),
+    ]
+
+    catalog = dialect_core.BaseDialect().build_catalog(rows)
+    t = _table(catalog, "table.main.t")
+
+    checks = list(field(t, "checks"))
     assert len(checks) == 3
     assert [field(c, "name") for c in checks] == ["t_a_check"] * 3
     assert [field(c, "expression") for c in checks] == ["a > 0", "a < 9", "a <> 5"]
 
-    uks = field(t, "unique_keys")
+    uks = list(field(t, "unique_keys"))
     assert len(uks) == 2
-    assert [field(k, "name") for k in uks] == ["t_a_b_c_key"] * 2
-    assert sorted(list(field(k, "columns")) for k in uks) == sorted(
-        [["a_b", "c"], ["a", "b_c"]]
-    )
+    assert all(field(k, "name") == "t_a_b_c_key" for k in uks)
+    got_cols = sorted(tuple(field(k, "columns")) for k in uks)
+    assert got_cols == sorted([("a_b", "c"), ("a", "b_c")])
 
-    fks = field(t, "foreign_keys")
+    fks = list(field(t, "foreign_keys"))
     assert len(fks) == 2
-    assert [field(f, "name") for f in fks] == ["t_r_id_fkey"] * 2
+    assert all(field(f, "name") == "t_r_id_fkey" for f in fks)
     assert sorted(field(f, "ref_unique_id") for f in fks) == [
         "table.main.p",
         "table.main.q",
@@ -127,19 +128,17 @@ def test_same_named_constraints_are_all_kept():
         assert list(field(f, "referenced_columns")) == ["id"]
 
 
-def test_rows_without_constraint_id_form_one_key():
-    tables, columns = _tables_and_columns()
-    rows = {
-        "tables": tables,
-        "columns": columns,
-        "key_constraints": [
-            _key_row("a_b", 1, with_id=False),
-            _key_row("c", 2, with_id=False),
-        ],
-    }
+def test_ac_dcore_018_absent_constraint_id_groups_as_one_key():
+    rows = _base_rows()
+    rows["key_constraints"] = [
+        _key_row("a_b", 1, with_id=False),
+        _key_row("c", 2, with_id=False),
+    ]
+
     catalog = dialect_core.BaseDialect().build_catalog(rows)
-    t = _node(catalog, "table.main.t")
-    uks = field(t, "unique_keys")
+    t = _table(catalog, "table.main.t")
+
+    uks = list(field(t, "unique_keys"))
     assert len(uks) == 1
     assert field(uks[0], "name") == "t_a_b_c_key"
     assert list(field(uks[0], "columns")) == ["a_b", "c"]

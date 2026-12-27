@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:2d831f170b0b7b34f6a3921cd956c11acd27fbcfa2df2fa693b1d304e3dc1153
+# hotdocs-criterion: sha256:c8de74b666a1e8129d511913e1a7391bd093de1b39551e8a32d66b08719ddd31
 import importlib.util
 import os
 import sys
@@ -15,71 +15,88 @@ def load_module(path, module_name):
     return module
 
 
-def _dependency_path(slug):
-    module_name = slug.replace("-", "_")
-    gen = next(
-        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
-    )
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    if flat.is_file():
-        return flat, module_name
-    return base / module_name / "__init__.py", module_name
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _manifest_types():
-    path, module_name = _dependency_path("manifest-types")
-    existing = sys.modules.get(module_name)
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
-    return load_module(str(path), module_name)
+    return load_module(str(path), "manifest_types")
 
 
-def _build(mt):
-    customer = mt.Node(
-        unique_id="entity.shop.customer",
+def _column(mt, name, type_, *, nullable=True, default=None, identity=False,
+            accepted_values=None):
+    return mt.Column(
+        name=name,
+        type=type_,
+        nullable=nullable,
+        default=default,
+        identity=identity,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=accepted_values,
+        meta={},
+        renamed_from=None,
+    )
+
+
+def _node(mt, unique_id, name, columns, *, description="", primary_key=None,
+          foreign_keys=None):
+    return mt.Node(
+        unique_id=unique_id,
         resource_type="entity",
         package="shop",
-        name="customer",
+        name=name,
         database=None,
         schema="core",
         source_name=None,
-        description="",
-        columns=[mt.Column(name="id", type="bigint")],
-        primary_key=None,
+        description=description,
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=columns,
+        primary_key=primary_key,
         unique_keys=[],
-        foreign_keys=[],
+        foreign_keys=foreign_keys or [],
         checks=[],
         indexes=[],
         physical={},
         grants=[],
-        original_file_path="models/customer.yml",
+        renamed_from=None,
+        original_file_path="models/" + name + ".yml",
     )
-    orders = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        source_name=None,
-        description="Orders",
-        columns=[
-            mt.Column(name="id", type="bigint", nullable=False, identity=True,
-                      description=""),
-            mt.Column(name="customer_id", type="bigint", nullable=False,
-                      description=""),
-            mt.Column(name="amount", type="decimal(10,2)", default="0",
-                      description=""),
-            mt.Column(name="status", type="string(10)", accepted_values=["new"],
-                      description=""),
+
+
+def _build():
+    mt = _manifest_types()
+    customer = _node(
+        mt,
+        "entity.shop.customer",
+        "customer",
+        [_column(mt, "id", "bigint")],
+    )
+    orders = _node(
+        mt,
+        "entity.shop.orders",
+        "orders",
+        [
+            _column(mt, "id", "bigint", nullable=False, identity=True),
+            _column(mt, "customer_id", "bigint", nullable=False),
+            _column(mt, "amount", "decimal(10,2)", default="0"),
+            _column(mt, "status", "string(10)", accepted_values=["new"]),
         ],
-        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"]),
-        unique_keys=[],
+        description="Orders",
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"], enforcement="auto"),
         foreign_keys=[
             mt.ForeignKey(
                 name="fk_orders_customer",
@@ -87,13 +104,12 @@ def _build(mt):
                 ref_unique_id="entity.shop.customer",
                 referenced_columns=["id"],
                 on_delete="cascade",
+                on_update="no_action",
+                cardinality="many_to_one",
+                optional=False,
+                enforcement="auto",
             )
         ],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        original_file_path="models/orders.yml",
     )
     manifest = mt.Manifest(
         metadata=mt.new_metadata(),
@@ -103,7 +119,11 @@ def _build(mt):
         defaults={"enforcement": "auto", "strict_constraints": False},
         nodes={customer.unique_id: customer, orders.unique_id: orders},
     )
-    return manifest, orders
+    dialect = dialect_core.BaseDialect()
+    bound = dialect.bind(manifest)
+    if bound is None:
+        bound = dialect
+    return bound, orders
 
 
 MODES = {
@@ -112,48 +132,39 @@ MODES = {
     "ck_orders_status_values": "informational",
 }
 
-EXPECTED = (
-    "CREATE TABLE core.orders (\n"
-    "  id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,\n"
-    "  customer_id BIGINT NOT NULL,\n"
-    "  amount DECIMAL(10,2) DEFAULT 0,\n"
-    "  status VARCHAR(10),\n"
-    "  CONSTRAINT pk_orders PRIMARY KEY (id),\n"
-    "  CONSTRAINT ck_orders_status_values CHECK (status IN ('new')) NOT ENFORCED,\n"
-    "  CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES core.customer (id) ON DELETE CASCADE\n"
-    ")"
-)
-
-EXPECTED_NO_FK = (
-    "CREATE TABLE core.orders (\n"
-    "  id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,\n"
-    "  customer_id BIGINT NOT NULL,\n"
-    "  amount DECIMAL(10,2) DEFAULT 0,\n"
-    "  status VARCHAR(10),\n"
-    "  CONSTRAINT pk_orders PRIMARY KEY (id),\n"
-    "  CONSTRAINT ck_orders_status_values CHECK (status IN ('new')) NOT ENFORCED\n"
-    ")"
-)
-
 
 def test_ac_dcore_006_create_table_constraint_order():
-    mt = _manifest_types()
-    manifest, orders = _build(mt)
-    dialect = dialect_core.BaseDialect()
-    bound = dialect.bind(manifest)
-    assert bound is dialect
-
+    dialect, orders = _build()
     statements = dialect.create_table(orders, dict(MODES))
-    assert statements[0] == EXPECTED
+    expected = (
+        "CREATE TABLE core.orders (\n"
+        "  id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,\n"
+        "  customer_id BIGINT NOT NULL,\n"
+        "  amount DECIMAL(10,2) DEFAULT 0,\n"
+        "  status VARCHAR(10),\n"
+        "  CONSTRAINT pk_orders PRIMARY KEY (id),\n"
+        "  CONSTRAINT ck_orders_status_values CHECK (status IN ('new')) NOT ENFORCED,\n"
+        "  CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES core.customer (id) ON DELETE CASCADE\n"
+        ")"
+    )
+    assert len(statements) >= 2
+    assert statements[0] == expected
     assert statements[1] == "COMMENT ON TABLE core.orders IS 'Orders'"
 
 
 def test_ac_dcore_006_create_table_without_foreign_keys():
-    mt = _manifest_types()
-    manifest, orders = _build(mt)
-    dialect = dialect_core.BaseDialect().bind(manifest)
-
+    dialect, orders = _build()
     statements = dialect.create_table(orders, dict(MODES), foreign_keys=False)
-    assert statements[0] == EXPECTED_NO_FK
+    expected = (
+        "CREATE TABLE core.orders (\n"
+        "  id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,\n"
+        "  customer_id BIGINT NOT NULL,\n"
+        "  amount DECIMAL(10,2) DEFAULT 0,\n"
+        "  status VARCHAR(10),\n"
+        "  CONSTRAINT pk_orders PRIMARY KEY (id),\n"
+        "  CONSTRAINT ck_orders_status_values CHECK (status IN ('new')) NOT ENFORCED\n"
+        ")"
+    )
+    assert len(statements) >= 1
+    assert statements[0] == expected
     assert "fk_orders_customer" not in statements[0]
-    assert statements[1] == "COMMENT ON TABLE core.orders IS 'Orders'"

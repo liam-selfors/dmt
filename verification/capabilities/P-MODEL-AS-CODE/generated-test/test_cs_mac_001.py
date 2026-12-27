@@ -1,12 +1,11 @@
-# hotdocs-criterion: sha256:21c9c3ae11773f983e9a31fe03f19d8d612f99f5df7a013c22bddb1db7080efd
+# hotdocs-criterion: sha256:afd510435c45c6b5ed7e3bde9f6d3b9ac4bd2be17aa6661a2ebe4164774264ed
 import json
 import os
-from pathlib import Path
 
 import compile_task
 
 
-DMT_PROJECT_YML = "name: shop\nconfig-version: 1\n"
+PROJECT_YML = "name: shop\nconfig-version: 1\n"
 
 PROFILES_YML = (
     "shop:\n"
@@ -30,7 +29,7 @@ MODEL_YML = (
     "        type: string\n"
     "  - name: orders\n"
     "    columns:\n"
-    "      - name: id\n"
+    "      - name: order_id\n"
     "        type: bigint\n"
     "        primary_key: true\n"
     "      - name: customer_id\n"
@@ -40,57 +39,60 @@ MODEL_YML = (
 )
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def _make_project(root):
-    project = Path(root) / "shop"
-    (project / "models").mkdir(parents=True)
-    (project / "dmt_project.yml").write_text(DMT_PROJECT_YML)
-    (project / "profiles.yml").write_text(PROFILES_YML)
-    (project / "models" / "shop.yml").write_text(MODEL_YML)
-    return project
+def _find_entity(nodes, name):
+    matches = [
+        n for n in nodes.values()
+        if n.get("name") == name and n.get("resource_type") == "entity"
+    ]
+    assert len(matches) == 1, "expected exactly one entity named " + repr(name) + ", got " + repr(matches)
+    return matches[0]
 
 
-def test_cs_mac_001_compile_resolves_ref_to_foreign_key(tmp_path, monkeypatch):
+def test_cs_mac_001_compile_resolves_ref_into_foreign_key(tmp_path, monkeypatch):
+    project_dir = tmp_path / "shop"
+    project_dir.mkdir()
+    _write(str(project_dir / "dmt_project.yml"), PROJECT_YML)
+    _write(str(project_dir / "profiles.yml"), PROFILES_YML)
+    _write(str(project_dir / "models" / "shop.yml"), MODEL_YML)
+
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project = _make_project(tmp_path)
-    monkeypatch.chdir(project)
+    monkeypatch.chdir(str(project_dir))
 
-    code = compile_task.main(
-        ["compile", "--project-dir", str(project), "--profiles-dir", str(project)]
-    )
+    code = compile_task.main([
+        "compile",
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
+    ])
     assert code == 0
 
-    manifest_path = project / "target" / "manifest.json"
+    manifest_path = project_dir / "target" / "manifest.json"
     assert manifest_path.is_file()
-    data = json.loads(manifest_path.read_text())
+    with open(str(manifest_path), "r", encoding="utf-8") as fh:
+        manifest = json.load(fh)
 
-    nodes = data["nodes"]
-    customer_id = "entity.shop.customer"
-    orders_id = "entity.shop.orders"
-    assert customer_id in nodes
-    assert orders_id in nodes
+    nodes = manifest["nodes"]
+    customer = _find_entity(nodes, "customer")
+    orders = _find_entity(nodes, "orders")
 
-    customer = nodes[customer_id]
-    orders = nodes[orders_id]
-    assert customer["name"] == "customer"
-    assert orders["name"] == "orders"
-    assert customer["resource_type"] == "entity"
-    assert orders["resource_type"] == "entity"
+    assert customer["unique_id"] == "entity.shop.customer"
+    assert orders["unique_id"] == "entity.shop.orders"
+    assert "entity.shop.customer" in nodes
+    assert "entity.shop.orders" in nodes
 
-    pk = customer["primary_key"]
-    assert pk is not None
-    assert pk["columns"] == ["customer_id"]
+    assert customer["primary_key"] is not None
+    assert customer["primary_key"]["columns"] == ["customer_id"]
 
-    fks = orders["foreign_keys"]
-    matching = [
-        fk
-        for fk in fks
+    fks = [
+        fk for fk in orders["foreign_keys"]
         if fk["columns"] == ["customer_id"]
-        and fk["ref_unique_id"] == customer_id
+        and fk["ref_unique_id"] == customer["unique_id"]
         and fk["referenced_columns"] == ["customer_id"]
     ]
-    assert len(matching) == 1, fks
+    assert len(fks) == 1, "foreign key from orders.customer_id to customer.customer_id missing: " + repr(orders["foreign_keys"])

@@ -1,11 +1,12 @@
-# hotdocs-criterion: sha256:fa1a9bd680aed0e4122fff77a0c2de4ffcb999b8ba1cdcce32715fa3657cba41
-import os
+# hotdocs-criterion: sha256:8ef5e9689ac947178e39d5e0fedeb9e7f8820ba05a0c08c773a77e02536872fd
+"""AC-DTASK-020: plan --preflight checks the constraints the plan would enforce
+against the rows the target already holds (R-DTASK-011)."""
+
 import re
 
 import pytest
 
 import deploy_task
-
 
 duckdb = pytest.importorskip("duckdb")
 
@@ -41,38 +42,6 @@ CHANGED_MODEL = (
 )
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def _make_project(base, model_text):
-    project_dir = os.path.join(str(base), "shop")
-    os.makedirs(project_dir, exist_ok=True)
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\n" + "config-version: 1\n",
-    )
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
-    )
-    _write(os.path.join(project_dir, "models", "customer.yml"), model_text)
-    return project_dir, db_path
-
-
-def _preflight_lines(out):
-    return [line.rstrip() for line in out.splitlines() if line.startswith("Preflight: ")]
-
-
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch, tmp_path):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
@@ -80,58 +49,103 @@ def _clean_env(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
 
 
-def test_preflight_counts_existing_violations_then_passes_after_fix(tmp_path, capsys):
-    project_dir, db_path = _make_project(tmp_path, ORIGINAL_MODEL)
+def make_project(tmp_path):
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "models").mkdir()
+    db_path = str(project / "dev.duckdb")
+    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (project / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: duckdb\n"
+        "      path: " + repr(db_path) + "\n"
+        "      schema: main\n"
+    )
+    (project / "models" / "customer.yml").write_text(ORIGINAL_MODEL)
+    return project, db_path
 
-    rc = deploy_task.main(["apply", "--project-dir", project_dir])
-    capsys.readouterr()
-    assert rc == 0
 
+def set_model(project, text):
+    (project / "models" / "customer.yml").write_text(text)
+
+
+def run_sql(db_path, statements):
     con = duckdb.connect(database=db_path)
     try:
-        con.execute(
+        for sql in statements:
+            con.execute(sql)
+    finally:
+        con.close()
+
+
+def preflight_lines(out):
+    return [line for line in out.splitlines() if line.startswith("Preflight: ")]
+
+
+def applied_project_with_rows(tmp_path, capsys):
+    project, db_path = make_project(tmp_path)
+    code = deploy_task.main(["apply", "--project-dir", str(project)])
+    out = capsys.readouterr()
+    assert code == 0, out.out + out.err
+    run_sql(
+        db_path,
+        [
             "INSERT INTO main.customer (id, email, name) VALUES "
             "(1, 'a@x', 'A'), (2, 'a@x', NULL), (3, 'c@x', 'C')"
-        )
-    finally:
-        con.close()
+        ],
+    )
+    set_model(project, CHANGED_MODEL)
+    return project, db_path
 
-    _write(os.path.join(project_dir, "models", "customer.yml"), CHANGED_MODEL)
 
-    rc = deploy_task.main(["plan", "--project-dir", project_dir, "--preflight"])
-    out = capsys.readouterr().out
-    assert rc == 1, out
-    assert "Preflight: 1 existing rows violate name on main.customer" in out, out
+def test_preflight_reports_violations_of_existing_rows(tmp_path, capsys):
+    project, _ = applied_project_with_rows(tmp_path, capsys)
 
-    lines = _preflight_lines(out)
-    unique_lines = [
-        line for line in lines
-        if "existing rows violate" in line
+    code = deploy_task.main(["plan", "--project-dir", str(project), "--preflight"])
+    captured = capsys.readouterr()
+    out = captured.out
+
+    assert code == 1, out + captured.err
+    name_line = "Preflight: 1 existing row violates name on main.customer"
+    assert name_line in out, out
+
+    lines = preflight_lines(out)
+    assert lines, out
+    others = [
+        line
+        for line in lines
+        if name_line not in line
+        and "existing row" in line
         and "on main.customer" in line
-        and "violate name on" not in line
     ]
-    assert len(unique_lines) >= 1, out
+    assert others, out
+    assert re.search(r"Preflight: [0-9]+ constraint\(s\) checked, 2 violated", lines[-1]), lines[-1]
+
+
+def test_preflight_passes_after_violating_row_deleted(tmp_path, capsys):
+    project, db_path = applied_project_with_rows(tmp_path, capsys)
+    run_sql(db_path, ["DELETE FROM main.customer WHERE id = 2"])
+
+    code = deploy_task.main(["plan", "--project-dir", str(project), "--preflight"])
+    captured = capsys.readouterr()
+    out = captured.out
+
+    assert code == 0, out + captured.err
+    lines = preflight_lines(out)
     assert lines, out
-    assert re.fullmatch(r"Preflight: [0-9]+ constraint\(s\) checked, 2 violated", lines[-1]), out
-
-    con = duckdb.connect(database=db_path)
-    try:
-        con.execute("DELETE FROM main.customer WHERE id = 2")
-    finally:
-        con.close()
-
-    rc = deploy_task.main(["plan", "--project-dir", project_dir, "--preflight"])
-    out = capsys.readouterr().out
-    assert rc == 0, out
-    lines = _preflight_lines(out)
-    assert lines, out
-    assert lines[-1].endswith(", 0 violated"), out
+    assert lines[-1].endswith(", 0 violated"), lines[-1]
 
 
-def test_preflight_on_unapplied_project_checks_nothing(tmp_path, capsys):
-    project_dir, _db_path = _make_project(tmp_path, CHANGED_MODEL)
+def test_preflight_checks_nothing_when_table_does_not_exist(tmp_path, capsys):
+    project, _ = make_project(tmp_path)
+    set_model(project, CHANGED_MODEL)
 
-    rc = deploy_task.main(["plan", "--project-dir", project_dir, "--preflight"])
-    out = capsys.readouterr().out
-    assert rc == 0, out
+    code = deploy_task.main(["plan", "--project-dir", str(project), "--preflight"])
+    captured = capsys.readouterr()
+    out = captured.out
+
+    assert code == 0, out + captured.err
     assert "Preflight: 0 constraint(s) checked, 0 violated" in out, out

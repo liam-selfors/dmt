@@ -1,26 +1,18 @@
-# hotdocs-criterion: sha256:e67d4203620fe1162bb7f50f1a4910f66a2b19bea82c13eca8b33688149cb95f
-"""CS-SAFE-013: adding a described nullable column converges and sets its comment.
-
-For each of a duckdb target and a postgres target: a project with entity
-"item" (id bigint primary key, name string) is applied and the row
-(1, 'a') inserted; then the nullable string column "note" with the
-description "A note" is added, "dmt apply" runs and then
-"dmt plan --detailed-exitcode". The apply exits 0 with "Converged" in its
-output, the plan exits 0, and the comment of item.note in the database is
-"A note" (issue #42).
-"""
+# hotdocs-criterion: sha256:d88d149f748c8ce6704f66c1808352354a5696e2b697082496a058a39f0f70fe
+"""CS-SAFE-013: adding a described nullable column to a table with rows
+applies, converges, and stores the description as the column's comment
+(issue #42), on both duckdb and postgres targets."""
 
 import json
 import os
 import uuid
-from pathlib import Path
 
 import pytest
 
 import deploy_task
 
 
-BASE_MODEL = (
+ENTITY_HEAD = (
     "version: 1\n"
     "entities:\n"
     "  - name: item\n"
@@ -39,47 +31,41 @@ NOTE_COLUMN = (
 )
 
 
-def write_project(project_dir, output_lines):
-    project_dir = Path(project_dir)
-    (project_dir / "models").mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
-    )
-    profiles = (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-    )
-    for key, value in output_lines:
-        profiles += "      " + key + ": " + json.dumps(value) + "\n"
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
-    (project_dir / "models" / "item.yml").write_text(BASE_MODEL, encoding="utf-8")
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
 def run_dmt(capfd, project_dir, verb, *args):
     capfd.readouterr()
     argv = [verb] + list(args) + [
-        "--project-dir",
-        str(project_dir),
-        "--profiles-dir",
-        str(project_dir),
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
     ]
-    code = deploy_task.main(argv)
+    try:
+        code = deploy_task.main(argv)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
     captured = capfd.readouterr()
     return code, captured.out + captured.err
 
 
-class DuckDBTarget:
-    name = "duckdb"
+def make_project(project_dir, output):
+    write(os.path.join(project_dir, "dmt_project.yml"),
+          "name: shop\nconfig-version: 1\n")
+    profiles = {"shop": {"target": "dev", "outputs": {"dev": output}}}
+    write(os.path.join(project_dir, "profiles.yml"), json.dumps(profiles, indent=2) + "\n")
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    write(os.path.join(project_dir, "models", "item.yml"), ENTITY_HEAD)
 
+
+class DuckTarget:
     def __init__(self, project_dir):
         self.duckdb = pytest.importorskip("duckdb")
-        self.project_dir = Path(project_dir)
-        self.path = str(self.project_dir.resolve() / "dev.duckdb")
+        self.path = os.path.join(str(project_dir), "dev.duckdb")
 
     def output(self):
-        return [("type", "duckdb"), ("path", self.path), ("schema", "main")]
+        return {"type": "duckdb", "path": self.path, "schema": "main"}
 
     def insert_row(self):
         con = self.duckdb.connect(database=self.path)
@@ -88,7 +74,7 @@ class DuckDBTarget:
         finally:
             con.close()
 
-    def note_comment(self):
+    def column_comment(self):
         con = self.duckdb.connect(database=self.path)
         try:
             rows = con.execute(
@@ -98,15 +84,13 @@ class DuckDBTarget:
             ).fetchall()
         finally:
             con.close()
-        assert len(rows) == 1, "item.note not found in the duckdb catalog: " + repr(rows)
+        assert len(rows) == 1, rows
         return rows[0][0]
 
     def row_count(self):
         con = self.duckdb.connect(database=self.path)
         try:
-            return con.execute(
-                "SELECT count(*) FROM main.item WHERE id = 1 AND name = 'a'"
-            ).fetchall()[0][0]
+            return con.execute("SELECT count(*) FROM main.item WHERE id = 1").fetchall()[0][0]
         finally:
             con.close()
 
@@ -114,19 +98,16 @@ class DuckDBTarget:
         pass
 
 
-class PostgresTarget:
-    name = "postgres"
-
+class PgTarget:
     def __init__(self, project_dir):
-        dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
-        if not dsn:
+        self.dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
+        if not self.dsn:
             pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
         self.psycopg = pytest.importorskip("psycopg")
-        self.dsn = dsn
-        self.schema = "dmt_cs013_" + uuid.uuid4().hex[:12]
+        self.schema = "dmt_cs_safe_013_" + uuid.uuid4().hex[:12]
 
     def output(self):
-        return [("type", "postgres"), ("dsn", self.dsn), ("schema", self.schema)]
+        return {"type": "postgres", "dsn": self.dsn, "schema": self.schema}
 
     def _connect(self):
         return self.psycopg.connect(self.dsn, autocommit=True)
@@ -134,11 +115,10 @@ class PostgresTarget:
     def insert_row(self):
         with self._connect() as con:
             con.execute(
-                'INSERT INTO "' + self.schema + '".item (id, name) VALUES (1, %s)',
-                ["a"],
+                'INSERT INTO "' + self.schema + '".item (id, name) VALUES (1, \'a\')'
             )
 
-    def note_comment(self):
+    def column_comment(self):
         with self._connect() as con:
             rows = con.execute(
                 "SELECT col_description(c.oid, a.attnum) "
@@ -149,14 +129,13 @@ class PostgresTarget:
                 "AND a.attname = 'note' AND NOT a.attisdropped",
                 [self.schema],
             ).fetchall()
-        assert len(rows) == 1, "item.note not found in the postgres catalog: " + repr(rows)
+        assert len(rows) == 1, rows
         return rows[0][0]
 
     def row_count(self):
         with self._connect() as con:
             return con.execute(
-                'SELECT count(*) FROM "' + self.schema + '".item '
-                "WHERE id = 1 AND name = 'a'"
+                'SELECT count(*) FROM "' + self.schema + '".item WHERE id = 1'
             ).fetchall()[0][0]
 
     def cleanup(self):
@@ -167,51 +146,30 @@ class PostgresTarget:
             pass
 
 
-@pytest.fixture(params=["duckdb", "postgres"])
-def target(request, tmp_path):
+@pytest.mark.parametrize("adapter", ["duckdb", "postgres"])
+def test_cs_safe_013_add_described_nullable_column(adapter, tmp_path, capfd):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    if request.param == "duckdb":
-        t = DuckDBTarget(project_dir)
-    else:
-        t = PostgresTarget(project_dir)
-    write_project(project_dir, t.output())
-    t.project_dir = project_dir
-    yield t
-    t.cleanup()
+    target = DuckTarget(project_dir) if adapter == "duckdb" else PgTarget(project_dir)
+    try:
+        make_project(str(project_dir), target.output())
 
+        code, out = run_dmt(capfd, project_dir, "apply")
+        assert code == 0, "initial apply failed:\n" + out
 
-def test_cs_safe_013_added_described_column_converges_with_comment(target, capfd):
-    project_dir = target.project_dir
+        target.insert_row()
 
-    # Given: the project with entity "item" applied, and the row (1, 'a') inserted.
-    code, out = run_dmt(capfd, project_dir, "apply")
-    assert code == 0, "initial apply exited " + repr(code) + ":\n" + out
-    target.insert_row()
+        write(os.path.join(str(project_dir), "models", "item.yml"),
+              ENTITY_HEAD + NOTE_COLUMN)
 
-    # When: the nullable string column "note" with description "A note" is added.
-    model_path = Path(project_dir) / "models" / "item.yml"
-    model_path.write_text(BASE_MODEL + NOTE_COLUMN, encoding="utf-8")
+        code, out = run_dmt(capfd, project_dir, "apply")
+        assert code == 0, "apply adding note failed:\n" + out
+        assert "Converged" in out, out
 
-    apply_code, apply_out = run_dmt(capfd, project_dir, "apply")
-    plan_code, plan_out = run_dmt(capfd, project_dir, "plan", "--detailed-exitcode")
+        code, out = run_dmt(capfd, project_dir, "plan", "--detailed-exitcode")
+        assert code == 0, "plan after apply is not empty:\n" + out
 
-    # Then: the apply exits 0 and its output contains "Converged".
-    assert apply_code == 0, (
-        "apply on " + target.name + " exited " + repr(apply_code) + ":\n" + apply_out
-    )
-    assert "Converged" in apply_out, (
-        "apply output on " + target.name + " lacks 'Converged':\n" + apply_out
-    )
-
-    # The plan exits 0 (nothing left to change).
-    assert plan_code == 0, (
-        "plan --detailed-exitcode on " + target.name + " exited "
-        + repr(plan_code) + ":\n" + plan_out
-    )
-
-    # The comment of item.note in the database is "A note".
-    assert target.note_comment() == "A note"
-
-    # The existing row survived the additive change.
-    assert target.row_count() == 1
+        assert target.column_comment() == "A note"
+        assert target.row_count() == 1
+    finally:
+        target.cleanup()

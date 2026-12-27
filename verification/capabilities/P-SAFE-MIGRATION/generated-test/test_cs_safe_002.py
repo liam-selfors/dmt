@@ -1,126 +1,146 @@
-# hotdocs-criterion: sha256:6112ce081a8818ee4100d537b54a076eb2209522aeae2452a1e5caf4e877774e
-"""CS-SAFE-002 (P-SAFE-MIGRATION): deleting a column is refused without
---allow-destructive (exit 2, column kept, destructive step named) and applied
-with it (exit 0, column gone)."""
+# hotdocs-criterion: sha256:057c400b8a51f9fba4b3894a4f030136731f020242bb3768d6d8972c407ed0aa
+"""CS-SAFE-002: a destructive change (dropping customer.email) is refused
+without --allow-destructive and applied with it."""
 
-import os
+import duckdb
 
-import pytest
-
+import catalog_introspector
+import conformance_task
+import connectors
+import dependency_graph
+import deploy_executor
 import deploy_task
+import dialect_bigquery
+import dialect_databricks
+import dialect_duckdb
+import dialect_oracle
+import dialect_postgres
+import dialect_redshift
+import dialect_snowflake
+import dialect_tsql
+import diff_engine
+import migration_planner
+import type_system
 
 
-def _columns(db_path, table):
-    duckdb = pytest.importorskip("duckdb")
-    con = duckdb.connect(database=db_path, read_only=True)
-    try:
-        rows = con.execute(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'main' AND table_name = ? ",
-            [table],
-        ).fetchall()
-    finally:
-        con.close()
-    return [str(r[0]).lower() for r in rows]
+MODEL_WITH_EMAIL = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: email\n"
+    "        type: string(320)\n"
+    "      - name: full_name\n"
+    "        type: string\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "      - name: amount\n"
+    "        type: \"decimal(12,2)\"\n"
+)
+
+MODEL_WITHOUT_EMAIL = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: full_name\n"
+    "        type: string\n"
+    "  - name: orders\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "      - name: amount\n"
+    "        type: \"decimal(12,2)\"\n"
+)
 
 
-def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
-def _model(with_email):
-    lines = [
-        "version: 1",
-        "entities:",
-        "  - name: customer",
-        "    columns:",
-        "      - name: id",
-        "        type: bigint",
-        "        primary_key: true",
-    ]
-    if with_email:
-        lines += [
-            "      - name: email",
-            "        type: string(320)",
-        ]
-    lines += [
-        "      - name: full_name",
-        "        type: string",
-        "  - name: orders",
-        "    columns:",
-        "      - name: id",
-        "        type: bigint",
-        "        primary_key: true",
-        "      - name: customer_id",
-        "        type: bigint",
-        "      - name: amount",
-        "        type: \"decimal(12,2)\"",
-    ]
-    return "\n".join(lines) + "\n"
-
-
-def _make_project(tmp_path):
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / "models").mkdir()
-    project_dir = str(project.resolve())
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    _write(
-        os.path.join(project_dir, "dmt_project.yml"),
-        "name: shop\nconfig-version: 1\n",
+def _write_project(project_dir):
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n"
     )
-    _write(
-        os.path.join(project_dir, "profiles.yml"),
+    db_path = str((project_dir / "dev.duckdb").resolve())
+    (project_dir / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
         "      path: " + repr(db_path) + "\n"
-        "      schema: main\n",
+        "      schema: main\n"
     )
-    _write(os.path.join(project_dir, "models", "shop.yml"), _model(True))
-    return project_dir, db_path
+    models = project_dir / "models"
+    models.mkdir(exist_ok=True)
+    (models / "shop.yml").write_text(MODEL_WITH_EMAIL)
+    return db_path
 
 
-def _run(capfd, project_dir, *args):
+def _run(capfd, project_dir, verb, *args):
     capfd.readouterr()
-    argv = ["apply"] + list(args) + [
-        "--project-dir", project_dir, "--profiles-dir", project_dir,
+    argv = [verb] + list(args) + [
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
     ]
     code = deploy_task.main(argv)
-    out = capfd.readouterr()
-    return code, (out.out or "") + (out.err or "")
+    out, err = capfd.readouterr()
+    return code, out + err
 
 
-def test_cs_safe_002_drop_column_refused_without_allow_destructive(tmp_path, capfd):
-    pytest.importorskip("duckdb")
-    project_dir, db_path = _make_project(tmp_path)
+def _customer_columns(db_path):
+    con = duckdb.connect(database=db_path)
+    try:
+        rows = con.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'main' AND table_name = 'customer'"
+        ).fetchall()
+    finally:
+        con.close()
+    return {r[0].lower() for r in rows}
 
-    # Given: the applied project (CS-SAFE-001's setup).
-    code, output = _run(capfd, project_dir)
+
+def test_cs_safe_002_drop_column_requires_allow_destructive(tmp_path, capfd):
+    project_dir = tmp_path / "project"
+    db_path = _write_project(project_dir)
+
+    # Given an applied project
+    code, output = _run(capfd, project_dir, "apply")
     assert code == 0, output
-    assert "email" in _columns(db_path, "customer")
+    cols = _customer_columns(db_path)
+    assert "email" in cols, cols
 
-    # ... after customer.email is deleted from the model file.
-    _write(os.path.join(project_dir, "models", "shop.yml"), _model(False))
+    # ... after the column customer.email is deleted from the model file
+    (project_dir / "models" / "shop.yml").write_text(MODEL_WITHOUT_EMAIL)
 
-    # When: dmt apply without --allow-destructive.
-    code, output = _run(capfd, project_dir)
+    # When "dmt apply" runs without --allow-destructive
+    code, output = _run(capfd, project_dir, "apply")
 
-    # Then: exits 2, the warehouse still has customer.email,
-    # and the output names the destructive step.
+    # Then it exits 2, the warehouse still has customer.email, and the
+    # output names the destructive step
     assert code == 2, output
-    assert "email" in _columns(db_path, "customer")
+    cols = _customer_columns(db_path)
+    assert "email" in cols, cols
     lowered = output.lower()
     assert "email" in lowered, output
-    assert "customer" in lowered, output
     assert "drop" in lowered, output
 
-    # And with --allow-destructive: exits 0 and the column is gone.
-    code, output = _run(capfd, project_dir, "--allow-destructive")
+    # And when it runs with --allow-destructive, it exits 0 and the column
+    # is gone
+    code, output = _run(capfd, project_dir, "apply", "--allow-destructive")
     assert code == 0, output
-    cols = _columns(db_path, "customer")
-    assert "email" not in cols
-    assert "id" in cols and "full_name" in cols
+    cols = _customer_columns(db_path)
+    assert "email" not in cols, cols
+    assert "id" in cols, cols

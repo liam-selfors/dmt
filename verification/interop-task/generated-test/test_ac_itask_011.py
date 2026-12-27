@@ -1,8 +1,5 @@
-# hotdocs-criterion: sha256:3526794fea4995f19a918ebf269cb62469d12a3999f3919b9dac39a686107cc8
-"""AC-ITASK-011: -h/--help after each verb and subcommand prints the Help
-table's text to stdout and makes main return 0 (never 3)."""
-
-import re
+# hotdocs-criterion: sha256:f137159277719c71f0b2183f427c3d0088084813deca43088d33738ad7536d9d
+"""AC-ITASK-011: help text of interop-task verbs and subcommands (R-ITASK-006)."""
 
 import pytest
 
@@ -13,7 +10,7 @@ PROJECT_DIR_HELP = "Directory holding dmt_project.yml (default: the current dire
 
 OVERWRITE_HELP = "Replace files that already exist"
 
-IMPORT_WAREHOUSE_HELPS = [
+WAREHOUSE_HELPS = [
     "Schema to import (repeatable)",
     "Directory for the model files, relative to the project directory",
     OVERWRITE_HELP,
@@ -21,7 +18,7 @@ IMPORT_WAREHOUSE_HELPS = [
     "Leave constraint and index names out of the model files",
 ]
 
-IMPORT_DDL_HELPS = [
+DDL_HELPS = [
     "Directory for the model files, relative to the project directory",
     OVERWRITE_HELP,
     "SQL dialect of the files, as an adapter type",
@@ -29,7 +26,7 @@ IMPORT_DDL_HELPS = [
     "DDL file to import (one or more)",
 ]
 
-DBT_EXPORT_HELPS = [
+EXPORT_HELPS = [
     "Directory for the dbt YAML files",
     OVERWRITE_HELP,
     "Also write model contracts with enforced column types and constraints",
@@ -37,57 +34,67 @@ DBT_EXPORT_HELPS = [
     "Write nothing; exit 1 with a diff when any file under DIR differs from what dmt would write",
 ]
 
-DBT_LINEAGE_HELPS = [
+LINEAGE_HELPS = [
     "The dbt manifest.json to read",
 ]
 
+SUBCOMMAND_HELPS = {
+    "import": [
+        "Write model files for the tables of a database target",
+        "Write model files for the CREATE TABLE statements in SQL files",
+    ],
+    "dbt": [
+        "Write dbt YAML (sources and tests) for the model",
+        "List the dbt sources and models linked to each entity",
+    ],
+}
 
-def normalize(text):
-    return re.sub(r"\s+", " ", text)
+
+def one_spaced(text):
+    return " ".join(text.split())
 
 
-def run_help(argv, monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("COLUMNS", "200")
-    monkeypatch.chdir(tmp_path)
+def run_main(argv, capsys):
     capsys.readouterr()
-    rc = interop_task.main(list(argv))
-    captured = capsys.readouterr()
-    return rc, captured.out
+    try:
+        code = interop_task.main(list(argv))
+    except SystemExit as exc:  # pragma: no cover - failure path
+        pytest.fail("main raised SystemExit(" + repr(exc.code) + ") for " + repr(argv))
+    out = capsys.readouterr().out
+    return code, out
 
 
 @pytest.mark.parametrize(
-    "argv",
+    "argv,expected",
     [
-        ["import", "--help"],
-        ["dbt", "--help"],
+        (["import", "warehouse", "--help"], WAREHOUSE_HELPS),
+        (["import", "ddl", "--help"], DDL_HELPS),
+        (["dbt", "export", "--help"], EXPORT_HELPS),
+        (["dbt", "lineage", "--help"], LINEAGE_HELPS),
+        (["dbt", "export", "-h"], EXPORT_HELPS),
     ],
 )
-def test_verb_help_returns_zero(argv, monkeypatch, tmp_path, capsys):
-    rc, out = run_help(argv, monkeypatch, tmp_path, capsys)
-    assert rc != 3
-    assert rc == 0
-    assert out.strip() != ""
+def test_subcommand_help(monkeypatch, capsys, argv, expected):
+    monkeypatch.setenv("COLUMNS", "200")
+    code, out = run_main(argv, capsys)
+    assert code == 0, "main returned " + repr(code) + " for " + repr(argv)
+    assert code != 3
+    text = one_spaced(out)
+    for help_text in [PROJECT_DIR_HELP] + expected:
+        assert one_spaced(help_text) in text, (
+            "missing help " + repr(help_text) + " in stdout of " + repr(argv) + ": " + repr(text)
+        )
 
 
-@pytest.mark.parametrize(
-    "argv, expected_helps",
-    [
-        (["import", "warehouse", "--help"], IMPORT_WAREHOUSE_HELPS),
-        (["import", "ddl", "--help"], IMPORT_DDL_HELPS),
-        (["dbt", "export", "--help"], DBT_EXPORT_HELPS),
-        (["dbt", "lineage", "--help"], DBT_LINEAGE_HELPS),
-        (["dbt", "export", "-h"], DBT_EXPORT_HELPS),
-    ],
-)
-def test_subcommand_help_text(argv, expected_helps, monkeypatch, tmp_path, capsys):
-    rc, out = run_help(argv, monkeypatch, tmp_path, capsys)
-    assert rc != 3
-    assert rc == 0
-    normalized = normalize(out)
-    assert normalize(PROJECT_DIR_HELP) in normalized, (
-        "missing --project-dir help in: " + repr(out)
-    )
-    for help_text in expected_helps:
-        assert normalize(help_text) in normalized, (
-            "missing help " + repr(help_text) + " in: " + repr(out)
+@pytest.mark.parametrize("verb", ["import", "dbt"])
+def test_verb_help_lists_subcommands(monkeypatch, capsys, verb):
+    monkeypatch.setenv("COLUMNS", "200")
+    argv = [verb, "--help"]
+    code, out = run_main(argv, capsys)
+    assert code == 0, "main returned " + repr(code) + " for " + repr(argv)
+    assert code != 3
+    text = one_spaced(out)
+    for help_text in SUBCOMMAND_HELPS[verb]:
+        assert one_spaced(help_text) in text, (
+            "missing subcommand help " + repr(help_text) + " in stdout of " + repr(argv) + ": " + repr(text)
         )

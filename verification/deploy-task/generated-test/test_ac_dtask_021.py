@@ -1,13 +1,13 @@
-# hotdocs-criterion: sha256:7d387fcd3309b5a6e1e4062b9d871fd182dd31dfd454fc2bf331330d98fb231b
+# hotdocs-criterion: sha256:6f0f8071c1de2a2f020a10a2caaa0bc3ebd7dce91cdbbd4bcc11b5c10b302683
 import json
 import os
 
-import pytest
+import duckdb
 
 import deploy_task
 
 
-MODEL_BASE = (
+MODEL_NULLABLE = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -21,45 +21,51 @@ MODEL_BASE = (
     "        type: string\n"
 )
 
-MODEL_NOT_NULL = MODEL_BASE + "        nullable: false\n"
+MODEL_NOT_NULL = (
+    "version: 1\n"
+    "entities:\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: email\n"
+    "        type: string\n"
+    "      - name: name\n"
+    "        type: string\n"
+    "        nullable: false\n"
+)
 
 
-def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def _write_project(project_dir, db_path):
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: shop\nconfig-version: 1\n")
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write(
+            "shop:\n"
+            "  target: dev\n"
+            "  outputs:\n"
+            "    dev:\n"
+            "      type: duckdb\n"
+            "      path: " + json.dumps(db_path) + "\n"
+            "      schema: main\n"
+        )
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    with open(os.path.join(project_dir, "models", "customer.yml"), "w") as f:
+        f.write(MODEL_NULLABLE)
 
 
-def _make_project(tmp_path):
-    project = tmp_path / "shop"
-    project.mkdir()
-    (project / "models").mkdir()
-    _write(str(project / "dmt_project.yml"), "name: shop\nconfig-version: 1\n")
-    db_path = str(project / "dev.duckdb")
-    profiles = (
-        "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-        "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n"
-    )
-    _write(str(project / "profiles.yml"), profiles)
-    _write(str(project / "models" / "customer.yml"), MODEL_BASE)
-    return project, db_path
-
-
-def test_ac_dtask_021_preflight_prints_violation_and_sample(tmp_path, monkeypatch, capsys):
-    duckdb = pytest.importorskip("duckdb")
+def test_ac_dtask_021_preflight_reports_sample_row_and_summary(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
     monkeypatch.delenv("DMT_TARGET", raising=False)
-    project, db_path = _make_project(tmp_path)
-    monkeypatch.chdir(str(project))
-    d = str(project)
 
-    rc = deploy_task.main(["apply", "--project-dir", d])
-    captured = capsys.readouterr()
-    assert rc == 0, captured.out + captured.err
+    project_dir = str(tmp_path / "shop")
+    os.makedirs(project_dir)
+    db_path = str(tmp_path / "shop" / "dev.duckdb")
+    _write_project(project_dir, db_path)
+
+    rc = deploy_task.main(["apply", "--project-dir", project_dir])
+    assert rc == 0, capsys.readouterr()
 
     con = duckdb.connect(database=db_path)
     try:
@@ -67,27 +73,25 @@ def test_ac_dtask_021_preflight_prints_violation_and_sample(tmp_path, monkeypatc
     finally:
         con.close()
 
-    _write(os.path.join(d, "models", "customer.yml"), MODEL_NOT_NULL)
+    with open(os.path.join(project_dir, "models", "customer.yml"), "w") as f:
+        f.write(MODEL_NOT_NULL)
 
-    deploy_task.main(["plan", "--project-dir", d, "--preflight", "--sample-size", "1"])
-    captured = capsys.readouterr()
+    capsys.readouterr()
+    deploy_task.main(
+        ["plan", "--project-dir", project_dir, "--preflight", "--sample-size", "1"]
+    )
+    out = capsys.readouterr().out
 
-    header = "Preflight: 1 existing rows violate name on main.customer"
-    if header in captured.out:
-        output = captured.out
-    else:
-        output = captured.err
-    assert header in output, "stdout:\n" + captured.out + "\nstderr:\n" + captured.err
-
-    lines = output.split("\n")
-    idx = next(i for i, line in enumerate(lines) if line.rstrip() == header)
-    assert idx + 1 < len(lines)
+    header = "Preflight: 1 existing row violates name on main.customer"
+    lines = out.splitlines()
+    assert header in lines, out
+    idx = lines.index(header)
+    assert idx + 1 < len(lines), out
     sample_line = lines[idx + 1]
-    assert sample_line.startswith("  "), repr(sample_line)
+    assert sample_line.startswith("  "), sample_line
     row = json.loads(sample_line[2:])
-    assert isinstance(row, dict)
-    assert row.get("id") == 2
-    assert "name" in row
-    assert row["name"] is None
+    assert isinstance(row, dict), sample_line
+    assert row.get("id") == 2, row
+    assert "name" in row and row["name"] is None, row
 
-    assert output.endswith("Preflight: 1 constraint(s) checked, 1 violated\n"), repr(output[-200:])
+    assert out.endswith("Preflight: 1 constraint(s) checked, 1 violated\n"), out

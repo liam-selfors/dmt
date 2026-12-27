@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8f8eb237f3586aa60caa734e54d07cbbd63d768fa1f4449cb31559eb1d7437fb
+# hotdocs-criterion: sha256:757ceed455e6906e6c9df91ff91cb0010ae869e0ab4ef753a268d8964959622e
 import dialect_core
 
 
@@ -79,8 +79,8 @@ def test_ac_dcore_008_build_catalog():
     assert field(id_col, "identity") is True
 
     assert field(note_col, "type") == "string(20)"
-    meta = field(note_col, "meta")
-    assert field(meta, "physical_type") == "VARCHAR(20)"
+    note_meta = field(note_col, "meta")
+    assert field(note_meta, "physical_type") == "VARCHAR(20)"
     assert field(note_col, "default") == "'x'"
     assert field(note_col, "description") == "a note"
 
@@ -93,6 +93,7 @@ def test_ac_dcore_008_build_catalog():
     assert len(fks) == 1
     fk = fks[0]
     assert field(fk, "name") == "fk_orders_c"
+    assert list(field(fk, "columns")) == ["id"]
     assert field(fk, "ref_unique_id") == "table.core.customer"
     assert field(fk, "on_delete") == "set_null"
     assert field(fk, "on_update") == "no_action"

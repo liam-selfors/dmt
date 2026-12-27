@@ -59,3 +59,4 @@ None.
 - `fold_identifier` lower-cases (R-PG-012, AC-PG-016, #81).
 - Index methods and operator classes, `create_extension`, and extension and opclass introspection (D18, R-PG-013, AC-PG-017, #75).
 - Index methods and opclass parts are quoted as names, so neither can add a statement (D18, R-PG-013, AC-PG-018).
+- Introspection lists every schema, and the extension test uses a database of its own (D19, R-PG-013, AC-PG-017).

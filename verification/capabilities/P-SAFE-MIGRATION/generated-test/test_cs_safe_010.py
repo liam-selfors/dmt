@@ -1,16 +1,9 @@
-# hotdocs-criterion: sha256:d896a9c1f173892fc88330f77b9df86105aaff62eb95b2c7e9c57361e0de6d9e
-"""CS-SAFE-010: a domain's two checks and two entity checks converge.
+# hotdocs-criterion: sha256:f37c08ea82f9d528e4e18e77c892b3ae0066532085e7d68e253319885fe134bd
+"""CS-SAFE-010: a domain with two checks plus two entity checks on another
+column converge on duckdb and postgres, and every check is enforced
+(issue #41: DuckDB gives both checks on a column one name)."""
 
-Given, for each of a duckdb target and a postgres target, a project with
-the domain "percent" (integer, with the checks "{column} >= 0" and
-"{column} <= 100") and the entity "score" with columns id bigint primary
-key, n bigint, and share of the domain percent, and the entity checks
-ck_a "n >= 0" and ck_b "n <= 100"; when "dmt apply" runs, then
-"dmt plan --detailed-exitcode"; then the apply exits 0 and its output
-contains "Converged", the plan exits 0, and inserting (1, 101, 5),
-(1, -1, 5), (1, 5, 101) or (1, 5, -1) into score fails (issue #41).
-"""
-
+import json
 import os
 import uuid
 
@@ -19,148 +12,143 @@ import pytest
 import deploy_task
 
 
-VIOLATING_ROWS = [(1, 101, 5), (1, -1, 5), (1, 5, 101), (1, 5, -1)]
+DOMAIN_CHECK_LOW = "{" + "column" + "} >= 0"
+DOMAIN_CHECK_HIGH = "{" + "column" + "} <= 100"
+
+MODEL_YAML = (
+    "version: 1\n"
+    + "domains:\n"
+    + "  - name: percent\n"
+    + "    type: integer\n"
+    + "    checks:\n"
+    + "      - " + json.dumps(DOMAIN_CHECK_LOW) + "\n"
+    + "      - " + json.dumps(DOMAIN_CHECK_HIGH) + "\n"
+    + "entities:\n"
+    + "  - name: score\n"
+    + "    columns:\n"
+    + "      - name: id\n"
+    + "        type: bigint\n"
+    + "        primary_key: true\n"
+    + "      - name: n\n"
+    + "        type: bigint\n"
+    + "      - name: share\n"
+    + "        domain: percent\n"
+    + "    checks:\n"
+    + "      - name: ck_a\n"
+    + "        expression: " + json.dumps("n >= 0") + "\n"
+    + "      - name: ck_b\n"
+    + "        expression: " + json.dumps("n <= 100") + "\n"
+)
+
+BAD_ROWS = [(1, 101, 5), (1, -1, 5), (1, 5, 101), (1, 5, -1)]
 
 
 def write_project(project_dir, output_lines):
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\n" + "config-version: 1\n"
-    )
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: shop\nconfig-version: 1\n")
     profiles = (
         "shop:\n"
         + "  target: dev\n"
         + "  outputs:\n"
         + "    dev:\n"
-        + "".join("      " + line + "\n" for line in output_lines)
     )
-    (project_dir / "profiles.yml").write_text(profiles)
-    models = project_dir / "models"
-    models.mkdir(exist_ok=True)
-    model = (
-        "version: 1\n"
-        + "domains:\n"
-        + "  - name: percent\n"
-        + "    type: integer\n"
-        + "    checks:\n"
-        + "      - " + '"' + "{column} >= 0" + '"' + "\n"
-        + "      - " + '"' + "{column} <= 100" + '"' + "\n"
-        + "entities:\n"
-        + "  - name: score\n"
-        + "    columns:\n"
-        + "      - name: id\n"
-        + "        type: bigint\n"
-        + "        primary_key: true\n"
-        + "      - name: n\n"
-        + "        type: bigint\n"
-        + "      - name: share\n"
-        + "        domain: percent\n"
-        + "    checks:\n"
-        + "      - name: ck_a\n"
-        + "        expression: " + '"' + "n >= 0" + '"' + "\n"
-        + "      - name: ck_b\n"
-        + "        expression: " + '"' + "n <= 100" + '"' + "\n"
-    )
-    (models / "score.yml").write_text(model)
+    for key, value in output_lines:
+        profiles += "      " + key + ": " + json.dumps(value) + "\n"
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write(profiles)
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    with open(os.path.join(project_dir, "models", "score.yml"), "w") as f:
+        f.write(MODEL_YAML)
 
 
-def run_dmt(capsys, project_dir, *args):
-    capsys.readouterr()
-    argv = list(args) + [
-        "--project-dir",
-        str(project_dir),
-        "--profiles-dir",
-        str(project_dir),
-    ]
+def run(capfd, project_dir, *args):
+    capfd.readouterr()
+    argv = list(args) + ["--project-dir", project_dir, "--profiles-dir", project_dir]
     code = deploy_task.main(argv)
-    captured = capsys.readouterr()
-    return code, captured.out + captured.err
+    out, err = capfd.readouterr()
+    return code, out + err
 
 
-def check_apply_and_plan(capsys, project_dir):
-    code, output = run_dmt(capsys, project_dir, "apply")
-    assert code == 0, output
-    assert "Converged" in output, output
+@pytest.fixture(params=["duckdb", "postgres"])
+def target(request, tmp_path):
+    project_dir = str(tmp_path.resolve())
+    if request.param == "duckdb":
+        db_path = os.path.join(project_dir, "dev.duckdb")
+        write_project(
+            project_dir,
+            [("type", "duckdb"), ("path", db_path), ("schema", "main")],
+        )
+        yield {"adapter": "duckdb", "dir": project_dir, "path": db_path, "schema": "main"}
+        return
 
-    code, output = run_dmt(capsys, project_dir, "plan", "--detailed-exitcode")
-    assert code == 0, output
-
-
-def test_cs_safe_010_duckdb(tmp_path, capsys):
-    duckdb = pytest.importorskip("duckdb")
-    project_dir = tmp_path / "project"
-    db_path = str((project_dir / "dev.duckdb").resolve()) if project_dir.exists() else str(
-        (tmp_path / "project").resolve() / "dev.duckdb"
-    )
-    write_project(
-        project_dir,
-        [
-            "type: duckdb",
-            "path: " + repr(db_path),
-            "schema: main",
-        ],
-    )
-
-    check_apply_and_plan(capsys, project_dir)
-
-    con = duckdb.connect(database=db_path)
-    try:
-        for row in VIOLATING_ROWS:
-            with pytest.raises(duckdb.Error):
-                con.execute(
-                    "INSERT INTO main.score VALUES (?, ?, ?)", list(row)
-                )
-        # The table exists and accepts a valid row, so the failures above
-        # come from the checks rather than from a missing table.
-        con.execute("INSERT INTO main.score VALUES (?, ?, ?)", [1, 5, 5])
-        assert con.execute("SELECT count(*) FROM main.score").fetchall()[0][0] == 1
-    finally:
-        con.close()
-
-
-def test_cs_safe_010_postgres(tmp_path, capsys):
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-    psycopg = pytest.importorskip("psycopg")
+    import psycopg
 
     schema = "dmt_cs_safe_010_" + uuid.uuid4().hex[:12]
-    project_dir = tmp_path / "project"
     write_project(
         project_dir,
-        [
-            "type: postgres",
-            "dsn: " + repr(dsn),
-            "schema: " + schema,
-        ],
+        [("type", "postgres"), ("dsn", dsn), ("schema", schema)],
     )
-
     try:
-        check_apply_and_plan(capsys, project_dir)
-
-        con = psycopg.connect(dsn, autocommit=True)
-        try:
-            for row in VIOLATING_ROWS:
-                with pytest.raises(psycopg.Error):
-                    con.execute(
-                        "INSERT INTO " + schema + ".score VALUES (%s, %s, %s)",
-                        list(row),
-                    )
-            # Sanity: a valid row is accepted, so the failures above come
-            # from the checks rather than from a missing table.
-            con.execute(
-                "INSERT INTO " + schema + ".score VALUES (%s, %s, %s)",
-                [1, 5, 5],
-            )
-            count = con.execute(
-                "SELECT count(*) FROM " + schema + ".score"
-            ).fetchone()[0]
-            assert count == 1
-        finally:
-            con.close()
+        yield {"adapter": "postgres", "dir": project_dir, "dsn": dsn, "schema": schema}
     finally:
-        cleanup = psycopg.connect(dsn, autocommit=True)
-        try:
-            cleanup.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
-        finally:
-            cleanup.close()
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+
+
+class _Db:
+    def __init__(self, target):
+        self.target = target
+        if target["adapter"] == "duckdb":
+            import duckdb
+
+            self.conn = duckdb.connect(database=target["path"])
+        else:
+            import psycopg
+
+            self.conn = psycopg.connect(target["dsn"], autocommit=True)
+        self.table = '"' + target["schema"] + '".score'
+
+    def insert(self, row):
+        sql = (
+            "INSERT INTO " + self.table + " (id, n, share) VALUES ("
+            + str(int(row[0])) + ", " + str(int(row[1])) + ", " + str(int(row[2])) + ")"
+        )
+        self.conn.execute(sql)
+
+    def count(self):
+        cur = self.conn.execute("SELECT count(*) FROM " + self.table)
+        return cur.fetchone()[0]
+
+    def close(self):
+        self.conn.close()
+
+
+def test_cs_safe_010_domain_and_entity_checks_converge_and_enforce(target, capfd):
+    project_dir = target["dir"]
+
+    apply_code, apply_out = run(capfd, project_dir, "apply")
+    assert apply_code == 0, apply_out
+    assert "Converged" in apply_out, apply_out
+
+    plan_code, plan_out = run(capfd, project_dir, "plan", "--detailed-exitcode")
+    assert plan_code == 0, plan_out
+
+    db = _Db(target)
+    try:
+        for row in BAD_ROWS:
+            failed = False
+            try:
+                db.insert(row)
+            except Exception:
+                failed = True
+            assert failed, "inserting " + repr(row) + " into score succeeded"
+        assert db.count() == 0
+        # Sanity: the table accepts a row satisfying every check, so the
+        # failures above came from the checks.
+        db.insert((1, 5, 5))
+        assert db.count() == 1
+    finally:
+        db.close()

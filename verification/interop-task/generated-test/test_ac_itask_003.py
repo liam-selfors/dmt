@@ -1,7 +1,4 @@
-# hotdocs-criterion: sha256:5498037f5f535eb6a403196e051a2a4b8a413a397d4d55376855ce5d9e1e17c8
-"""AC-ITASK-003: `dmt import ddl` imports tables, warns about a view, and writes
-model files whose orders entity has a foreign key to ref('customer')."""
-
+# hotdocs-criterion: sha256:98a306254829e6571e52b97dc59557427ec8ba36bc67185120c91c261f5ab7da
 import re
 from pathlib import Path
 
@@ -12,25 +9,24 @@ SCHEMA_SQL = (
     "CREATE TABLE customer (\n"
     "    customer_id integer NOT NULL,\n"
     "    name varchar(100),\n"
-    "    PRIMARY KEY (customer_id)\n"
+    "    CONSTRAINT pk_customer PRIMARY KEY (customer_id)\n"
     ");\n"
     "\n"
     "CREATE TABLE orders (\n"
     "    order_id integer NOT NULL,\n"
     "    customer_id integer NOT NULL,\n"
     "    amount numeric(10, 2),\n"
-    "    PRIMARY KEY (order_id),\n"
-    "    FOREIGN KEY (customer_id) REFERENCES customer (customer_id)\n"
+    "    CONSTRAINT pk_orders PRIMARY KEY (order_id),\n"
+    "    CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES customer (customer_id)\n"
     ");\n"
     "\n"
-    "CREATE VIEW customer_view AS SELECT customer_id, name FROM customer;\n"
+    "CREATE VIEW customer_orders AS\n"
+    "    SELECT c.customer_id, c.name, o.order_id\n"
+    "    FROM customer c JOIN orders o ON o.customer_id = c.customer_id;\n"
 )
 
 
-REF_CUSTOMER = re.compile(r"ref\(\s*(''|'|\")customer\1\s*\)")
-
-
-def test_ac_itask_003_import_ddl_writes_models_and_warns_for_view(tmp_path, capsys, monkeypatch):
+def test_ac_itask_003_import_ddl_writes_model_files_with_foreign_key(tmp_path, monkeypatch, capsys):
     project_dir = tmp_path / "shop"
     project_dir.mkdir()
     (project_dir / "dmt_project.yml").write_text(
@@ -59,27 +55,22 @@ def test_ac_itask_003_import_ddl_writes_models_and_warns_for_view(tmp_path, caps
     assert rc == 0, output
 
     warning_lines = [
-        line for line in output.splitlines() if line.startswith("warning:")
+        line for line in output.splitlines() if line.strip().startswith("warning:")
     ]
-    assert warning_lines, "expected a 'warning:' line, got:\n" + output
-    assert any("view" in line.lower() for line in warning_lines), (
-        "expected a 'warning:' line for the view, got:\n" + output
-    )
+    assert warning_lines, output
+    assert any(
+        "customer_orders" in line.lower() or "view" in line.lower()
+        for line in warning_lines
+    ), warning_lines
 
     customer_yml = project_dir / "models" / "ddl" / "public" / "customer.yml"
     orders_yml = project_dir / "models" / "ddl" / "public" / "orders.yml"
-    assert customer_yml.is_file(), "missing " + str(customer_yml)
-    assert orders_yml.is_file(), "missing " + str(orders_yml)
-
-    customer_text = customer_yml.read_text(encoding="utf-8")
-    assert "customer" in customer_text
+    assert customer_yml.is_file(), output
+    assert orders_yml.is_file(), output
 
     orders_text = orders_yml.read_text(encoding="utf-8")
     assert "orders" in orders_text
     assert "references" in orders_text, orders_text
-    assert REF_CUSTOMER.search(orders_text), (
-        "orders.yml has no foreign key referencing ref('customer'):\n" + orders_text
-    )
-
-    # The view is not written as a model file.
-    assert not (project_dir / "models" / "ddl" / "public" / "customer_view.yml").exists()
+    assert re.search(
+        r"ref\(\s*['\"]{1,2}customer['\"]{1,2}\s*\)", orders_text
+    ), orders_text

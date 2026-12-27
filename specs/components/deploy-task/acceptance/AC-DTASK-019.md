@@ -17,4 +17,8 @@ Then it returns 1, stdout contains "Apply did not converge: a fresh plan still h
 Given another fresh copy with the same on-apply-end
 When main(["apply", "--project-dir", dir, "--skip-convergence-check"]) runs
 Then it returns 0 and stdout contains neither "Converged" nor "did not converge"
+
+Given a fresh copy of that project with a second entity orders (id bigint primary key) in the same model file
+When main(["apply", "--project-dir", dir, "--select", "customer"]) runs
+Then it returns 0, prints "Converged: a fresh plan for the selected entities has no changes.", and doesn't print "Converged: a fresh plan has no changes."
 ```

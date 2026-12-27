@@ -37,7 +37,7 @@
       ]
     }
   },
-  "content_hash": "sha256:98f7cc3971e3b589fd16b68bd4bc7865441b3373cca2ad27731626f2d131ec4a",
+  "content_hash": "sha256:c36e0931419fa5a47f3ac2642b5bf9a3bff1eaa8d7ecd12b9ae5c473fe8a77bf",
   "environment": {
     "lockfile_sha256": null,
     "versions": {
@@ -75,7 +75,7 @@
     }
   },
   "gate_version": "capability_scenario_verifier@5.0.0",
-  "model": "claude-opus-5-5",
+  "model": "claude-cli:claude-opus-5-5",
   "realizing_components": [
     "comp-compile-task",
     "comp-dependency-graph",

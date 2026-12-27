@@ -1,11 +1,14 @@
-# hotdocs-criterion: sha256:8da566feeec3a44ddb6255c35e238c2746907c1c29be7701d2062063f07cc3f2
+# hotdocs-criterion: sha256:9ca73e0b54b85d61103b3911a897e09850cf0a84b10807fe9d68c24dbeee6365
 import importlib.util
-import json
+import os
 import sys
-import types
 from pathlib import Path
 
 import deploy_executor
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -16,128 +19,103 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
     return next(p for p in Path(deploy_executor.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dep(slug):
+def load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
     return load_module(str(path), module_name)
 
 
-def _target_config():
-    values = {
-        "profile_name": "shop",
-        "target_name": "dev",
-        "type": "duckdb",
-        "schema": "main",
-        "database": None,
-        "threads": 1,
-        "credentials": {"path": ":memory:"},
-    }
-    try:
-        project_config = _load_dep("project-config")
-        cls = getattr(project_config, "TargetConfig", None)
-        if cls is not None:
-            return cls(**values)
-    except Exception:
-        pass
-    return types.SimpleNamespace(**values)
-
-
-def _table_names(conn, schema):
+def _table_exists(conn, schema, table):
     rows = conn.query(
         "SELECT table_name FROM information_schema.tables "
-        "WHERE lower(table_schema) = ?",
-        [schema.lower()],
+        "WHERE lower(table_schema) = ? AND lower(table_name) = ?",
+        [schema.lower(), table.lower()],
     )
-    return {str(r["table_name"]).lower() for r in rows}
+    return len(rows) == 1
 
 
 def test_ac_exec_002_audit_tables_created_once_and_runs_recorded(tmp_path):
-    connectors = _load_dep("connectors")
-    dialect_core = _load_dep("dialect-core")
-    manifest_types = _load_dep("manifest-types")
-    migration_planner = _load_dep("migration-planner")
+    repo_root = str(tmp_path)
 
-    metadata = manifest_types.new_metadata()
+    manifest_types = load_dependency("manifest-types")
+    dialect_core = load_dependency("dialect-core")
+    connectors = load_dependency("connectors")
+    project_config = load_dependency("project-config")
+    migration_planner = load_dependency("migration-planner")
 
-    manifest = manifest_types.manifest_from_dict(
-        {
-            "metadata": metadata,
+    target = project_config.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=1,
+        credentials={"path": ":memory:"},
+    )
+    conn = connectors.connect(target, repo_root=repo_root)
+    try:
+        dialect = dialect_core.BaseDialect()
+
+        manifest = manifest_types.manifest_from_dict({
+            "metadata": manifest_types.new_metadata(),
             "project_name": "shop",
             "target_name": "dev",
             "adapter_type": "duckdb",
             "defaults": {"enforcement": "auto", "strict_constraints": False},
             "nodes": {},
-        }
-    )
+        })
+        catalog = manifest_types.manifest_from_dict({
+            "metadata": manifest_types.new_metadata(),
+            "project_name": None,
+            "target_name": "dev",
+            "adapter_type": "duckdb",
+            "defaults": {"enforcement": "auto", "strict_constraints": False},
+            "nodes": {},
+        })
+        empty_plan = migration_planner.plan(manifest, catalog, dialect, repo_root=repo_root)
+        assert list(field(empty_plan, "steps")) == []
 
-    plan_dict = {
-        "metadata": metadata,
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "steps": [],
-        "summary": {"additive": 0, "safe": 0, "destructive": 0},
-        "has_destructive": False,
-        "enforcement": {},
-        "warnings": [],
-        "unmanaged": [],
-    }
-    plan_path = tmp_path / "plan.json"
-    plan_path.write_text(json.dumps(plan_dict), encoding="utf-8")
-    empty_plan = migration_planner.read_plan(str(plan_path))
-    assert list(field(empty_plan, "steps")) == []
+        audit_schema = "dmt_meta"
 
-    dialect = dialect_core.BaseDialect()
-    conn = connectors.connect(_target_config())
-    try:
         first = deploy_executor.apply(
-            empty_plan, conn, dialect, manifest=manifest, audit_schema="dmt_meta"
+            empty_plan, conn, dialect,
+            manifest=manifest, audit_schema=audit_schema, repo_root=repo_root,
         )
+        assert field(first, "status") == "success"
 
-        names = _table_names(conn, "dmt_meta")
-        assert "dmt_audit" in names
-        assert "dmt_deploy_lock" in names
+        assert _table_exists(conn, audit_schema, "dmt_audit")
+        assert _table_exists(conn, audit_schema, "dmt_deploy_lock")
 
-        # Second run must not try to create the audit tables again (no error).
+        # Second run must not try to create the tables again (that would error).
         second = deploy_executor.apply(
-            empty_plan, conn, dialect, manifest=manifest, audit_schema="dmt_meta"
+            empty_plan, conn, dialect,
+            manifest=manifest, audit_schema=audit_schema, repo_root=repo_root,
         )
-
-        names_after = _table_names(conn, "dmt_meta")
-        assert "dmt_audit" in names_after
-        assert "dmt_deploy_lock" in names_after
+        assert field(second, "status") == "success"
 
         id1 = field(first, "invocation_id")
         id2 = field(second, "invocation_id")
-        assert id1
-        assert id2
+        assert id1 and id2
         assert id1 != id2
 
-        for inv in (id1, id2):
-            rows = conn.query(
-                "SELECT COUNT(*) AS n FROM dmt_meta.dmt_audit WHERE invocation_id = ?",
-                [inv],
-            )
-            assert int(rows[0]["n"]) == 1, inv
+        audit_rows = conn.query("SELECT invocation_id FROM dmt_meta.dmt_audit")
+        ids = [r["invocation_id"] for r in audit_rows]
+        assert sorted(ids) == sorted([id1, id2])
+        assert ids.count(id1) == 1
+        assert ids.count(id2) == 1
 
-        lock_rows = conn.query("SELECT COUNT(*) AS n FROM dmt_meta.dmt_deploy_lock")
-        assert int(lock_rows[0]["n"]) == 0
+        lock_rows = conn.query("SELECT lock_name FROM dmt_meta.dmt_deploy_lock")
+        assert lock_rows == []
     finally:
         conn.close()

@@ -1,44 +1,28 @@
-# hotdocs-criterion: sha256:d535de2394bed0ccde000d2e17d6a250f0b56ac8ed2e01c6dbb9f02d2019cc8b
-"""CS-MAC-005: unquoted numeric defaults round-trip on duckdb and postgres,
-and a leading-zero number default is refused with E215 at compile time."""
+# hotdocs-criterion: sha256:4b06272cf6a0cbe367f6faa00f0fe4bb9b998fb448fc2b450ae5480a8a515fab
+"""CS-MAC-005: unquoted numeric defaults converge on duckdb and postgres,
+and a leading-zero numeric default is rejected at compile with E215."""
 
-import io
 import json
-import math
 import os
 import re
-import sys
 import uuid
 from decimal import Decimal
 
 import pytest
 
-import compile_task  # noqa: F401
+import compile_task  # noqa: F401  (component under test is importable)
 import dmt_cli
 
 
-PROJECT = "mac005"
+PROJECT_NAME = "num_proj"
+
+EXPECTED_C = Decimal("1.50")
+EXPECTED_F = Decimal("99999999999999999999999999999999999999")
+EXPECTED_G = Decimal("-9999999999999999999999999999.0000000001")
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def run_dmt(capsys, argv):
-    capsys.readouterr()
-    old_stdin = sys.stdin
-    sys.stdin = io.StringIO("")
-    try:
-        try:
-            code = dmt_cli.main(list(argv))
-        except SystemExit as exc:
-            code = exc.code
-    finally:
-        sys.stdin = old_stdin
-    captured = capsys.readouterr()
-    if code is None:
-        code = 0
-    return code, captured.out + "\n" + captured.err
 
 
 def model_text(c_default_text):
@@ -50,165 +34,166 @@ def model_text(c_default_text):
         "      - name: id",
         "        type: bigint",
         "        primary_key: true",
+        "      - name: a",
+        "        type: integer",
+        "        default: 0",
+        "      - name: b",
+        "        type: integer",
+        "        default: -3",
+        "      - name: c",
+        "        type: decimal(5,2)",
+        "        default: " + c_default_text,
+        "      - name: d",
+        "        type: float64",
+        "        default: 1e-7",
+        "      - name: e",
+        "        type: float64",
+        "        default: 1E+3",
+        "      - name: f",
+        "        type: decimal(38,0)",
+        "        default: 99999999999999999999999999999999999999",
+        "      - name: g",
+        "        type: decimal(38,10)",
+        "        default: -9999999999999999999999999999.0000000001",
+        "      - name: h",
+        "        type: string",
+        "        default: null",
     ]
-    cols = [
-        ("a", "integer", "0"),
-        ("b", "integer", "-3"),
-        ("c", "decimal(5,2)", c_default_text),
-        ("d", "float64", "1e-7"),
-        ("e", "float64", "1E+3"),
-        ("f", "decimal(38,0)", "99999999999999999999999999999999999999"),
-        ("g", "decimal(38,10)", "-9999999999999999999999999999.0000000001"),
-        ("h", "string", "null"),
-    ]
-    for name, typ, default in cols:
-        lines.append("      - name: " + name)
-        lines.append("        type: " + typ)
-        lines.append("        default: " + default)
     return "\n".join(lines) + "\n"
 
 
-def write_project(root, output_lines):
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "dmt_project.yml").write_text(
-        "name: " + PROJECT + "\nconfig-version: 1\n", encoding="utf-8"
+def write_project(project_dir, output_lines, c_default_text="1.50"):
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: " + PROJECT_NAME + "\nconfig-version: 1\n", encoding="utf-8"
     )
-    profile = [
-        PROJECT + ":",
+    profiles = [
+        PROJECT_NAME + ":",
         "  target: dev",
         "  outputs:",
         "    dev:",
     ] + ["      " + line for line in output_lines]
-    (root / "profiles.yml").write_text("\n".join(profile) + "\n", encoding="utf-8")
-    models = root / "models"
+    (project_dir / "profiles.yml").write_text("\n".join(profiles) + "\n", encoding="utf-8")
+    models = project_dir / "models"
     models.mkdir(exist_ok=True)
-    (models / "num_t.yml").write_text(model_text("1.50"), encoding="utf-8")
+    (models / "num_t.yml").write_text(model_text(c_default_text), encoding="utf-8")
 
 
-def pg_connect(dsn):
-    psycopg = pytest.importorskip("psycopg")
-    conn = psycopg.connect(dsn)
+def run_dmt(capfd, project_dir, verb, *extra):
+    argv = [verb, "--project-dir", str(project_dir), "--profiles-dir", str(project_dir)] + list(extra)
+    capfd.readouterr()
+    try:
+        code = dmt_cli.main(argv)
+    except SystemExit as exc:  # argparse or explicit exits
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+    captured = capfd.readouterr()
+    return code, captured.out + captured.err
+
+
+def check_row(row):
+    a, b, c, d, e, f, g, h = row
+    assert int(a) == 0
+    assert int(b) == -3
+    assert Decimal(str(c)) == EXPECTED_C
+    assert float(d) == 1e-7
+    assert float(e) == 1000.0
+    assert Decimal(str(f)) == EXPECTED_F
+    assert Decimal(str(g)) == EXPECTED_G
+    assert h is None
+
+
+def check_compile_rejects_leading_zero(capfd, project_dir):
+    (project_dir / "models" / "num_t.yml").write_text(model_text("010"), encoding="utf-8")
+    code, out = run_dmt(capfd, project_dir, "compile")
+    assert code == 1, out
+    e215_lines = [line for line in out.splitlines() if "E215" in line]
+    assert e215_lines, out
+    assert any(re.search(r"(?<![0-9.])10(?![0-9])", line) for line in e215_lines), out
+
+
+def apply_and_plan(capfd, project_dir):
+    code, out = run_dmt(capfd, project_dir, "apply")
+    assert code == 0, out
+    assert "Converged: a fresh plan has no changes." in out, out
+    code, out = run_dmt(capfd, project_dir, "plan", "--detailed-exitcode")
+    assert code == 0, out
+
+
+def test_cs_mac_005_duckdb(tmp_path, capfd, monkeypatch):
+    duckdb = pytest.importorskip("duckdb")
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    project_dir = tmp_path / "proj"
+    db_path = tmp_path / "num.duckdb"
+    write_project(
+        project_dir,
+        ["type: duckdb", "path: " + json.dumps(str(db_path)), "schema: main"],
+    )
+    monkeypatch.chdir(project_dir)
+
+    apply_and_plan(capfd, project_dir)
+
+    con = duckdb.connect(str(db_path))
+    try:
+        con.execute("insert into main.num_t (id) values (1)")
+        row = con.execute(
+            "select a, b, c, d, e, f, g, h from main.num_t where id = 1"
+        ).fetchone()
+    finally:
+        con.close()
+    check_row(row)
+
+    check_compile_rejects_leading_zero(capfd, project_dir)
+
+
+def _pg_connect(dsn):
+    try:
+        import psycopg  # type: ignore
+
+        return psycopg.connect(dsn, autocommit=True)
+    except ImportError:
+        pass
+    try:
+        import psycopg2  # type: ignore
+    except ImportError:
+        pytest.skip("no PostgreSQL driver (psycopg or psycopg2) installed")
+    conn = psycopg2.connect(dsn)
     conn.autocommit = True
     return conn
 
 
-class Target:
-    def __init__(self, kind, root):
-        self.kind = kind
-        self.root = root
-        self.schema = None
-        self.dsn = None
-        self.db_path = None
-
-    def query_row(self):
-        sql_insert = "insert into " + self.qualified() + " (id) values (1)"
-        sql_select = (
-            "select a, b, c, d, e, f, g, h from " + self.qualified() + " where id = 1"
-        )
-        if self.kind == "duckdb":
-            duckdb = pytest.importorskip("duckdb")
-            conn = duckdb.connect(self.db_path)
-            try:
-                conn.execute(sql_insert)
-                return conn.execute(sql_select).fetchone()
-            finally:
-                conn.close()
-        conn = pg_connect(self.dsn)
-        try:
-            cur = conn.cursor()
-            cur.execute(sql_insert)
-            cur.execute(sql_select)
-            return cur.fetchone()
-        finally:
-            conn.close()
-
-    def qualified(self):
-        return '"' + self.schema + '"."num_t"'
-
-
-@pytest.fixture(params=["duckdb", "postgres"])
-def target(request, tmp_path, monkeypatch):
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    root = tmp_path / "proj"
-    t = Target(request.param, root)
-    if request.param == "duckdb":
-        pytest.importorskip("duckdb")
-        t.schema = "main"
-        t.db_path = str(tmp_path / "num.duckdb")
-        write_project(
-            root,
-            [
-                "type: duckdb",
-                "path: " + json.dumps(t.db_path),
-                "schema: main",
-            ],
-        )
-        yield t
-        return
+def test_cs_mac_005_postgres(tmp_path, capfd, monkeypatch):
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-    pytest.importorskip("psycopg")
-    t.dsn = dsn
-    t.schema = "dmt_mac005_" + uuid.uuid4().hex[:12]
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    schema = "dmt_cs_mac_005_" + uuid.uuid4().hex[:12]
+    project_dir = tmp_path / "proj"
     write_project(
-        root,
-        [
-            "type: postgres",
-            "dsn: " + json.dumps(dsn),
-            "schema: " + t.schema,
-        ],
+        project_dir,
+        ["type: postgres", "dsn: " + json.dumps(dsn), "schema: " + schema],
     )
+    monkeypatch.chdir(project_dir)
+
+    conn = _pg_connect(dsn)
     try:
-        yield t
+        apply_and_plan(capfd, project_dir)
+
+        cur = conn.cursor()
+        cur.execute("insert into " + schema + ".num_t (id) values (1)")
+        cur.execute(
+            "select a, b, c, d, e, f, g, h from " + schema + ".num_t where id = 1"
+        )
+        row = cur.fetchone()
+        cur.close()
+        check_row(row)
+
+        check_compile_rejects_leading_zero(capfd, project_dir)
     finally:
         try:
-            conn = pg_connect(dsn)
-            try:
-                conn.cursor().execute(
-                    'drop schema if exists "' + t.schema + '" cascade'
-                )
-            finally:
-                conn.close()
-        except Exception:
-            pass
-
-
-def common(t):
-    return ["--project-dir", str(t.root), "--profiles-dir", str(t.root)]
-
-
-def as_decimal(value):
-    return Decimal(str(value))
-
-
-def test_cs_mac_005_numeric_defaults(target, capsys):
-    code, out = run_dmt(capsys, ["apply"] + common(target))
-    assert code == 0, out
-    assert "Converged: a fresh plan has no changes." in out, out
-
-    code, out = run_dmt(capsys, ["plan"] + common(target) + ["--detailed-exitcode"])
-    assert code == 0, out
-
-    row = target.query_row()
-    assert row is not None
-    a, b, c, d, e, f, g, h = row
-    assert int(a) == 0
-    assert int(b) == -3
-    assert as_decimal(c) == Decimal("1.50")
-    assert math.isclose(float(d), 1e-7, rel_tol=1e-9)
-    assert math.isclose(float(e), 1000.0, rel_tol=1e-12)
-    assert as_decimal(f) == Decimal("99999999999999999999999999999999999999")
-    assert as_decimal(g) == Decimal("-9999999999999999999999999999.0000000001")
-    assert h is None
-
-    model = target.root / "models" / "num_t.yml"
-    model.write_text(model_text("010"), encoding="utf-8")
-    code, out = run_dmt(capsys, ["compile"] + common(target))
-    assert code == 1, out
-    e215_lines = [line for line in out.splitlines() if "E215" in line]
-    assert e215_lines, out
-    assert any(
-        re.search(r"(?<![0-9.])10(?![0-9])", line) for line in e215_lines
-    ), out
+            cur = conn.cursor()
+            cur.execute("drop schema if exists " + schema + " cascade")
+            cur.close()
+        finally:
+            conn.close()

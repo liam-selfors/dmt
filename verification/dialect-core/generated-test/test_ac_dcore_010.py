@@ -1,8 +1,11 @@
-# hotdocs-criterion: sha256:02fc8b0c48befa54a4102a6cb85f3df7603f1a24dda63731f2a333955003adfd
+# hotdocs-criterion: sha256:1e428cc32fc987738a3827cc0fc2ce3955c723c302959f8f58ca83f67563288f
+"""AC-DCORE-010: BaseDialect renderers return exactly the documented ANSI SQL."""
+
 import importlib.util
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+
+import pytest
 
 import dialect_core
 
@@ -15,21 +18,29 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _manifest_types():
-    try:
-        gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
-    except StopIteration:
+    here = Path(dialect_core.__file__).resolve()
+    gens = [p for p in here.parents if p.name == "gen"]
+    candidates = []
+    for gen in gens:
+        base = gen / "manifest-types"
+        flat = base / "manifest_types.py"
+        pkg = base / "manifest_types" / "__init__.py"
+        if flat.is_file():
+            candidates.append(flat)
+        elif pkg.is_file():
+            candidates.append(pkg)
+    if not candidates:
         return None
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    pkg = base / "manifest_types" / "__init__.py"
-    path = flat if flat.is_file() else (pkg if pkg.is_file() else None)
-    if path is None:
-        return None
+    path = candidates[0].resolve()
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         f = getattr(existing, "__file__", None)
-        if f and Path(f).resolve() == path.resolve():
+        if f is not None and Path(f).resolve() == path:
             return existing
     return load_module(str(path), "manifest_types")
 
@@ -45,62 +56,52 @@ def make_node(database):
         name="orders",
         database=database,
         schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=[],
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path="models/orders.yml",
     )
-    if MT is not None and hasattr(MT, "Node"):
-        return MT.Node(**kwargs)
-    return SimpleNamespace(**kwargs)
+    return MT.Node(**kwargs)
 
 
 def make_column(nullable, default):
-    kwargs = dict(
-        name="amount",
-        type="decimal(10,2)",
-        nullable=nullable,
-        default=default,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=None,
-        meta={},
-        renamed_from=None,
+    return MT.Column(
+        name="amount", type="decimal(10,2)", nullable=nullable, default=default
     )
-    if MT is not None and hasattr(MT, "Column"):
-        return MT.Column(**kwargs)
-    kwargs["default_sql"] = False
-    kwargs["default_printed"] = None
-    return SimpleNamespace(**kwargs)
 
 
-def test_ac_dcore_010_base_renderers():
-    d = dialect_core.BaseDialect()
-    o = make_node(None)
-    od = make_node("wh")
-    amt = make_column(False, "0")
-    amt2 = make_column(True, None)
-    pre = "ALTER TABLE core.orders"
+@pytest.fixture
+def d():
+    return dialect_core.BaseDialect()
 
+
+@pytest.fixture
+def o():
+    return make_node(None)
+
+
+@pytest.fixture
+def od():
+    return make_node("wh")
+
+
+@pytest.fixture
+def amt():
+    return make_column(False, "0")
+
+
+@pytest.fixture
+def amt2():
+    return make_column(True, None)
+
+
+def test_schema_and_relation(d, o, od):
     assert d.create_schema("core") == ["CREATE SCHEMA IF NOT EXISTS core"]
     assert d.create_schema("core", "wh") == ["CREATE SCHEMA IF NOT EXISTS wh.core"]
     assert d.relation(od) == "wh.core.orders"
     assert d.drop_table(o) == ["DROP TABLE core.orders"]
-    assert d.rename_table(o, "orders_v2") == ["ALTER TABLE core.orders RENAME TO orders_v2"]
+    assert d.rename_table(o, "orders_v2") == [
+        "ALTER TABLE core.orders RENAME TO orders_v2"
+    ]
+
+
+def test_column_renderers(d, o, amt, amt2):
     assert d.add_column(o, amt) == [
         "ALTER TABLE core.orders ADD COLUMN amount DECIMAL(10,2) DEFAULT 0 NOT NULL"
     ]
@@ -111,25 +112,45 @@ def test_ac_dcore_010_base_renderers():
     assert d.alter_column_type(o, amt) == [
         "ALTER TABLE core.orders ALTER COLUMN amount SET DATA TYPE DECIMAL(10,2)"
     ]
-    assert d.alter_column_nullable(o, amt) == [pre + " ALTER COLUMN amount SET NOT NULL"]
-    assert d.alter_column_nullable(o, amt2) == [pre + " ALTER COLUMN amount DROP NOT NULL"]
+    assert d.alter_column_nullable(o, amt) == [
+        "ALTER TABLE core.orders ALTER COLUMN amount SET NOT NULL"
+    ]
+    assert d.alter_column_nullable(o, amt2) == [
+        "ALTER TABLE core.orders ALTER COLUMN amount DROP NOT NULL"
+    ]
     assert d.alter_column_default(o, amt) == [
         "ALTER TABLE core.orders ALTER COLUMN amount SET DEFAULT 0"
     ]
     assert d.alter_column_default(o, amt2) == [
         "ALTER TABLE core.orders ALTER COLUMN amount DROP DEFAULT"
     ]
-    assert d.constraint_body("unique", {"name": "uq", "columns": ["a", "b"]}) == "UNIQUE (a, b)"
+
+
+def test_constraint_renderers(d, o):
+    assert d.constraint_body("unique", {"name": "uq", "columns": ["a", "b"]}) == (
+        "UNIQUE (a, b)"
+    )
     assert d.drop_constraint(o, "unique", "uq") == [
         "ALTER TABLE core.orders DROP CONSTRAINT uq"
     ]
-    assert d.count_query("SELECT 1") == "SELECT COUNT(*) AS dmt_count FROM (SELECT 1) dmt_c"
+
+
+def test_query_wrappers(d):
+    assert d.count_query("SELECT 1") == (
+        "SELECT COUNT(*) AS dmt_count FROM (SELECT 1) dmt_c"
+    )
     assert d.limit_query("SELECT 1", 5) == "SELECT * FROM (SELECT 1) dmt_s LIMIT 5"
+
+
+def test_validate_physical(d):
     assert d.validate_physical({}) == []
     assert d.validate_physical({"cluster_by": ["a"], "sort": 1}) == [
         "unknown physical option cluster_by",
         "unknown physical option sort",
     ]
+
+
+def test_defaults(d):
     assert d.render_default("current_timestamp") == "CURRENT_TIMESTAMP"
     assert d.render_default("false") == "FALSE"
     assert d.render_default("42") == "42"
@@ -137,5 +158,8 @@ def test_ac_dcore_010_base_renderers():
     assert d.normalize_default("(0)") == "0"
     assert d.normalize_default("CURRENT_DATE") == "current_date"
     assert d.normalize_default(None) is None
+
+
+def test_mode_suffix(d):
     assert d.mode_suffix("unique", "native") == ""
     assert d.mode_suffix("unique", "informational") == " NOT ENFORCED"

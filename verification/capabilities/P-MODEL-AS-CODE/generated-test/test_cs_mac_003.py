@@ -1,28 +1,25 @@
-# hotdocs-criterion: sha256:a95ef5ed06d8b7137d3193c800e5ade1696e9ff7c8d7d7b190b7d692b2bcf5fd
-"""CS-MAC-003: unquoted scalar defaults and raw-SQL defaults converge on duckdb and postgres.
-
-Given, for each of a duckdb target and a postgres target, a project whose entity
-item has the columns id bigint primary key, qty integer default 0, rate
-decimal(5,2) default 0.10, active boolean default false, and token uuid with a
-raw-SQL default; when "dmt apply" runs, then "dmt plan --detailed-exitcode";
-then the apply exits 0 and prints "Converged: a fresh plan has no changes.", the
-plan exits 0, and a row inserted with only id gets qty 0, rate 0.10, active
-false and a non-null token.
-"""
-
-import json
+# hotdocs-criterion: sha256:14e5a225fc83db1c75e0689af6e95c638eb8776c4c45c13e596b93881af85d0c
 import os
 import uuid
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
-import compile_task  # noqa: F401  (component under test is importable)
+import compile_task
+import dependency_graph
 import dmt_cli
+import dmt_init
+import manifest_types
+import model_compiler
+import model_file_loader
+import model_schema
+import package_manager
+import project_config
+import selector_engine
+import state_compare
+import type_system
 
 
-PROJECT_NAME = "cs_mac_003"
 CONVERGED = "Converged: a fresh plan has no changes."
 
 
@@ -30,190 +27,162 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _run(argv, capsys):
-    """Run dmt in-process, returning (exit code, combined output)."""
+def run_dmt(argv, capsys):
     capsys.readouterr()
     try:
-        rc = dmt_cli.main(list(argv))
-    except SystemExit as exc:  # a verb may exit instead of returning
-        code = exc.code
-        if code is None:
-            rc = 0
-        elif isinstance(code, int):
-            rc = code
-        else:
-            rc = 1
+        code = dmt_cli.main(list(argv))
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
     captured = capsys.readouterr()
-    return rc, captured.out + captured.err
+    return code, captured.out + captured.err
 
 
-def _model_text(token_sql):
-    return (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: item\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: qty\n"
-        "        type: integer\n"
-        "        default: 0\n"
-        "      - name: rate\n"
-        "        type: decimal(5,2)\n"
-        "        default: 0.10\n"
-        "      - name: active\n"
-        "        type: boolean\n"
-        "        default: false\n"
-        "      - name: token\n"
-        "        type: uuid\n"
-        "        default:\n"
-        "          sql: " + json.dumps(token_sql) + "\n"
-    )
-
-
-def _write_project(project_dir, output_lines, token_sql):
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: " + PROJECT_NAME + "\n" + "config-version: 1\n"
-    )
-    models = project_dir / "models"
-    models.mkdir(exist_ok=True)
-    (models / "item.yml").write_text(_model_text(token_sql))
-    profiles = (
-        PROJECT_NAME + ":\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
-    )
-    for line in output_lines:
-        profiles += "      " + line + "\n"
-    (project_dir / "profiles.yml").write_text(profiles)
-
-
-def _common_args(project_dir):
-    return [
-        "--project-dir",
-        str(project_dir),
-        "--profiles-dir",
-        str(project_dir),
-        "--target",
-        "dev",
+def model_text(adapter):
+    token_sql = "gen_random_uuid()" if adapter == "postgres" else "uuid()"
+    lines = [
+        "version: 1",
+        "entities:",
+        "  - name: item",
+        "    columns:",
+        "      - name: id",
+        "        type: bigint",
+        "        primary_key: true",
+        "      - name: qty",
+        "        type: integer",
+        "        default: 0",
+        "      - name: rate",
+        "        type: decimal(5,2)",
+        "        default: 0.10",
+        "      - name: active",
+        "        type: boolean",
+        "        default: false",
+        "      - name: token",
+        "        type: uuid",
+        "        default: {sql: " + '"' + token_sql + '"' + "}",
     ]
+    return "\n".join(lines) + "\n"
 
 
-def _pg_connect(dsn):
+def write_project(project_dir, adapter, output_lines):
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
+        f.write("name: mac003\nconfig-version: 1\nprofile: mac003\n")
+    with open(os.path.join(project_dir, "models", "item.yml"), "w") as f:
+        f.write(model_text(adapter))
+    profile = ["mac003:", "  target: dev", "  outputs:", "    dev:"]
+    profile += ["      " + line for line in output_lines]
+    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
+        f.write("\n".join(profile) + "\n")
+
+
+def yaml_str(value):
+    # JSON-style double-quoted string is valid YAML
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def apply_and_plan(project_dir, capsys):
+    common = ["--project-dir", project_dir, "--profiles-dir", project_dir, "--target", "dev"]
+    apply_code, apply_out = run_dmt(["apply"] + common, capsys)
+    assert apply_code == 0, apply_out
+    assert CONVERGED in apply_out, apply_out
+    plan_code, plan_out = run_dmt(["plan"] + common + ["--detailed-exitcode"], capsys)
+    assert plan_code == 0, plan_out
+
+
+def check_row(row):
+    qty, rate, active, token = row
+    assert qty == 0
+    assert Decimal(str(rate)) == Decimal("0.10")
+    assert active is False or active == 0 and not isinstance(active, bool) and False
+    assert token is not None
+    uuid.UUID(str(token))
+
+
+def test_cs_mac_003_duckdb(tmp_path, capsys, monkeypatch):
+    duckdb = pytest.importorskip("duckdb")
+    project_dir = str(tmp_path / "proj")
+    db_path = str(tmp_path / "mac003.duckdb")
+    write_project(
+        project_dir,
+        "duckdb",
+        ["type: duckdb", "path: " + yaml_str(db_path), "schema: main"],
+    )
+    monkeypatch.chdir(project_dir)
+    monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+
+    apply_and_plan(project_dir, capsys)
+
+    con = duckdb.connect(db_path)
     try:
-        import psycopg  # type: ignore
+        con.execute("insert into main.item (id) values (1)")
+        row = con.execute(
+            "select qty, rate, active, token from main.item where id = 1"
+        ).fetchone()
+    finally:
+        con.close()
+    assert row is not None
+    qty, rate, active, token = row
+    assert qty == 0
+    assert Decimal(str(rate)) == Decimal("0.10")
+    assert active is False
+    assert token is not None
+    uuid.UUID(str(token))
 
+
+def pg_connect(dsn):
+    try:
+        import psycopg  # noqa: F401
         conn = psycopg.connect(dsn)
         conn.autocommit = True
         return conn
     except ImportError:
         pass
     try:
-        import psycopg2  # type: ignore
-
-        conn = psycopg2.connect(dsn)
-        conn.autocommit = True
-        return conn
+        import psycopg2
     except ImportError:
-        pytest.skip("no PostgreSQL driver (psycopg or psycopg2) installed")
-
-
-def _quote_ident(name):
-    return '"' + name.replace('"', '""') + '"'
-
-
-def _assert_apply_and_plan(project_dir, capsys):
-    common = _common_args(project_dir)
-
-    rc, out = _run(["apply"] + common, capsys)
-    assert rc == 0, "dmt apply exited " + repr(rc) + ":\n" + out
-    assert CONVERGED in out, "apply output lacks the converged line:\n" + out
-
-    rc, out = _run(["plan"] + common + ["--detailed-exitcode"], capsys)
-    assert rc == 0, "dmt plan --detailed-exitcode exited " + repr(rc) + ":\n" + out
-
-
-def _assert_row(row):
-    assert row is not None, "the inserted row was not found"
-    qty, rate, active, token = row
-    assert qty == 0
-    assert Decimal(str(rate)) == Decimal("0.10")
-    assert active is False or active == 0 and not isinstance(active, bool) and False, (
-        "active should be false, got " + repr(active)
-    )
-    assert active is False
-    assert token is not None
-
-
-def test_cs_mac_003_duckdb(tmp_path, capsys, monkeypatch):
-    duckdb = pytest.importorskip("duckdb")
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-
-    project_dir = tmp_path / "proj"
-    db_path = (tmp_path / "warehouse.duckdb").resolve()
-    _write_project(
-        project_dir,
-        [
-            "type: duckdb",
-            "path: " + json.dumps(str(db_path)),
-            "schema: main",
-        ],
-        "uuid()",
-    )
-    monkeypatch.chdir(project_dir)
-
-    _assert_apply_and_plan(project_dir, capsys)
-
-    conn = duckdb.connect(str(db_path))
-    try:
-        conn.execute("insert into main.item (id) values (1)")
-        row = conn.execute(
-            "select qty, rate, active, token from main.item where id = 1"
-        ).fetchone()
-    finally:
-        conn.close()
-    _assert_row(row)
+        pytest.skip("no PostgreSQL driver installed")
+    conn = psycopg2.connect(dsn)
+    conn.autocommit = True
+    return conn
 
 
 def test_cs_mac_003_postgres(tmp_path, capsys, monkeypatch):
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
+    conn = pg_connect(dsn)
+    schema = "dmt_mac003_" + uuid.uuid4().hex[:12]
+    project_dir = str(tmp_path / "proj")
+    write_project(
+        project_dir,
+        "postgres",
+        ["type: postgres", "dsn: " + yaml_str(dsn), "schema: " + schema],
+    )
+    monkeypatch.chdir(project_dir)
     monkeypatch.delenv("DMT_TARGET", raising=False)
     monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-
-    schema = "cs_mac_003_" + uuid.uuid4().hex[:10]
-    admin = _pg_connect(dsn)
     try:
-        project_dir = tmp_path / "proj"
-        _write_project(
-            project_dir,
-            [
-                "type: postgres",
-                "dsn: " + json.dumps(dsn),
-                "schema: " + schema,
-            ],
-            "gen_random_uuid()",
+        apply_and_plan(project_dir, capsys)
+
+        cur = conn.cursor()
+        cur.execute("insert into " + schema + ".item (id) values (1)")
+        cur.execute(
+            "select qty, rate, active, token from " + schema + ".item where id = 1"
         )
-        monkeypatch.chdir(project_dir)
-
-        _assert_apply_and_plan(project_dir, capsys)
-
-        cur = admin.cursor()
-        table = _quote_ident(schema) + ".item"
-        cur.execute("insert into " + table + " (id) values (1)")
-        cur.execute("select qty, rate, active, token from " + table + " where id = 1")
         row = cur.fetchone()
         cur.close()
-        _assert_row(row)
+        assert row is not None
+        qty, rate, active, token = row
+        assert qty == 0
+        assert Decimal(str(rate)) == Decimal("0.10")
+        assert active is False
+        assert token is not None
+        uuid.UUID(str(token))
     finally:
         try:
-            cur = admin.cursor()
-            cur.execute("drop schema if exists " + _quote_ident(schema) + " cascade")
+            cur = conn.cursor()
+            cur.execute("drop schema if exists " + schema + " cascade")
             cur.close()
         finally:
-            admin.close()
+            conn.close()

@@ -1,10 +1,10 @@
-# hotdocs-criterion: sha256:6ea7924ef458d10d95886661efe655b74df135701e90f5cbc6824fef5b094a92
+# hotdocs-criterion: sha256:0047958843d036959aa492360eafb8d7d3404ccddf1bef1e8b36be882b8d915b
 import pytest
 
 import dialect_core
 
 
-NAMES = ["customer", "order", "my col", 'a"b']
+IDENTIFIERS = ["customer", "order", "my col", 'a"b']
 
 EXPECTED_UNQUOTED = {
     "customer": "customer",
@@ -28,23 +28,29 @@ EXPECTED_TYPES = {
 }
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_quote_identifier_without_quoting(name):
-    dialect = dialect_core.BaseDialect(quoting=False)
-    assert dialect.quote_identifier(name) == EXPECTED_UNQUOTED[name]
+@pytest.fixture
+def unquoted():
+    return dialect_core.BaseDialect(quoting=False)
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_quote_identifier_with_quoting(name):
-    dialect = dialect_core.BaseDialect(quoting=True)
-    assert dialect.quote_identifier(name) == EXPECTED_QUOTED[name]
+@pytest.fixture
+def quoted():
+    return dialect_core.BaseDialect(quoting=True)
 
 
-def test_customer_quoted_only_with_quoting():
-    off = dialect_core.BaseDialect(quoting=False)
-    on = dialect_core.BaseDialect(quoting=True)
-    assert off.quote_identifier("customer") == "customer"
-    assert on.quote_identifier("customer") == '"customer"'
+@pytest.mark.parametrize("name", IDENTIFIERS)
+def test_quote_identifier_without_quoting(unquoted, name):
+    assert unquoted.quote_identifier(name) == EXPECTED_UNQUOTED[name]
+
+
+@pytest.mark.parametrize("name", IDENTIFIERS)
+def test_quote_identifier_with_quoting(quoted, name):
+    assert quoted.quote_identifier(name) == EXPECTED_QUOTED[name]
+
+
+def test_customer_quoted_only_when_quoting_on(unquoted, quoted):
+    assert unquoted.quote_identifier("customer") == "customer"
+    assert quoted.quote_identifier("customer") == '"customer"'
 
 
 @pytest.mark.parametrize("quoting", [False, True])

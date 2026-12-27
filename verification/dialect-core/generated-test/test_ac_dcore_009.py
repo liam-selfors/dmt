@@ -1,11 +1,16 @@
-# hotdocs-criterion: sha256:47423a02d0e45370dac173152ba83ffa40e4d3023edaf9f25fe45584771ac17d
+# hotdocs-criterion: sha256:632b3a0f37ffacf4c6ca106d8936aabe7497666f1f9d93c79b9c26e292c80917
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import sqlglot
 
 import dialect_core
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -16,145 +21,104 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _manifest_types():
     gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
+    repo_gen = Path.cwd() / "gen" / "manifest-types"
+    base = repo_gen if repo_gen.is_dir() else gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), "manifest_types")
 
 
-def _column(name, type_text, nullable=True):
+def _column(name, type_, nullable=True):
     return {
-        "name": name,
-        "type": type_text,
-        "nullable": nullable,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
+        "name": name, "type": type_, "nullable": nullable, "default": None,
+        "identity": False, "description": "", "classification": None, "tags": [],
+        "accepted_values": None, "meta": {}, "renamed_from": None,
     }
 
 
 def _node(unique_id, name, columns, primary_key=None, foreign_keys=None, checks=None):
     return {
-        "unique_id": unique_id,
-        "resource_type": "entity",
-        "package": "shop",
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": primary_key,
-        "unique_keys": [],
-        "foreign_keys": foreign_keys or [],
-        "checks": checks or [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
+        "unique_id": unique_id, "resource_type": "entity", "package": "shop",
+        "name": name, "database": None, "schema": "core", "source_name": None,
+        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
+        "columns": columns, "primary_key": primary_key, "unique_keys": [],
+        "foreign_keys": foreign_keys or [], "checks": checks or [], "indexes": [],
+        "physical": {}, "grants": [], "renamed_from": None,
         "original_file_path": "models/" + name + ".yml",
     }
 
 
-def _build_manifest(mt):
+def _manifest():
+    mt = _manifest_types()
     customer = _node(
-        "entity.shop.customer",
-        "customer",
-        [_column("id", "bigint", nullable=False)],
+        "entity.shop.customer", "customer",
+        [_column("id", "bigint", False)],
         primary_key={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
     )
     orders = _node(
-        "entity.shop.orders",
-        "orders",
+        "entity.shop.orders", "orders",
         [
-            _column("id", "bigint", nullable=False),
-            _column("line", "integer", nullable=False),
-            _column("customer_id", "bigint"),
-            _column("amount", "decimal(10,2)"),
+            _column("id", "bigint", False),
+            _column("line", "integer", False),
+            _column("customer_id", "bigint", True),
+            _column("amount", "decimal(18,2)", True),
         ],
         primary_key={"name": "pk_orders", "columns": ["id", "line"], "enforcement": "auto"},
-        foreign_keys=[
-            {
-                "name": "fk_orders_customer",
-                "columns": ["customer_id"],
-                "ref_unique_id": "entity.shop.customer",
-                "referenced_columns": ["id"],
-                "on_delete": "no_action",
-                "on_update": "no_action",
-                "cardinality": "many_to_one",
-                "optional": False,
-                "enforcement": "auto",
-            }
-        ],
+        foreign_keys=[{
+            "name": "fk_orders_customer", "columns": ["customer_id"],
+            "ref_unique_id": "entity.shop.customer", "referenced_columns": ["id"],
+            "on_delete": "no_action", "on_update": "no_action",
+            "cardinality": "many_to_one", "optional": False, "enforcement": "auto",
+        }],
         checks=[{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
     )
     d = {
-        "metadata": mt.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
+        "metadata": {"dmt_schema_version": 1, "dmt_version": "0.0.0",
+                     "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "x"},
+        "project_name": "shop", "target_name": "dev", "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {
-            "entity.shop.customer": customer,
-            "entity.shop.orders": orders,
-        },
+        "nodes": {"entity.shop.customer": customer, "entity.shop.orders": orders},
     }
     return mt.manifest_from_dict(d)
 
 
-def _single(result):
-    if isinstance(result, (list, tuple)):
-        assert len(result) == 1
-        return result[0]
-    return result
+def _one(query):
+    if isinstance(query, (list, tuple)):
+        assert len(query) == 1
+        query = query[0]
+    assert isinstance(query, str)
+    return query.strip()
 
 
 def test_ac_dcore_009_integrity_queries():
-    mt = _manifest_types()
-    manifest = _build_manifest(mt)
+    manifest = _manifest()
     dialect = dialect_core.BaseDialect()
     bound = dialect.bind(manifest)
-    if bound is not None:
-        dialect = bound
+    assert bound is dialect
 
-    orders = field(field(manifest, "nodes"), "entity.shop.orders") if isinstance(
-        field(manifest, "nodes"), dict
-    ) else None
-    if orders is None:
-        orders = field(manifest, "nodes")["entity.shop.orders"]
+    nodes = field(manifest, "nodes")
+    orders = nodes["entity.shop.orders"]
 
     pk = field(orders, "primary_key")
     fk = field(orders, "foreign_keys")[0]
     ck = field(orders, "checks")[0]
     amount = next(c for c in field(orders, "columns") if field(c, "name") == "amount")
 
-    pk_q = _single(dialect.integrity_query(orders, "primary_key", pk))
-    fk_q = _single(dialect.integrity_query(orders, "foreign_key", fk))
-    ck_q = _single(dialect.integrity_query(orders, "check", ck))
-    nn_q = _single(dialect.integrity_query(orders, "not_null", amount))
+    pk_q = _one(dialect.integrity_query(orders, "primary_key", pk))
+    fk_q = _one(dialect.integrity_query(orders, "foreign_key", fk))
+    ck_q = _one(dialect.integrity_query(orders, "check", ck))
+    nn_q = _one(dialect.integrity_query(orders, "not_null", amount))
 
     for q in (pk_q, fk_q, ck_q, nn_q):
-        assert isinstance(q, str)
         assert sqlglot.parse_one(q) is not None
 
     assert "GROUP BY id, line" in pk_q

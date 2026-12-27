@@ -1,6 +1,11 @@
-# hotdocs-criterion: sha256:a921c6a58034caf265cbdacaea7cc45f9d4e18e94ed3eb3d31b2ed31beae1dea
-"""CS-MAC-004: PostgreSQL defaults that it prints with more casts get a
-"write in the model:" hint; writing the hint makes the plan converge."""
+# hotdocs-criterion: sha256:1dd5e89b4b50a1c3fe578b2be9efffe9d9c147ce71020839674ff6653de90f52
+"""CS-MAC-004: raw-SQL defaults that PostgreSQL prints with more casts.
+
+On a postgres target, `dmt apply` reports non-convergence with a
+"write in the model:" hint for each default PostgreSQL prints differently.
+Writing that hint into the model makes the plan converge. A later edit to the
+default is planned as a change and applied.
+"""
 
 import datetime
 import decimal
@@ -14,259 +19,234 @@ from pathlib import Path
 
 import pytest
 
-import compile_task
-import dependency_graph
+import compile_task  # noqa: F401
+import dependency_graph  # noqa: F401
 import dmt_cli
-import dmt_init
-import manifest_types
-import model_compiler
-import model_file_loader
-import model_schema
-import package_manager
-import project_config
-import selector_engine
-import state_compare
-import type_system
+import dmt_init  # noqa: F401
+import manifest_types  # noqa: F401
+import model_compiler  # noqa: F401
+import model_file_loader  # noqa: F401
+import model_schema  # noqa: F401
+import package_manager  # noqa: F401
+import project_config  # noqa: F401
+import selector_engine  # noqa: F401
+import state_compare  # noqa: F401
+import type_system  # noqa: F401
 
 
-HINT = "write in the model:"
-HINT_PREFIX = "write in the model: "
-COLUMNS = ("d", "n", "r")
+HINT_MARK = "write in the model:"
 
+D_LINE = "        default: {sql: \"'2020-01-01'::date + 1\"}"
+N_LINE = "        default: {sql: \"('1' || '2')::integer\"}"
+R_LINE = "        default: {sql: \"'5'::numeric / 2\"}"
+R_NEW_LINE = "        default: {sql: \"'5'::integer / 2\"}"
+INDENT = "        "
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-# ---------------------------------------------------------------- database
 
 def _connect(dsn):
     try:
-        import psycopg  # noqa: F401
+        import psycopg  # type: ignore
+
         conn = psycopg.connect(dsn)
         conn.autocommit = True
         return conn
     except ImportError:
         pass
     try:
-        import psycopg2
+        import psycopg2  # type: ignore
+
+        conn = psycopg2.connect(dsn)
+        conn.autocommit = True
+        return conn
     except ImportError:
-        pytest.skip("neither psycopg nor psycopg2 is installed")
-    conn = psycopg2.connect(dsn)
-    conn.autocommit = True
-    return conn
+        pytest.skip("no PostgreSQL driver (psycopg or psycopg2) installed")
 
 
-def _execute(dsn, sql, fetch=False):
-    conn = _connect(dsn)
-    try:
-        cur = conn.cursor()
-        cur.execute(sql)
-        rows = cur.fetchall() if fetch else None
-        cur.close()
-        return rows
-    finally:
-        conn.close()
-
-
-def _qi(name):
-    return '"' + name.replace('"', '""') + '"'
-
-
-# ---------------------------------------------------------------- dmt runs
-
-def _python_path():
-    entries = [p for p in sys.path if isinstance(p, str) and p]
-    mod_file = Path(dmt_cli.__file__).resolve()
-    mod_dir = mod_file.parent.parent if mod_file.name == "__init__.py" else mod_file.parent
-    entries.insert(0, str(mod_dir))
-    existing = os.environ.get("PYTHONPATH")
-    if existing:
-        entries.append(existing)
-    return os.pathsep.join(entries)
+def _dmt_import_dir():
+    path = Path(dmt_cli.__file__).resolve()
+    if path.name == "__init__.py":
+        return str(path.parent.parent)
+    return str(path.parent)
 
 
 def run_dmt(project_dir, *args):
-    argv = list(args) + ["--project-dir", str(project_dir), "--profiles-dir", str(project_dir)]
-    code = "import sys\nimport dmt_cli\nsys.exit(dmt_cli.main(sys.argv[1:]))\n"
+    script = (
+        "import sys\n"
+        "sys.path.insert(0, " + repr(_dmt_import_dir()) + ")\n"
+        "import dmt_cli\n"
+        "sys.exit(dmt_cli.main(sys.argv[1:]))\n"
+    )
     env = dict(os.environ)
-    env["PYTHONPATH"] = _python_path()
     env.pop("DMT_TARGET", None)
-    env.pop("DMT_PROFILES_DIR", None)
+    env["DMT_PROFILES_DIR"] = str(project_dir)
+    argv = [sys.executable, "-c", script] + list(args) + [
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
+    ]
     proc = subprocess.run(
-        [sys.executable, "-c", code] + argv,
+        argv,
         cwd=str(project_dir),
         env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         text=True,
         timeout=600,
     )
-    return proc.returncode, proc.stdout + "\n" + proc.stderr
+    return proc.returncode, (proc.stdout or "") + "\n" + (proc.stderr or "")
 
 
-# ---------------------------------------------------------------- output parsing
-
-_QUALIFIED = re.compile(r'cast_t"?\s*\.\s*"?([A-Za-z_][A-Za-z0-9_]*)')
-_SINGLE = re.compile(r'(?<![A-Za-z0-9_])([dnr])(?![A-Za-z0-9_])')
-
-
-def column_named(line):
-    """The column of cast_t that a plan/apply group line names, or None."""
-    found = [c for c in _QUALIFIED.findall(line) if c in COLUMNS]
-    if found:
-        return found[0]
-    singles = sorted(set(_SINGLE.findall(line)))
-    if len(singles) == 1:
-        return singles[0]
-    return None
+def names_column(line, column):
+    pattern = r"(?<![A-Za-z0-9_$])" + re.escape(column) + r"(?![A-Za-z0-9_$])"
+    return re.search(pattern, line) is not None
 
 
-def hints(output):
-    """Map column -> hint text (after 'write in the model: ')."""
-    result = {}
+def hints_by_column(output, columns=("d", "n", "r")):
+    """Map each column to the list of hint texts (text after the mark)."""
     lines = output.splitlines()
+    result = {c: [] for c in columns}
     for i, line in enumerate(lines):
-        if HINT not in line:
+        if HINT_MARK not in line:
             continue
         j = i - 1
-        while j >= 0 and (not lines[j].strip() or HINT in lines[j]):
+        while j >= 0 and not lines[j].strip():
             j -= 1
         if j < 0:
             continue
-        col = column_named(lines[j])
-        if col is None:
+        group = lines[j]
+        if HINT_MARK in group:
             continue
-        idx = line.index(HINT)
-        text = line[idx + len(HINT):].strip()
-        result[col] = text
+        text = line.split(HINT_MARK + " ", 1)[1] if (HINT_MARK + " ") in line else line.split(HINT_MARK, 1)[1]
+        text = text.strip()
+        for c in columns:
+            if names_column(group, c):
+                result[c].append(text)
     return result
 
 
-# ---------------------------------------------------------------- project
-
-def default_line(sql_text):
-    return "default: {sql: " + json.dumps(sql_text) + "}"
-
-
-def write_model(project_dir, defaults):
-    ind = "        "
-    text = (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: cast_t\n"
-        "    columns:\n"
-        "      - name: id\n"
-        + ind + "type: bigint\n"
-        + ind + "primary_key: true\n"
-        "      - name: d\n"
-        + ind + "type: date\n"
-        + ind + defaults["d"] + "\n"
-        "      - name: n\n"
-        + ind + "type: integer\n"
-        + ind + defaults["n"] + "\n"
-        "      - name: r\n"
-        + ind + "type: decimal(10,2)\n"
-        + ind + defaults["r"] + "\n"
-    )
-    models = Path(project_dir) / "models"
-    models.mkdir(parents=True, exist_ok=True)
-    (models / "cast_t.yml").write_text(text, encoding="utf-8")
-
-
 def write_project(project_dir, dsn, schema):
-    project_dir = Path(project_dir)
+    (project_dir / "models").mkdir(parents=True)
     (project_dir / "dmt_project.yml").write_text(
-        "name: mac4\nconfig-version: 1\n", encoding="utf-8"
+        "name: proj\nconfig-version: 1\n", encoding="utf-8"
     )
-    profiles = (
-        "mac4:\n"
+    (project_dir / "profiles.yml").write_text(
+        "proj:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: postgres\n"
         "      dsn: " + json.dumps(dsn) + "\n"
-        "      schema: " + json.dumps(schema) + "\n"
+        "      schema: " + schema + "\n",
+        encoding="utf-8",
     )
-    (project_dir / "profiles.yml").write_text(profiles, encoding="utf-8")
-
-
-def insert_and_read(dsn, schema, row_id):
-    rows = _execute(
-        dsn,
-        "insert into " + _qi(schema) + ".cast_t (id) values (" + repr(int(row_id))
-        + ") returning d, n, r",
-        fetch=True,
+    model = "\n".join(
+        [
+            "version: 1",
+            "entities:",
+            "  - name: cast_t",
+            "    columns:",
+            "      - name: id",
+            "        type: bigint",
+            "        primary_key: true",
+            "      - name: d",
+            "        type: date",
+            D_LINE,
+            "      - name: n",
+            "        type: integer",
+            N_LINE,
+            "      - name: r",
+            "        type: decimal(10,2)",
+            R_LINE,
+            "",
+        ]
     )
-    assert rows and len(rows) == 1
-    return rows[0]
+    model_path = project_dir / "models" / "cast.yml"
+    model_path.write_text(model, encoding="utf-8")
+    return model_path
 
 
-# ---------------------------------------------------------------- the test
+def replace_line(path, old_line, new_line):
+    text = path.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    count = lines.count(old_line)
+    assert count == 1, "expected exactly one line " + repr(old_line) + " in model file"
+    lines[lines.index(old_line)] = new_line
+    path.write_text("\n".join(lines), encoding="utf-8")
 
-def test_cs_mac_004_postgres_cast_defaults_hint(tmp_path):
+
+def insert_and_read(conn, schema, row_id):
+    cur = conn.cursor()
+    qualified = '"' + schema + '".cast_t'
+    cur.execute("INSERT INTO " + qualified + " (id) VALUES (" + str(int(row_id)) + ")")
+    cur.execute("SELECT d, n, r FROM " + qualified + " WHERE id = " + str(int(row_id)))
+    row = cur.fetchone()
+    cur.close()
+    return row
+
+
+@pytest.fixture
+def pg():
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-    _connect(dsn).close()
-
-    schema = "dmt_mac4_" + uuid.uuid4().hex[:10]
-    project_dir = tmp_path / "proj"
-    project_dir.mkdir()
-    write_project(project_dir, dsn, schema)
-
-    defaults = {
-        "d": default_line("'2020-01-01'::date + 1"),
-        "n": default_line("('1' || '2')::integer"),
-        "r": default_line("'5'::numeric / 2"),
-    }
-    write_model(project_dir, defaults)
-
+    schema = "dmt_cs_mac_004_" + uuid.uuid4().hex[:12]
+    conn = _connect(dsn)
     try:
-        # First apply: does not converge, hints for n and r, none for d.
-        code, out = run_dmt(project_dir, "apply")
-        assert code == 1, out
-        assert "Apply did not converge" in out, out
-        found = hints(out)
-        assert "n" in found, out
-        assert "r" in found, out
-        assert "d" not in found, out
-        for col in ("n", "r"):
-            assert found[col].startswith("default:"), (col, found[col], out)
-
-        # Write each hint as the column's whole default entry.
-        defaults["n"] = found["n"]
-        defaults["r"] = found["r"]
-        write_model(project_dir, defaults)
-
-        code, out = run_dmt(project_dir, "plan", "--detailed-exitcode")
-        assert code == 0, out
-
-        d, n, r = insert_and_read(dsn, schema, 1)
-        assert d == datetime.date(2020, 1, 2)
-        assert n == 12
-        assert decimal.Decimal(str(r)) == decimal.Decimal("2.50")
-
-        # Change r's default to integer division.
-        defaults["r"] = default_line("'5'::integer / 2")
-        write_model(project_dir, defaults)
-
-        code, out = run_dmt(project_dir, "plan", "--detailed-exitcode")
-        assert code == 2, out
-        assert any(
-            "default" in line.lower() and column_named(line) == "r"
-            for line in out.splitlines()
-        ), out
-
-        code, out = run_dmt(project_dir, "apply")
-        assert code == 1, out
-        assert "r" in hints(out), out
-
-        _, _, r2 = insert_and_read(dsn, schema, 2)
-        assert decimal.Decimal(str(r2)) == decimal.Decimal("2.00")
+        yield dsn, schema, conn
     finally:
         try:
-            _execute(dsn, "drop schema if exists " + _qi(schema) + " cascade")
-        except Exception:
-            pass
+            cur = conn.cursor()
+            cur.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+            cur.close()
+        finally:
+            conn.close()
+
+
+def test_cs_mac_004_postgres_printed_defaults(tmp_path, pg):
+    dsn, schema, conn = pg
+    project_dir = tmp_path / "proj"
+    model_path = write_project(project_dir, dsn, schema)
+
+    # First apply: does not converge; hints for n and r, none for d.
+    code, out = run_dmt(project_dir, "apply")
+    assert code == 1, "apply exit " + str(code) + ":\n" + out
+    assert "Apply did not converge" in out, out
+    hints = hints_by_column(out)
+    assert len(hints["n"]) >= 1, "no hint for n:\n" + out
+    assert len(hints["r"]) >= 1, "no hint for r:\n" + out
+    assert hints["d"] == [], "unexpected hint for d:\n" + out
+
+    n_hint = hints["n"][0]
+    r_hint = hints["r"][0]
+    assert n_hint.startswith("default:"), n_hint
+    assert r_hint.startswith("default:"), r_hint
+
+    # Write the hints into the model, replacing the whole default entries.
+    replace_line(model_path, N_LINE, INDENT + n_hint)
+    replace_line(model_path, R_LINE, INDENT + r_hint)
+
+    code, out = run_dmt(project_dir, "plan", "--detailed-exitcode")
+    assert code == 0, "plan exit " + str(code) + ":\n" + out
+
+    d, n, r = insert_and_read(conn, schema, 1)
+    assert d == datetime.date(2020, 1, 2)
+    assert n == 12
+    assert decimal.Decimal(str(r)) == decimal.Decimal("2.50")
+
+    # Change r's default.
+    replace_line(model_path, INDENT + r_hint, R_NEW_LINE)
+
+    code, out = run_dmt(project_dir, "plan", "--detailed-exitcode")
+    assert code == 2, "plan exit " + str(code) + ":\n" + out
+    assert any(
+        names_column(line, "r") and "default" in line.lower()
+        for line in out.splitlines()
+    ), "no change of r's default in plan output:\n" + out
+
+    code, out = run_dmt(project_dir, "apply")
+    assert code == 1, "apply exit " + str(code) + ":\n" + out
+    hints = hints_by_column(out)
+    assert len(hints["r"]) >= 1, "no hint for r:\n" + out
+
+    _, _, r2 = insert_and_read(conn, schema, 2)
+    assert decimal.Decimal(str(r2)) == decimal.Decimal("2.00")

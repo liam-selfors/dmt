@@ -121,7 +121,7 @@ Given that time_entry project applied to a postgres target, a row
   (1, 22) inserted into time_entry, and the check then changed to
   "hours > 0 and hours <= 20"
 When "dmt plan --preflight" runs, then "dmt apply --preflight"
-Then the plan exits 1 and its output contains "1 existing rows violate";
+Then the plan exits 1 and its output contains "1 existing row violates";
   the apply exits 2 and applies nothing, so inserting the row (2, 23)
   into time_entry still succeeds
 ```
@@ -292,4 +292,27 @@ Then the plan exits 2 and the apply exits 2, both with "error E501",
   with code "E501" and column "qty", and item has no column qty; and with the default
   "0" on qty, "dmt apply" exits 0 with "Converged" in its output and the
   row's qty is 0 (issue #42)
+```
+
+### CS-SAFE-015
+Covers: P-SAFE-MIGRATION
+Kind: generated-test
+
+```gherkin
+Given a database of the scenario's own on the DMT_TEST_POSTGRES_DSN
+  server (a fresh name, created by the scenario and dropped at the end
+  even when it fails; skipped when the variable is unset or the role
+  can't create databases) in which the scenario has run
+  CREATE SCHEMA "Sales" and CREATE SCHEMA "My Sales", and a postgres
+  target (`{type: postgres, dsn: <the DSN of that database>, schema:
+  Sales}`) with the entity customer (id bigint primary key)
+When "dmt plan" and then "dmt apply" run, then "dmt plan --detailed-exitcode"
+Then the plan has a "create schema" step, the apply exits 0 with
+  "Converged" in its output, the database then has a schema sales
+  holding the tables customer and dmt_audit, the schema "Sales" is still
+  empty, and the plan exits 0 (D19)
+When the target's schema is "My Sales" and the same three commands run
+Then the plan has no "create schema" step, the apply exits 0 with
+  "Converged" in its output, the schema "My Sales" holds customer and
+  dmt_audit, and the plan exits 0
 ```
