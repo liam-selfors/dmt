@@ -67,3 +67,4 @@ None.
 - Extensions are created first, and opclasses resolve to one schema (D18, R-PLAN-019, R-PLAN-020, AC-PLAN-036, AC-PLAN-037, #75).
 - An opclass that declared extensions in different schemas could provide gets its own message (D18, R-PLAN-020, AC-PLAN-037).
 - No `create_schema` step for a schema that exists on PostgreSQL (D19, R-PLAN-019, R-PLAN-021, AC-PLAN-038).
+- A schema exists only when `stored_name` of the modelled name is in the catalog's list, so `Sales` rendered unquoted no longer matches a stored `"Sales"`; the same rule decides whether an extension is installed in its declared schema (D19, R-PLAN-019, R-PLAN-021, AC-PLAN-039).

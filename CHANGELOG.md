@@ -14,6 +14,9 @@ below.
   database. When that right is missing for a new schema, `dmt apply` says
   which `GRANT` an administrator can run (D19). The extension hint after a
   failed `CREATE EXTENSION` is shown only for a permission error.
+  A schema counts as existing only when it is the one the SQL refers to:
+  `schema: Sales` refers to `sales`, as PostgreSQL folds it, so a stored
+  `"Sales"` doesn't count and `sales` is created as before.
 - After `dmt apply --select`, the convergence message says it covers the
   selected entities. `dmt import --help` and `dmt dbt --help` describe
   their subcommands, and counts of one read "1 relationship" and
