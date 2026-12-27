@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:f254d0f5be22e60b37c5a48894bcc9da97e5167773b700f314916ef2dfcc8872
+# hotdocs-criterion: sha256:dbd1f0406e311a6d55c43ca54f5b7f6d2f356bc9209217da1a976326ddc3492f
 import importlib.util
 import os
 import sys
@@ -19,42 +19,46 @@ def load_module(path, module_name):
     return module
 
 
-def _manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if os.path.samefile(Path(existing.__file__).resolve(), path.resolve()):
-                return existing
-        except OSError:
-            pass
-    return load_module(str(path), "manifest_types")
-
-
-def _column(mt, name, type_, accepted_values):
-    return mt.Column(
-        name=name,
-        type=type_,
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=accepted_values,
-        meta={},
-        renamed_from=None,
+def _dependency_path(slug, module_name):
+    gen = next(
+        p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen"
     )
+    candidates = [gen]
+    repo_gen = Path.cwd() / "gen"
+    if repo_gen.is_dir():
+        candidates.insert(0, repo_gen)
+    for g in candidates:
+        base = g / slug
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    raise RuntimeError("cannot find dependency " + slug)
 
 
-def _node(mt):
+def _manifest_types():
+    module_name = "manifest_types"
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        if hasattr(existing, "Node") and hasattr(existing, "Column"):
+            return existing
+    path = _dependency_path("manifest-types", module_name)
+    return load_module(str(path), module_name)
+
+
+def _node():
+    mt = _manifest_types()
+    columns = [
+        mt.Column(name="id", type="bigint"),
+        mt.Column(name="group", type="string", accepted_values=["a"]),
+        mt.Column(name="kind", type="string", accepted_values=["b"]),
+    ]
     return mt.Node(
-        unique_id="entity.shop.t",
+        unique_id="entity.p.t",
         resource_type="entity",
-        package="shop",
+        package="p",
         name="t",
         database=None,
         schema="core",
@@ -64,11 +68,7 @@ def _node(mt):
         tags=[],
         owner=None,
         meta={},
-        columns=[
-            _column(mt, "id", "bigint", None),
-            _column(mt, "group", "string", ["a"]),
-            _column(mt, "kind", "string", ["b"]),
-        ],
+        columns=columns,
         primary_key=None,
         unique_keys=[],
         foreign_keys=[],
@@ -81,27 +81,36 @@ def _node(mt):
     )
 
 
-def test_ac_dcore_019_accepted_value_checks_quote_through_dialect():
-    mt = _manifest_types()
-    t = _node(mt)
+def test_ac_dcore_019_accepted_value_checks_quote_reserved_column():
+    t = _node()
 
     module_checks = dialect_core.accepted_value_checks(t)
     dialect_checks = dialect_core.BaseDialect().accepted_value_checks(t)
+
+    assert len(module_checks) == 2
+    assert len(dialect_checks) == 2
+
+    assert [field(c, "name") for c in module_checks] == [
+        "ck_t_group_values",
+        "ck_t_kind_values",
+    ]
+    assert [field(c, "name") for c in dialect_checks] == [
+        "ck_t_group_values",
+        "ck_t_kind_values",
+    ]
 
     assert [field(c, "expression") for c in module_checks] == [
         "group IN ('a')",
         "kind IN ('b')",
     ]
     assert [field(c, "expression") for c in dialect_checks] == [
-        '"group" IN (\'a\')',
+        "\"group\" IN ('a')",
         "kind IN ('b')",
     ]
-    expected_names = ["ck_t_group_values", "ck_t_kind_values"]
-    assert [field(c, "name") for c in module_checks] == expected_names
-    assert [field(c, "name") for c in dialect_checks] == expected_names
 
     statements = dialect_core.BaseDialect().create_table(
         t, {"ck_t_group_values": "native", "ck_t_kind_values": "native"}
     )
-    create = next(s for s in statements if s.startswith("CREATE TABLE"))
-    assert 'CONSTRAINT ck_t_group_values CHECK ("group" IN (\'a\'))' in create
+    create = [s for s in statements if s.startswith("CREATE TABLE")]
+    assert len(create) == 1
+    assert "CONSTRAINT ck_t_group_values CHECK (\"group\" IN ('a'))" in create[0]

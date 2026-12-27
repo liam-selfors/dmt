@@ -1,11 +1,11 @@
-"""Dialect Core: capabilities, enforcement resolution and the ANSI base dialect."""
+"""Dialect core: capability matrix, enforcement resolution and the ANSI base dialect."""
 
 import copy
+import dataclasses
 import importlib.util
-import os
 import re
 import sys
-from dataclasses import dataclass, field
+from pathlib import Path
 
 
 # ---------------------------------------------------------------------------
@@ -13,38 +13,35 @@ from dataclasses import dataclass, field
 # ---------------------------------------------------------------------------
 
 def _tool_root():
-    p = os.path.dirname(os.path.abspath(__file__))
-    while True:
-        if os.path.basename(p) == "gen":
-            return os.path.dirname(p)
-        parent = os.path.dirname(p)
-        if parent == p:
-            return None
-        p = parent
+    here = Path(__file__).resolve().parent
+    for d in (here, *here.parents):
+        if d.name == "gen":
+            return d.parent
+    raise ImportError("no directory named gen above " + str(here))
 
 
-def _load_dependency(module_name, slug):
-    base = os.path.join(_tool_root(), "gen", slug)
-    pkg_init = os.path.join(base, module_name, "__init__.py")
-    is_pkg = os.path.isfile(pkg_init)
-    path = pkg_init if is_pkg else os.path.join(base, module_name + ".py")
-    existing = sys.modules.get(module_name)
-    existing_file = getattr(existing, "__file__", None) if existing is not None else None
-    if existing_file and os.path.realpath(existing_file) == os.path.realpath(path):
+def _load(slug, modname):
+    base = _tool_root() / "gen" / slug
+    path = base / (modname + ".py")
+    package = not path.is_file()
+    if package:
+        path = base / modname / "__init__.py"
+    path = path.resolve()
+    existing = sys.modules.get(modname)
+    existing_file = getattr(existing, "__file__", None)
+    if existing_file and Path(existing_file).resolve() == path:
         return existing
-    if is_pkg:
-        spec = importlib.util.spec_from_file_location(
-            module_name, path, submodule_search_locations=[os.path.dirname(path)])
-    else:
-        spec = importlib.util.spec_from_file_location(module_name, path)
+    spec = importlib.util.spec_from_file_location(
+        modname, str(path),
+        submodule_search_locations=[str(path.parent)] if package else None)
     module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
+    sys.modules[modname] = module
     spec.loader.exec_module(module)
     return module
 
 
-mt = _load_dependency("manifest_types", "manifest-types")
-ts = _load_dependency("type_system", "type-system")
+_mt = _load("manifest-types", "manifest_types")
+_ts = _load("type-system", "type_system")
 
 
 # ---------------------------------------------------------------------------
@@ -58,7 +55,8 @@ def _get(obj, name, default=None):
 
 
 def _list(obj, name):
-    return list(_get(obj, name) or [])
+    value = _get(obj, name)
+    return list(value) if value is not None else []
 
 
 def _set(obj, name, value):
@@ -68,34 +66,73 @@ def _set(obj, name, value):
         setattr(obj, name, value)
 
 
-def _replace(obj, **changes):
-    if isinstance(obj, dict):
-        out = dict(obj)
-        out.update(changes)
-        return out
-    out = copy.copy(obj)
-    for k, v in changes.items():
-        setattr(out, k, v)
+def _yes(value):
+    return value is True or (isinstance(value, str) and value.strip().upper() == "YES")
+
+
+def _no(value):
+    return value is False or (isinstance(value, str) and value.strip().upper() == "NO")
+
+
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_MODEL_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*")
+_STRING_LITERAL = re.compile(r"'(?:[^']|'')*'", re.S)
+_CAST = re.compile(r"(.+)::[A-Za-z0-9_ ]+(?:\([^()]*\))?", re.S)
+_PORTABLE_KEYWORDS = ("CURRENT_TIMESTAMP", "CURRENT_DATE", "TRUE", "FALSE")
+_RENDER_DEFAULTS = {"current_timestamp": "CURRENT_TIMESTAMP",
+                    "current_date": "CURRENT_DATE",
+                    "true": "TRUE", "false": "FALSE"}
+_SIMPLE_TYPES = {"smallint": "SMALLINT", "integer": "INTEGER", "bigint": "BIGINT",
+                 "float32": "REAL", "float64": "DOUBLE PRECISION",
+                 "boolean": "BOOLEAN", "date": "DATE", "time": "TIME",
+                 "timestamp": "TIMESTAMP",
+                 "timestamp_tz": "TIMESTAMP WITH TIME ZONE",
+                 "json": "JSON", "uuid": "UUID"}
+_LENGTH_TYPES = {"string": "VARCHAR", "char": "CHAR", "binary": "VARBINARY"}
+_UNMODELLED_KINDS = ("table", "column", "default", "primary_key", "unique",
+                     "foreign_key", "check", "index")
+
+
+def _is_model_name(s):
+    return isinstance(s, str) and len(s) <= 128 and _MODEL_NAME.fullmatch(s) is not None
+
+
+def _encloses(s):
+    if not (s.startswith("(") and s.endswith(")")):
+        return False
+    depth = 0
+    for i, ch in enumerate(s):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0 and i < len(s) - 1:
+                return False
+    return True
+
+
+def _node_constraints(node, value_checks, foreign_keys=True):
+    out = []
+    pk = _get(node, "primary_key")
+    if pk is not None:
+        out.append(("primary_key", pk))
+    out.extend(("unique", k) for k in _list(node, "unique_keys"))
+    out.extend(("check", k) for k in _list(node, "checks"))
+    out.extend(("check", k) for k in value_checks)
+    if foreign_keys:
+        out.extend(("foreign_key", k) for k in _list(node, "foreign_keys"))
     return out
 
 
-def _yes(value):
-    if isinstance(value, str):
-        return value.upper() == "YES"
-    return bool(value)
+def _first_listed(columns, listed):
+    for c in columns:
+        if c in listed:
+            return c
+    return None
 
 
-def _validated(value):
-    if value is None:
-        return True
-    return _yes(value)
-
-
-def _ordinal(row):
-    return int(row["ordinal_position"])
-
-
-_KINDS = ("primary_key", "unique", "foreign_key", "check")
+def _uses(c):
+    return "it uses the column " + str(c) + ", which can't be modelled"
 
 
 # ---------------------------------------------------------------------------
@@ -110,13 +147,18 @@ class UnsupportedOperation(ValueError):
     pass
 
 
-@dataclass
+def _kinds(value):
+    return lambda: {"primary_key": copy.copy(value), "unique": copy.copy(value),
+                    "foreign_key": copy.copy(value), "check": copy.copy(value)}
+
+
+@dataclasses.dataclass
 class Capabilities:
     dialect: str = "ansi"
-    modes: dict = field(default_factory=lambda: {k: ["native"] for k in _KINDS})
-    defaults: dict = field(default_factory=lambda: {k: "native" for k in _KINDS})
-    inline: dict = field(default_factory=lambda: {k: True for k in _KINDS})
-    alter_add: dict = field(default_factory=lambda: {k: True for k in _KINDS})
+    modes: dict = dataclasses.field(default_factory=_kinds(["native"]))
+    defaults: dict = dataclasses.field(default_factory=_kinds("native"))
+    inline: dict = dataclasses.field(default_factory=_kinds(True))
+    alter_add: dict = dataclasses.field(default_factory=_kinds(True))
     fk_actions: bool = True
     transactional_ddl: bool = True
     indexes: bool = True
@@ -133,11 +175,11 @@ class Capabilities:
     max_identifier_length: int = 63
 
 
-@dataclass
+@dataclasses.dataclass
 class ResolvedEnforcement:
-    modes: dict = field(default_factory=dict)
-    kinds: dict = field(default_factory=dict)
-    errors: list = field(default_factory=list)
+    modes: dict = dataclasses.field(default_factory=dict)
+    kinds: dict = dataclasses.field(default_factory=dict)
+    errors: list = dataclasses.field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -148,91 +190,184 @@ def sql_string(value):
     return "'" + value.replace("'", "''") + "'"
 
 
-def _render_value(v, literal):
-    if isinstance(v, bool):
-        return "TRUE" if v else "FALSE"
-    if isinstance(v, str):
-        return literal(v)
-    if isinstance(v, float):
-        return repr(v)
-    return str(v)
-
-
 def accepted_value_checks(node, *, literal=sql_string, quote=None):
-    if quote is None:
-        def quote(s):
-            return s
+    checks = []
     entity = _get(node, "name")
-    out = []
-    for c in _list(node, "columns"):
-        values = _get(c, "accepted_values")
+    for col in _list(node, "columns"):
+        values = _get(col, "accepted_values")
         if values is None:
             continue
-        col = _get(c, "name")
-        rendered = ", ".join(_render_value(v, literal) for v in values)
-        out.append(mt.Check(
-            name=f"ck_{entity}_{col}_values",
-            expression=f"{quote(col)} IN ({rendered})",
-            enforcement="auto",
-        ))
-    return out
+        name = _get(col, "name")
+        rendered = []
+        for v in values:
+            if isinstance(v, bool):
+                rendered.append("TRUE" if v else "FALSE")
+            elif isinstance(v, str):
+                rendered.append(literal(v))
+            elif isinstance(v, float):
+                rendered.append(repr(v))
+            else:
+                rendered.append(str(v))
+        column = quote(name) if quote is not None else name
+        checks.append(_mt.Check(
+            name="ck_" + str(entity) + "_" + str(name) + "_values",
+            expression=column + " IN (" + ", ".join(rendered) + ")",
+            enforcement="auto"))
+    return checks
 
 
 def resolve_enforcement(node, capabilities, *, strict=False):
-    caps = capabilities
-    constraints = []
-    pk = _get(node, "primary_key")
-    if pk is not None:
-        constraints.append(("primary_key", pk))
-    constraints += [("unique", k) for k in _list(node, "unique_keys")]
-    constraints += [("foreign_key", k) for k in _list(node, "foreign_keys")]
-    constraints += [("check", k) for k in _list(node, "checks")]
-    constraints += [("check", k) for k in accepted_value_checks(node)]
-
     result = ResolvedEnforcement()
-    for kind, k in constraints:
+    dialect = capabilities.dialect
+    for kind, k in _node_constraints(node, accepted_value_checks(node)):
         name = _get(k, "name")
-        requested = _get(k, "enforcement")
+        requested = _get(k, "enforcement", "auto")
         if requested == "auto":
-            mode = caps.defaults[kind]
+            mode = capabilities.defaults[kind]
         elif requested == "test":
             mode = "test"
-        elif requested in caps.modes[kind]:
+        elif requested in capabilities.modes[kind]:
             mode = requested
         else:
             result.errors.append(
-                f"{name}: {requested} enforcement of {kind} is not supported on {caps.dialect}")
+                f"{name}: {requested} enforcement of {kind} is not supported on {dialect}")
             mode = "test"
         if strict and mode == "test":
             result.errors.append(
-                f"{name}: {kind} can only be enforced by dmt test on {caps.dialect} (strict_constraints)")
+                f"{name}: {kind} can only be enforced by dmt test on {dialect} (strict_constraints)")
         result.modes[name] = mode
         result.kinds[name] = kind
     return result
 
 
+def _respell(name, candidates, stored, dialect):
+    if name is None or name in candidates:
+        return name
+    low = name.lower()
+    hits = list(dict.fromkeys(c for c in candidates
+                              if isinstance(c, str) and c.lower() == low))
+    if len(hits) == 1:
+        return hits[0]
+    if hits:
+        raise ValueError(f"{name} matches more than one name in the database: "
+                         + ", ".join(hits))
+    if name in stored:
+        return dialect.fold_identifier(name)
+    return name
+
+
+def _names(objs):
+    return [_get(o, "name") for o in objs]
+
+
+def _key_list(node):
+    pk = _get(node, "primary_key")
+    keys = [pk] if pk is not None else []
+    return keys + _list(node, "unique_keys")
+
+
+def _renamed_node(node):
+    other = copy.copy(node)
+    _set(other, "name", _get(node, "renamed_from"))
+    return other
+
+
+def align_names(manifest, catalog, dialect):
+    if _get(dialect, "quoting"):
+        return manifest, dialect
+    cat_nodes = list((_get(catalog, "nodes") or {}).values())
+    found = []
+    for cn in cat_nodes:
+        found += [_get(cn, "schema"), _get(cn, "name")]
+        found += _names(_list(cn, "columns"))
+        found += _names(_key_list(cn))
+        found += _names(_list(cn, "checks"))
+        found += _names(_list(cn, "foreign_keys"))
+        found += _names(_list(cn, "indexes"))
+    stored = {s for s in found if isinstance(s, str) and dialect.fold_identifier(s) != s}
+    if not stored:
+        return manifest, dialect
+
+    clashes = {}
+    for cn in cat_nodes:
+        group = (_get(cn, "meta") or {}).get("case_clash")
+        if group:
+            clashes[_mt.relation_key(cn)] = group
+    desired = _get(manifest, "nodes") or {}
+    for n in desired.values():
+        if _get(n, "resource_type") != "entity":
+            continue
+        keys = [_mt.relation_key(n)]
+        if _get(n, "renamed_from") is not None:
+            keys.append(_mt.relation_key(_renamed_node(n)))
+        for fk in _list(n, "foreign_keys"):
+            target = desired.get(_get(fk, "ref_unique_id"))
+            if target is not None:
+                keys.append(_mt.relation_key(target))
+        for key in keys:
+            if key in clashes:
+                raise ValueError("tables " + ", ".join(clashes[key])
+                                 + " differ only in case; dmt can't manage them")
+
+    def match(name, candidates):
+        return _respell(name, candidates, stored, dialect)
+
+    cat_schemas = list(dict.fromkeys(_get(cn, "schema") for cn in cat_nodes))
+    cat_tables = {}
+    cat_indexes = {}
+    for cn in cat_nodes:
+        schema = _get(cn, "schema")
+        cat_indexes.setdefault(schema, []).extend(_names(_list(cn, "indexes")))
+        if not (_get(cn, "meta") or {}).get("case_clash"):
+            cat_tables.setdefault(schema, {})[_get(cn, "name")] = cn
+
+    result = copy.deepcopy(manifest)
+    nodes = _get(result, "nodes") or {}
+    actual = {}
+    for uid, n in nodes.items():
+        schema = match(_get(n, "schema"), cat_schemas)
+        _set(n, "schema", schema)
+        tables = cat_tables.get(schema, {})
+        name = match(_get(n, "name"), list(tables))
+        _set(n, "name", name)
+        renamed = _get(n, "renamed_from")
+        if renamed is not None:
+            renamed = match(renamed, list(tables))
+            _set(n, "renamed_from", renamed)
+        actual[uid] = tables.get(name) or tables.get(renamed)
+
+    for uid, n in nodes.items():
+        ct = actual[uid]
+        cat_cols = _names(_list(ct, "columns"))
+        for c in _list(n, "columns"):
+            _set(c, "name", match(_get(c, "name"), cat_cols))
+            if _get(c, "renamed_from") is not None:
+                _set(c, "renamed_from", match(_get(c, "renamed_from"), cat_cols))
+        cat_keys = _names(_key_list(ct))
+        for k in _key_list(n):
+            _set(k, "name", match(_get(k, "name"), cat_keys))
+            _set(k, "columns", [match(c, cat_cols) for c in _list(k, "columns")])
+        cat_checks = _names(_list(ct, "checks"))
+        for k in _list(n, "checks"):
+            _set(k, "name", match(_get(k, "name"), cat_checks))
+        cat_fks = _names(_list(ct, "foreign_keys"))
+        for fk in _list(n, "foreign_keys"):
+            ref_cols = _names(_list(actual.get(_get(fk, "ref_unique_id")), "columns"))
+            _set(fk, "name", match(_get(fk, "name"), cat_fks))
+            _set(fk, "columns", [match(c, cat_cols) for c in _list(fk, "columns")])
+            _set(fk, "referenced_columns",
+                 [match(c, ref_cols) for c in _list(fk, "referenced_columns")])
+        schema_indexes = cat_indexes.get(_get(n, "schema"), [])
+        for i in _list(n, "indexes"):
+            _set(i, "name", match(_get(i, "name"), schema_indexes))
+            _set(i, "columns", [match(c, cat_cols) for c in _list(i, "columns")])
+
+    return result, dialect.with_stored_names(stored)
+
+
 # ---------------------------------------------------------------------------
-# Base dialect
+# The ANSI base dialect
 # ---------------------------------------------------------------------------
-
-_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_CAST = re.compile(r"(.*)::[A-Za-z0-9_ ]+(?:\([^()]*\))?", re.S)
-_PORTABLE = ("current_timestamp", "current_date", "true", "false")
-
-
-def _wraps_whole(s):
-    if len(s) < 2 or s[0] != "(" or s[-1] != ")":
-        return False
-    depth = 0
-    for i, ch in enumerate(s):
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth == 0 and i != len(s) - 1:
-                return False
-    return True
-
 
 class BaseDialect:
     name = "ansi"
@@ -241,53 +376,39 @@ class BaseDialect:
     quote_open = '"'
     quote_close = '"'
     physical_aliases = {}
-    RESERVED = frozenset(
-        "SELECT FROM WHERE TABLE ORDER GROUP USER COLUMN CONSTRAINT PRIMARY FOREIGN KEY "
-        "REFERENCES CHECK DEFAULT INDEX CREATE DROP ALTER INSERT UPDATE DELETE JOIN UNION "
-        "ALL AND OR NOT NULL AS ON IN IS BY TO WITH VALUES INTO DESC ASC CASE WHEN THEN "
-        "ELSE END DISTINCT HAVING LIMIT GRANT UNIQUE".split())
-
-    _SIMPLE_TYPES = {
-        "smallint": "SMALLINT",
-        "integer": "INTEGER",
-        "bigint": "BIGINT",
-        "float32": "REAL",
-        "float64": "DOUBLE PRECISION",
-        "boolean": "BOOLEAN",
-        "date": "DATE",
-        "time": "TIME",
-        "timestamp": "TIMESTAMP",
-        "timestamp_tz": "TIMESTAMP WITH TIME ZONE",
-        "json": "JSON",
-        "uuid": "UUID",
-    }
+    RESERVED = frozenset("""
+        SELECT FROM WHERE TABLE ORDER GROUP USER COLUMN CONSTRAINT PRIMARY FOREIGN
+        KEY REFERENCES CHECK DEFAULT INDEX CREATE DROP ALTER INSERT UPDATE DELETE
+        JOIN UNION ALL AND OR NOT NULL AS ON IN IS BY TO WITH VALUES INTO DESC ASC
+        CASE WHEN THEN ELSE END DISTINCT HAVING LIMIT GRANT UNIQUE
+    """.split())
+    _stored_names = frozenset()
+    _manifest = None
 
     def __init__(self, *, quoting=False):
         self.quoting = quoting
-        self.manifest = None
+
+    # -- binding ------------------------------------------------------------
 
     def bind(self, manifest):
-        self.manifest = manifest
+        self._manifest = manifest
         return self
 
-    def _ref_node(self, fk):
+    def _ref_relation(self, fk):
         uid = _get(fk, "ref_unique_id")
-        if self.manifest is None:
-            raise ValueError(f"cannot resolve foreign key target {uid}: dialect is not bound")
-        node = (_get(self.manifest, "nodes") or {}).get(uid)
-        if node is None:
+        target = (_get(self._manifest, "nodes") or {}).get(uid)
+        if target is None:
             raise ValueError(f"foreign key target {uid} is not in the bound manifest")
-        return node
+        return self.relation(target)
 
     # -- hooks --------------------------------------------------------------
 
-    def _quote(self, name):
-        return self.quote_open + name.replace(self.quote_close, self.quote_close * 2) + self.quote_close
-
     def quote_identifier(self, name):
-        if not self.quoting and _IDENT.fullmatch(name) and name.upper() not in self.RESERVED:
+        if (not self.quoting and name not in self._stored_names
+                and _IDENT.fullmatch(name) and name.upper() not in self.RESERVED):
             return name
-        return self._quote(name)
+        return (self.quote_open + name.replace(self.quote_close, self.quote_close * 2)
+                + self.quote_close)
 
     def fold_identifier(self, name):
         return name
@@ -298,45 +419,32 @@ class BaseDialect:
         return self.fold_identifier(name)
 
     def with_stored_names(self, names):
-        clone = copy.copy(self)
-        stored = frozenset(names)
-        inner = clone.quote_identifier
-
-        def quote_identifier(name):
-            if not clone.quoting and name in stored:
-                return clone._quote(name)
-            return inner(name)
-
-        clone.quote_identifier = quote_identifier
-        return clone
+        other = copy.copy(self)
+        other._stored_names = frozenset(self._stored_names) | frozenset(names)
+        return other
 
     def relation(self, node):
-        parts = []
+        parts = [_get(node, "schema"), _get(node, "name")]
         database = _get(node, "database")
         if database:
-            parts.append(database)
-        parts.append(_get(node, "schema"))
-        parts.append(_get(node, "name"))
+            parts.insert(0, database)
         return ".".join(self.quote_identifier(p) for p in parts)
 
     def render_type(self, type_text):
-        t = ts.parse_type(type_text)
-        tname = _get(t, "name")
-        length = _get(t, "length")
-        if tname in ("geography", "array", "struct"):
-            raise UnsupportedOperation(f"type {type_text} is not supported on {self.name}")
-        if tname == "string":
-            return "VARCHAR" if length is None else f"VARCHAR({length})"
-        if tname == "char":
-            return f"CHAR({length})"
-        if tname == "binary":
-            return "VARBINARY" if length is None else f"VARBINARY({length})"
-        if tname == "decimal":
+        t = _ts.parse_type(type_text)
+        name = _get(t, "name")
+        if name in _SIMPLE_TYPES:
+            return _SIMPLE_TYPES[name]
+        if name in _LENGTH_TYPES:
+            length = _get(t, "length")
+            base = _LENGTH_TYPES[name]
+            return base if length is None else f"{base}({length})"
+        if name == "decimal":
             return f"DECIMAL({_get(t, 'precision')},{_get(t, 'scale')})"
-        return self._SIMPLE_TYPES[tname]
+        raise UnsupportedOperation(f"type {type_text} is not supported on {self.name}")
 
     def normalize_physical(self, text):
-        s = re.sub(r"\s+", " ", text.upper().strip())
+        s = re.sub(r"\s+", " ", text.strip()).upper()
         return re.sub(r"\s*([(),])\s*", r"\1", s)
 
     def logical_type(self, physical):
@@ -348,37 +456,27 @@ class BaseDialect:
                 text = m.expand(logical)
                 break
         if text is None:
-            if p == "DOUBLE PRECISION":
-                text = "float64"
-            elif p == "TIMESTAMP WITH TIME ZONE":
-                text = "timestamp_tz"
-            else:
-                text = p
-        return ts.format_type(ts.parse_type(text))
+            text = {"DOUBLE PRECISION": "float64",
+                    "TIMESTAMP WITH TIME ZONE": "timestamp_tz"}.get(p, p.lower())
+        return _ts.format_type(_ts.parse_type(text))
 
     def string_literal(self, value):
         return sql_string(value)
 
     def render_default(self, text):
-        mapping = {
-            "current_timestamp": "CURRENT_TIMESTAMP",
-            "current_date": "CURRENT_DATE",
-            "true": "TRUE",
-            "false": "FALSE",
-        }
-        return mapping.get(text, text)
+        return _RENDER_DEFAULTS.get(text, text)
 
     def normalize_default(self, raw):
         if raw is None:
             return None
         s = str(raw).strip()
-        if _wraps_whole(s):
+        if _encloses(s):
             s = s[1:-1].strip()
         m = _CAST.fullmatch(s)
         if m:
             s = m.group(1).strip()
-        if s.lower() in _PORTABLE:
-            return s.lower()
+        if s.upper() in _PORTABLE_KEYWORDS:
+            s = s.lower()
         return s
 
     def identity_clause(self, column):
@@ -391,96 +489,84 @@ class BaseDialect:
         return ""
 
     def validate_physical(self, options):
-        return [f"unknown physical option {k}" for k in options]
+        return [f"unknown physical option {k}" for k in (options or {})]
 
     # -- renderers ----------------------------------------------------------
 
     def _cols(self, names):
         return ", ".join(self.quote_identifier(c) for c in names)
 
+    def _default_text(self, c):
+        default = _get(c, "default")
+        if _get(c, "default_sql", False):
+            return f"{default}"
+        return f"{self.render_default(default)}"
+
     def create_schema(self, schema, database=None):
         target = self.quote_identifier(schema)
         if database is not None:
-            target = f"{self.quote_identifier(database)}.{target}"
+            target = self.quote_identifier(database) + "." + target
         return [f"CREATE SCHEMA IF NOT EXISTS {target}"]
 
-    def _default_text(self, c):
-        default = _get(c, "default")
-        if _get(c, "default_sql"):
-            return default
-        return self.render_default(default)
-
     def column_definition(self, c):
-        out = f"{self.quote_identifier(_get(c, 'name'))} {self.render_type(_get(c, 'type'))}"
+        sql = self.quote_identifier(_get(c, "name")) + " " + self.render_type(_get(c, "type"))
         if _get(c, "identity"):
-            out += " " + self.identity_clause(c)
+            sql += " " + self.identity_clause(c)
         if _get(c, "default") is not None:
-            out += f" DEFAULT {self._default_text(c)}"
-        if not _get(c, "nullable"):
-            out += " NOT NULL"
-        return out
+            sql += " DEFAULT " + self._default_text(c)
+        if not _get(c, "nullable", True):
+            sql += " NOT NULL"
+        return sql
 
     def constraint_body(self, kind, k, mode="native"):
+        cols = self._cols(_list(k, "columns"))
         if kind == "primary_key":
-            return f"PRIMARY KEY ({self._cols(_list(k, 'columns'))})"
+            return f"PRIMARY KEY ({cols})"
         if kind == "unique":
-            return f"UNIQUE ({self._cols(_list(k, 'columns'))})"
+            return f"UNIQUE ({cols})"
         if kind == "check":
             return f"CHECK ({_get(k, 'expression')})"
-        ref = self._ref_node(k)
-        out = (f"FOREIGN KEY ({self._cols(_list(k, 'columns'))}) REFERENCES {self.relation(ref)} "
-               f"({self._cols(_list(k, 'referenced_columns'))})")
+        ref = self._ref_relation(k)
+        sql = f"FOREIGN KEY ({cols}) REFERENCES {ref} ({self._cols(_list(k, 'referenced_columns'))})"
         if self.capabilities.fk_actions and mode == "native":
-            for label, attr in (("ON DELETE", "on_delete"), ("ON UPDATE", "on_update")):
-                action = _get(k, attr)
+            for label, field in (("DELETE", "on_delete"), ("UPDATE", "on_update")):
+                action = _get(k, field) or "no_action"
                 if action != "no_action":
-                    out += f" {label} {action.upper().replace('_', ' ')}"
-        return out
+                    sql += f" ON {label} " + action.replace("_", " ").upper()
+        return sql
 
-    def _table_constraints(self, n):
-        out = []
-        pk = _get(n, "primary_key")
-        if pk is not None:
-            out.append(("primary_key", pk))
-        out += [("unique", k) for k in _list(n, "unique_keys")]
-        out += [("check", k) for k in _list(n, "checks")]
-        out += [("check", k) for k in self.accepted_value_checks(n)]
-        out += [("foreign_key", k) for k in _list(n, "foreign_keys")]
-        return out
+    def _constraint_item(self, kind, k, mode):
+        return ("CONSTRAINT " + self.quote_identifier(_get(k, "name")) + " "
+                + self.constraint_body(kind, k, mode) + self.mode_suffix(kind, mode))
 
     def create_table(self, n, modes, *, foreign_keys=True, indexes=True):
         caps = self.capabilities
         items = [self.column_definition(c) for c in _list(n, "columns")]
         after = []
-        for kind, k in self._table_constraints(n):
-            if kind == "foreign_key" and not foreign_keys:
-                continue
-            cname = _get(k, "name")
-            mode = modes.get(cname)
-            if mode is None or mode == "test":
+        for kind, k in _node_constraints(n, self.accepted_value_checks(n), foreign_keys):
+            mode = modes.get(_get(k, "name"))
+            if mode not in ("native", "informational"):
                 continue
             if caps.inline[kind]:
-                items.append(f"CONSTRAINT {self.quote_identifier(cname)} "
-                             f"{self.constraint_body(kind, k, mode)}{self.mode_suffix(kind, mode)}")
+                items.append(self._constraint_item(kind, k, mode))
             else:
-                after += self.add_constraint(n, kind, k, mode)
-        stmts = [f"CREATE TABLE {self.relation(n)} (\n  " + ",\n  ".join(items) + "\n)"
-                 + self.table_options(n)]
-        stmts += after
-        stmts += self.comment_table(n)
+                after.extend(self.add_constraint(n, kind, k, mode))
+        stmt = ("CREATE TABLE " + self.relation(n) + " (\n"
+                + ",\n".join("  " + i for i in items) + "\n)" + self.table_options(n))
+        out = [stmt] + after + self.comment_table(n)
         for c in _list(n, "columns"):
-            stmts += self.comment_column(n, c)
+            out.extend(self.comment_column(n, c))
         if indexes:
             for i in _list(n, "indexes"):
-                stmts += self.create_index(n, i)
-        return stmts
+                out.extend(self.create_index(n, i))
+        return out
 
     def drop_table(self, n):
         return [f"DROP TABLE {self.relation(n)}"]
 
     def rename_table(self, n, new_name):
         if not self.capabilities.rename_table:
-            raise UnsupportedOperation(f"rename_table is not supported on {self.name}")
+            raise UnsupportedOperation(f"{self.name} cannot rename a table")
         return [f"ALTER TABLE {self.relation(n)} RENAME TO {self.quote_identifier(new_name)}"]
 
     def add_column(self, n, c):
@@ -491,18 +577,19 @@ class BaseDialect:
 
     def rename_column(self, n, old, new):
         if not self.capabilities.rename_column:
-            raise UnsupportedOperation(f"rename_column is not supported on {self.name}")
+            raise UnsupportedOperation(f"{self.name} cannot rename a column")
         return [f"ALTER TABLE {self.relation(n)} RENAME COLUMN "
                 f"{self.quote_identifier(old)} TO {self.quote_identifier(new)}"]
 
     def alter_column_type(self, n, c, *, old=None):
         if not self.capabilities.alter_type:
-            raise UnsupportedOperation(f"alter_column_type is not supported on {self.name}")
-        return [f"ALTER TABLE {self.relation(n)} ALTER COLUMN {self.quote_identifier(_get(c, 'name'))} "
-                f"SET DATA TYPE {self.render_type(_get(c, 'type'))}"]
+            raise UnsupportedOperation(f"{self.name} cannot change a column's type")
+        return [f"ALTER TABLE {self.relation(n)} ALTER COLUMN "
+                f"{self.quote_identifier(_get(c, 'name'))} SET DATA TYPE "
+                f"{self.render_type(_get(c, 'type'))}"]
 
     def alter_column_nullable(self, n, c):
-        action = "DROP NOT NULL" if _get(c, "nullable") else "SET NOT NULL"
+        action = "DROP NOT NULL" if _get(c, "nullable", True) else "SET NOT NULL"
         return [f"ALTER TABLE {self.relation(n)} ALTER COLUMN "
                 f"{self.quote_identifier(_get(c, 'name'))} {action}"]
 
@@ -510,25 +597,25 @@ class BaseDialect:
         if _get(c, "default") is None:
             action = "DROP DEFAULT"
         else:
-            action = f"SET DEFAULT {self._default_text(c)}"
+            action = "SET DEFAULT " + self._default_text(c)
         return [f"ALTER TABLE {self.relation(n)} ALTER COLUMN "
                 f"{self.quote_identifier(_get(c, 'name'))} {action}"]
 
     def add_constraint(self, n, kind, k, m, *, not_valid=False):
         if not self.capabilities.alter_add[kind]:
-            raise UnsupportedOperation(f"adding a {kind} to an existing table is not supported on {self.name}")
-        stmt = (f"ALTER TABLE {self.relation(n)} ADD CONSTRAINT {self.quote_identifier(_get(k, 'name'))} "
-                f"{self.constraint_body(kind, k, m)}{self.mode_suffix(kind, m)}")
+            raise UnsupportedOperation(
+                f"{self.name} cannot add a {kind} constraint to an existing table")
+        sql = f"ALTER TABLE {self.relation(n)} ADD " + self._constraint_item(kind, k, m)
         if not_valid:
-            stmt += " NOT VALID"
-        return [stmt]
+            sql += " NOT VALID"
+        return [sql]
 
     def validate_constraint(self, n, kind, name):
         return [f"ALTER TABLE {self.relation(n)} VALIDATE CONSTRAINT {self.quote_identifier(name)}"]
 
     def drop_constraint(self, n, kind, name):
         if not self.capabilities.drop_constraint:
-            raise UnsupportedOperation(f"drop_constraint is not supported on {self.name}")
+            raise UnsupportedOperation(f"{self.name} cannot drop a constraint")
         return [f"ALTER TABLE {self.relation(n)} DROP CONSTRAINT {self.quote_identifier(name)}"]
 
     def add_constraint_warning(self, n, kind, k, m):
@@ -538,13 +625,14 @@ class BaseDialect:
         if not self.capabilities.indexes:
             return []
         unique = "UNIQUE " if _get(i, "unique") else ""
-        return [f"CREATE {unique}INDEX {self.quote_identifier(_get(i, 'name'))} ON {self.relation(n)} "
-                f"({self._cols(_list(i, 'columns'))})"]
+        return [f"CREATE {unique}INDEX {self.quote_identifier(_get(i, 'name'))} ON "
+                f"{self.relation(n)} ({self._cols(_list(i, 'columns'))})"]
 
     def drop_index(self, n, name):
         if not self.capabilities.indexes:
             return []
-        return [f"DROP INDEX {self.quote_identifier(_get(n, 'schema'))}.{self.quote_identifier(name)}"]
+        return [f"DROP INDEX {self.quote_identifier(_get(n, 'schema'))}."
+                f"{self.quote_identifier(name)}"]
 
     def comment_table(self, n):
         description = _get(n, "description")
@@ -556,73 +644,74 @@ class BaseDialect:
         description = _get(c, "description")
         if not self.capabilities.comments or not description:
             return []
-        return [f"COMMENT ON COLUMN {self.relation(n)}.{self.quote_identifier(_get(c, 'name'))} "
-                f"IS {self.string_literal(description)}"]
+        return [f"COMMENT ON COLUMN {self.relation(n)}.{self.quote_identifier(_get(c, 'name'))}"
+                f" IS {self.string_literal(description)}"]
 
     def _privilege(self, g):
-        privilege = _get(g, "privilege")
-        return "ALL PRIVILEGES" if privilege == "all" else privilege.upper()
+        privilege = str(_get(g, "privilege"))
+        return "ALL PRIVILEGES" if privilege.lower() == "all" else privilege.upper()
 
     def grant(self, n, g):
         if not self.capabilities.grants:
             return []
-        priv = self._privilege(g)
-        rel = self.relation(n)
-        return [f"GRANT {priv} ON TABLE {rel} TO {self.quote_identifier(role)}" for role in _list(g, "to")]
+        return [f"GRANT {self._privilege(g)} ON TABLE {self.relation(n)} TO "
+                f"{self.quote_identifier(role)}" for role in _list(g, "to")]
 
     def revoke(self, n, g):
         if not self.capabilities.grants:
             return []
-        priv = self._privilege(g)
-        rel = self.relation(n)
-        return [f"REVOKE {priv} ON TABLE {rel} FROM {self.quote_identifier(role)}" for role in _list(g, "to")]
+        return [f"REVOKE {self._privilege(g)} ON TABLE {self.relation(n)} FROM "
+                f"{self.quote_identifier(role)}" for role in _list(g, "to")]
 
     def rebuild_table(self, old, new, modes):
         name = _get(new, "name")
-        checks = _list(new, "checks") + self.accepted_value_checks(new)
-        columns = [_replace(c, accepted_values=None) for c in _list(new, "columns")]
-        tmp = _replace(new, name=f"{name}__dmt_new", checks=checks, columns=columns)
+        tmp = copy.copy(new)
+        _set(tmp, "name", name + "__dmt_new")
+        columns = []
+        for c in _list(new, "columns"):
+            c2 = copy.copy(c)
+            _set(c2, "accepted_values", None)
+            columns.append(c2)
+        _set(tmp, "columns", columns)
+        _set(tmp, "checks", _list(new, "checks") + self.accepted_value_checks(new))
+        out = self.create_table(tmp, modes, foreign_keys=False, indexes=False)
+        old_names = set(_names(_list(old, "columns")))
+        shared = self._cols([c for c in _names(_list(new, "columns")) if c in old_names])
         tmp_rel = self.relation(tmp)
-        stmts = list(self.create_table(tmp, modes, foreign_keys=False, indexes=False))
-        old_names = {_get(c, "name") for c in _list(old, "columns")}
-        shared = self._cols([_get(c, "name") for c in columns if _get(c, "name") in old_names])
-        stmts.append(f"INSERT INTO {tmp_rel} ({shared}) SELECT {shared} FROM {self.relation(old)}")
-        stmts += self.drop_table(old)
-        stmts.append(f"ALTER TABLE {tmp_rel} RENAME TO {self.quote_identifier(name)}")
+        out.append(f"INSERT INTO {tmp_rel} ({shared}) SELECT {shared} FROM {self.relation(old)}")
+        out.extend(self.drop_table(old))
+        out.append(f"ALTER TABLE {tmp_rel} RENAME TO {self.quote_identifier(name)}")
         for i in _list(new, "indexes"):
-            stmts += self.create_index(new, i)
-        return stmts
+            out.extend(self.create_index(new, i))
+        return out
 
     # -- introspection ------------------------------------------------------
 
     def introspection_queries(self, schemas, database=None):
         isch = "information_schema"
         if database is not None:
-            isch = f"{self.quote_identifier(database)}.information_schema"
-        in_list = ", ".join(f"UPPER({self.string_literal(s)})" for s in schemas)
+            isch = self.quote_identifier(database) + "." + isch
+        lits = ", ".join(self.string_literal(s.lower()) for s in schemas)
 
-        def flt(col):
-            return f"UPPER({col}) IN ({in_list})"
+        def where(alias):
+            return f"LOWER({alias}table_schema) IN ({lits})"
 
-        lit = self.string_literal
         data_type = (
-            "CASE WHEN character_maximum_length IS NOT NULL THEN data_type || "
-            f"{lit('(')} || CAST(character_maximum_length AS VARCHAR(20)) || {lit(')')} "
-            f"WHEN UPPER(data_type) IN ({lit('DECIMAL')}, {lit('NUMERIC')}) THEN data_type || "
-            f"{lit('(')} || CAST(numeric_precision AS VARCHAR(20)) || {lit(',')} || "
-            f"CAST(numeric_scale AS VARCHAR(20)) || {lit(')')} ELSE data_type END"
-        )
+            "CASE WHEN character_maximum_length IS NOT NULL THEN data_type || '(' || "
+            "CAST(character_maximum_length AS VARCHAR) || ')' "
+            "WHEN UPPER(data_type) IN ('DECIMAL', 'NUMERIC') AND numeric_precision IS NOT NULL "
+            "THEN data_type || '(' || CAST(numeric_precision AS VARCHAR) || ',' || "
+            "CAST(numeric_scale AS VARCHAR) || ')' ELSE data_type END AS data_type")
         return {
             "tables": (
-                "SELECT table_schema, table_name, CAST(NULL AS VARCHAR(4000)) AS comment "
-                f"FROM {isch}.tables WHERE table_type = {lit('BASE TABLE')} AND {flt('table_schema')}"
-            ),
+                "SELECT table_schema, table_name, CAST(NULL AS VARCHAR) AS comment "
+                f"FROM {isch}.tables WHERE table_type = 'BASE TABLE' AND {where('')} "
+                "ORDER BY table_schema, table_name"),
             "columns": (
-                "SELECT table_schema, table_name, column_name, ordinal_position, "
-                f"{data_type} AS data_type, is_nullable, column_default, "
-                "CAST(NULL AS VARCHAR(4000)) AS comment, is_identity "
-                f"FROM {isch}.columns WHERE {flt('table_schema')}"
-            ),
+                f"SELECT table_schema, table_name, column_name, ordinal_position, {data_type}, "
+                "is_nullable, column_default, CAST(NULL AS VARCHAR) AS comment, is_identity "
+                f"FROM {isch}.columns WHERE {where('')} "
+                "ORDER BY table_schema, table_name, ordinal_position"),
             "key_constraints": (
                 "SELECT tc.table_schema, tc.table_name, tc.constraint_name, tc.constraint_type, "
                 "kcu.column_name, kcu.ordinal_position "
@@ -630,209 +719,378 @@ class BaseDialect:
                 "ON kcu.constraint_schema = tc.constraint_schema "
                 "AND kcu.constraint_name = tc.constraint_name "
                 "AND kcu.table_schema = tc.table_schema AND kcu.table_name = tc.table_name "
-                f"WHERE tc.constraint_type IN ({lit('PRIMARY KEY')}, {lit('UNIQUE')}) "
-                f"AND {flt('tc.table_schema')}"
-            ),
+                f"WHERE tc.constraint_type IN ('PRIMARY KEY', 'UNIQUE') AND {where('tc.')} "
+                "ORDER BY tc.table_schema, tc.table_name, tc.constraint_name, kcu.ordinal_position"),
             "foreign_keys": (
-                "SELECT kcu.table_schema, kcu.table_name, kcu.constraint_name, kcu.column_name, "
-                "kcu.ordinal_position, ref.table_schema AS ref_schema, ref.table_name AS ref_table, "
-                "ref.column_name AS ref_column, rc.delete_rule AS on_delete, "
-                "rc.update_rule AS on_update "
+                "SELECT kcu.table_schema, kcu.table_name, rc.constraint_name, kcu.column_name, "
+                "kcu.ordinal_position, ref.table_schema AS ref_schema, "
+                "ref.table_name AS ref_table, ref.column_name AS ref_column, "
+                "rc.delete_rule AS on_delete, rc.update_rule AS on_update "
                 f"FROM {isch}.referential_constraints rc "
-                f"JOIN {isch}.key_column_usage kcu ON kcu.constraint_schema = rc.constraint_schema "
+                f"JOIN {isch}.key_column_usage kcu "
+                "ON kcu.constraint_schema = rc.constraint_schema "
                 "AND kcu.constraint_name = rc.constraint_name "
                 f"JOIN {isch}.key_column_usage ref "
                 "ON ref.constraint_schema = rc.unique_constraint_schema "
                 "AND ref.constraint_name = rc.unique_constraint_name "
                 "AND ref.ordinal_position = kcu.position_in_unique_constraint "
-                f"WHERE {flt('kcu.table_schema')}"
-            ),
+                f"WHERE {where('kcu.')} "
+                "ORDER BY kcu.table_schema, kcu.table_name, rc.constraint_name, kcu.ordinal_position"),
             "checks": (
                 "SELECT tc.table_schema, tc.table_name, tc.constraint_name, cc.check_clause "
                 f"FROM {isch}.table_constraints tc JOIN {isch}.check_constraints cc "
                 "ON cc.constraint_schema = tc.constraint_schema "
                 "AND cc.constraint_name = tc.constraint_name "
-                f"WHERE tc.constraint_type = {lit('CHECK')} AND {flt('tc.table_schema')}"
-            ),
+                f"WHERE tc.constraint_type = 'CHECK' AND {where('tc.')} "
+                "ORDER BY tc.table_schema, tc.table_name, tc.constraint_name"),
             "indexes": (
-                "SELECT CAST(NULL AS VARCHAR(255)) AS table_schema, "
-                "CAST(NULL AS VARCHAR(255)) AS table_name, "
-                "CAST(NULL AS VARCHAR(255)) AS index_name, "
-                "CAST(NULL AS VARCHAR(3)) AS is_unique, "
-                "CAST(NULL AS VARCHAR(255)) AS column_name, "
-                "CAST(NULL AS INTEGER) AS ordinal_position "
-                f"FROM {isch}.tables WHERE 1 = 0"
-            ),
+                "SELECT CAST(NULL AS VARCHAR) AS table_schema, CAST(NULL AS VARCHAR) AS table_name, "
+                "CAST(NULL AS VARCHAR) AS index_name, CAST(NULL AS BOOLEAN) AS is_unique, "
+                "CAST(NULL AS VARCHAR) AS column_name, CAST(NULL AS INTEGER) AS ordinal_position "
+                f"FROM {isch}.tables WHERE 1 = 0"),
         }
 
-    def _write_spelling(self, s):
-        return f'"{s}"' if self.fold_identifier(s) != s else s
+    def _clash_part(self, s):
+        if self.fold_identifier(s) == s:
+            return s
+        return '"' + s.replace('"', '""') + '"'
+
+    def _catalog_column(self, r):
+        data_type = r.get("data_type")
+        physical = self.normalize_physical(data_type)
+        meta = {"physical_type": physical}
+        labels = r.get("enum_labels")
+        accepted = None
+        if labels:
+            ctype = "string"
+            accepted = list(labels)
+            meta["enum_type"] = data_type.strip()
+        else:
+            try:
+                ctype = self.logical_type(data_type)
+            except Exception:
+                ctype = physical
+        identity = _yes(r.get("is_identity"))
+        raw = r.get("column_default")
+        generated = r.get("generated")
+        if generated is not None:
+            default = None
+            printed = None
+            meta["generated"] = str(generated).strip()
+        else:
+            default = None if identity else self.normalize_default(raw)
+            printed = None if raw is None else str(raw).strip()
+        return _mt.Column(name=r.get("column_name"), type=ctype,
+                          nullable=_yes(r.get("is_nullable")), default=default,
+                          identity=identity, description=r.get("comment") or "",
+                          accepted_values=accepted, meta=meta, default_printed=printed)
+
+    def _column_reason(self, col, r, kept):
+        name = _get(col, "name")
+        if not _is_model_name(name):
+            return "its name can't be used in a model"
+        for other in kept:
+            if other.lower() == name.lower():
+                return "its name differs only in case from " + other
+        if r.get("generated") is not None:
+            return "a generated column can't be modelled yet"
+        if not r.get("enum_labels"):
+            data_type = r.get("data_type")
+            try:
+                logical = self.logical_type(data_type)
+                _ts.parse_type(logical)
+                self.render_type(logical)
+            except Exception:
+                return "type " + str(data_type).strip() + " can't be modelled yet"
+        return None
 
     def build_catalog(self, rows):
-        # tables, with case-clash groups
-        table_rows = rows.get("tables", [])
+        def rkey(schema, name):
+            return _mt.relation_key(_mt.Node(schema=schema, name=name))
+
+        def by_order(r):
+            return r.get("ordinal_position")
+
+        tables = rows.get("tables") or []
         spellings = {}
-        for r in table_rows:
-            probe = mt.Node(schema=r["table_schema"], name=r["table_name"])
-            spellings.setdefault(mt.relation_key(probe), {})[(r["table_schema"], r["table_name"])] = True
+        for r in tables:
+            spelled = (r.get("table_schema"), r.get("table_name"))
+            group = spellings.setdefault(rkey(*spelled), [])
+            if spelled not in group:
+                group.append(spelled)
 
         nodes = {}
-        lookup = {}
-        for r in table_rows:
-            schema, name = r["table_schema"], r["table_name"]
-            comment = r.get("comment")
-            node = mt.Node(
-                resource_type="table",
-                name=name,
-                schema=schema,
-                description="" if comment is None else comment,
-            )
-            key = mt.relation_key(node)
-            group = list(spellings[key])
-            if len(group) > 1:
-                node.unique_id = f"table.{schema}.{name}"
-                node.meta["case_clash"] = [
-                    f"{self._write_spelling(s)}.{self._write_spelling(t)}" for s, t in sorted(group)]
+        by_spelling = {}
+        by_key = {}
+        for r in tables:
+            schema, name = r.get("table_schema"), r.get("table_name")
+            key = rkey(schema, name)
+            group = spellings[key]
+            clash = len(group) > 1
+            uid = f"table.{schema}.{name}" if clash else "table." + key
+            node = _mt.Node(unique_id=uid, resource_type="table", name=name, schema=schema,
+                            description=r.get("comment") or "")
+            if clash:
+                node.meta["case_clash"] = sorted(
+                    self._clash_part(s) + "." + self._clash_part(t) for s, t in group)
             else:
-                node.unique_id = f"table.{key}"
-            nodes[node.unique_id] = node
-            lookup[(schema, name)] = node
+                by_key[key] = node
+            nodes[uid] = node
+            by_spelling[(schema, name)] = node
 
-        def node_of(r):
-            return lookup.get((r["table_schema"], r["table_name"]))
+        def find(r):
+            schema, name = r.get("table_schema"), r.get("table_name")
+            return by_spelling.get((schema, name)) or by_key.get(rkey(schema, name))
 
         # columns
-        per_node = {}
-        for r in rows.get("columns", []):
-            n = node_of(r)
-            if n is not None:
-                per_node.setdefault(n.unique_id, []).append(r)
-        for uid, crows in per_node.items():
-            for r in sorted(crows, key=_ordinal):
-                data_type = r["data_type"]
-                physical = self.normalize_physical(data_type)
-                try:
-                    logical = self.logical_type(data_type)
-                except ValueError:
-                    logical = physical
-                raw_default = r.get("column_default")
-                comment = r.get("comment")
-                nodes[uid].columns.append(mt.Column(
-                    name=r["column_name"],
-                    type=logical,
-                    nullable=_yes(r["is_nullable"]),
-                    default=self.normalize_default(raw_default),
-                    identity=_yes(r.get("is_identity")),
-                    description="" if comment is None else comment,
-                    meta={"physical_type": physical},
-                    default_printed=None if raw_default is None else str(raw_default).strip(),
-                ))
-
-        def grouped(query, with_id):
-            groups = {}
-            for r in rows.get(query, []):
-                n = node_of(r)
-                if n is None:
-                    continue
-                name_key = r["index_name"] if query == "indexes" else r["constraint_name"]
-                gkey = (n.unique_id, name_key, r.get("constraint_id") if with_id else None)
-                groups.setdefault(gkey, []).append(r)
-            return [(g[0], sorted(v, key=_ordinal)) for g, v in groups.items()]
+        col_rows = {}
+        for r in rows.get("columns") or []:
+            node = find(r)
+            if node is not None:
+                col_rows.setdefault(node.unique_id, []).append(r)
+        col_info = {}
+        for uid, rs in col_rows.items():
+            for r in sorted(rs, key=by_order):
+                col = self._catalog_column(r)
+                nodes[uid].columns.append(col)
+                col_info.setdefault(uid, []).append((col, r))
 
         # keys
-        for uid, krows in grouped("key_constraints", True):
-            k = mt.KeyConstraint(name=krows[0]["constraint_name"],
-                                 columns=[r["column_name"] for r in krows])
-            if krows[0]["constraint_type"] == "PRIMARY KEY":
-                nodes[uid].primary_key = k
+        groups = {}
+        for r in rows.get("key_constraints") or []:
+            node = find(r)
+            if node is not None:
+                groups.setdefault((node.unique_id, r.get("constraint_name"),
+                                   r.get("constraint_id")), []).append(r)
+        for (uid, name, _cid), rs in groups.items():
+            rs = sorted(rs, key=by_order)
+            key = _mt.KeyConstraint(name=name, columns=[x.get("column_name") for x in rs])
+            if str(rs[0].get("constraint_type")).upper() == "PRIMARY KEY":
+                nodes[uid].primary_key = key
             else:
-                nodes[uid].unique_keys.append(k)
-
-        def action(v):
-            return "no_action" if v is None else v.lower().replace(" ", "_")
+                nodes[uid].unique_keys.append(key)
 
         unvalidated_fks = {}
         unvalidated_checks = {}
 
         # foreign keys
-        for uid, frows in grouped("foreign_keys", True):
-            first = frows[0]
-            ref = mt.Node(schema=first["ref_schema"], name=first["ref_table"])
-            fk = mt.ForeignKey(
-                name=first["constraint_name"],
-                columns=[r["column_name"] for r in frows],
-                ref_unique_id=f"table.{mt.relation_key(ref)}",
-                referenced_columns=[r["ref_column"] for r in frows],
-                on_delete=action(first.get("on_delete")),
-                on_update=action(first.get("on_update")),
-            )
+        groups = {}
+        for r in rows.get("foreign_keys") or []:
+            node = find(r)
+            if node is not None:
+                groups.setdefault((node.unique_id, r.get("constraint_name"),
+                                   r.get("constraint_id")), []).append(r)
+        fk_info = {}
+        for (uid, name, _cid), rs in groups.items():
+            rs = sorted(rs, key=by_order)
+            first = rs[0]
+            fk = _mt.ForeignKey(
+                name=name, columns=[x.get("column_name") for x in rs],
+                ref_unique_id="table." + rkey(first.get("ref_schema"), first.get("ref_table")),
+                referenced_columns=[x.get("ref_column") for x in rs],
+                on_delete=(first.get("on_delete") or "no action").strip().lower().replace(" ", "_"),
+                on_update=(first.get("on_update") or "no action").strip().lower().replace(" ", "_"))
             nodes[uid].foreign_keys.append(fk)
-            if not all(_validated(r.get("is_validated")) for r in frows):
-                unvalidated_fks.setdefault(uid, []).append(fk.name)
+            fk_info.setdefault(uid, []).append((fk, first))
+            if any(_no(x.get("is_validated")) for x in rs):
+                unvalidated_fks.setdefault(uid, []).append(name)
 
         # checks
-        for r in rows.get("checks", []):
-            n = node_of(r)
-            if n is None:
+        check_info = {}
+        for r in rows.get("checks") or []:
+            node = find(r)
+            if node is None:
                 continue
-            n.checks.append(mt.Check(name=r["constraint_name"], expression=r["check_clause"]))
-            if not _validated(r.get("is_validated")):
-                unvalidated_checks.setdefault(n.unique_id, []).append(r["constraint_name"])
+            check = _mt.Check(name=r.get("constraint_name"), expression=r.get("check_clause"))
+            node.checks.append(check)
+            check_info.setdefault(node.unique_id, []).append((check, r))
+            if _no(r.get("is_validated")):
+                unvalidated_checks.setdefault(node.unique_id, []).append(check.name)
 
         # indexes
-        for uid, irows in grouped("indexes", False):
-            method = irows[0].get("method")
-            opclass = [r.get("opclass") for r in irows]
+        groups = {}
+        for r in rows.get("indexes") or []:
+            node = find(r)
+            if node is not None:
+                groups.setdefault((node.unique_id, r.get("index_name")), []).append(r)
+        index_info = {}
+        for (uid, name), rs in groups.items():
+            rs = sorted(rs, key=by_order)
+            method = rs[0].get("method")
+            opclasses = [x.get("opclass") for x in rs]
             postgres = None
-            if (method is not None and method != "btree") or any(o is not None for o in opclass):
-                postgres = {"method": method, "opclass": opclass}
-            nodes[uid].indexes.append(mt.Index(
-                name=irows[0]["index_name"],
-                columns=[r["column_name"] for r in irows],
-                unique=_yes(irows[0]["is_unique"]),
-                postgres=postgres,
-            ))
+            if (method is not None and method != "btree") or any(o is not None for o in opclasses):
+                postgres = {"method": method, "opclass": opclasses}
+            index = _mt.Index(name=name, columns=[x.get("column_name") for x in rs],
+                              unique=_yes(rs[0].get("is_unique")), postgres=postgres)
+            index_info.setdefault(uid, []).append((index, rs))
 
-        for uid in set(unvalidated_fks) | set(unvalidated_checks):
-            nodes[uid].meta["unvalidated_constraints"] = (
-                sorted(unvalidated_fks.get(uid, [])) + sorted(unvalidated_checks.get(uid, [])))
+        for uid, node in nodes.items():
+            names = sorted(unvalidated_fks.get(uid, [])) + sorted(unvalidated_checks.get(uid, []))
+            if names:
+                node.meta["unvalidated_constraints"] = names
+
+        self._record_unmodelled(nodes, by_key, col_info, fk_info, check_info, index_info, rkey)
 
         platform = None
-        if any(q in rows for q in ("extensions", "opclasses", "schemas")):
+        if any(k in rows for k in ("extensions", "opclasses", "schemas")):
             platform = {"postgres": {
-                "extensions": [{"name": r["name"], "schema": r["schema"]}
-                               for r in rows.get("extensions", [])],
-                "opclasses": [{"name": r["name"], "schema": r["schema"], "method": r["method"],
-                               "is_visible": r["is_visible"]}
-                              for r in rows.get("opclasses", [])],
-                "schemas": [r["schema_name"] for r in rows.get("schemas", [])],
+                "extensions": [{"name": r.get("name"), "schema": r.get("schema")}
+                               for r in rows.get("extensions") or []],
+                "opclasses": [{"name": r.get("name"), "schema": r.get("schema"),
+                               "method": r.get("method"), "is_visible": r.get("is_visible")}
+                              for r in rows.get("opclasses") or []],
+                "schemas": [r.get("schema_name") for r in rows.get("schemas") or []],
             }}
+        views = rows.get("views")
+        if views:
+            if platform is None:
+                platform = {}
+            platform["views"] = [{"schema": r.get("table_schema"), "name": r.get("table_name"),
+                                  "kind": r.get("kind")} for r in views]
 
-        return mt.Manifest(project_name=None, nodes=nodes, platform=platform)
+        return _mt.Manifest(project_name=None, nodes=nodes, platform=platform)
 
-    # -- tests and queries --------------------------------------------------
+    def _record_unmodelled(self, nodes, by_key, col_info, fk_info, check_info, index_info, rkey):
+        entries = {}
+        listed_cols = {}
+        table_listed = {}
+        good_keys = {}
+
+        for uid, node in nodes.items():
+            e = {kind: [] for kind in _UNMODELLED_KINDS}
+            entries[uid] = e
+            kept = []
+            listed = []
+            for col, r in col_info.get(uid, []):
+                reason = self._column_reason(col, r, kept)
+                if reason is not None:
+                    e["column"].append({"kind": "column", "name": col.name, "reason": reason})
+                    listed.append(col.name)
+                else:
+                    kept.append(col.name)
+            lset = set(listed)
+            listed_cols[uid] = lset
+
+            reason = None
+            if not _is_model_name(node.schema):
+                reason = "its schema's name can't be written in a model file"
+            elif not _is_model_name(node.name):
+                reason = "its name can't be used in a model"
+            elif not kept:
+                reason = "none of its columns can be modelled"
+            table_listed[uid] = reason is not None
+            if reason is not None:
+                e["table"].append({"kind": "table", "name": node.name, "reason": reason})
+
+            for col, _r in col_info.get(uid, []):
+                if col.name in lset or col.default_printed is None:
+                    continue
+                if isinstance(col.default, str) and _STRING_LITERAL.fullmatch(col.default):
+                    continue
+                if any("\\" in s or "\n" in s or "\r" in s
+                       for s in _STRING_LITERAL.findall(col.default_printed)):
+                    e["default"].append({
+                        "kind": "default", "name": col.name,
+                        "reason": "its SQL has a string with a backslash or a line break"})
+
+            good = []
+            keys = ([("primary_key", node.primary_key)] if node.primary_key is not None else [])
+            keys += [("unique", k) for k in node.unique_keys]
+            for kind, k in keys:
+                c = _first_listed(k.columns, lset)
+                if c is not None:
+                    e[kind].append({"kind": kind, "name": k.name, "reason": _uses(c)})
+                else:
+                    good.append([str(x).lower() for x in k.columns])
+            good_keys[uid] = good
+
+            for check, r in check_info.get(uid, []):
+                if not _is_model_name(check.name):
+                    reason = "its name can't be used in a model"
+                else:
+                    c = _first_listed(r.get("columns") or [], lset)
+                    reason = _uses(c) if c is not None else None
+                if reason is not None:
+                    e["check"].append({"kind": "check", "name": check.name, "reason": reason})
+
+            col_names = {c.name for c in node.columns}
+            for index, rs in index_info.get(uid, []):
+                text = rs[0].get("unmodelled")
+                if text is not None:
+                    reason = text
+                elif any(c is None or c not in col_names for c in index.columns):
+                    reason = "an expression or partial index can't be modelled yet"
+                elif not _is_model_name(index.name):
+                    reason = "its name can't be used in a model"
+                else:
+                    c = _first_listed(index.columns, lset)
+                    reason = _uses(c) if c is not None else None
+                if reason is not None:
+                    e["index"].append({"kind": "index", "name": index.name, "reason": reason})
+                else:
+                    node.indexes.append(index)
+
+        for uid, node in nodes.items():
+            lset = listed_cols[uid]
+            for fk, r in fk_info.get(uid, []):
+                reason = None
+                c = _first_listed(fk.columns, lset)
+                schema, table = r.get("ref_schema"), r.get("ref_table")
+                target = by_key.get(rkey(schema, table))
+                if c is not None:
+                    reason = _uses(c)
+                elif target is None or table_listed[target.unique_id]:
+                    reason = (f"the table it references, {schema}.{table}, isn't in the "
+                              "imported schemas or can't be modelled")
+                elif [str(x).lower() for x in fk.referenced_columns] not in good_keys[target.unique_id]:
+                    reason = (f"{schema}.{table} has no primary or unique key on ("
+                              + ", ".join(str(x) for x in fk.referenced_columns) + ")")
+                else:
+                    children = {col.name: col for col in node.columns}
+                    parents = {col.name.lower(): col for col in target.columns}
+                    for cc, rc in zip(fk.columns, fk.referenced_columns):
+                        child = children.get(cc)
+                        parent = parents.get(str(rc).lower())
+                        if child is None or parent is None:
+                            continue
+                        if not _ts.fk_compatible(_ts.parse_type(child.type),
+                                                 _ts.parse_type(parent.type)):
+                            reason = f"type {child.type} can't reference type {parent.type}"
+                            break
+                if reason is not None:
+                    entries[uid]["foreign_key"].append(
+                        {"kind": "foreign_key", "name": fk.name, "reason": reason})
+
+        for uid, node in nodes.items():
+            listed = [x for kind in _UNMODELLED_KINDS for x in entries[uid][kind]]
+            if listed:
+                node.meta["unmodelled"] = listed
+
+    # -- integrity tests ----------------------------------------------------
 
     def integrity_query(self, n, kind, k):
         rel = self.relation(n)
-        if kind == "not_null":
-            return f"SELECT * FROM {rel} WHERE {self.quote_identifier(_get(k, 'name'))} IS NULL"
+        if kind in ("primary_key", "unique"):
+            cols = [self.quote_identifier(c) for c in _list(k, "columns")]
+            col_list = ", ".join(cols)
+            not_null = " AND ".join(c + " IS NOT NULL" for c in cols)
+            sql = (f"SELECT {col_list}, COUNT(*) AS dmt_count FROM {rel} WHERE {not_null} "
+                   f"GROUP BY {col_list} HAVING COUNT(*) > 1")
+            if kind == "primary_key":
+                any_null = " OR ".join(c + " IS NULL" for c in cols)
+                sql += f" UNION ALL SELECT {col_list}, 1 FROM {rel} WHERE {any_null}"
+            return sql
+        if kind == "foreign_key":
+            cols = [self.quote_identifier(c) for c in _list(k, "columns")]
+            refs = [self.quote_identifier(c) for c in _list(k, "referenced_columns")]
+            not_null = " AND ".join(c + " IS NOT NULL" for c in cols)
+            join = " AND ".join(f"p.{rc} = c.{cc}" for cc, rc in zip(cols, refs))
+            return (f"SELECT {', '.join(cols)} FROM {rel} c WHERE {not_null} AND NOT EXISTS "
+                    f"(SELECT 1 FROM {self._ref_relation(k)} p WHERE {join})")
         if kind == "check":
             return f"SELECT * FROM {rel} WHERE NOT ({_get(k, 'expression')})"
-        cols = [self.quote_identifier(c) for c in _list(k, "columns")]
-        col_list = ", ".join(cols)
-        not_null = " AND ".join(f"{c} IS NOT NULL" for c in cols)
-        if kind == "foreign_key":
-            ref = self._ref_node(k)
-            ref_cols = [self.quote_identifier(c) for c in _list(k, "referenced_columns")]
-            join = " AND ".join(f"p.{rc} = c.{cc}" for rc, cc in zip(ref_cols, cols))
-            return (f"SELECT {col_list} FROM {rel} c WHERE {not_null} AND NOT EXISTS "
-                    f"(SELECT 1 FROM {self.relation(ref)} p WHERE {join})")
-        sql = (f"SELECT {col_list}, COUNT(*) AS dmt_count FROM {rel} WHERE {not_null} "
-               f"GROUP BY {col_list} HAVING COUNT(*) > 1")
-        if kind == "primary_key":
-            any_null = " OR ".join(f"{c} IS NULL" for c in cols)
-            sql += f" UNION ALL SELECT {col_list}, 1 FROM {rel} WHERE {any_null}"
-        return sql
+        return f"SELECT * FROM {rel} WHERE {self.quote_identifier(_get(k, 'name'))} IS NULL"
 
     def accepted_value_checks(self, n):
         return accepted_value_checks(n, literal=self.string_literal, quote=self.quote_identifier)
@@ -842,149 +1100,3 @@ class BaseDialect:
 
     def limit_query(self, sql, n):
         return f"SELECT * FROM ({sql}) dmt_s LIMIT {n}"
-
-
-# ---------------------------------------------------------------------------
-# align_names
-# ---------------------------------------------------------------------------
-
-def _unique(values):
-    return list(dict.fromkeys(v for v in values if v is not None))
-
-
-def _catalog_names(cn):
-    names = [_get(cn, "schema"), _get(cn, "name")]
-    names += [_get(c, "name") for c in _list(cn, "columns")]
-    pk = _get(cn, "primary_key")
-    if pk is not None:
-        names.append(_get(pk, "name"))
-    names += [_get(k, "name") for k in _list(cn, "unique_keys")]
-    names += [_get(k, "name") for k in _list(cn, "checks")]
-    names += [_get(k, "name") for k in _list(cn, "foreign_keys")]
-    names += [_get(k, "name") for k in _list(cn, "indexes")]
-    return [s for s in names if s is not None]
-
-
-def align_names(manifest, catalog, dialect):
-    if dialect.quoting:
-        return manifest, dialect
-    fold = dialect.fold_identifier
-    cnodes = list((_get(catalog, "nodes") or {}).values())
-    stored = set()
-    for cn in cnodes:
-        stored.update(s for s in _catalog_names(cn) if fold(s) != s)
-    if not stored:
-        return manifest, dialect
-
-    clash = {}
-    for cn in cnodes:
-        spellings = _get(_get(cn, "meta") or {}, "case_clash")
-        if spellings:
-            clash[mt.relation_key(cn)] = spellings
-
-    desired = _get(manifest, "nodes") or {}
-    for n in desired.values():
-        if _get(n, "resource_type") != "entity":
-            continue
-        keys = [mt.relation_key(n)]
-        renamed = _get(n, "renamed_from")
-        if renamed is not None:
-            keys.append(mt.relation_key(_replace(n, name=renamed)))
-        for fk in _list(n, "foreign_keys"):
-            target = desired.get(_get(fk, "ref_unique_id"))
-            if target is not None:
-                keys.append(mt.relation_key(target))
-        for key in keys:
-            if key in clash:
-                raise ValueError(
-                    f"tables {', '.join(clash[key])} differ only in case; dmt can't manage them")
-
-    def match(name, candidates):
-        if name is None or name in candidates:
-            return name
-        ci = [c for c in candidates if c.lower() == name.lower()]
-        if len(ci) == 1:
-            return ci[0]
-        if len(ci) > 1:
-            raise ValueError(
-                f"{name} matches several catalog names that differ only in case: {', '.join(ci)}")
-        if name in stored:
-            return fold(name)
-        return name
-
-    cat_schemas = _unique(_get(cn, "schema") for cn in cnodes)
-    tables_by_schema = {}
-    indexes_by_schema = {}
-    for cn in cnodes:
-        schema = _get(cn, "schema")
-        indexes_by_schema.setdefault(schema, []).extend(
-            _get(i, "name") for i in _list(cn, "indexes"))
-        if _get(_get(cn, "meta") or {}, "case_clash"):
-            continue
-        tables_by_schema.setdefault(schema, {})[_get(cn, "name")] = cn
-
-    result = copy.deepcopy(manifest)
-    rnodes = _get(result, "nodes") or {}
-
-    matched = {}
-    for uid, n in rnodes.items():
-        schema = match(_get(n, "schema"), cat_schemas)
-        _set(n, "schema", schema)
-        tables = tables_by_schema.get(schema, {})
-        name = match(_get(n, "name"), list(tables))
-        _set(n, "name", name)
-        renamed = _get(n, "renamed_from")
-        if renamed is not None:
-            renamed = match(renamed, list(tables))
-            _set(n, "renamed_from", renamed)
-        cn = tables.get(name)
-        if cn is None and renamed is not None:
-            cn = tables.get(renamed)
-        matched[uid] = cn
-
-    def column_names(cn):
-        return _unique(_get(c, "name") for c in _list(cn, "columns")) if cn is not None else []
-
-    def respell_list(obj, attr, candidates):
-        _set(obj, attr, [match(c, candidates) for c in _list(obj, attr)])
-
-    for uid, n in rnodes.items():
-        cn = matched[uid]
-        ccols = column_names(cn)
-        for c in _list(n, "columns"):
-            _set(c, "name", match(_get(c, "name"), ccols))
-            if _get(c, "renamed_from") is not None:
-                _set(c, "renamed_from", match(_get(c, "renamed_from"), ccols))
-
-        if cn is not None:
-            ckeys = _unique(
-                ([_get(_get(cn, "primary_key"), "name")] if _get(cn, "primary_key") is not None else [])
-                + [_get(k, "name") for k in _list(cn, "unique_keys")])
-            cchecks = _unique(_get(k, "name") for k in _list(cn, "checks"))
-            cfks = _unique(_get(k, "name") for k in _list(cn, "foreign_keys"))
-        else:
-            ckeys, cchecks, cfks = [], [], []
-
-        keys = _list(n, "unique_keys")
-        pk = _get(n, "primary_key")
-        if pk is not None:
-            keys = [pk] + keys
-        for k in keys:
-            _set(k, "name", match(_get(k, "name"), ckeys))
-            respell_list(k, "columns", ccols)
-
-        for k in _list(n, "checks"):
-            _set(k, "name", match(_get(k, "name"), cchecks))
-
-        for fk in _list(n, "foreign_keys"):
-            _set(fk, "name", match(_get(fk, "name"), cfks))
-            respell_list(fk, "columns", ccols)
-            ref_cols = column_names(matched.get(_get(fk, "ref_unique_id")))
-            respell_list(fk, "referenced_columns", ref_cols)
-
-        cindexes = _unique(indexes_by_schema.get(_get(n, "schema"), []))
-        for i in _list(n, "indexes"):
-            _set(i, "name", match(_get(i, "name"), cindexes))
-            respell_list(i, "columns", ccols)
-
-    return result, dialect.with_stored_names(stored)

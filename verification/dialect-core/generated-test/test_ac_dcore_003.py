@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:20a4dc3f1521e73c6f4e62f5a0512aa8ca24542e3d0fbf37aed6cd4e470b2799
+# hotdocs-criterion: sha256:99def3e4fe0d84c371110eb68970de1feae39842b12d0e52128495d0ef6a19ca
 import importlib.util
 import os
 import sys
@@ -19,20 +19,11 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    for p in Path(dialect_core.__file__).resolve().parents:
-        if p.name == "gen":
-            return p
-    return None
-
-
 def _manifest_types():
-    gen = _gen_dir()
-    assert gen is not None, "no gen directory above dialect_core"
+    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    assert path.is_file(), "manifest-types not found under gen"
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
@@ -41,29 +32,59 @@ def _manifest_types():
     return load_module(str(path), "manifest_types")
 
 
-def _orders_node():
-    mt = _manifest_types()
-    columns = [
-        mt.Column(name="status", type="string", accepted_values=["new", "it's"]),
-        mt.Column(name="qty", type="float64", accepted_values=[1, 2.5]),
-        mt.Column(name="flag", type="boolean", accepted_values=[True]),
-        mt.Column(name="note", type="string", accepted_values=None),
-    ]
+def _column(mt, name, type_, accepted_values):
+    return mt.Column(
+        name=name,
+        type=type_,
+        nullable=True,
+        default=None,
+        identity=False,
+        description="",
+        classification=None,
+        tags=[],
+        accepted_values=accepted_values,
+        meta={},
+        renamed_from=None,
+    )
+
+
+def _node(mt):
     return mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
+        database=None,
         schema="core",
-        columns=columns,
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=[
+            _column(mt, "status", "string", ["new", "it's"]),
+            _column(mt, "qty", "float64", [1, 2.5]),
+            _column(mt, "flag", "boolean", [True]),
+            _column(mt, "note", "string", None),
+        ],
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
         original_file_path="models/orders.yml",
     )
 
 
 def test_ac_dcore_003_accepted_value_checks():
-    node = _orders_node()
+    mt = _manifest_types()
+    node = _node(mt)
+
     checks = dialect_core.accepted_value_checks(node)
-    checks = list(checks)
 
     got = [
         (field(c, "name"), field(c, "expression"), field(c, "enforcement"))

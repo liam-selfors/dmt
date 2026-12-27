@@ -1,10 +1,21 @@
-# hotdocs-criterion: sha256:fd8a94de4719c26d48bec8859a3814aa908b65722d271bb21ca330b4958dafb6
+# hotdocs-criterion: sha256:187a3ab68c5b225013bc82c6e8f3e42184ed7b49370a390596fad22a083a4d0a
+"""AC-DCORE-001: resolve_enforcement resolves every constraint to a mode and
+reports unsupported or strict-only constraints (R-DCORE-001)."""
+
+import dataclasses
 import importlib.util
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 import dialect_core
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,43 +26,93 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _candidate_dirs(slug):
+    seen = []
+    starts = []
+    try:
+        starts.append(Path(dialect_core.__file__).resolve())
+    except Exception:
+        pass
+    starts.append(Path(os.getcwd()).resolve())
+    for start in starts:
+        for p in [start] + list(start.parents):
+            if p.name == "gen":
+                cand = p / slug
+            else:
+                cand = p / "gen" / slug
+            if cand not in seen:
+                seen.append(cand)
+    return seen
+
+
+def _find_module_file(slug):
+    module_name = slug.replace("-", "_")
+    for base in _candidate_dirs(slug):
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    return None
 
 
 def _manifest_types():
-    gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
-    base = gen / "manifest-types"
-    flat = base / "manifest_types.py"
-    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
-    existing = sys.modules.get("manifest_types")
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), "manifest_types")
+    module_name = "manifest_types"
+    existing = sys.modules.get(module_name)
+    if existing is not None and all(
+        hasattr(existing, n) for n in ("Node", "Column", "KeyConstraint", "ForeignKey", "Check")
+    ):
+        return existing
+    path = _find_module_file("manifest-types")
+    if path is None:
+        return None
+    return load_module(str(path), module_name)
 
 
-def _capabilities():
-    data = {
-        "dialect": "ansi",
-        "modes": {"primary_key": ["native"], "unique": ["native"],
-                  "foreign_key": ["informational"], "check": []},
-        "defaults": {"primary_key": "native", "unique": "native",
-                     "foreign_key": "informational", "check": "test"},
-        "inline": {"primary_key": True, "unique": True, "foreign_key": True, "check": True},
-        "alter_add": {"primary_key": True, "unique": True, "foreign_key": True, "check": True},
-        "fk_actions": True, "transactional_ddl": True, "indexes": True,
-        "identity": True, "comments": True, "grants": True, "rename_column": True,
-        "rename_table": True, "alter_type": True, "constraint_names": True,
-        "drop_constraint": True, "index_blocks_alter": False, "not_valid": False,
-        "max_identifier_length": 63,
-    }
-    return dialect_core.Capabilities(**data)
+def _ns_types():
+    def column(**kw):
+        d = {
+            "name": None, "type": None, "nullable": True, "default": None,
+            "identity": False, "description": "", "classification": None,
+            "tags": [], "accepted_values": None, "meta": {},
+            "renamed_from": None, "default_sql": False, "default_printed": None,
+        }
+        d.update(kw)
+        return SimpleNamespace(**d)
+
+    def key(**kw):
+        d = {"name": None, "columns": [], "enforcement": "auto"}
+        d.update(kw)
+        return SimpleNamespace(**d)
+
+    def fk(**kw):
+        d = {
+            "name": None, "columns": [], "ref_unique_id": None,
+            "referenced_columns": [], "on_delete": "no_action",
+            "on_update": "no_action", "cardinality": "many_to_one",
+            "optional": False, "enforcement": "auto",
+        }
+        d.update(kw)
+        return SimpleNamespace(**d)
+
+    def check(**kw):
+        d = {"name": None, "expression": None, "enforcement": "auto"}
+        d.update(kw)
+        return SimpleNamespace(**d)
+
+    def node(**kw):
+        return SimpleNamespace(**kw)
+
+    return SimpleNamespace(
+        Column=column, KeyConstraint=key, ForeignKey=fk, Check=check, Node=node
+    )
 
 
-def _node():
+def _build_node():
     mt = _manifest_types()
+    if mt is None:
+        mt = _ns_types()
     columns = [
         mt.Column(name="id", type="bigint", nullable=False),
         mt.Column(name="a_id", type="bigint"),
@@ -59,6 +120,7 @@ def _node():
         mt.Column(name="c_id", type="bigint"),
         mt.Column(name="amount", type="integer"),
     ]
+    pk = mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="auto")
 
     def fk(name, col, enforcement):
         return mt.ForeignKey(
@@ -66,26 +128,59 @@ def _node():
             columns=[col],
             ref_unique_id="entity.shop.parent",
             referenced_columns=["id"],
+            on_delete="no_action",
+            on_update="no_action",
+            cardinality="many_to_one",
+            optional=False,
             enforcement=enforcement,
         )
 
+    fks = [
+        fk("fk_a", "a_id", "auto"),
+        fk("fk_b", "b_id", "native"),
+        fk("fk_c", "c_id", "test"),
+    ]
+    checks = [mt.Check(name="ck_t_1", expression="amount >= 0", enforcement="auto")]
     return mt.Node(
         unique_id="entity.shop.t",
         resource_type="entity",
         package="shop",
         name="t",
+        database=None,
         schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
         columns=columns,
-        primary_key=mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="auto"),
+        primary_key=pk,
         unique_keys=[],
-        foreign_keys=[
-            fk("fk_a", "a_id", "auto"),
-            fk("fk_b", "b_id", "native"),
-            fk("fk_c", "c_id", "test"),
-        ],
-        checks=[mt.Check(name="ck_t_1", expression="amount >= 0", enforcement="auto")],
+        foreign_keys=fks,
+        checks=checks,
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
         original_file_path="models/t.yml",
     )
+
+
+def _build_capabilities():
+    base = dialect_core.BaseDialect().capabilities
+    modes = dict(field(base, "modes"))
+    defaults = dict(field(base, "defaults"))
+    modes["foreign_key"] = ["informational"]
+    defaults["foreign_key"] = "informational"
+    modes["check"] = []
+    defaults["check"] = "test"
+    if isinstance(base, dict):
+        caps = dict(base)
+        caps["modes"] = modes
+        caps["defaults"] = defaults
+        return caps
+    return dataclasses.replace(base, modes=modes, defaults=defaults)
 
 
 EXPECTED_MODES = {
@@ -97,31 +192,45 @@ EXPECTED_MODES = {
 }
 
 
-def _check_modes(result):
-    modes = field(result, "modes")
-    for name, mode in EXPECTED_MODES.items():
-        assert name in modes, name
-        assert modes[name] == mode, (name, modes[name])
+@pytest.fixture
+def node():
+    return _build_node()
 
 
-def test_non_strict_resolution():
-    result = dialect_core.resolve_enforcement(_node(), _capabilities(), strict=False)
-    _check_modes(result)
+@pytest.fixture
+def caps():
+    return _build_capabilities()
+
+
+def test_non_strict_modes_and_errors(node, caps):
+    result = dialect_core.resolve_enforcement(node, caps, strict=False)
+    modes = dict(field(result, "modes"))
+    assert modes == EXPECTED_MODES
     errors = list(field(result, "errors"))
     assert len(errors) == 1, errors
     assert "fk_b" in errors[0]
     assert "native" in errors[0]
 
 
-def test_strict_resolution():
-    caps = _capabilities()
-    non_strict = dialect_core.resolve_enforcement(_node(), caps, strict=False)
-    result = dialect_core.resolve_enforcement(_node(), caps, strict=True)
-    _check_modes(result)
+def test_strict_modes_and_errors(node, caps):
+    non_strict = dialect_core.resolve_enforcement(node, caps, strict=False)
+    non_strict_errors = list(field(non_strict, "errors"))
+
+    result = dialect_core.resolve_enforcement(node, caps, strict=True)
+    modes = dict(field(result, "modes"))
+    assert modes == EXPECTED_MODES
     errors = list(field(result, "errors"))
-    for e in field(non_strict, "errors"):
-        assert e in errors, (e, errors)
+
+    for msg in non_strict_errors:
+        assert msg in errors, errors
     assert any("fk_b" in e and "native" in e for e in errors), errors
+
+    assert len(errors) > len(non_strict_errors), errors
     assert any("fk_c" in e and "strict_constraints" in e for e in errors), errors
     assert any("ck_t_1" in e and "strict_constraints" in e for e in errors), errors
-    assert len(errors) > len(list(field(non_strict, "errors")))
+    assert not any(
+        "pk_t" in e and "strict_constraints" in e for e in errors
+    ), errors
+    assert not any(
+        "fk_a" in e and "strict_constraints" in e for e in errors
+    ), errors

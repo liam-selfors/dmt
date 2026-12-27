@@ -1,6 +1,5 @@
-# hotdocs-criterion: sha256:4f953f936707a0b949c3472692f9ffea1aa0625f4e7f7ffa25214b748202461a
+# hotdocs-criterion: sha256:31f38a6e9323d6ac2f97247e0095caf907b1ff4e707510171f020f9e1c51745b
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -15,10 +14,6 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _manifest_types():
     gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
@@ -27,69 +22,52 @@ def _manifest_types():
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), "manifest_types")
 
 
-def _column(mt, name, type_, nullable, accepted_values=None):
-    return mt.Column(
-        name=name,
-        type=type_,
-        nullable=nullable,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=accepted_values,
-        meta={},
-        renamed_from=None,
-    )
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _node(mt, columns):
-    return mt.Node(
+def _nodes():
+    mt = _manifest_types()
+    o = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
         database=None,
         schema="core",
-        source_name=None,
-        description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=columns,
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=[],
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path="models/orders.yml",
+        columns=[mt.Column(name="id", type="integer", nullable=False)],
     )
-
-
-def test_ac_dcore_017():
-    mt = _manifest_types()
-    d = dialect_core.BaseDialect()
-    o = _node(mt, [_column(mt, "id", "integer", False)])
-    nw = _node(
-        mt,
-        [
-            _column(mt, "id", "integer", False),
-            _column(mt, "status", "string(10)", True, ["new", "done"]),
+    nw = mt.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name="orders",
+        database=None,
+        schema="core",
+        columns=[
+            mt.Column(name="id", type="integer", nullable=False),
+            mt.Column(
+                name="status",
+                type="string(10)",
+                nullable=True,
+                accepted_values=["new", "done"],
+            ),
         ],
     )
+    return o, nw
 
-    native = d.rebuild_table(o, nw, {"ck_orders_status_values": "native"})
-    assert isinstance(native, list)
-    assert native[0] == (
+
+def test_rebuild_table_native_check_first_statement():
+    d = dialect_core.BaseDialect()
+    o, nw = _nodes()
+    stmts = d.rebuild_table(o, nw, {"ck_orders_status_values": "native"})
+    assert isinstance(stmts, list)
+    assert stmts[0] == (
         "CREATE TABLE core.orders__dmt_new (\n"
         "  id INTEGER NOT NULL,\n"
         "  status VARCHAR(10),\n"
@@ -97,12 +75,19 @@ def test_ac_dcore_017():
         ")"
     )
 
-    tested = d.rebuild_table(o, nw, {"ck_orders_status_values": "test"})
-    assert isinstance(tested, list)
-    assert len(tested) > 0
-    for stmt in tested:
-        assert "CHECK" not in stmt
 
+def test_rebuild_table_test_mode_has_no_check():
+    d = dialect_core.BaseDialect()
+    o, nw = _nodes()
+    stmts = d.rebuild_table(o, nw, {"ck_orders_status_values": "test"})
+    assert isinstance(stmts, list)
+    assert stmts
+    for s in stmts:
+        assert "CHECK" not in s
+
+
+def test_normalize_default():
+    d = dialect_core.BaseDialect()
     inputs = [
         "nextval('s'::regclass)",
         "f(1, '1,1'::text)",
@@ -121,17 +106,23 @@ def test_ac_dcore_017():
     ]
     assert [d.normalize_default(x) for x in inputs] == expected
 
+
+def test_logical_type_aliases():
+    d = dialect_core.BaseDialect()
     assert d.logical_type("DOUBLE PRECISION") == "float64"
     assert d.logical_type("TIMESTAMP WITH TIME ZONE") == "timestamp_tz"
 
+
+def test_create_table_none_list_fields_read_as_empty():
+    d = dialect_core.BaseDialect()
+    _, nw = _nodes()
     nw.unique_keys = None
     nw.foreign_keys = None
     nw.checks = None
     nw.indexes = None
     nw.grants = None
-    result = d.create_table(nw, {})
-    assert isinstance(result, list)
-    assert result == [
+    stmts = d.create_table(nw, {})
+    assert stmts == [
         "CREATE TABLE core.orders (\n"
         "  id INTEGER NOT NULL,\n"
         "  status VARCHAR(10)\n"
