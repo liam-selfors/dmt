@@ -1,10 +1,13 @@
-# hotdocs-criterion: sha256:02d9d21c06830b7b7bc3c42cac3d7e53825c6b75ebc82daaecd68a7eb5a6a4e8
-"""CS-SAFE-007: with constraint_validation: deferred on postgres, a foreign
-key added to a table holding an orphan row is added NOT VALID (so it is in
-place for new rows), its validation fails after the rest of the apply has
-committed ("Apply partly complete", exit 1), the next plan still shows the
-VALIDATE CONSTRAINT step, and once the orphan is deleted a second apply
-converges."""
+# hotdocs-criterion: sha256:b299286c289775d18779d3966ee07995a9f27ac27e1148915bf9ba717ab9559b
+"""CS-SAFE-007: deferred constraint validation on postgres.
+
+Given a postgres target and a project whose dmt_project.yml sets
+defaults constraint_validation: deferred, a foreign key added to an
+existing table holding an orphan row is added NOT VALID, the apply
+reports "Apply partly complete" (exit 1) while the constraint is in
+place, the plan still shows the VALIDATE CONSTRAINT, and after the
+orphan is removed a second apply converges.
+"""
 
 import json
 import os
@@ -16,11 +19,6 @@ import deploy_task
 
 
 DSN_VAR = "DMT_TEST_POSTGRES_DSN"
-
-
-def _q(value):
-    # A JSON string is a valid YAML double-quoted scalar.
-    return json.dumps(value)
 
 
 def _write(path, text):
@@ -44,8 +42,8 @@ def _profiles_yml(dsn, schema):
         "  outputs:\n"
         "    dev:\n"
         "      type: postgres\n"
-        "      dsn: " + _q(dsn) + "\n"
-        "      schema: " + _q(schema) + "\n"
+        "      dsn: " + json.dumps(dsn) + "\n"
+        "      schema: " + json.dumps(schema) + "\n"
     )
 
 
@@ -67,89 +65,97 @@ def _model_yml(with_reference):
         "        type: bigint\n"
     )
     if with_reference:
-        text += "        references: " + _q("ref('customer')") + "\n"
+        text += "        references: \"ref('customer')\"\n"
     return text
 
 
-def _run(capsys, project_dir, verb, *args):
-    capsys.readouterr()
+def _run(capfd, project_dir, verb, *args):
+    capfd.readouterr()
     argv = [verb] + list(args) + [
-        "--project-dir", project_dir,
-        "--profiles-dir", project_dir,
+        "--project-dir", str(project_dir),
+        "--profiles-dir", str(project_dir),
     ]
     code = deploy_task.main(argv)
-    captured = capsys.readouterr()
-    return code, captured.out + captured.err
+    captured = capfd.readouterr()
+    return code, (captured.out or "") + (captured.err or "")
 
 
-@pytest.fixture
-def pg():
+def _is_fk_violation(exc):
+    sqlstate = getattr(exc, "sqlstate", None)
+    if sqlstate is None:
+        diag = getattr(exc, "diag", None)
+        sqlstate = getattr(diag, "sqlstate", None) if diag is not None else None
+    if sqlstate == "23503":
+        return True
+    name = type(exc).__name__
+    if name == "ForeignKeyViolation":
+        return True
+    return "foreign key" in str(exc).lower()
+
+
+def test_cs_safe_007_deferred_foreign_key_validation(tmp_path, capfd):
     dsn = os.environ.get(DSN_VAR)
     if not dsn:
         pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
+
     schema = "dmt_cs_safe_007_" + uuid.uuid4().hex[:12]
-    conn = psycopg.connect(dsn, autocommit=True)
-    try:
-        yield psycopg, conn, dsn, schema
-    finally:
-        try:
-            conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
-        finally:
-            conn.close()
-
-
-def test_cs_safe_007_deferred_foreign_key_validation(pg, tmp_path, capsys):
-    psycopg, conn, dsn, schema = pg
-    project_dir = str(tmp_path)
-    os.makedirs(os.path.join(project_dir, "models"))
-    _write(os.path.join(project_dir, "dmt_project.yml"), _project_yml())
-    _write(os.path.join(project_dir, "profiles.yml"), _profiles_yml(dsn, schema))
-    model_path = os.path.join(project_dir, "models", "shop.yml")
+    project_dir = tmp_path / "project"
+    (project_dir / "models").mkdir(parents=True)
+    _write(project_dir / "dmt_project.yml", _project_yml())
+    _write(project_dir / "profiles.yml", _profiles_yml(dsn, schema))
+    model_path = project_dir / "models" / "shop.yml"
     _write(model_path, _model_yml(with_reference=False))
 
-    # Given: the project is applied.
-    code, out = _run(capsys, project_dir, "apply")
-    assert code == 0, out
+    admin = psycopg.connect(dsn, autocommit=True)
+    qschema = '"' + schema + '"'
+    try:
+        # Given: the project without the foreign key, applied.
+        code, out = _run(capfd, project_dir, "apply")
+        assert code == 0, out
 
-    # Rows, including an orphan order (customer 99 does not exist).
-    rel_customer = '"' + schema + '".customer'
-    rel_orders = '"' + schema + '".orders'
-    conn.execute("INSERT INTO " + rel_customer + " (id) VALUES (1)")
-    conn.execute("INSERT INTO " + rel_orders + " (id, customer_id) VALUES (1, 99)")
-
-    # orders.customer_id now references customer.
-    _write(model_path, _model_yml(with_reference=True))
-
-    # When: dmt plan
-    code, plan_out = _run(capsys, project_dir, "plan")
-    assert "NOT VALID" in plan_out, plan_out
-    assert "VALIDATE CONSTRAINT" in plan_out, plan_out
-
-    # Then dmt apply: the validation fails after the rest has committed.
-    code, apply_out = _run(capsys, project_dir, "apply")
-    assert code == 1, apply_out
-    assert "Apply partly complete" in apply_out, apply_out
-
-    # The constraint is in place for new rows.
-    with pytest.raises(psycopg.Error) as excinfo:
-        conn.execute(
-            "INSERT INTO " + rel_orders + " (id, customer_id) VALUES (2, 98)"
+        # Rows: customer (1), orders (1, 99) -- an orphan for the future FK.
+        admin.execute("INSERT INTO " + qschema + ".customer (id) VALUES (1)")
+        admin.execute(
+            "INSERT INTO " + qschema + ".orders (id, customer_id) VALUES (1, 99)"
         )
-    exc = excinfo.value
-    is_fk_violation = (
-        isinstance(exc, psycopg.errors.ForeignKeyViolation)
-        or getattr(exc, "sqlstate", None) == "23503"
-    )
-    assert is_fk_violation, repr(exc)
 
-    # The validation is still pending.
-    code, plan2_out = _run(capsys, project_dir, "plan", "--detailed-exitcode")
-    assert code == 2, plan2_out
-    assert "VALIDATE CONSTRAINT" in plan2_out, plan2_out
+        # orders.customer_id now references customer.
+        _write(model_path, _model_yml(with_reference=True))
 
-    # Remove the orphan and apply again.
-    conn.execute("DELETE FROM " + rel_orders + " WHERE id = 1 AND customer_id = 99")
-    code, apply2_out = _run(capsys, project_dir, "apply")
-    assert code == 0, apply2_out
-    assert "Converged" in apply2_out, apply2_out
+        # When: dmt plan
+        plan_code, plan_out = _run(capfd, project_dir, "plan")
+        assert "NOT VALID" in plan_out, plan_out
+        assert "VALIDATE CONSTRAINT" in plan_out, plan_out
+
+        # dmt apply: partial, exit 1
+        apply_code, apply_out = _run(capfd, project_dir, "apply")
+        assert apply_code == 1, apply_out
+        assert "Apply partly complete" in apply_out, apply_out
+
+        # The constraint is in place: inserting (2, 98) fails with an FK violation.
+        failure = None
+        try:
+            admin.execute(
+                "INSERT INTO " + qschema + ".orders (id, customer_id) VALUES (2, 98)"
+            )
+        except Exception as exc:  # noqa: BLE001
+            failure = exc
+        assert failure is not None, "insert of orphan (2, 98) unexpectedly succeeded"
+        assert _is_fk_violation(failure), repr(failure)
+
+        # dmt plan --detailed-exitcode: still has the validation left.
+        dplan_code, dplan_out = _run(capfd, project_dir, "plan", "--detailed-exitcode")
+        assert dplan_code == 2, dplan_out
+        assert "VALIDATE CONSTRAINT" in dplan_out, dplan_out
+
+        # Remove the orphan and apply again.
+        admin.execute("DELETE FROM " + qschema + ".orders WHERE id = 1")
+        apply2_code, apply2_out = _run(capfd, project_dir, "apply")
+        assert apply2_code == 0, apply2_out
+        assert "Converged" in apply2_out, apply2_out
+    finally:
+        try:
+            admin.execute("DROP SCHEMA IF EXISTS " + qschema + " CASCADE")
+        finally:
+            admin.close()

@@ -1,8 +1,6 @@
-# hotdocs-criterion: sha256:720b949894b367f262de2e02de49af9b7844ba6dcf92f1bd2ba9d422e00836d3
-import json
+# hotdocs-criterion: sha256:c76dadab465f319106767234524290e6cd86dbed4e5cde6dbc26308e9717ad55
 import os
 import uuid
-from pathlib import Path
 
 import pytest
 
@@ -25,113 +23,117 @@ import migration_planner
 import type_system
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _write(path, text):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def model_text(check):
-    return (
-        "version: 1\n"
-        "entities:\n"
-        "  - name: time_entry\n"
-        "    columns:\n"
-        "      - name: id\n"
-        "        type: bigint\n"
-        "        primary_key: true\n"
-        "      - name: hours\n"
-        "        type: integer\n"
-        "    checks:\n"
-        "      - expression: " + json.dumps(check) + "\n"
+def _write_project(project_dir):
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\n" + "config-version: 1\n",
     )
 
 
-def write_project(project, output_yaml_lines, check):
-    project.mkdir(parents=True, exist_ok=True)
-    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    profiles = (
+def _write_profiles(project_dir, output_lines):
+    text = (
         "shop:\n"
-        "  target: dev\n"
-        "  outputs:\n"
-        "    dev:\n"
+        + "  target: dev\n"
+        + "  outputs:\n"
+        + "    dev:\n"
     )
-    for line in output_yaml_lines:
-        profiles += "      " + line + "\n"
-    (project / "profiles.yml").write_text(profiles)
-    models = project / "models"
-    models.mkdir(exist_ok=True)
-    (models / "time_entry.yml").write_text(model_text(check))
+    for line in output_lines:
+        text += "      " + line + "\n"
+    _write(os.path.join(project_dir, "profiles.yml"), text)
 
 
-def run(capfd, verb_args, project):
+def _write_model(project_dir, expression):
+    models = os.path.join(project_dir, "models")
+    os.makedirs(models, exist_ok=True)
+    text = (
+        "version: 1\n"
+        + "entities:\n"
+        + "  - name: time_entry\n"
+        + "    columns:\n"
+        + "      - name: id\n"
+        + "        type: bigint\n"
+        + "        primary_key: true\n"
+        + "      - name: hours\n"
+        + "        type: integer\n"
+        + "    checks:\n"
+        + "      - expression: " + repr(expression) + "\n"
+    )
+    _write(os.path.join(models, "time_entry.yml"), text)
+
+
+def _run(capfd, verb_args, project_dir):
     capfd.readouterr()
     argv = list(verb_args) + [
-        "--project-dir", str(project),
-        "--profiles-dir", str(project),
+        "--project-dir", project_dir,
+        "--profiles-dir", project_dir,
     ]
     code = deploy_task.main(argv)
     captured = capfd.readouterr()
-    return code, captured.out + captured.err
+    return code, (captured.out or "") + "\n" + (captured.err or "")
 
 
-def step_lines(output):
-    return [line for line in output.splitlines() if line.startswith("-- [")]
+def _scenario(capfd, project_dir):
+    _write_project(project_dir)
+    _write_model(project_dir, "hours > 0 and hours <= 24")
+
+    code, out = _run(capfd, ["apply"], project_dir)
+    assert code == 0, out
+    assert "Converged" in out, out
+
+    code, out = _run(capfd, ["plan", "--detailed-exitcode"], project_dir)
+    assert code == 0, out
+
+    _write_model(project_dir, "hours > 0 and hours <= 20")
+
+    code, out = _run(capfd, ["plan", "--detailed-exitcode"], project_dir)
+    assert code == 2, out
+
+    step_lines = [ln for ln in out.splitlines() if ln.startswith("-- [")]
+    assert step_lines, out
+    assert any("20" in ln for ln in step_lines), out
+    assert any("24" in ln for ln in step_lines), out
+    assert len(step_lines) == len(set(step_lines)), out
 
 
-@pytest.fixture(params=["duckdb", "postgres"])
-def target(request, tmp_path):
-    project = tmp_path / "project"
-    if request.param == "duckdb":
-        lines = [
+def test_cs_safe_003_duckdb(tmp_path, capfd):
+    project_dir = str(tmp_path.resolve())
+    db_path = os.path.join(project_dir, "dev.duckdb")
+    _write_profiles(
+        project_dir,
+        [
             "type: duckdb",
-            "path: " + json.dumps(str(project / "dev.duckdb")),
+            "path: " + repr(db_path),
             "schema: main",
-        ]
-        yield project, lines
-        return
+        ],
+    )
+    _scenario(capfd, project_dir)
+
+
+def test_cs_safe_003_postgres(tmp_path, capfd):
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
-    schema = "dmt_t_" + uuid.uuid4().hex[:16]
-    lines = [
-        "type: postgres",
-        "dsn: " + json.dumps(dsn),
-        "schema: " + schema,
-    ]
+    psycopg = pytest.importorskip("psycopg")
+    project_dir = str(tmp_path.resolve())
+    schema = "dmt_cs_safe_003_" + uuid.uuid4().hex[:12]
+    _write_profiles(
+        project_dir,
+        [
+            "type: postgres",
+            "dsn: " + repr(dsn),
+            "schema: " + repr(schema),
+        ],
+    )
     try:
-        yield project, lines
+        _scenario(capfd, project_dir)
     finally:
         try:
-            import psycopg
-
             with psycopg.connect(dsn, autocommit=True) as conn:
                 conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
         except Exception:
             pass
-
-
-def test_cs_safe_003_changed_check_shows_new_and_old(target, capfd):
-    project, lines = target
-    write_project(project, lines, "hours > 0 and hours <= 24")
-
-    code, out = run(capfd, ["apply"], project)
-    assert code == 0, out
-    assert "Converged" in out, out
-
-    code, out = run(capfd, ["plan", "--detailed-exitcode"], project)
-    assert code == 0, out
-
-    (project / "models" / "time_entry.yml").write_text(
-        model_text("hours > 0 and hours <= 20")
-    )
-
-    code, out = run(capfd, ["plan", "--detailed-exitcode"], project)
-    assert code == 2, out
-
-    steps = step_lines(out)
-    assert any("20" in line for line in steps), out
-    assert any("24" in line for line in steps), out
-
-    seen = set()
-    for line in steps:
-        assert line not in seen, "duplicated step line: " + repr(line) + "\n" + out
-        seen.add(line)

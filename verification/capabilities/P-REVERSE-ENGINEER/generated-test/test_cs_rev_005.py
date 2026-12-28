@@ -1,27 +1,38 @@
-# hotdocs-criterion: sha256:5051f9db89833cc1ce64dab880e7ef3590b4e4f723001eaabeb09b1b40a5fd00
-"""CS-REV-005: importing a dmt-applied warehouse writes exactly the model's
-entities (never dmt's own audit tables), keeps the index name ix_q, and the
-re-imported model plans with no changes, on duckdb and on postgres."""
+# hotdocs-criterion: sha256:9113765d61cc8a6bae406b30ddcbd07f6eb3e00aab44dd1bc1cbcf1eff23f21e
+"""CS-REV-005: a warehouse that dmt deployed imports back to exactly its model.
+
+Covers: P-REVERSE-ENGINEER
+
+For a duckdb target and a postgres target, a first project declares
+subject, owner and stake and applies them with "dmt apply". The schema then
+also holds dmt's own dmt_audit and dmt_deploy_lock tables. A second project
+with the same profile runs "dmt import warehouse --schema <schema> --out
+models" and then "dmt plan --detailed-exitcode".
+
+The test asserts that:
+- the import exits 0 and writes exactly subject.yml, owner.yml and stake.yml;
+- stake.yml names its index ix_q;
+- stake.yml gives k the accepted_values a and b, in that order;
+- stake.yml has only the check q >= 0;
+- the plan exits 0, which means it has no changes.
+"""
 
 import importlib.util
 import json
 import os
+import re
 import sys
 import uuid
 from pathlib import Path
 
 import pytest
 
-import catalog_introspector
-import connectors
-import ddl_importer
-import diff_engine
+import catalog_introspector  # noqa: F401
+import connectors  # noqa: F401
+import ddl_importer  # noqa: F401
+import diff_engine  # noqa: F401
 import interop_task
-import reverse_engineer
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+import reverse_engineer  # noqa: F401
 
 
 def load_module(path, module_name):
@@ -32,193 +43,226 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _gen_dir():
-    for p in Path(interop_task.__file__).resolve().parents:
-        if p.name == "gen":
-            return p
-    return None
-
-
-def _load_component(slug):
-    gen = _gen_dir()
-    if gen is None:
-        return None
-    module_name = slug.replace("-", "_")
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    pkg = base / module_name / "__init__.py"
-    if flat.is_file():
-        path = flat
-    elif pkg.is_file():
-        path = pkg
-    else:
-        return None
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), module_name)
+    return next(
+        p for p in Path(interop_task.__file__).resolve().parents if p.name == "gen"
+    )
 
 
 _CLI = {}
 
 
-def _main_for(verb):
-    if "cli" not in _CLI:
-        _CLI["cli"] = _load_component("dmt-cli")
-    cli = _CLI["cli"]
-    if cli is not None and hasattr(cli, "main"):
-        return cli.main
-    mod = _load_component("deploy-task")
-    if mod is not None and hasattr(mod, "main"):
-        return mod.main
-    pytest.fail("no component found that owns the verb " + repr(verb))
+def _dmt_cli():
+    if "m" not in _CLI:
+        base = _gen_dir() / "dmt-cli"
+        flat = base / "dmt_cli.py"
+        path = flat if flat.is_file() else base / "dmt_cli" / "__init__.py"
+        assert path.is_file(), "dmt-cli not found at " + str(base)
+        _CLI["m"] = load_module(str(path), "dmt_cli")
+    return _CLI["m"]
 
 
-def run(main, verb, args, project_dir, capsys):
+def _common(project):
+    return ["--project-dir", str(project), "--profiles-dir", str(project)]
+
+
+def _run(main, argv, project, capsys, monkeypatch):
+    monkeypatch.chdir(str(project))
     capsys.readouterr()
-    argv = [verb] + list(args) + [
-        "--project-dir", str(project_dir),
-        "--profiles-dir", str(project_dir),
-    ]
-    code = main(argv)
+    code = main(list(argv) + _common(project))
     out = capsys.readouterr()
-    return code, out.out + out.err
+    return code, out.out, out.err
 
 
-def q(value):
-    # JSON strings are valid YAML double-quoted scalars.
-    return json.dumps(value)
+MODEL = "\n".join([
+    "version: 1",
+    "entities:",
+    "  - name: subject",
+    "    columns:",
+    "      - name: id",
+    "        type: bigint",
+    "        primary_key: true",
+    "  - name: owner",
+    "    columns:",
+    "      - name: id",
+    "        type: bigint",
+    "        primary_key: true",
+    "  - name: stake",
+    "    checks:",
+    "      - expression: \"q >= 0\"",
+    "    unique_keys:",
+    "      - columns: [sid, oid]",
+    "    indexes:",
+    "      - name: ix_q",
+    "        columns: [q]",
+    "    columns:",
+    "      - name: id",
+    "        type: bigint",
+    "        identity: true",
+    "        primary_key: true",
+    "      - name: sid",
+    "        type: bigint",
+    "        references: \"ref('subject')\"",
+    "      - name: oid",
+    "        type: bigint",
+    "        references: \"ref('owner')\"",
+    "      - name: q",
+    "        type: integer",
+    "      - name: k",
+    "        type: string(5)",
+    "        accepted_values: [a, b]",
+    "",
+])
 
 
-MODEL = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: subject\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "  - name: owner\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "  - name: stake\n"
-    "    checks:\n"
-    "      - expression: " + q("q >= 0") + "\n"
-    "    columns:\n"
-    "      - name: id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
-    "        identity: true\n"
-    "      - name: sid\n"
-    "        type: bigint\n"
-    "      - name: oid\n"
-    "        type: bigint\n"
-    "      - name: q\n"
-    "        type: integer\n"
-    "    unique_keys:\n"
-    "      - columns: [sid, oid]\n"
-    "    indexes:\n"
-    "      - name: ix_q\n"
-    "        columns: [q]\n"
-    "    foreign_keys:\n"
-    "      - name: stake_sid_fkey\n"
-    "        columns: [sid]\n"
-    "        references: " + q("ref('subject')") + "\n"
-    "        referenced_columns: [id]\n"
-    "        enforcement: native\n"
-    "      - name: stake_oid_fkey\n"
-    "        columns: [oid]\n"
-    "        references: " + q("ref('owner')") + "\n"
-    "        referenced_columns: [id]\n"
-    "        enforcement: native\n"
-)
-
-
-def write_project(project_dir, output_yaml, with_model):
-    project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n"
-    )
-    (project_dir / "profiles.yml").write_text(
+def _write_project(project, output_yaml, with_model):
+    project.mkdir(parents=True, exist_ok=True)
+    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (project / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
-        "    dev:\n" + output_yaml
+        "    dev: " + output_yaml + "\n"
     )
     if with_model:
-        (project_dir / "models").mkdir(exist_ok=True)
-        (project_dir / "models" / "shop.yml").write_text(MODEL)
+        (project / "models").mkdir(exist_ok=True)
+        (project / "models" / "shop.yml").write_text(MODEL)
 
 
-@pytest.fixture(params=["duckdb", "postgres"])
-def target(request, tmp_path):
+def _unquote(s):
+    s = s.strip()
+    if len(s) >= 2 and s[0] == s[-1] == '"':
+        return json.loads(s)
+    if len(s) >= 2 and s[0] == s[-1] == "'":
+        return s[1:-1].replace("''", "'")
+    return s
+
+
+def _accepted_values_lists(text):
+    lines = text.splitlines()
+    found = []
+    for i, line in enumerate(lines):
+        m = re.search(r"accepted_values:\s*(.*)$", line)
+        if not m:
+            continue
+        rest = m.group(1).strip()
+        if rest.startswith("["):
+            inner = rest
+            j = i
+            while "]" not in inner and j + 1 < len(lines):
+                j += 1
+                inner += " " + lines[j].strip()
+            inner = inner[1:inner.index("]")]
+            items = [_unquote(x) for x in inner.split(",") if x.strip()]
+        else:
+            indent = len(line) - len(line.lstrip())
+            items = []
+            for nxt in lines[i + 1:]:
+                if not nxt.strip():
+                    continue
+                nind = len(nxt) - len(nxt.lstrip())
+                stripped = nxt.strip()
+                if nind >= indent and stripped.startswith("- ") and (
+                    nind > indent or not items or True
+                ):
+                    # A list item that belongs to accepted_values must not
+                    # be a mapping (no "key:" at its start).
+                    item = stripped[2:]
+                    if re.match(r"^[A-Za-z_][\w]*:\s", item + " ") and not item.startswith(("'", '"')):
+                        break
+                    items.append(_unquote(item))
+                    continue
+                break
+        found.append(items)
+    return found
+
+
+_EXPR = re.compile(
+    r"expression:\s*(\"(?:[^\"\\]|\\.)*\"|'(?:[^']|'')*'|[^,}\n]+)"
+)
+
+
+def _norm_expr(e):
+    e = re.sub(r"\s+", " ", _unquote(e)).strip()
+    while e.startswith("(") and e.endswith(")"):
+        depth = 0
+        balanced = True
+        for idx, ch in enumerate(e):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            if depth == 0 and idx < len(e) - 1:
+                balanced = False
+                break
+        if not balanced:
+            break
+        e = e[1:-1].strip()
+    return e
+
+
+def _scenario(tmp_path, output_yaml, schema, capsys, monkeypatch):
     first = tmp_path / "first"
-    first.mkdir()
-    if request.param == "duckdb":
-        db_path = str((first / "dev.duckdb").resolve())
-        output = (
-            "      type: duckdb\n"
-            "      path: " + q(db_path) + "\n"
-            "      schema: main\n"
-        )
-        yield {"output": output, "schema": "main", "first": first}
-        return
+    second = tmp_path / "second"
+    _write_project(first, output_yaml, with_model=True)
+    _write_project(second, output_yaml, with_model=False)
+
+    cli = _dmt_cli()
+    code, out, err = _run(cli.main, ["apply"], first, capsys, monkeypatch)
+    assert code == 0, "dmt apply failed (" + str(code) + "):\n" + out + err
+
+    code, out, err = _run(
+        interop_task.main,
+        ["import", "warehouse", "--schema", schema, "--out", "models"],
+        second, capsys, monkeypatch,
+    )
+    assert code == 0, "dmt import warehouse failed (" + str(code) + "):\n" + out + err
+
+    written = sorted(p for p in (second / "models").rglob("*.yml") if p.is_file())
+    names = sorted(p.name for p in written)
+    assert names == ["owner.yml", "stake.yml", "subject.yml"], names
+
+    stake = next(p for p in written if p.name == "stake.yml").read_text()
+    assert re.search(r"\bix_q\b", stake), stake
+
+    av = _accepted_values_lists(stake)
+    assert av == [["a", "b"]], "accepted_values in stake.yml: " + repr(av) + "\n" + stake
+
+    exprs = [_norm_expr(m.group(1)) for m in _EXPR.finditer(stake)]
+    assert exprs == ["q >= 0"], "checks in stake.yml: " + repr(exprs) + "\n" + stake
+
+    code, out, err = _run(
+        cli.main, ["plan", "--detailed-exitcode"], second, capsys, monkeypatch
+    )
+    assert code == 0, "dmt plan --detailed-exitcode (" + str(code) + "):\n" + out + err
+
+
+def test_cs_rev_005_duckdb(tmp_path, capsys, monkeypatch):
+    db_path = str(tmp_path / "first" / "dev.duckdb")
+    output_yaml = (
+        "{type: duckdb, path: " + json.dumps(db_path) + ", schema: main}"
+    )
+    _scenario(tmp_path, output_yaml, "main", capsys, monkeypatch)
+
+
+def test_cs_rev_005_postgres(tmp_path, capsys, monkeypatch):
     dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
     if not dsn:
-        pytest.skip("DMT_TEST_POSTGRES_DSN is unset")
+        pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
     psycopg = pytest.importorskip("psycopg")
-    schema = "dmt_cs_rev_005_" + uuid.uuid4().hex[:12]
+    schema = "dmt_rev005_" + uuid.uuid4().hex[:12]
     with psycopg.connect(dsn, autocommit=True) as conn:
-        conn.execute('CREATE SCHEMA "' + schema + '"')
-    output = (
-        "      type: postgres\n"
-        "      dsn: " + q(dsn) + "\n"
-        "      schema: " + q(schema) + "\n"
-    )
+        conn.execute('create schema "' + schema + '"')
     try:
-        yield {"output": output, "schema": schema, "first": first}
+        output_yaml = (
+            "{type: postgres, dsn: " + json.dumps(dsn)
+            + ", schema: " + json.dumps(schema) + "}"
+        )
+        _scenario(tmp_path, output_yaml, schema, capsys, monkeypatch)
     finally:
         with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
-
-
-def test_cs_rev_005_import_of_applied_schema_round_trips(target, tmp_path, capsys):
-    first = target["first"]
-    second = tmp_path / "second"
-    schema = target["schema"]
-
-    write_project(first, target["output"], with_model=True)
-    code, output = run(_main_for("apply"), "apply", [], first, capsys)
-    assert code == 0, "dmt apply of the first project failed:\n" + output
-
-    write_project(second, target["output"], with_model=False)
-    code, output = run(
-        interop_task.main,
-        "import",
-        ["warehouse", "--schema", schema, "--out", "models"],
-        second,
-        capsys,
-    )
-    assert code == 0, "dmt import warehouse failed:\n" + output
-
-    models_dir = second / "models"
-    written = sorted(p for p in models_dir.rglob("*") if p.is_file())
-    names = sorted(p.name for p in written)
-    assert names == ["owner.yml", "stake.yml", "subject.yml"], (
-        "import wrote " + repr([str(p.relative_to(models_dir)) for p in written])
-    )
-
-    stake = next(p for p in written if p.name == "stake.yml")
-    stake_text = stake.read_text()
-    assert "ix_q" in stake_text, "stake.yml does not name ix_q:\n" + stake_text
-
-    code, output = run(
-        _main_for("plan"), "plan", ["--detailed-exitcode"], second, capsys
-    )
-    assert code == 0, (
-        "dmt plan --detailed-exitcode did not report no changes (exit "
-        + repr(code) + "):\n" + output
-    )
+            conn.execute('drop schema if exists "' + schema + '" cascade')

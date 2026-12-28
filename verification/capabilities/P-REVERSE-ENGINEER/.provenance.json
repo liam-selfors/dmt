@@ -38,11 +38,21 @@
           "id": "CS-REV-007",
           "kind": "generated-test",
           "result": "pass"
+        },
+        {
+          "id": "CS-REV-008",
+          "kind": "generated-test",
+          "result": "pass"
+        },
+        {
+          "id": "CS-REV-009",
+          "kind": "generated-test",
+          "result": "pass"
         }
       ]
     }
   },
-  "content_hash": "sha256:9f2761473cd27967d64be66936efbb42fead2bb0747fafcc0bf7eeed095c0fa0",
+  "content_hash": "sha256:2d7657c765750a080514d386dd3999bd7caf3941b1f909453c9045c336709f56",
   "environment": {
     "lockfile_sha256": null,
     "versions": {
@@ -80,7 +90,7 @@
     }
   },
   "gate_version": "capability_scenario_verifier@5.0.0",
-  "model": "claude-opus-5-5",
+  "model": "claude-cli:claude-opus-5-5",
   "realizing_components": [
     "comp-catalog-introspector",
     "comp-connectors",

@@ -1,12 +1,6 @@
-# hotdocs-criterion: sha256:defe989d2de3c0de0150e7aa407e252a1dfd5edf654fac3b4fa5245f2a16cb7a
-"""CS-SAFE-001 (P-SAFE-MIGRATION).
-
-Given a project with entities "customer" and "orders" and a duckdb
-  target pointing at an empty database file
-When "dmt apply" runs, then "dmt plan" runs again
-Then the apply exits 0 and creates both tables, and the second plan
-  contains no steps
-"""
+# hotdocs-criterion: sha256:c05d56fbf02e4def29e891de5d67a43c99a4c2276c3bacf6eda04a20d7c0cbfc
+"""CS-SAFE-001: apply creates both tables on an empty duckdb file, and a
+second plan has no steps."""
 
 import json
 import os
@@ -20,7 +14,7 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-MODEL = (
+MODEL_YML = (
     "version: 1\n"
     "entities:\n"
     "  - name: customer\n"
@@ -30,7 +24,6 @@ MODEL = (
     "        primary_key: true\n"
     "      - name: email\n"
     "        type: string(320)\n"
-    "        nullable: false\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: id\n"
@@ -39,17 +32,15 @@ MODEL = (
     "      - name: customer_id\n"
     "        type: bigint\n"
     "        references: \"ref('customer')\"\n"
-    "      - name: amount\n"
-    "        type: \"decimal(12,2)\"\n"
 )
 
 
 def _write_project(project_dir):
-    db_path = os.path.join(project_dir, "dev.duckdb")
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
-        f.write("name: shop\nconfig-version: 1\n")
-    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
-        f.write(
+    db_path = os.path.join(str(project_dir), "dev.duckdb")
+    with open(os.path.join(str(project_dir), "dmt_project.yml"), "w") as fh:
+        fh.write("name: shop\nconfig-version: 1\n")
+    with open(os.path.join(str(project_dir), "profiles.yml"), "w") as fh:
+        fh.write(
             "shop:\n"
             "  target: dev\n"
             "  outputs:\n"
@@ -58,59 +49,67 @@ def _write_project(project_dir):
             "      path: " + json.dumps(db_path) + "\n"
             "      schema: main\n"
         )
-    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
-    with open(os.path.join(project_dir, "models", "shop.yml"), "w") as f:
-        f.write(MODEL)
+    models = os.path.join(str(project_dir), "models")
+    os.makedirs(models, exist_ok=True)
+    with open(os.path.join(models, "shop.yml"), "w") as fh:
+        fh.write(MODEL_YML)
     return db_path
 
 
-def _run(verb, project_dir, capsys, *args):
-    argv = [verb] + list(args) + [
-        "--project-dir", project_dir, "--profiles-dir", project_dir,
-    ]
-    code = deploy_task.main(argv)
-    captured = capsys.readouterr()
-    return code, captured.out + captured.err
+def _run(verb, project_dir, *args):
+    d = str(project_dir)
+    argv = [verb] + list(args) + ["--project-dir", d, "--profiles-dir", d]
+    return deploy_task.main(argv)
 
 
-def _tables(duckdb, db_path):
+def _tables(db_path, duckdb):
     con = duckdb.connect(database=db_path, read_only=True)
     try:
         rows = con.execute(
-            "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema = 'main'"
+            "SELECT lower(table_name) FROM information_schema.tables "
+            "WHERE lower(table_schema) = 'main'"
         ).fetchall()
     finally:
         con.close()
-    return {str(r[0]).lower() for r in rows}
+    return {r[0] for r in rows}
 
 
 def test_cs_safe_001_apply_then_plan_has_no_steps(tmp_path, capsys):
     duckdb = pytest.importorskip("duckdb")
-    project_dir = str(tmp_path / "project")
-    os.makedirs(project_dir)
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
     db_path = _write_project(project_dir)
 
     # An empty database file.
-    duckdb.connect(database=db_path).close()
+    con = duckdb.connect(database=db_path)
+    con.close()
     assert os.path.isfile(db_path)
-    assert not ({"customer", "orders"} & _tables(duckdb, db_path))
+    assert "customer" not in _tables(db_path, duckdb)
+    assert "orders" not in _tables(db_path, duckdb)
 
-    code, output = _run("apply", project_dir, capsys)
-    assert code == 0, output
+    rc_apply = _run("apply", project_dir)
+    out = capsys.readouterr()
+    assert rc_apply == 0, "apply failed:\n" + out.out + "\n" + out.err
 
-    tables = _tables(duckdb, db_path)
-    assert "customer" in tables, (tables, output)
-    assert "orders" in tables, (tables, output)
+    tables = _tables(db_path, duckdb)
+    assert "customer" in tables, tables
+    assert "orders" in tables, tables
 
-    plan_path = os.path.join(project_dir, "target", "plan.json")
-    if os.path.exists(plan_path):
-        os.remove(plan_path)
+    plan_json = os.path.join(str(project_dir), "target", "plan.json")
+    if os.path.exists(plan_json):
+        os.remove(plan_json)
 
-    code, output = _run("plan", project_dir, capsys)
-    assert code == 0, output
-    assert os.path.isfile(plan_path), output
-    with open(plan_path) as f:
-        plan = json.load(f)
+    rc_plan = _run("plan", project_dir)
+    out = capsys.readouterr()
+    assert rc_plan == 0, "plan failed:\n" + out.out + "\n" + out.err
+
+    assert os.path.isfile(plan_json), "plan did not write target/plan.json"
+    with open(plan_json) as fh:
+        plan = json.load(fh)
     steps = field(plan, "steps")
-    assert steps == [], (steps, output)
+    assert steps == [], "second plan has steps: " + json.dumps(steps, indent=2)
+
+    # The detailed exit code agrees: no changes.
+    rc_detail = _run("plan", project_dir, "--detailed-exitcode")
+    out = capsys.readouterr()
+    assert rc_detail == 0, "plan --detailed-exitcode:\n" + out.out + "\n" + out.err

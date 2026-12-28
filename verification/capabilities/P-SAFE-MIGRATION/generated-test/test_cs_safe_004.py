@@ -1,14 +1,4 @@
-# hotdocs-criterion: sha256:bdb7e869a1af9651904a06500159e09b775eb845c986f10158e4c26140cf7085
-"""CS-SAFE-004: preflight finds existing rows that violate a changed check.
-
-Given the time_entry project applied to a postgres target, a row (1, 22)
-inserted into time_entry, and the check then changed to
-"hours > 0 and hours <= 20", when "dmt plan --preflight" runs and then
-"dmt apply --preflight", the plan exits 1 and its output contains
-"1 existing row violates"; the apply exits 2 and applies nothing, so
-inserting the row (2, 23) into time_entry still succeeds.
-"""
-
+# hotdocs-criterion: sha256:ece6f98ba196809a42259d4d70a752633e2d8ad09e84198c9db805c2bcf38290
 import json
 import os
 import uuid
@@ -21,11 +11,13 @@ import deploy_task
 DSN_VAR = "DMT_TEST_POSTGRES_DSN"
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def model_text(check_expression):
+def _model(check_expression):
     return (
         "version: 1\n"
         "entities:\n"
@@ -41,84 +33,73 @@ def model_text(check_expression):
     )
 
 
-def write_project(project_dir, dsn, schema):
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as f:
-        f.write("name: shop\nconfig-version: 1\n")
-    with open(os.path.join(project_dir, "profiles.yml"), "w") as f:
-        f.write(
-            "shop:\n"
-            "  target: dev\n"
-            "  outputs:\n"
-            "    dev:\n"
-            "      type: postgres\n"
-            "      dsn: " + json.dumps(dsn) + "\n"
-            "      schema: " + json.dumps(schema) + "\n"
-        )
-    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
-
-
-def write_model(project_dir, check_expression):
-    with open(os.path.join(project_dir, "models", "time_entry.yml"), "w") as f:
-        f.write(model_text(check_expression))
-
-
-def run(verb_args, project_dir, capfd):
+def _run(verb_args, project_dir, capfd):
+    capfd.readouterr()
     argv = list(verb_args) + [
         "--project-dir",
-        str(project_dir),
+        project_dir,
         "--profiles-dir",
-        str(project_dir),
+        project_dir,
     ]
     code = deploy_task.main(argv)
     captured = capfd.readouterr()
     return code, captured.out + captured.err
 
 
-def quote_ident(name):
-    return '"' + name.replace('"', '""') + '"'
-
-
-def test_cs_safe_004_preflight_reports_violations_and_apply_applies_nothing(tmp_path, capfd):
+def test_cs_safe_004_preflight_refuses_check_violated_by_existing_rows(tmp_path, capfd):
     dsn = os.environ.get(DSN_VAR)
     if not dsn:
         pytest.skip(DSN_VAR + " is not set")
     psycopg = pytest.importorskip("psycopg")
 
     schema = "dmt_cs_safe_004_" + uuid.uuid4().hex[:12]
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    write_project(str(project_dir), dsn, schema)
-    write_model(str(project_dir), "hours > 0 and hours <= 24")
+    project_dir = str(tmp_path / "project")
+    os.makedirs(project_dir, exist_ok=True)
 
-    table = quote_ident(schema) + ".time_entry"
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\nconfig-version: 1\n",
+    )
+    _write(
+        os.path.join(project_dir, "profiles.yml"),
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: postgres\n"
+        "      dsn: " + json.dumps(dsn) + "\n"
+        "      schema: " + json.dumps(schema) + "\n",
+    )
+    model_path = os.path.join(project_dir, "models", "time_entry.yml")
+    _write(model_path, _model("hours > 0 and hours <= 24"))
 
+    conn = psycopg.connect(dsn, autocommit=True)
     try:
-        code, output = run(["apply"], project_dir, capfd)
-        assert code == 0, output
+        table = '"' + schema + '"."time_entry"'
 
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute("INSERT INTO " + table + " (id, hours) VALUES (1, 22)")
+        code, out = _run(["apply"], project_dir, capfd)
+        assert code == 0, out
 
-        write_model(str(project_dir), "hours > 0 and hours <= 20")
+        conn.execute("INSERT INTO " + table + " (id, hours) VALUES (1, 22)")
 
-        plan_code, plan_output = run(["plan", "--preflight"], project_dir, capfd)
-        assert plan_code == 1, plan_output
-        assert "1 existing row violates" in plan_output, plan_output
+        _write(model_path, _model("hours > 0 and hours <= 20"))
 
-        apply_code, apply_output = run(["apply", "--preflight"], project_dir, capfd)
-        assert apply_code == 2, apply_output
+        plan_code, plan_out = _run(["plan", "--preflight"], project_dir, capfd)
+        assert plan_code == 1, plan_out
+        assert "1 existing row violates" in plan_out, plan_out
+
+        apply_code, apply_out = _run(["apply", "--preflight"], project_dir, capfd)
+        assert apply_code == 2, apply_out
 
         # Nothing was applied: the old check (hours <= 24) is still the one
-        # in place, so a row with hours 23 is accepted.
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute("INSERT INTO " + table + " (id, hours) VALUES (2, 23)")
-            rows = conn.execute(
-                "SELECT id, hours FROM " + table + " ORDER BY id"
-            ).fetchall()
+        # in force, so a row with 23 hours is still accepted.
+        conn.execute("INSERT INTO " + table + " (id, hours) VALUES (2, 23)")
+        rows = conn.execute(
+            "SELECT id, hours FROM " + table + " ORDER BY id"
+        ).fetchall()
         assert [tuple(r) for r in rows] == [(1, 22), (2, 23)]
     finally:
         try:
-            with psycopg.connect(dsn, autocommit=True) as conn:
-                conn.execute("DROP SCHEMA IF EXISTS " + quote_ident(schema) + " CASCADE")
-        except Exception:
-            pass
+            conn.execute('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+        finally:
+            conn.close()
