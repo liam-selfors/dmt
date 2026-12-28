@@ -10,7 +10,8 @@ when none is named) and whose `variant` is `None`; every method and
 hook is BaseDialect's unless the criterion overrides it. `BaseDialect.capabilities` is one `Capabilities`
 object that every instance shares, so a dialect whose capabilities
 differ sets its own copy, `dataclasses.replace(BaseDialect.capabilities,
-<field>=<value>, ...)`, in its class or `__init__`; a test never changes
+dialect=<its name>, <field>=<value>, ...)`, in its class or `__init__`, so
+`capabilities.dialect` and `name` agree; a test never changes
 the shared object.
 
 Nodes. The manifest, the catalog and `previous` are `manifest-types`
@@ -22,7 +23,7 @@ Nodes. The manifest, the catalog and `previous` are `manifest-types`
   `table.<relation key>`, as `build_catalog` makes it, and a catalog
   foreign key's `ref_unique_id` is `table.<referenced relation key>`;
 - column types are the logical types the criterion names (`integer`,
-  `string(20)`); a catalog column has `meta.physical_type` only where
+  `string(20)`), and `integer` on both sides where it names none; a catalog column has `meta.physical_type` only where
   the criterion gives one;
 - a column's `nullable`, `default`, `identity` and `description` are
   the same on both sides, and a table has no key, check, index or grant
@@ -36,9 +37,10 @@ Nodes. The manifest, the catalog and `previous` are `manifest-types`
 its constraint names to a mode, `native` unless the criterion gives
 another.
 
-Results. `changes` are in the order of R-DIFF-012, whatever order a
-criterion names them in; a criterion compares that order only where it
-says "then" or "in this order". A criterion that gives "the changes" or
+Results. `changes` are in the order of R-DIFF-012: by relation key,
+then by kind in the order of the table in `interface/data/ChangeSet.md`,
+then by column or constraint name. A criterion may name changes in
+another order; the test still expects R-DIFF-012's. A criterion that gives "the changes" or
 "exactly" lists every change; "the
 only change for X" means no other change has relation key X. A change
 "for" a column or constraint is the one whose `column` or `constraint`
