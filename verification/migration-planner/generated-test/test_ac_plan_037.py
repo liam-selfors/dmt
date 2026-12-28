@@ -1,17 +1,13 @@
-# hotdocs-criterion: sha256:8a1418c64cf292d8b50a88f8659736db41524ad6e4d25c7c69f7f146a6248773
-"""AC-PLAN-037: R-PLAN-020 resolves PostgreSQL index opclasses against the catalog."""
-
+# hotdocs-criterion: sha256:2e6f3f25819a3b065193cd87d1d3ca229aa5601faafd355d2f59599efdaa1f2d
+import dataclasses
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
 import migration_planner
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -22,45 +18,52 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    here = Path(migration_planner.__file__).resolve()
-    for p in here.parents:
-        if p.name == "gen":
+def _find_gen():
+    candidates = []
+    try:
+        candidates.extend(Path(migration_planner.__file__).resolve().parents)
+    except Exception:
+        pass
+    candidates.extend(Path(os.getcwd()).resolve().parents)
+    candidates.insert(0, Path(os.getcwd()).resolve())
+    for p in candidates:
+        if p.name == "gen" and p.is_dir():
             return p
-    raise RuntimeError("no gen directory above " + str(here))
+    for p in candidates:
+        if (p / "gen").is_dir():
+            return p / "gen"
+    raise RuntimeError("no gen directory found")
 
 
-def _dependency(slug):
+_DEPS = {}
+
+
+def _load_dep(slug):
+    if slug in _DEPS:
+        return _DEPS[slug]
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    gen = _find_gen()
+    base = gen / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None and getattr(existing, "__file__", None):
         try:
-            if Path(existing.__file__).resolve() == path.resolve():
+            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+                _DEPS[slug] = existing
                 return existing
-        except OSError:
+        except Exception:
             pass
-    return load_module(str(path), module_name)
+    mod = load_module(str(path), module_name)
+    _DEPS[slug] = mod
+    return mod
 
 
-_CACHE = {}
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _mt():
-    if "mt" not in _CACHE:
-        _CACHE["mt"] = _dependency("manifest-types")
-    return _CACHE["mt"]
-
-
-def _dc():
-    if "dc" not in _CACHE:
-        _CACHE["dc"] = _dependency("dialect-core")
-    return _CACHE["dc"]
-
-
-def _opt(value, name, default=None):
+def _get(value, name, default=None):
     if value is None:
         return default
     if isinstance(value, dict):
@@ -68,169 +71,174 @@ def _opt(value, name, default=None):
     return getattr(value, name, default)
 
 
+_PG = {}
+
+
 def _pg_class():
-    if "pg" in _CACHE:
-        return _CACHE["pg"]
-    base = _dc().BaseDialect
+    if "cls" in _PG:
+        return _PG["cls"]
+    dc = _load_dep("dialect-core")
 
-    class Pg(base):
-        """A BaseDialect named postgres whose create_index renders method and opclasses."""
+    class Pg(dc.BaseDialect):
+        name = "postgres"
+        variant = None
 
-        def _qualified(self, text):
-            return ".".join(self.quote_identifier(part) for part in str(text).split("."))
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.name = "postgres"
+            self.variant = None
+            self.capabilities = dataclasses.replace(
+                dc.BaseDialect.capabilities, dialect="postgres", indexes=True
+            )
+
+        def fold_identifier(self, name):
+            return name.lower()
+
+        def create_extension(self, name, schema):
+            return ["CREATE EXTENSION IF NOT EXISTS " + name + (" SCHEMA " + schema if schema else "")]
 
         def create_index(self, n, i):
-            cols = list(_opt(i, "columns", []) or [])
-            pg = _opt(i, "postgres")
-            method = _opt(pg, "method")
-            opclasses = list(_opt(pg, "opclass", []) or [])
-            items = []
-            for pos, col in enumerate(cols):
-                item = self.quote_identifier(col)
-                oc = opclasses[pos] if pos < len(opclasses) else None
-                if oc:
-                    item = item + " " + self._qualified(oc)
-                items.append(item)
-            sql = "CREATE "
-            if _opt(i, "unique", False):
-                sql = sql + "UNIQUE "
-            sql = sql + "INDEX " + self.quote_identifier(_opt(i, "name")) + " ON " + self.relation(n)
-            if method:
-                sql = sql + " USING " + self.quote_identifier(method)
-            sql = sql + " (" + ", ".join(items) + ")"
-            return [sql]
+            pg = _get(i, "postgres")
+            opclasses = _get(pg, "opclass", None) or []
+            cols = []
+            for pos, c in enumerate(_get(i, "columns", []) or []):
+                text = self.quote_identifier(c)
+                if pos < len(opclasses) and opclasses[pos]:
+                    text = text + " " + opclasses[pos]
+                cols.append(text)
+            unique = "UNIQUE " if _get(i, "unique", False) else ""
+            return [
+                "CREATE " + unique + "INDEX " + self.quote_identifier(_get(i, "name"))
+                + " ON " + self.relation(n) + " (" + ", ".join(cols) + ")"
+            ]
 
-        def create_extension(self, *args, **kwargs):
-            ext = args[0] if args else kwargs.get("extension", kwargs.get("name"))
-            if isinstance(ext, str):
-                ext_name = ext
-                schema = args[1] if len(args) > 1 else kwargs.get("schema")
-            else:
-                ext_name = _opt(ext, "name")
-                schema = _opt(ext, "schema")
-            sql = "CREATE EXTENSION IF NOT EXISTS " + self.quote_identifier(ext_name)
-            if schema:
-                sql = sql + " SCHEMA " + self.quote_identifier(schema)
-            return [sql]
-
-    _CACHE["pg"] = Pg
+    _PG["cls"] = Pg
     return Pg
 
 
-def _dialect():
-    d = _pg_class()()
-    try:
-        d.name = "postgres"
-    except Exception:
-        pass
-    return d
+def Pg():
+    return _pg_class()()
 
 
-def _column(name, type_text, nullable):
-    return {"name": name, "type": type_text, "nullable": nullable, "default": None,
-            "identity": False, "description": "", "classification": None, "tags": [],
-            "accepted_values": None, "meta": {}, "renamed_from": None}
+def _new_manifest(mt, platform, **kw):
+    m = mt.Manifest(**kw)
+    m.api = None
+    m.platform = platform
+    return m
 
 
 def _manifest(opclass="gin_trgm_ops", extensions=None):
-    mt = _mt()
-    node = {
-        "unique_id": "entity.shop.t", "resource_type": "entity", "package": "shop",
-        "name": "t", "database": None, "schema": "core", "source_name": None,
-        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
-        "columns": [_column("id", "bigint", False), _column("label", "string", True)],
-        "primary_key": {"name": "pk_t", "columns": ["id"], "enforcement": "auto"},
-        "unique_keys": [], "foreign_keys": [], "checks": [],
-        "indexes": [{"name": "ix_l", "columns": ["label"], "unique": False,
-                     "postgres": {"method": "gin", "opclass": [opclass]}}],
-        "physical": {}, "grants": [], "renamed_from": None,
-        "original_file_path": "models/t.yml",
-    }
-    d = {
-        "metadata": mt.new_metadata(),
-        "project_name": "shop", "target_name": "dev", "adapter_type": "postgres",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.t": node},
-        "platform": {"postgres": {"extensions": list(extensions or [])}},
-    }
-    return mt.manifest_from_dict(d)
+    mt = _load_dep("manifest-types")
+    node = mt.Node(
+        unique_id="entity.shop.t",
+        resource_type="entity",
+        package="shop",
+        name="t",
+        schema="core",
+        columns=[
+            mt.Column(name="id", type="bigint", nullable=False),
+            mt.Column(name="label", type="string"),
+        ],
+        primary_key=mt.KeyConstraint(name="pk_t", columns=["id"], enforcement="native"),
+        indexes=[
+            mt.Index(
+                name="ix_l",
+                columns=["label"],
+                unique=False,
+                postgres={"method": "gin", "opclass": [opclass]},
+            )
+        ],
+        original_file_path="models/t.yml",
+    )
+    platform = None
+    if extensions is not None:
+        platform = {"postgres": {"extensions": extensions}}
+    return _new_manifest(
+        mt,
+        platform,
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="postgres",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={"entity.shop.t": node},
+    )
 
 
-def _catalog(opclasses=None, no_platform=False):
-    mt = _mt()
-    d = {
-        "metadata": mt.new_metadata(),
-        "project_name": None, "target_name": "dev", "adapter_type": "postgres",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {},
-    }
-    if not no_platform:
-        d["platform"] = {"postgres": {"extensions": [], "opclasses": list(opclasses or [])}}
-    return mt.manifest_from_dict(d)
+def _catalog(opclasses, platform_none=False):
+    mt = _load_dep("manifest-types")
+    platform = None if platform_none else {"postgres": {"extensions": [], "opclasses": opclasses}}
+    return _new_manifest(
+        mt,
+        platform,
+        metadata=mt.new_metadata(),
+        project_name=None,
+        target_name="dev",
+        adapter_type="postgres",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={},
+    )
 
 
-def _oc(schema, visible):
+def _opc(schema, visible):
     return {"name": "gin_trgm_ops", "schema": schema, "method": "gin", "is_visible": visible}
 
 
 def _index_sql(p):
     sqls = [field(s, "sql") for s in field(p, "steps")]
-    found = [s for s in sqls if s and "INDEX" in s and "ix_l" in s]
-    assert found, "no create_index SQL for ix_l in plan steps: " + repr(sqls)
+    found = [s for s in sqls if "INDEX" in s and "ix_l" in s and "CREATE" in s]
+    assert found, sqls
     return "\n".join(found)
 
 
-def _plan(manifest, catalog):
-    return migration_planner.plan(manifest, catalog, _dialect())
-
-
 def test_single_invisible_opclass_is_schema_qualified():
-    p = _plan(_manifest(), _catalog([_oc("ext", False)]))
+    p = migration_planner.plan(_manifest(), _catalog([_opc("ext", False)]), Pg())
     assert "ext.gin_trgm_ops" in _index_sql(p)
 
 
-def test_visible_opclass_stays_bare():
-    p = _plan(_manifest(), _catalog([_oc("ext", True)]))
+def test_visible_opclass_keeps_bare_name():
+    p = migration_planner.plan(_manifest(), _catalog([_opc("ext", True)]), Pg())
     assert "(label gin_trgm_ops)" in _index_sql(p)
 
 
 def test_several_invisible_opclasses_raise():
-    with pytest.raises(migration_planner.PlanError) as exc:
-        _plan(_manifest(), _catalog([_oc("a", False), _oc("b", False)]))
-    text = str(exc.value)
-    assert "a.gin_trgm_ops" in text
-    assert "b.gin_trgm_ops" in text
+    with pytest.raises(migration_planner.PlanError) as ei:
+        migration_planner.plan(_manifest(), _catalog([_opc("a", False), _opc("b", False)]), Pg())
+    msg = str(ei.value)
+    assert "a.gin_trgm_ops" in msg
+    assert "b.gin_trgm_ops" in msg
 
 
-def test_not_found_one_declared_schema_qualifies():
+def test_not_found_with_declared_extension_in_schema():
     m = _manifest(extensions=[{"name": "pg_trgm", "schema": "ext"}])
-    p = _plan(m, _catalog([]))
+    p = migration_planner.plan(m, _catalog([]), Pg())
     assert "ext.gin_trgm_ops" in _index_sql(p)
 
 
-def test_not_found_declared_extensions_in_different_schemas_raise():
+def test_not_found_with_extensions_in_different_schemas_raises():
     exts = [{"name": "btree_gin", "schema": None}, {"name": "pg_trgm", "schema": "ext"}]
-    with pytest.raises(migration_planner.PlanError) as exc:
-        _plan(_manifest(extensions=exts), _catalog([]))
-    text = str(exc.value)
-    assert "the declared extensions go into different schemas" in text
-    assert "such as ext.gin_trgm_ops" in text
+    with pytest.raises(migration_planner.PlanError) as ei:
+        migration_planner.plan(_manifest(extensions=exts), _catalog([]), Pg())
+    msg = str(ei.value)
+    assert "the declared extensions go into different schemas" in msg
+    assert "such as ext.gin_trgm_ops" in msg
 
 
-def test_qualified_opclass_stays_as_written_with_mixed_declared_schemas():
+def test_qualified_opclass_written_plans_with_different_schema_extensions():
     exts = [{"name": "btree_gin", "schema": None}, {"name": "pg_trgm", "schema": "ext"}]
-    p = _plan(_manifest(opclass="ext.gin_trgm_ops", extensions=exts), _catalog([]))
+    m = _manifest(opclass="ext.gin_trgm_ops", extensions=exts)
+    p = migration_planner.plan(m, _catalog([]), Pg())
     assert "ext.gin_trgm_ops" in _index_sql(p)
 
 
 def test_not_found_nothing_declared_raises():
-    with pytest.raises(migration_planner.PlanError) as exc:
-        _plan(_manifest(), _catalog([]))
-    text = str(exc.value)
-    assert "was not found" in text
-    assert "declare the extension" in text
+    with pytest.raises(migration_planner.PlanError) as ei:
+        migration_planner.plan(_manifest(), _catalog([]), Pg())
+    msg = str(ei.value)
+    assert "was not found" in msg
+    assert "declare the extension" in msg
 
 
-def test_offline_catalog_leaves_opclass_as_written():
-    p = _plan(_manifest(), _catalog(no_platform=True))
+def test_catalog_platform_none_leaves_opclass_as_written():
+    p = migration_planner.plan(_manifest(), _catalog([], platform_none=True), Pg())
     assert "(label gin_trgm_ops)" in _index_sql(p)

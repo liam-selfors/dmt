@@ -1,4 +1,8 @@
-# hotdocs-criterion: sha256:d28d5e0bdd4c5fb065aaee7c557cbbb231cd6672555ebc793c1fdd25f2c3f971
+# hotdocs-criterion: sha256:8c80cd7081ceb6f5197a92b598d85c6d8efa5844c73992db8ad6dd61b428036b
+"""AC-PLAN-008: write_plan / read_plan round trip, plan.sql written, and
+read_plan raising PlanError for a missing file or a wrong dmt_schema_version."""
+
+import dataclasses
 import importlib.util
 import json
 import sys
@@ -32,22 +36,39 @@ def _load_dependency(slug):
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
+    path = path.resolve()
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path:
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), module_name)
 
 
-def _node(unique_id, name, schema):
-    return {
-        "unique_id": unique_id,
+def _duckdb_dialect():
+    dialect_core = _load_dependency("dialect-core")
+    base = dialect_core.BaseDialect
+
+    class DuckBase(base):
+        name = "duckdb"
+        variant = None
+        capabilities = dataclasses.replace(base.capabilities, dialect="duckdb")
+
+    return DuckBase()
+
+
+def _manifest_and_catalog():
+    manifest_types = _load_dependency("manifest-types")
+    metadata = manifest_types.new_metadata()
+    node = {
+        "unique_id": "entity.shop.customer",
         "resource_type": "entity",
         "package": "shop",
-        "name": name,
+        "name": "customer",
         "database": None,
-        "schema": schema,
+        "schema": "core",
         "source_name": None,
         "description": "",
         "subject_area": None,
@@ -69,8 +90,8 @@ def _node(unique_id, name, schema):
                 "renamed_from": None,
             },
             {
-                "name": "email",
-                "type": "string(200)",
+                "name": "label",
+                "type": "string",
                 "nullable": True,
                 "default": None,
                 "identity": False,
@@ -85,7 +106,7 @@ def _node(unique_id, name, schema):
         "primary_key": {
             "name": "pk_customer",
             "columns": ["customer_id"],
-            "enforcement": "auto",
+            "enforcement": "native",
         },
         "unique_keys": [],
         "foreign_keys": [],
@@ -96,27 +117,19 @@ def _node(unique_id, name, schema):
         "renamed_from": None,
         "original_file_path": "models/customer.yml",
     }
-
-
-def _build_plan():
-    manifest_types = _load_dependency("manifest-types")
-    dialect_core = _load_dependency("dialect-core")
-
     manifest = manifest_types.manifest_from_dict(
         {
-            "metadata": manifest_types.new_metadata(),
+            "metadata": dict(metadata),
             "project_name": "shop",
             "target_name": "dev",
             "adapter_type": "duckdb",
             "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {
-                "entity.shop.customer": _node("entity.shop.customer", "customer", "core")
-            },
+            "nodes": {"entity.shop.customer": node},
         }
     )
     catalog = manifest_types.manifest_from_dict(
         {
-            "metadata": manifest_types.new_metadata(),
+            "metadata": dict(metadata),
             "project_name": None,
             "target_name": "dev",
             "adapter_type": "duckdb",
@@ -124,39 +137,40 @@ def _build_plan():
             "nodes": {},
         }
     )
-    dialect = dialect_core.BaseDialect()
-    return migration_planner.plan(manifest, catalog, dialect)
+    return manifest, catalog
 
 
 def test_ac_plan_008_write_and_read_plan(tmp_path):
-    p = _build_plan()
-    assert len(field(p, "steps")) > 0
+    manifest, catalog = _manifest_and_catalog()
+    dialect = _duckdb_dialect()
+    original = migration_planner.plan(manifest, catalog, dialect)
+    assert len(field(original, "steps")) > 0
 
     target = tmp_path / "target"
-    assert not target.exists()
-    migration_planner.write_plan(p, str(target))
+    migration_planner.write_plan(original, str(target))
 
     plan_json = target / "plan.json"
     plan_sql = target / "plan.sql"
     assert plan_json.is_file()
     assert plan_sql.is_file()
 
-    # First: read_plan rebuilds a plan equal to the original.
-    back = migration_planner.read_plan(str(plan_json))
-    assert back == p
-    assert migration_planner.plan_to_dict(back) == migration_planner.plan_to_dict(p)
+    # First: the round trip equals the original plan.
+    rebuilt = migration_planner.read_plan(str(plan_json))
+    assert rebuilt == original
+    assert migration_planner.plan_to_dict(rebuilt) == migration_planner.plan_to_dict(original)
 
     # Second: a missing path raises PlanError.
     missing = tmp_path / "nowhere" / "plan.json"
+    assert not missing.exists()
     with pytest.raises(migration_planner.PlanError):
         migration_planner.read_plan(str(missing))
 
     # Third: a plan.json whose dmt_schema_version is 9 raises PlanError.
-    data = json.loads(plan_json.read_text(encoding="utf-8"))
+    data = json.loads(plan_json.read_text())
     data["metadata"]["dmt_schema_version"] = 9
-    bad_dir = tmp_path / "bad"
-    bad_dir.mkdir()
-    bad_path = bad_dir / "plan.json"
-    bad_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    wrong_dir = tmp_path / "wrong"
+    wrong_dir.mkdir()
+    wrong = wrong_dir / "plan.json"
+    wrong.write_text(json.dumps(data, indent=2) + "\n")
     with pytest.raises(migration_planner.PlanError):
-        migration_planner.read_plan(str(bad_path))
+        migration_planner.read_plan(str(wrong))

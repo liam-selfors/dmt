@@ -1,14 +1,12 @@
-# hotdocs-criterion: sha256:57d62d3f0b780a1cc09ce88141f883f54c2cd1db1527afa79183d3a081ee1488
+# hotdocs-criterion: sha256:2355d4e1ad1bdfa7ff88c69d7083e866d963fa777317d0fa524441ce98a1a3e4
+"""AC-PLAN-003: steps are emitted in the phase order of Plan.md (R-PLAN-003)."""
+
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
 import migration_planner
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,166 +17,182 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    return next(p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen")
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_dep(slug):
+def _candidate_gen_dirs():
+    seen = []
+    starts = []
+    try:
+        starts.append(Path(migration_planner.__file__).resolve())
+    except Exception:
+        pass
+    starts.append(Path(__file__).resolve())
+    starts.append(Path(os.getcwd()).resolve())
+    for start in starts:
+        for p in [start] + list(start.parents):
+            if p.name == "gen" and p not in seen:
+                seen.append(p)
+            g = p / "gen"
+            if g.is_dir() and g not in seen:
+                seen.append(g)
+    return seen
+
+
+def _dep_path(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    path = base / (module_name + ".py")
-    if not path.is_file():
-        path = base / module_name / "__init__.py"
+    for gen in _candidate_gen_dirs():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    raise AssertionError("cannot find dependency " + slug)
+
+
+def load_dep(slug):
+    module_name = slug.replace("-", "_")
+    path = _dep_path(slug)
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _column(name, type_="bigint", nullable=True, physical=None):
-    meta = {}
-    if physical is not None:
-        meta = {"physical_type": physical}
-    return {
-        "name": name, "type": type_, "nullable": nullable, "default": None,
-        "identity": False, "description": "", "classification": None, "tags": [],
-        "accepted_values": None, "meta": meta, "renamed_from": None,
-    }
+DEFAULTS = {"enforcement": "auto", "strict_constraints": False}
 
 
-def _fk(name, columns, ref_unique_id, ref_columns):
-    return {
-        "name": name, "columns": list(columns), "ref_unique_id": ref_unique_id,
-        "referenced_columns": list(ref_columns), "on_delete": "no_action",
-        "on_update": "no_action", "cardinality": "many_to_one", "optional": False,
-        "enforcement": "auto",
-    }
+def build_inputs(mt):
+    def col(name, type_, physical=None):
+        meta = {"physical_type": physical} if physical else {}
+        return mt.Column(name=name, type=type_, nullable=True, default=None, meta=meta)
 
+    def entity(name, columns, foreign_keys=None):
+        return mt.Node(
+            unique_id="entity.shop." + name,
+            resource_type="entity",
+            package="shop",
+            name=name,
+            database=None,
+            schema="core",
+            columns=columns,
+            foreign_keys=foreign_keys or [],
+            original_file_path="models/" + name + ".yml",
+        )
 
-def _node(unique_id, resource_type, name, columns, foreign_keys=None, package="shop", path=None):
-    return {
-        "unique_id": unique_id, "resource_type": resource_type,
-        "package": package, "name": name, "database": None, "schema": "core",
-        "source_name": None, "description": "", "subject_area": None, "tags": [],
-        "owner": None, "meta": {}, "columns": columns, "primary_key": None,
-        "unique_keys": [], "foreign_keys": foreign_keys or [], "checks": [],
-        "indexes": [], "physical": {}, "grants": [], "renamed_from": None,
-        "original_file_path": path,
-    }
+    def table(name, columns, foreign_keys=None):
+        return mt.Node(
+            unique_id="table.core." + name,
+            resource_type="table",
+            package=None,
+            name=name,
+            database=None,
+            schema="core",
+            columns=columns,
+            foreign_keys=foreign_keys or [],
+            original_file_path=None,
+        )
 
+    def fk(name, columns, ref, ref_columns):
+        return mt.ForeignKey(
+            name=name,
+            columns=columns,
+            ref_unique_id=ref,
+            referenced_columns=ref_columns,
+            on_delete="no_action",
+            on_update="no_action",
+            enforcement="auto",
+        )
 
-def _manifest(mt, project_name, nodes):
-    return mt.manifest_from_dict({
-        "metadata": mt.new_metadata(),
-        "project_name": project_name,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {field(n, "unique_id") if not isinstance(n, dict) else n["unique_id"]: n for n in nodes},
-    })
+    def manifest(nodes, project_name="shop"):
+        return mt.Manifest(
+            metadata=mt.new_metadata(),
+            project_name=project_name,
+            target_name="dev",
+            adapter_type="duckdb",
+            defaults=dict(DEFAULTS),
+            nodes={n.unique_id: n for n in nodes},
+        )
 
-
-def _build():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
-
-    desired_orders = _node(
-        "entity.shop.orders", "entity", "orders",
-        [_column("id", nullable=False), _column("note", type_="string")],
-        [_fk("fk_orders_customer", ["id"], "entity.shop.customer", ["id"])],
-        path="models/orders.yml",
+    desired = manifest([
+        entity(
+            "orders",
+            [col("id", "integer"), col("note", "string")],
+            [fk("fk_orders_customer", ["id"], "entity.shop.customer", ["id"])],
+        ),
+        entity("customer", [col("id", "integer")]),
+    ])
+    catalog = manifest(
+        [
+            table(
+                "orders",
+                [col("id", "integer", "INTEGER"), col("legacy", "string", "VARCHAR")],
+                [fk("fk_old", ["legacy"], "table.core.old", ["id"])],
+            ),
+            table("old", [col("id", "integer", "INTEGER")]),
+        ],
+        project_name=None,
     )
-    desired_customer = _node(
-        "entity.shop.customer", "entity", "customer",
-        [_column("id", nullable=False)],
-        path="models/customer.yml",
-    )
-    manifest = _manifest(mt, "shop", [desired_orders, desired_customer])
-
-    cat_orders = _node(
-        "table.core.orders", "table", "orders",
-        [_column("id", nullable=False, physical="BIGINT"),
-         _column("legacy", physical="BIGINT")],
-        [_fk("fk_old", ["legacy"], "table.core.old", ["id"])],
-        package=None,
-    )
-    cat_old = _node(
-        "table.core.old", "table", "old",
-        [_column("id", nullable=False, physical="BIGINT")],
-        package=None,
-    )
-    catalog = _manifest(mt, None, [cat_orders, cat_old])
-
-    prev_orders = _node(
-        "entity.shop.orders", "entity", "orders",
-        [_column("id", nullable=False), _column("legacy")],
-        [_fk("fk_old", ["legacy"], "entity.shop.old", ["id"])],
-        path="models/orders.yml",
-    )
-    prev_old = _node(
-        "entity.shop.old", "entity", "old",
-        [_column("id", nullable=False)],
-        path="models/old.yml",
-    )
-    previous = _manifest(mt, "shop", [prev_orders, prev_old])
-
-    dialect = dc.BaseDialect()
-    return manifest, catalog, previous, dialect
-
-
-def _collapse(steps):
-    runs = []
-    for s in steps:
-        key = (field(s, "phase"), field(s, "kind"), field(s, "description"))
-        if runs and runs[-1][0] == key:
-            runs[-1][1].append(s)
-        else:
-            runs.append((key, [s]))
-    return runs
+    previous = manifest([
+        entity(
+            "orders",
+            [col("id", "integer"), col("legacy", "string")],
+            [fk("fk_old", ["legacy"], "entity.shop.old", ["id"])],
+        ),
+        entity("old", [col("id", "integer")]),
+    ])
+    return desired, catalog, previous
 
 
 def test_ac_plan_003_phase_order():
-    manifest, catalog, previous, dialect = _build()
-    p = migration_planner.plan(manifest, catalog, dialect, previous=previous)
+    mt = load_dep("manifest-types")
+    dc = load_dep("dialect-core")
+    desired, catalog, previous = build_inputs(mt)
+    p = migration_planner.plan(desired, catalog, dc.BaseDialect(), previous=previous)
 
-    steps = field(p, "steps")
-    runs = _collapse(steps)
-    observed = [(key[0], key[1]) for key, _ in runs]
-    assert observed == [
-        ("create_schema", "create_schema"),
-        ("drop_constraint", "drop_constraint"),
-        ("create_table", "create_table"),
-        ("alter_column", "add_column"),
-        ("add_constraint", "add_constraint"),
-        ("drop", "drop_column"),
-        ("drop", "drop_table"),
-    ], observed
+    steps = list(field(p, "steps"))
+    got = [
+        (field(s, "phase"), field(s, "kind"), field(s, "classification"),
+         field(s, "relation_key"))
+        for s in steps
+    ]
+    expected = [
+        ("create_schema", "create_schema", "additive", "core"),
+        ("drop_constraint", "drop_constraint", "safe", "core.orders"),
+        ("create_table", "create_table", "additive", "core.customer"),
+        ("alter_column", "add_column", "additive", "core.orders"),
+        ("add_constraint", "add_constraint", "safe", "core.orders"),
+        ("drop", "drop_column", "destructive", "core.orders"),
+        ("drop", "drop_table", "destructive", "core.old"),
+    ]
+    assert got == expected, got
 
-    def sql_of(run):
-        return "\n".join(field(s, "sql") for s in run[1])
+    assert [field(s, "index") for s in steps] == list(range(1, len(steps) + 1))
 
-    # create_schema core
-    assert "CREATE SCHEMA IF NOT EXISTS core" in sql_of(runs[0])
-    assert field(runs[0][1][0], "relation_key") == "core"
-    assert field(runs[0][1][0], "classification") == "additive"
-    # drop_constraint fk_old
-    assert "DROP CONSTRAINT fk_old" in sql_of(runs[1])
-    # create_table customer
-    assert "CREATE TABLE core.customer" in sql_of(runs[2])
-    assert field(runs[2][1][0], "unique_id") == "entity.shop.customer"
-    # add column note
-    assert "ADD COLUMN note" in sql_of(runs[3])
-    # add_constraint fk_orders_customer
-    assert "ADD CONSTRAINT fk_orders_customer" in sql_of(runs[4])
-    # drop column legacy
-    assert "DROP COLUMN legacy" in sql_of(runs[5])
-    # drop table core.old
-    assert "DROP TABLE core.old" in sql_of(runs[6])
-    assert field(runs[6][1][0], "relation_key") == "core.old"
+    sqls = [field(s, "sql") for s in steps]
+    assert sqls[0] == "CREATE SCHEMA IF NOT EXISTS core"
+    assert sqls[1] == "ALTER TABLE core.orders DROP CONSTRAINT fk_old"
+    assert sqls[2].startswith("CREATE TABLE core.customer (")
+    assert sqls[3] == "ALTER TABLE core.orders ADD COLUMN note VARCHAR"
+    assert sqls[4] == (
+        "ALTER TABLE core.orders ADD CONSTRAINT fk_orders_customer "
+        "FOREIGN KEY (id) REFERENCES core.customer (id)"
+    )
+    assert sqls[5] == "ALTER TABLE core.orders DROP COLUMN legacy"
+    assert sqls[6] == "DROP TABLE core.old"
+
+    fk_old_drops = [s for s in sqls if "DROP CONSTRAINT fk_old" in s]
+    assert len(fk_old_drops) == 1
 
     assert field(p, "has_destructive") is True
     summary = field(p, "summary")
-    assert field(summary, "additive") == 4
-    assert field(summary, "safe") == 1
-    assert field(summary, "destructive") == 2
+    assert {
+        "additive": field(summary, "additive"),
+        "safe": field(summary, "safe"),
+        "destructive": field(summary, "destructive"),
+    } == {"additive": 3, "safe": 2, "destructive": 2}

@@ -1,16 +1,11 @@
-# hotdocs-criterion: sha256:aade211316ed2b7ab061645596d521100bcbafd0fb3486ad4380a51dac1824ac
+# hotdocs-criterion: sha256:88d35ea5801a3a6ff1072c0a251997ade111aa7a47f1e2f86ad649fb56936b69
+import dataclasses
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
-import pytest
-
 import migration_planner
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -21,28 +16,27 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _candidate_gen_dirs():
     seen = []
-    here = Path(migration_planner.__file__).resolve()
-    for p in here.parents:
-        if p.name == "gen":
-            seen.append(p)
-    for start in (here.parent, Path(os.getcwd()).resolve(), Path(__file__).resolve().parent):
+    starts = [Path(migration_planner.__file__).resolve(), Path(__file__).resolve(), Path.cwd().resolve()]
+    for start in starts:
         for p in [start] + list(start.parents):
+            if p.name == "gen" and p not in seen:
+                seen.append(p)
             g = p / "gen"
-            if g.is_dir():
+            if g.is_dir() and g not in seen:
                 seen.append(g)
-    out = []
-    for g in seen:
-        if g not in out:
-            out.append(g)
-    return out
+    return seen
 
 
-def _dependency_path(slug):
+def _dep_path(slug):
     module_name = slug.replace("-", "_")
-    for g in _candidate_gen_dirs():
-        base = g / slug
+    for gen in _candidate_gen_dirs():
+        base = gen / slug
         flat = base / (module_name + ".py")
         if flat.is_file():
             return flat
@@ -52,185 +46,153 @@ def _dependency_path(slug):
     return None
 
 
-_CACHE = {}
-
-
-def _dependency(slug, required_attr):
-    if slug in _CACHE:
-        return _CACHE[slug]
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
-    # Prefer the copy migration_planner itself already uses, when exposed.
-    for value in vars(migration_planner).values():
-        if hasattr(value, "__name__") and hasattr(value, required_attr) and getattr(value, "__file__", None):
-            if getattr(value, "__name__", "") == module_name:
-                _CACHE[slug] = value
-                return value
-    path = _dependency_path(slug)
-    if path is None:
-        existing = sys.modules.get(module_name)
-        if existing is not None and hasattr(existing, required_attr):
-            _CACHE[slug] = existing
-            return existing
-        pytest.fail("cannot locate dependency " + slug)
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        return existing
+    path = _dep_path(slug)
+    assert path is not None, "cannot find dependency " + slug
     existing = sys.modules.get(module_name)
     if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            _CACHE[slug] = existing
+        f = getattr(existing, "__file__", None)
+        if f and os.path.realpath(f) == os.path.realpath(str(path)):
             return existing
-    module = load_module(str(path), module_name)
-    _CACHE[slug] = module
-    return module
+    return load_module(str(path), module_name)
 
 
-def _manifest_types():
-    return _dependency("manifest-types", "manifest_from_dict")
+def _make_wary(dialect_core):
+    BaseDialect = dialect_core.BaseDialect
 
+    class Wary(BaseDialect):
+        name = "wary"
+        variant = None
 
-def _dialect_core():
-    return _dependency("dialect-core", "BaseDialect")
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            base_caps = getattr(BaseDialect, "capabilities", None)
+            if not dataclasses.is_dataclass(base_caps):
+                base_caps = BaseDialect().capabilities
+            self.capabilities = dataclasses.replace(base_caps, dialect="wary")
 
-
-def _make_wary():
-    base = _dialect_core().BaseDialect
-
-    class Wary(base):
         def add_constraint_warning(self, n, kind, k, m):
             if kind == "check":
                 return "unchecked " + field(k, "name")
             return None
 
-    d = Wary()
-    try:
-        d.name = "wary"
-    except Exception:
-        pass
-    return d
+    return Wary
 
 
-def _column(name, type_text, physical=None):
-    meta = {}
-    if physical is not None:
-        meta["physical_type"] = physical
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": True,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": meta,
-        "renamed_from": None,
-    }
-
-
-def _node(unique_id, resource_type, package, name, schema, columns,
-          checks=None, unique_keys=None, original_file_path=None):
-    return {
-        "unique_id": unique_id,
-        "resource_type": resource_type,
-        "package": package,
-        "name": name,
-        "database": None,
-        "schema": schema,
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": None,
-        "unique_keys": unique_keys or [],
-        "foreign_keys": [],
-        "checks": checks or [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": original_file_path,
-    }
-
-
-def _manifest(nodes, project_name):
-    mt = _manifest_types()
-    return mt.manifest_from_dict({
-        "metadata": mt.new_metadata(),
-        "project_name": project_name,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in nodes},
-    })
-
-
-def _check(name, expression):
-    return {"name": name, "expression": expression, "enforcement": "auto"}
-
-
-def _desired_manifest():
-    t = _node(
-        "entity.shop.t", "entity", "shop", "t", "core",
-        [_column("amount", "bigint")],
-        checks=[_check("ck_t_amount", "amount >= 0")],
-        unique_keys=[{"name": "uq_t", "columns": ["amount"], "enforcement": "auto"}],
-        original_file_path="models/t.yml",
+def _manifest(mt, nodes, project_name="shop"):
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
     )
-    u = _node(
-        "entity.shop.u", "entity", "shop", "u", "core",
-        [_column("n", "bigint")],
-        checks=[_check("ck_u_n", "n > 0")],
-        original_file_path="models/u.yml",
+
+
+def _node(mt, unique_id, resource_type, package, name, columns, checks=None,
+          unique_keys=None, original_file_path=None):
+    return mt.Node(
+        unique_id=unique_id,
+        resource_type=resource_type,
+        package=package,
+        name=name,
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=columns,
+        primary_key=None,
+        unique_keys=unique_keys or [],
+        foreign_keys=[],
+        checks=checks or [],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path=original_file_path,
     )
-    return _manifest([t, u], "shop")
 
 
-def _catalog(checks=None):
-    t = _node(
-        "table.core.t", "table", None, "t", "core",
-        [_column("amount", "bigint", physical="BIGINT")],
-        checks=checks,
+def _entity(mt, name, columns, checks=None, unique_keys=None):
+    return _node(mt, "entity.shop." + name, "entity", "shop", name, columns,
+                 checks=checks, unique_keys=unique_keys,
+                 original_file_path="models/" + name + ".yml")
+
+
+def _table(mt, name, columns, checks=None):
+    return _node(mt, "table.core." + name, "table", None, name, columns, checks=checks)
+
+
+def _col(mt, name):
+    return mt.Column(name=name, type="bigint", nullable=True, default=None)
+
+
+def _cat_col(mt, name):
+    return mt.Column(name=name, type="bigint", nullable=True, default=None,
+                     meta={"physical_type": "BIGINT"})
+
+
+def _desired(mt):
+    t = _entity(
+        mt, "t", [_col(mt, "amount")],
+        checks=[mt.Check(name="ck_t_amount", expression="amount >= 0")],
+        unique_keys=[mt.KeyConstraint(name="uq_t", columns=["amount"])],
     )
-    return _manifest([t], None)
-
-
-def _previous_manifest():
-    t = _node(
-        "entity.shop.t", "entity", "shop", "t", "core",
-        [_column("amount", "bigint")],
-        checks=[_check("ck_t_amount", "amount > 0")],
-        original_file_path="models/t.yml",
+    u = _entity(
+        mt, "u", [_col(mt, "n")],
+        checks=[mt.Check(name="ck_u_n", expression="n > 0")],
     )
-    return _manifest([t], "shop")
+    return _manifest(mt, {t.unique_id: t, u.unique_id: u})
 
 
-def _warnings(p):
-    return list(field(p, "warnings"))
+def _step_mentions(step, cname):
+    reasons = field(step, "reasons") or []
+    for r in reasons:
+        if field(r, "constraint") == cname:
+            return True
+    if not reasons:
+        return cname in (field(step, "description") or "")
+    return False
 
 
-def test_ac_plan_016_add_constraint_warning_on_existing_table_only():
-    p = migration_planner.plan(_desired_manifest(), _catalog(), _make_wary())
-    warnings = _warnings(p)
+def test_ac_plan_016_add_constraint_warning_on_existing_table():
+    dialect_core = _load_dep("dialect-core")
+    mt = _load_dep("manifest-types")
+    Wary = _make_wary(dialect_core)
+
+    # Part 1
+    catalog = _manifest(mt, {"table.core.t": _table(mt, "t", [_cat_col(mt, "amount")])},
+                        project_name=None)
+    p = migration_planner.plan(_desired(mt), catalog, Wary())
+    warnings = list(field(p, "warnings"))
     assert warnings.count("unchecked ck_t_amount") == 1, warnings
-    for w in warnings:
-        assert "ck_u_n" not in w, warnings
-        assert "uq_t" not in w, warnings
+    assert not any("ck_u_n" in w for w in warnings), warnings
+    assert not any("uq_t" in w for w in warnings), warnings
 
-
-def test_ac_plan_016_changed_check_dropped_then_added_with_one_warning():
-    catalog = _catalog(checks=[_check("ck_t_amount", "amount > 0")])
-    p = migration_planner.plan(
-        _desired_manifest(), catalog, _make_wary(), previous=_previous_manifest()
+    # Part 2
+    catalog2 = _manifest(
+        mt,
+        {"table.core.t": _table(
+            mt, "t", [_cat_col(mt, "amount")],
+            checks=[mt.Check(name="ck_t_amount", expression="amount > 0")],
+        )},
+        project_name=None,
     )
-    steps = list(field(p, "steps"))
-    ck_kinds = []
-    for s in steps:
-        reasons = field(s, "reasons") or []
-        if any(field(r, "constraint") == "ck_t_amount" for r in reasons):
-            ck_kinds.append(field(s, "kind"))
-    assert ck_kinds == ["drop_constraint", "add_constraint"], ck_kinds
-    warnings = _warnings(p)
-    assert warnings.count("unchecked ck_t_amount") == 1, warnings
+    prev_t = _entity(mt, "t", [_col(mt, "amount")],
+                     checks=[mt.Check(name="ck_t_amount", expression="amount > 0")])
+    previous = _manifest(mt, {prev_t.unique_id: prev_t})
+    p2 = migration_planner.plan(_desired(mt), catalog2, Wary(), previous=previous)
+    steps = [s for s in field(p2, "steps") if _step_mentions(s, "ck_t_amount")]
+    kinds = [field(s, "kind") for s in steps]
+    assert kinds == ["drop_constraint", "add_constraint"], kinds
+    warnings2 = list(field(p2, "warnings"))
+    assert warnings2.count("unchecked ck_t_amount") == 1, warnings2

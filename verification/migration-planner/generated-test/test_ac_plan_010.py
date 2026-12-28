@@ -1,6 +1,6 @@
-# hotdocs-criterion: sha256:44e62fe98c04b963c5465ec99107897cc8a2ec927cb91c9bb43574456a9b21e4
-import copy
+# hotdocs-criterion: sha256:ad8bf4cf25caf51569ce880754a214aae76ac4f7cb23bd3c9cab626bf079b4d9
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -25,7 +25,7 @@ def _gen_dir():
     )
 
 
-def _dep(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -33,16 +33,16 @@ def _dep(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
 def _build():
-    mt = _dep("manifest-types")
-    dc = _dep("dialect-core")
+    mt = _dependency("manifest-types")
+    dc = _dependency("dialect-core")
 
-    desired_col = mt.Column(name="note", type="string(40)", nullable=True)
+    desired_col = mt.Column(name="note", type="string(40)")
     entity = mt.Node(
         unique_id="entity.shop.t",
         resource_type="entity",
@@ -63,10 +63,7 @@ def _build():
     )
 
     catalog_col = mt.Column(
-        name="note",
-        type="string(20)",
-        nullable=True,
-        meta={"physical_type": "VARCHAR(20)"},
+        name="note", type="string(20)", meta={"physical_type": "VARCHAR(20)"}
     )
     table = mt.Node(
         unique_id="table.core.t",
@@ -75,6 +72,7 @@ def _build():
         name="t",
         database=None,
         schema="core",
+        description="",
         columns=[catalog_col],
         original_file_path=None,
     )
@@ -86,23 +84,14 @@ def _build():
         defaults={"enforcement": "auto", "strict_constraints": False},
         nodes={"table.core.t": table},
     )
-    return mt, dc, manifest, catalog
+    return mt, dc, manifest, catalog, entity, desired_col, catalog_col
 
 
 def test_ac_plan_010_widening_string_is_one_safe_alter_column_type_step():
-    mt, dc, manifest, catalog = _build()
+    mt, dc, manifest, catalog, entity, desired_col, catalog_col = _build()
 
-    expected_dialect = dc.BaseDialect()
-    expected_manifest = copy.deepcopy(manifest)
-    expected_catalog = copy.deepcopy(catalog)
-    expected_dialect.bind(expected_manifest)
-    exp_node = expected_manifest.nodes["entity.shop.t"]
-    exp_col = exp_node.columns[0]
-    old_col = expected_catalog.nodes["table.core.t"].columns[0]
-    expected_sql = expected_dialect.alter_column_type(exp_node, exp_col, old=old_col)
-    assert isinstance(expected_sql, list) and len(expected_sql) >= 1
-
-    p = migration_planner.plan(manifest, catalog, dc.BaseDialect())
+    dialect = dc.BaseDialect()
+    p = migration_planner.plan(manifest, catalog, dialect)
 
     steps = list(field(p, "steps"))
     alter_steps = [s for s in steps if field(s, "kind") == "alter_column_type"]
@@ -111,6 +100,10 @@ def test_ac_plan_010_widening_string_is_one_safe_alter_column_type_step():
     ]
     step = alter_steps[0]
     assert field(step, "classification") == "safe"
-    assert field(step, "sql") in expected_sql
-    assert len(expected_sql) == 1
-    assert field(step, "sql") == expected_sql[0]
+
+    reference = dc.BaseDialect().bind(manifest)
+    expected = reference.alter_column_type(entity, desired_col, old=catalog_col)
+    assert isinstance(expected, list)
+    assert len(expected) == 1
+    assert field(step, "sql") == expected[0]
+    assert expected[0] == "ALTER TABLE core.t ALTER COLUMN note SET DATA TYPE VARCHAR(40)"

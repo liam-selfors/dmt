@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:8d311ae582adefcde048078e48a57c0bd0776e9dc5581067b77ef1ff0fc45eba
+# hotdocs-criterion: sha256:b4369307b070e1bdbbd4a98edef970c2d6b645ce1fdbeda6836280cebb979b1a
 import copy
 import importlib.util
 import os
@@ -8,8 +8,6 @@ from pathlib import Path
 import pytest
 
 import migration_planner
-
-duckdb = pytest.importorskip("duckdb")
 
 
 def field(value, name):
@@ -24,297 +22,297 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_candidates():
-    seen = []
-    try:
-        for p in Path(migration_planner.__file__).resolve().parents:
-            if p.name == "gen" and p not in seen:
-                seen.append(p)
-    except Exception:
-        pass
-    for p in [Path(__file__).resolve()] + list(Path(__file__).resolve().parents):
-        g = p / "gen"
-        if g.is_dir() and g not in seen:
-            seen.append(g)
-    g = Path(os.getcwd()) / "gen"
-    if g.is_dir() and g not in seen:
-        seen.append(g)
-    return seen
+def _gen_dirs():
+    found = []
+    here = Path(migration_planner.__file__).resolve()
+    for p in here.parents:
+        if p.name == "gen" and p not in found:
+            found.append(p)
+        cand = p / "gen"
+        if cand.is_dir() and cand not in found:
+            found.append(cand)
+    cand = Path(os.getcwd()) / "gen"
+    if cand.is_dir() and cand not in found:
+        found.append(cand)
+    return found
 
 
-def _dep_path(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
-    for gen in _gen_candidates():
+    tried = []
+    for gen in _gen_dirs():
         base = gen / slug
         flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
         pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            return pkg
-    return None
-
-
-_LOADED = {}
-
-
-def load_dep(slug):
-    if slug in _LOADED:
-        return _LOADED[slug]
-    module_name = slug.replace("-", "_")
-    path = _dep_path(slug)
-    if path is None:
-        raise AssertionError("cannot find dependency " + slug)
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
-                _LOADED[slug] = existing
-                return existing
-        except Exception:
-            pass
-    mod = load_module(str(path), module_name)
-    _LOADED[slug] = mod
-    return mod
-
-
-def manifest_types():
-    return load_dep("manifest-types")
-
-
-def dialect_core():
-    return load_dep("dialect-core")
-
-
-def _is_dialect(d):
-    return d is not None and hasattr(d, "create_table") and hasattr(d, "build_catalog")
-
-
-def get_duckdb_dialect():
-    reg = load_dep("dialect-registry")
-    names = ("get_dialect", "dialect_for", "load_dialect", "make_dialect",
-             "resolve_dialect", "dialect_for_adapter", "for_adapter", "dialect",
-             "dialect_for_target", "get")
-    args_list = (("duckdb",), ({"type": "duckdb"},))
-    last = None
-    for name in names:
-        fn = getattr(reg, name, None)
-        if not callable(fn):
+        path = flat if flat.is_file() else pkg
+        tried.append(str(path))
+        if not path.is_file():
             continue
-        for args in args_list:
-            try:
-                d = fn(*args)
-            except Exception as e:
-                last = e
-                continue
-            if isinstance(d, type):
+        existing = sys.modules.get(module_name)
+        if existing is not None:
+            f = getattr(existing, "__file__", None)
+            if f and os.path.realpath(f) == os.path.realpath(str(path)):
+                return existing
+        return load_module(str(path), module_name)
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        return existing
+    raise AssertionError("cannot locate dependency " + slug + "; tried " + repr(tried))
+
+
+_CACHE = {}
+
+
+def _duckdb():
+    return pytest.importorskip("duckdb")
+
+
+def _mt():
+    if "mt" not in _CACHE:
+        _CACHE["mt"] = _dep("manifest-types")
+    return _CACHE["mt"]
+
+
+def _new_duckdb_dialect():
+    errors = []
+    try:
+        registry = _dep("dialect-registry")
+    except Exception as e:
+        registry = None
+        errors.append(repr(e))
+    if registry is not None:
+        for fname in ("get_dialect", "dialect_for", "load_dialect", "resolve_dialect",
+                      "make_dialect", "dialect", "new_dialect", "create_dialect"):
+            fn = getattr(registry, fname, None)
+            if callable(fn):
                 try:
-                    d = d()
+                    d = fn("duckdb")
                 except Exception as e:
-                    last = e
+                    errors.append(fname + ": " + repr(e))
                     continue
-            if _is_dialect(d):
-                return d
-    for attr in ("DIALECTS", "REGISTRY", "dialects", "registry"):
-        mapping = getattr(reg, attr, None)
-        if isinstance(mapping, dict) and "duckdb" in mapping:
-            d = mapping["duckdb"]
-            try:
-                if isinstance(d, type) or (callable(d) and not _is_dialect(d)):
-                    d = d()
-            except Exception as e:
-                last = e
-                continue
-            if _is_dialect(d):
-                return d
-    raise AssertionError("could not obtain duckdb dialect from dialect-registry: %r" % (last,))
+                if getattr(d, "name", None) == "duckdb":
+                    return d
+    try:
+        mod = _dep("dialect-duckdb")
+    except Exception as e:
+        errors.append(repr(e))
+        mod = None
+    if mod is not None:
+        for fname in ("dialect", "DuckDBDialect", "DuckdbDialect", "DuckDialect"):
+            fn = getattr(mod, fname, None)
+            if callable(fn):
+                try:
+                    d = fn()
+                except Exception as e:
+                    errors.append(fname + ": " + repr(e))
+                    continue
+                if getattr(d, "name", None) == "duckdb":
+                    return d
+        for v in list(vars(mod).values()):
+            if isinstance(v, type) and getattr(v, "name", None) == "duckdb":
+                try:
+                    return v()
+                except Exception as e:
+                    errors.append(repr(e))
+    raise AssertionError("could not obtain the duckdb dialect: " + "; ".join(errors))
 
 
-def col(name, type_, nullable=True, identity=False):
+def _column(name, type_, nullable=True, identity=False):
     return {"name": name, "type": type_, "nullable": nullable, "default": None,
             "identity": identity, "description": "", "classification": None,
             "tags": [], "accepted_values": None, "meta": {}, "renamed_from": None}
 
 
-def node(name, columns, pk, fks=(), indexes=()):
+def _node(name, columns, pk, fks=(), indexes=()):
     return {"unique_id": "entity.shop." + name, "resource_type": "entity",
             "package": "shop", "name": name, "database": None, "schema": "main",
-            "source_name": None, "description": "", "subject_area": None,
-            "tags": [], "owner": None, "meta": {}, "columns": columns,
-            "primary_key": {"name": "pk_" + name, "columns": [pk], "enforcement": "auto"},
+            "source_name": None, "description": "", "subject_area": None, "tags": [],
+            "owner": None, "meta": {}, "columns": columns,
+            "primary_key": {"name": "pk_" + name, "columns": [pk], "enforcement": "native"},
             "unique_keys": [], "foreign_keys": list(fks), "checks": [],
             "indexes": list(indexes), "physical": {}, "grants": [],
             "renamed_from": None, "original_file_path": "models/" + name + ".yml"}
 
 
-def fk(name, cols, ref, ref_cols, enforcement):
-    return {"name": name, "columns": cols, "ref_unique_id": ref,
-            "referenced_columns": ref_cols, "on_delete": "no_action",
+def _fk(name, col, ref, refcol, mode="native"):
+    return {"name": name, "columns": [col], "ref_unique_id": "entity.shop." + ref,
+            "referenced_columns": [refcol], "on_delete": "no_action",
             "on_update": "no_action", "cardinality": "many_to_one",
-            "optional": False, "enforcement": enforcement}
+            "optional": False, "enforcement": mode}
 
 
-def base_manifest_dict():
-    parent = node("parent", [col("parent_id", "bigint", nullable=False),
-                             col("kind", "string(40)")], "parent_id")
-    child = node("child", [col("child_id", "bigint", nullable=False, identity=True),
-                           col("parent_id", "bigint"), col("note", "string(40)")],
-                 "child_id",
-                 fks=[fk("fk_child_parent", ["parent_id"], "entity.shop.parent",
-                         ["parent_id"], "native")],
-                 indexes=[{"name": "ix_child_note", "columns": ["note"], "unique": False}])
-    nd = node("node", [col("node_id", "bigint", nullable=False), col("up_id", "bigint")],
-              "node_id",
-              fks=[fk("fk_node_up", ["up_id"], "entity.shop.node", ["node_id"], "native")])
-    return {"metadata": manifest_types().new_metadata(), "project_name": "shop",
+def _manifest_dict():
+    parent = _node("parent", [_column("parent_id", "bigint", nullable=False),
+                              _column("kind", "string(40)")], "parent_id")
+    child = _node("child",
+                  [_column("child_id", "bigint", nullable=False, identity=True),
+                   _column("parent_id", "bigint"),
+                   _column("note", "string(40)")],
+                  "child_id",
+                  fks=[_fk("fk_child_parent", "parent_id", "parent", "parent_id")],
+                  indexes=[{"name": "ix_child_note", "columns": ["note"], "unique": False}])
+    node = _node("node", [_column("node_id", "bigint", nullable=False),
+                          _column("up_id", "bigint")], "node_id",
+                 fks=[_fk("fk_node_up", "up_id", "node", "node_id")])
+    return {"metadata": _mt().new_metadata(), "project_name": "shop",
             "target_name": "dev", "adapter_type": "duckdb",
             "defaults": {"enforcement": "auto", "strict_constraints": False},
             "nodes": {"entity.shop.parent": parent, "entity.shop.child": child,
-                      "entity.shop.node": nd}}
+                      "entity.shop.node": node}}
 
 
-def to_manifest(d):
-    return manifest_types().manifest_from_dict(copy.deepcopy(d))
+def _to_manifest(d):
+    return _mt().manifest_from_dict(copy.deepcopy(d))
 
 
-def setup_db():
-    dialect = get_duckdb_dialect()
-    m = to_manifest(base_manifest_dict())
-    dialect.bind(m)
+def _rows(con, sql):
+    cur = con.execute(sql)
+    cols = [c[0] for c in cur.description]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def _introspect(con):
+    d = _new_duckdb_dialect()
+    queries = d.introspection_queries(["main"])
+    rows = {name: _rows(con, sql) for name, sql in queries.items()}
+    return d.build_catalog(rows)
+
+
+def _setup():
+    duckdb = _duckdb()
     con = duckdb.connect(":memory:")
-    nodes = field(m, "nodes")
+    setup = _to_manifest(_manifest_dict())
+    d = _new_duckdb_dialect()
+    d.bind(setup)
+    nodes = field(setup, "nodes")
     for uid in ("entity.shop.parent", "entity.shop.child", "entity.shop.node"):
         n = nodes[uid]
-        modes = field(dialect_core().resolve_enforcement(n, dialect.capabilities), "modes")
-        for stmt in dialect.create_table(n, modes, indexes=False):
-            con.execute(stmt)
-        for i in field(n, "indexes"):
-            for stmt in dialect.create_index(n, i):
-                con.execute(stmt)
-    con.execute("INSERT INTO main.parent (parent_id, kind) VALUES (1, 'a')")
-    con.execute("INSERT INTO main.parent (parent_id, kind) VALUES (2, 'b')")
+        modes = {field(field(n, "primary_key"), "name"): "native"}
+        for fk in field(n, "foreign_keys"):
+            modes[field(fk, "name")] = "native"
+        for sql in d.create_table(n, modes, indexes=False):
+            con.execute(sql)
+        for ix in field(n, "indexes"):
+            for sql in d.create_index(n, ix):
+                con.execute(sql)
+    con.execute("INSERT INTO main.parent (parent_id, kind) VALUES (1, 'a'), (2, 'b')")
     con.execute("INSERT INTO main.child (parent_id, note) VALUES (1, 'x')")
     con.execute("INSERT INTO main.child (parent_id, note) VALUES (2, 'y')")
     con.execute("INSERT INTO main.child (parent_id, note) VALUES (1, 'z')")
     con.execute("INSERT INTO main.node (node_id, up_id) VALUES (1, NULL)")
     con.execute("INSERT INTO main.node (node_id, up_id) VALUES (2, 1)")
-    return con
+    return con, _introspect(con)
 
 
-def introspect(con, dialect):
-    queries = dialect.introspection_queries(["main"])
-    rows = {}
-    for name, sql in queries.items():
-        cur = con.execute(sql)
-        cols = [d[0] for d in cur.description]
-        rows[name] = [dict(zip(cols, r)) for r in cur.fetchall()]
-    return dialect.build_catalog(rows)
+def _find_fk(md, uid, name):
+    return next(fk for fk in md["nodes"][uid]["foreign_keys"] if fk["name"] == name)
 
 
-def run_plan(con, manifest_dict):
-    dialect = get_duckdb_dialect()
-    catalog = introspect(con, dialect)
-    return migration_planner.plan(to_manifest(manifest_dict), catalog, dialect)
-
-
-def execute_plan(con, p):
+def _execute(con, p):
     con.execute("BEGIN")
     for step in field(p, "steps"):
         con.execute(field(step, "sql"))
     con.execute("COMMIT")
 
 
-def steps_for(p, uid, rel):
-    return [s for s in field(p, "steps")
-            if field(s, "unique_id") == uid or field(s, "relation_key") == rel]
+def _steps_for(p, uid):
+    return [s for s in field(p, "steps") if field(s, "unique_id") == uid]
 
 
-def single_rebuild_group(p, uid, rel):
-    ss = steps_for(p, uid, rel)
-    assert ss, "no steps for " + rel
-    for s in ss:
-        assert field(s, "kind") != "drop_constraint"
-    groups = migration_planner.group_steps(ss)
-    assert len(groups) == 1
-    g = groups[0]
-    assert field(g, "kind") == "rebuild_table"
-    return g
-
-
-def fk_count(con, table):
+def _fk_count(con, table):
     return con.execute(
         "SELECT COUNT(*) FROM duckdb_constraints() WHERE schema_name = 'main' "
         "AND table_name = ? AND constraint_type = 'FOREIGN KEY'", [table]).fetchone()[0]
 
 
-def set_fk_mode(d, uid, name, mode):
-    for f in d["nodes"][uid]["foreign_keys"]:
-        if f["name"] == name:
-            f["enforcement"] = mode
+def _assert_one_rebuild(p, uid, classification):
+    steps = _steps_for(p, uid)
+    assert steps, "no steps for " + uid
+    for s in steps:
+        assert field(s, "kind") == "rebuild_table"
+        assert field(s, "classification") == classification
+    groups = migration_planner.group_steps(steps)
+    assert len(groups) == 1
+    assert field(groups[0], "kind") == "rebuild_table"
+    assert field(groups[0], "classification") == classification
+    return steps
 
 
-def test_ac_plan_033_fk_test_mode_rebuilds_child():
-    con = setup_db()
-    d = base_manifest_dict()
-    set_fk_mode(d, "entity.shop.child", "fk_child_parent", "test")
-    p = run_plan(con, d)
-    g = single_rebuild_group(p, "entity.shop.child", "main.child")
-    assert field(g, "classification") == "safe"
+def test_fk_to_test_mode_rebuilds_child_safely():
+    con, catalog = _setup()
+    md = _manifest_dict()
+    _find_fk(md, "entity.shop.child", "fk_child_parent")["enforcement"] = "test"
+    manifest = _to_manifest(md)
+    p = migration_planner.plan(manifest, catalog, _new_duckdb_dialect())
+
+    _assert_one_rebuild(p, "entity.shop.child", "safe")
+    for s in field(p, "steps"):
+        if field(s, "kind") == "drop_constraint":
+            assert field(s, "relation_key") != "main.child"
+            assert field(s, "unique_id") != "entity.shop.child"
     assert ("rebuilding main.child: duckdb can't drop the foreign key fk_child_parent "
-            "(parent_id) to main.parent, so the table is recreated without it and every "
-            "row is copied") in field(p, "warnings")
+            "(parent_id) to main.parent, so the table is recreated without it and "
+            "every row is copied") in list(field(p, "warnings"))
     assert field(p, "has_destructive") is False
-    execute_plan(con, p)
-    ids = [r[0] for r in con.execute("SELECT child_id FROM main.child ORDER BY child_id").fetchall()]
-    assert ids == [1, 2, 3]
-    assert fk_count(con, "child") == 0
+
+    _execute(con, p)
+
+    assert con.execute(
+        "SELECT child_id, parent_id, note FROM main.child ORDER BY child_id"
+    ).fetchall() == [(1, 1, "x"), (2, 2, "y"), (3, 1, "z")]
+    assert _fk_count(con, "child") == 0
     idx = [r[0] for r in con.execute(
         "SELECT index_name FROM duckdb_indexes() WHERE schema_name = 'main' "
         "AND table_name = 'child'").fetchall()]
     assert "ix_child_note" in idx
     con.execute("INSERT INTO main.child (parent_id, note) VALUES (99, 'w')")
-    assert con.execute("SELECT child_id FROM main.child WHERE note = 'w'").fetchone()[0] == 4
-    p2 = run_plan(con, d)
-    assert list(field(p2, "steps")) == []
+    assert con.execute(
+        "SELECT child_id FROM main.child WHERE note = 'w'").fetchone()[0] == 4
+
+    again = migration_planner.plan(_to_manifest(md), _introspect(con), _new_duckdb_dialect())
+    assert list(field(again, "steps")) == []
 
 
-def test_ac_plan_033_fk_removed_rebuilds_child():
-    con = setup_db()
-    d = base_manifest_dict()
-    d["nodes"]["entity.shop.child"]["foreign_keys"] = []
-    p = run_plan(con, d)
-    g = single_rebuild_group(p, "entity.shop.child", "main.child")
-    assert field(g, "classification") == "safe"
+def test_fk_removed_rebuilds_child_safely():
+    con, catalog = _setup()
+    md = _manifest_dict()
+    child = md["nodes"]["entity.shop.child"]
+    child["foreign_keys"] = [fk for fk in child["foreign_keys"]
+                             if fk["name"] != "fk_child_parent"]
+    p = migration_planner.plan(_to_manifest(md), catalog, _new_duckdb_dialect())
+
+    _assert_one_rebuild(p, "entity.shop.child", "safe")
     prefix = "rebuilding main.child: "
-    ws = [w for w in field(p, "warnings") if w.startswith(prefix)]
-    assert ws
-    reason = ws[0][len(prefix):]
-    assert reason.startswith("duckdb can't drop the foreign key ")
-    assert "(parent_id) to main.parent" in reason
-    execute_plan(con, p)
-    assert fk_count(con, "child") == 0
+    reasons = [w[len(prefix):] for w in field(p, "warnings") if w.startswith(prefix)]
+    assert reasons, list(field(p, "warnings"))
+    assert any(r.startswith("duckdb can't drop the foreign key ")
+               and "(parent_id) to main.parent" in r for r in reasons), reasons
+
+    _execute(con, p)
+    assert _fk_count(con, "child") == 0
 
 
-def test_ac_plan_033_self_fk_test_mode_rebuilds_node():
-    con = setup_db()
-    d = base_manifest_dict()
-    set_fk_mode(d, "entity.shop.node", "fk_node_up", "test")
-    p = run_plan(con, d)
-    g = single_rebuild_group(p, "entity.shop.node", "main.node")
-    assert field(g, "classification") == "safe"
-    execute_plan(con, p)
-    rows = con.execute("SELECT node_id, up_id FROM main.node ORDER BY node_id").fetchall()
-    assert [tuple(r) for r in rows] == [(1, None), (2, 1)]
-    assert fk_count(con, "node") == 0
+def test_self_fk_to_test_mode_rebuilds_node_safely():
+    con, catalog = _setup()
+    md = _manifest_dict()
+    _find_fk(md, "entity.shop.node", "fk_node_up")["enforcement"] = "test"
+    p = migration_planner.plan(_to_manifest(md), catalog, _new_duckdb_dialect())
+
+    _assert_one_rebuild(p, "entity.shop.node", "safe")
+    _execute(con, p)
+    assert con.execute(
+        "SELECT node_id, up_id FROM main.node ORDER BY node_id"
+    ).fetchall() == [(1, None), (2, 1)]
+    assert _fk_count(con, "node") == 0
 
 
-def test_ac_plan_033_fk_test_mode_with_dropped_column_is_destructive():
-    con = setup_db()
-    d = base_manifest_dict()
-    set_fk_mode(d, "entity.shop.child", "fk_child_parent", "test")
-    cols = d["nodes"]["entity.shop.child"]["columns"]
-    d["nodes"]["entity.shop.child"]["columns"] = [c for c in cols if c["name"] != "note"]
-    d["nodes"]["entity.shop.child"]["indexes"] = []
-    p = run_plan(con, d)
-    g = single_rebuild_group(p, "entity.shop.child", "main.child")
-    assert field(g, "classification") == "destructive"
+def test_fk_test_mode_and_dropped_column_is_destructive_rebuild():
+    con, catalog = _setup()
+    md = _manifest_dict()
+    _find_fk(md, "entity.shop.child", "fk_child_parent")["enforcement"] = "test"
+    child = md["nodes"]["entity.shop.child"]
+    child["columns"] = [c for c in child["columns"] if c["name"] != "note"]
+    child["indexes"] = []
+    p = migration_planner.plan(_to_manifest(md), catalog, _new_duckdb_dialect())
+
+    _assert_one_rebuild(p, "entity.shop.child", "destructive")
