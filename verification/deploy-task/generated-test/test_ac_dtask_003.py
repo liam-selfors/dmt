@@ -1,20 +1,25 @@
-# hotdocs-criterion: sha256:6e5e19b99c4b178989d3e02a9e5a9bd29b6a56e44ba50c90f3b9c23e1a3944ac
+# hotdocs-criterion: sha256:cf2aabec7fd39c1c61cabe8c6403a879def18bc32fae0ca9d4abe054bcabc0b8
+"""AC-DTASK-003 (covers R-DTASK-004): `dmt plan` compiles, plans and prints.
+
+Given a minimal project "shop" with a duckdb file target and entities
+customer and orders (orders references customer), main(["plan",
+"--project-dir", dir]) returns 0, prints nothing to stderr, writes
+target/plan.json and target/plan.sql, and prints CREATE TABLE for customer
+before orders and a "Plan: ... to add" line; with a reference to
+ref("missing_entity") added it returns 1.
+"""
+
+import os
 import re
-from pathlib import Path
+
+import pytest
 
 import deploy_task
 
 
-PROJECT_YML = "name: shop\nconfig-version: 1\n"
-
-MODEL_OK = (
+ORDERS_AND_CUSTOMER = (
     "version: 1\n"
     "entities:\n"
-    "  - name: customer\n"
-    "    columns:\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "        primary_key: true\n"
     "  - name: orders\n"
     "    columns:\n"
     "      - name: order_id\n"
@@ -22,84 +27,100 @@ MODEL_OK = (
     "        primary_key: true\n"
     "      - name: customer_id\n"
     "        type: bigint\n"
+    "        nullable: false\n"
     "        references: ref('customer')\n"
+    "  - name: customer\n"
+    "    columns:\n"
+    "      - name: customer_id\n"
+    "        type: bigint\n"
+    "        primary_key: true\n"
+    "      - name: name\n"
+    "        type: string\n"
 )
 
-MODEL_BROKEN = MODEL_OK + (
+MISSING_REF_COLUMN = (
     "      - name: missing_id\n"
     "        type: bigint\n"
-    "        references: ref('missing_entity')\n"
+    "        references: ref(\"missing_entity\")\n"
 )
 
 
-def _write_project(root, model_text):
-    project = root / "shop"
-    (project / "models").mkdir(parents=True, exist_ok=True)
-    (project / "dmt_project.yml").write_text(PROJECT_YML)
-    (project / "models" / "shop.yml").write_text(model_text)
+def _yaml_quote(value):
+    # Single-quoted YAML scalar; a single quote is doubled.
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _make_project(root, models_text):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "dmt_project.yml").write_text(
+        "name: shop\n" + "config-version: 1\n", encoding="utf-8"
+    )
     db_path = str(root / "dev.duckdb")
-    profiles = (
+    (root / "profiles.yml").write_text(
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + repr(db_path) + "\n"
-        "      schema: main\n"
+        "      path: " + _yaml_quote(db_path) + "\n"
+        "      schema: main\n",
+        encoding="utf-8",
     )
-    (project / "profiles.yml").write_text(profiles)
-    return project
+    models = root / "models"
+    models.mkdir()
+    (models / "shop.yml").write_text(models_text, encoding="utf-8")
+    return root
 
 
-def _created_tables(stdout):
-    names = []
-    for match in re.finditer(r"CREATE TABLE\s+(\S+)", stdout):
-        rel = match.group(1).rstrip("(").strip()
-        last = rel.split(".")[-1].strip('"`[]').lower()
-        names.append(last)
-    return names
-
-
-def test_ac_dtask_003_plan_minimal_project(tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+@pytest.fixture
+def clean_env(monkeypatch, tmp_path):
+    pytest.importorskip("duckdb")
     monkeypatch.delenv("DMT_TARGET", raising=False)
+    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
 
-    project = _write_project(tmp_path, MODEL_OK)
-    argv = ["plan", "--project-dir", str(project), "--profiles-dir", str(project)]
 
+def test_plan_succeeds_and_prints_plan(clean_env, capsys):
+    project = _make_project(clean_env / "shop", ORDERS_AND_CUSTOMER)
     capsys.readouterr()
-    rc = deploy_task.main(argv)
-    captured = capsys.readouterr()
 
-    assert rc == 0, captured.out + captured.err
-    assert captured.err == ""
+    code = deploy_task.main(
+        ["plan", "--project-dir", str(project), "--profiles-dir", str(project)]
+    )
+    out, err = capsys.readouterr()
+
+    assert code == 0, "stdout:\n" + out + "\nstderr:\n" + err
+    assert err == "", "expected empty stderr, got:\n" + err
 
     target_dir = project / "target"
     assert (target_dir / "plan.json").is_file()
     assert (target_dir / "plan.sql").is_file()
 
-    out = captured.out
-    assert "CREATE TABLE" in out
-    tables = _created_tables(out)
-    assert "customer" in tables, out
-    assert "orders" in tables, out
-    assert tables.index("customer") < tables.index("orders"), out
+    customer = re.search(r"CREATE TABLE [^\n(]*\bcustomer\b", out)
+    orders = re.search(r"CREATE TABLE [^\n(]*\borders\b", out)
+    assert customer is not None, "no CREATE TABLE for customer in:\n" + out
+    assert orders is not None, "no CREATE TABLE for orders in:\n" + out
+    assert customer.start() < orders.start(), (
+        "customer must be created before orders:\n" + out
+    )
+
     assert "Plan: " in out
-    assert "to add" in out
+    plan_lines = [line for line in out.splitlines() if line.startswith("Plan: ")]
+    assert plan_lines, "no 'Plan: ' line in:\n" + out
+    assert "to add" in plan_lines[-1]
 
 
-def test_ac_dtask_003_plan_missing_ref_returns_1(tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-
-    project = _write_project(tmp_path, MODEL_OK)
-    argv = ["plan", "--project-dir", str(project), "--profiles-dir", str(project)]
-
-    rc = deploy_task.main(argv)
+def test_plan_with_missing_reference_returns_1(clean_env, capsys):
+    project = _make_project(
+        clean_env / "shop_missing", ORDERS_AND_CUSTOMER + MISSING_REF_COLUMN
+    )
     capsys.readouterr()
-    assert rc == 0
 
-    (project / "models" / "shop.yml").write_text(MODEL_BROKEN)
-    rc = deploy_task.main(argv)
-    capsys.readouterr()
-    assert rc == 1
+    code = deploy_task.main(
+        ["plan", "--project-dir", str(project), "--profiles-dir", str(project)]
+    )
+    out, err = capsys.readouterr()
+
+    assert code == 1, "stdout:\n" + out + "\nstderr:\n" + err
+    assert not os.path.exists(os.path.join(str(project), "target", "plan.json"))
