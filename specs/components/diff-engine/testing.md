@@ -2,7 +2,9 @@
 
 Dialects. "BaseDialect" is `dialect-core`'s `BaseDialect()`. A "fake
 dialect" (also "the duckdb-like fake dialect", "a snowflake-named fake
-dialect" or "a BaseDialect subclass named X") is a subclass of
+dialect" "a BaseDialect subclass named X", or a dialect a criterion describes
+only by what it changes, such as "a dialect whose capabilities set
+drop_constraint false") is a subclass of
 `BaseDialect` whose `name` is the platform it is named after (`duckdb`
 when none is named) and whose `variant` is `None`; every method and
 hook is BaseDialect's unless the criterion overrides it. `BaseDialect.capabilities` is one `Capabilities`
@@ -34,8 +36,10 @@ Nodes. The manifest, the catalog and `previous` are `manifest-types`
 its constraint names to a mode, `native` unless the criterion gives
 another.
 
-Results. `changes` are in the order of R-DIFF-012. A criterion that
-gives "the changes" or "exactly" lists every change, in that order; "the
+Results. `changes` are in the order of R-DIFF-012, whatever order a
+criterion names them in; a criterion compares that order only where it
+says "then" or "in this order". A criterion that gives "the changes" or
+"exactly" lists every change; "the
 only change for X" means no other change has relation key X. A change
 "for" a column or constraint is the one whose `column` or `constraint`
 (see `interface/data/ChangeSet.md`) is that name.
