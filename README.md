@@ -43,6 +43,9 @@ models/*.yml ──compile──▶ target/manifest.json
   `test` enforcement (see [docs/constraint-matrix.md](https://github.com/liam-selfors/dmt/blob/main/docs/constraint-matrix.md)).
 - **Safe migrations**: `dmt plan` diffs the model against the live
   catalog and classifies each change as additive, safe or destructive.
+  Safe means that no data is lost. Existing rows can still refuse some
+  safe changes, such as a new check, so the plan says how many can be
+  refused, and each step in `plan.json` has `can_be_refused`.
   Renames use `renamed_from`. Type changes are widening or narrowing.
   When a platform cannot alter in place, dmt rebuilds the table by
   copy-and-swap. Destructive plans need `--allow-destructive`. FK

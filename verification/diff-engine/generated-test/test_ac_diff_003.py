@@ -1,5 +1,9 @@
-# hotdocs-criterion: sha256:d23e064648e55af6949004d0a7d81ca06fcded6b5fd9c48e30b22afbff99d295
+# hotdocs-criterion: sha256:c898e1bcff2c8f3c92af3a47d1fe4fe51eea5da8d2cd595e0442702fbe1461c3
+"""AC-DIFF-003: column matching, rename, add (requires_empty_table) and drop."""
+
+import dataclasses
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -14,146 +18,145 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
-
-
-def _load_dep(slug):
-    module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(path, module_name)
-
-
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-COLUMN_KINDS = {
-    "add_column",
-    "drop_column",
-    "rename_column",
-    "alter_column_type",
-    "alter_column_nullable",
-    "alter_column_default",
-    "alter_column_comment",
-}
+def _gen_dirs():
+    dirs = []
+    here = Path(diff_engine.__file__).resolve()
+    for p in here.parents:
+        if p.name == "gen":
+            dirs.append(p)
+        cand = p / "gen"
+        if cand.is_dir():
+            dirs.append(cand)
+    cwd_gen = Path.cwd() / "gen"
+    if cwd_gen.is_dir():
+        dirs.append(cwd_gen)
+    seen = []
+    for d in dirs:
+        if d not in seen:
+            seen.append(d)
+    return seen
 
 
-def _build():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
+def _dependency(slug):
+    module_name = slug.replace("-", "_")
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        return existing
+    for gen in _gen_dirs():
+        for dirname in (slug, "comp-" + slug):
+            base = gen / dirname
+            flat = base / (module_name + ".py")
+            pkg = base / module_name / "__init__.py"
+            for path in (flat, pkg):
+                if path.is_file():
+                    existing = sys.modules.get(module_name)
+                    if existing is not None:
+                        existing_file = getattr(existing, "__file__", None)
+                        if existing_file and os.path.realpath(
+                            existing_file
+                        ) == os.path.realpath(str(path)):
+                            return existing
+                    return load_module(str(path), module_name)
+    raise AssertionError("dependency not found: " + slug)
 
-    desired_cols = [
-        mt.Column(name="id", type="bigint", nullable=True, default=None),
-        mt.Column(name="Email", type="string", nullable=True, default=None,
-                  renamed_from="mail"),
-        mt.Column(name="note", type="string", nullable=False, default=None),
-        mt.Column(name="status", type="string", nullable=False, default="'new'"),
+
+def _dialect_class(dc):
+    class FakeDuckDialect(dc.BaseDialect):
+        name = "duckdb"
+        variant = None
+        capabilities = dataclasses.replace(
+            dc.BaseDialect.capabilities, dialect="duckdb"
+        )
+
+    return FakeDuckDialect
+
+
+def _manifest(mt, nodes, project_name):
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
+    )
+
+
+def _desired(mt):
+    columns = [
+        mt.Column(name="id", type="integer"),
+        mt.Column(name="Email", type="integer", renamed_from="mail"),
+        mt.Column(name="note", type="integer", nullable=False, default=None),
+        mt.Column(name="status", type="integer", nullable=False, default="'new'"),
     ]
-    entity = mt.Node(
-        unique_id="entity.shop.orders",
+    node = mt.Node(
+        unique_id="entity.shop.customer",
         resource_type="entity",
         package="shop",
-        name="orders",
-        database=None,
+        name="customer",
         schema="core",
-        columns=desired_cols,
-        original_file_path="models/orders.yml",
+        columns=columns,
+        original_file_path="models/customer.yml",
     )
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.orders": entity},
-    )
+    return _manifest(mt, {node.unique_id: node}, "shop")
 
-    catalog_cols = [
-        mt.Column(name="ID", type="bigint", nullable=True, default=None,
-                  meta={"physical_type": "BIGINT"}),
-        mt.Column(name="mail", type="string", nullable=True, default=None,
-                  meta={"physical_type": "VARCHAR"}),
-        mt.Column(name="legacy", type="string", nullable=True, default=None,
-                  meta={"physical_type": "VARCHAR"}),
+
+def _catalog(mt):
+    columns = [
+        mt.Column(name="ID", type="integer"),
+        mt.Column(name="mail", type="integer"),
+        mt.Column(name="legacy", type="integer"),
     ]
-    table = mt.Node(
-        unique_id="table.core.orders",
+    node = mt.Node(
+        unique_id="table.core.customer",
         resource_type="table",
-        package=None,
-        name="orders",
-        database=None,
+        name="customer",
         schema="core",
-        columns=catalog_cols,
+        columns=columns,
         original_file_path=None,
     )
-    catalog = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.orders": table},
-    )
-    dialect = dc.BaseDialect()
-    return manifest, catalog, dialect
+    return _manifest(mt, {node.unique_id: node}, None)
 
 
-def test_ac_diff_003_column_matching_rename_add_drop():
-    manifest, catalog, dialect = _build()
-    result = diff_engine.diff(manifest, catalog, dialect, {"entity.shop.orders": {}})
+def test_ac_diff_003_columns_rename_add_drop():
+    mt = _dependency("manifest-types")
+    dc = _dependency("dialect-core")
+    dialect = _dialect_class(dc)()
 
+    manifest = _desired(mt)
+    catalog = _catalog(mt)
+    modes = {"entity.shop.customer": {}}
+
+    result = diff_engine.diff(manifest, catalog, dialect, modes)
     changes = list(field(result, "changes"))
-    col_changes = [c for c in changes if field(c, "kind") in COLUMN_KINDS]
 
-    # Nothing for id (matched case-insensitively with ID).
-    for c in col_changes:
+    summary = [
+        (
+            field(c, "kind"),
+            field(c, "column"),
+            field(c, "classification"),
+            dict(field(c, "detail")),
+        )
+        for c in changes
+    ]
+
+    expected = [
+        ("add_column", "note", "additive", {"requires_empty_table": True}),
+        ("add_column", "status", "additive", {"requires_empty_table": False}),
+        ("drop_column", "legacy", "destructive", {}),
+        ("rename_column", "Email", "safe", {"from": "mail", "to": "Email"}),
+    ]
+    assert summary == expected, summary
+
+    for c in changes:
+        assert field(c, "unique_id") == "entity.shop.customer"
+        assert field(c, "relation_key") == "core.customer"
+
+    # nothing for id
+    for c in changes:
         col = field(c, "column")
-        assert col is None or col.lower() != "id", c
-
-    # Rename mail -> Email
-    renames = [c for c in col_changes if field(c, "kind") == "rename_column"]
-    assert len(renames) == 1, col_changes
-    r = renames[0]
-    assert field(r, "classification") == "safe"
-    rd = field(r, "detail")
-    assert rd["from"] == "mail"
-    assert rd["to"] == "Email"
-    assert field(r, "unique_id") == "entity.shop.orders"
-
-    # Adds
-    adds = [c for c in col_changes if field(c, "kind") == "add_column"]
-    adds_by_col = {field(c, "column").lower(): c for c in adds}
-    assert sorted(adds_by_col) == ["note", "status"], col_changes
-    assert len(adds) == 2
-    note = adds_by_col["note"]
-    status = adds_by_col["status"]
-    assert field(note, "classification") == "additive"
-    assert field(status, "classification") == "additive"
-    assert field(note, "detail")["requires_empty_table"] is True
-    assert field(status, "detail")["requires_empty_table"] is False
-
-    # Drop legacy
-    drops = [c for c in col_changes if field(c, "kind") == "drop_column"]
-    assert len(drops) == 1, col_changes
-    assert field(drops[0], "column").lower() == "legacy"
-    assert field(drops[0], "classification") == "destructive"
-
-    # Exactly these column changes and nothing else column-related
-    kinds = sorted(field(c, "kind") for c in col_changes)
-    assert kinds == ["add_column", "add_column", "drop_column", "rename_column"], col_changes
-
-    # No column change refers to Email/mail other than the rename
-    for c in col_changes:
-        if field(c, "kind") != "rename_column":
-            col = field(c, "column")
-            assert col is None or col.lower() not in ("email", "mail"), c
+        assert col is None or col.lower() != "id"

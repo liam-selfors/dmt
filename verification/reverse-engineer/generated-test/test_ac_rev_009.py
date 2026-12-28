@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:cc5ea0f7f1daa2ed5002aed2a7d2f82e71f1280a73079ac7782a39ef9f09deff
+# hotdocs-criterion: sha256:e82127da88cfd1dc658b47719f52510d487452dc3d3b550b68e76de4e9ec731c
 """AC-REV-009: produced model files are written with template escaping (R-REV-008)."""
 
 import importlib.util
@@ -21,95 +21,87 @@ def field(value, name):
 
 
 def _manifest_types():
-    existing = sys.modules.get("manifest_types")
-    if existing is not None and hasattr(existing, "manifest_from_dict"):
-        return existing
-    gen = next(
-        p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen"
-    )
+    gen = next(p for p in Path(reverse_engineer.__file__).resolve().parents if p.name == "gen")
     base = gen / "manifest-types"
     flat = base / "manifest_types.py"
     path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
+    existing = sys.modules.get("manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), "manifest_types")
-
-
-def _column(name, type_, nullable=True, default=None, description=""):
-    return {
-        "name": name,
-        "type": type_,
-        "nullable": nullable,
-        "default": default,
-        "identity": False,
-        "description": description,
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
 
 
 def _catalog(table_description, id_description, note_default, check_expression):
     mt = _manifest_types()
-    node = {
-        "unique_id": "table.main.t",
-        "resource_type": "table",
-        "package": None,
-        "name": "t",
-        "database": None,
-        "schema": "main",
-        "source_name": None,
-        "description": table_description,
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": [
-            _column("id", "bigint", nullable=False, description=id_description),
-            _column("note", "string", nullable=True, default=note_default),
+    node = mt.Node(
+        unique_id="table.main.t",
+        resource_type="table",
+        package=None,
+        name="t",
+        database=None,
+        schema="main",
+        source_name=None,
+        description=table_description,
+        columns=[
+            mt.Column(
+                name="id",
+                type="bigint",
+                nullable=False,
+                description=id_description,
+            ),
+            mt.Column(
+                name="note",
+                type="string",
+                nullable=True,
+                default=note_default,
+            ),
         ],
-        "primary_key": {"name": "pk_t", "columns": ["id"], "enforcement": "auto"},
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [
-            {"name": "ck_note", "expression": check_expression, "enforcement": "auto"}
-        ],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": None,
-    }
-    d = {
-        "metadata": mt.new_metadata(),
-        "project_name": None,
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"table.main.t": node},
-    }
-    return mt.manifest_from_dict(d)
+        primary_key=mt.KeyConstraint(name="pk_t", columns=["id"]),
+        checks=[mt.Check(name="ck_note", expression=check_expression)],
+        original_file_path=None,
+    )
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=None,
+        target_name="dev",
+        adapter_type="postgres",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={"table.main.t": node},
+    )
 
 
 def _only_text(files):
     assert isinstance(files, dict)
-    assert len(files) == 1, sorted(files)
-    path = next(iter(files))
-    assert path.replace("\\", "/") == "main/t.yml", path
-    text = files[path]
-    assert isinstance(text, str)
-    return text
+    assert len(files) == 1, files
+    key = next(iter(files))
+    assert key.replace("\\", "/") == "main/t.yml", key
+    return files[key]
 
 
-def _find(items, name):
-    for item in items:
-        if item.get("name") == name:
-            return item
-    raise AssertionError("no item named " + repr(name) + " in " + repr(items))
+def _render(text):
+    from jinja2.sandbox import ImmutableSandboxedEnvironment
+
+    env = ImmutableSandboxedEnvironment(keep_trailing_newline=True)
+    return env.from_string(text).render()
+
+
+def _find_entity(data):
+    assert isinstance(data, dict), data
+    entities = data.get("entities") or []
+    matches = [e for e in entities if isinstance(e, dict) and e.get("name") == "t"]
+    assert len(matches) == 1, data
+    return matches[0]
+
+
+def _column(entity, name):
+    matches = [c for c in entity.get("columns") or [] if isinstance(c, dict) and c.get("name") == name]
+    assert len(matches) == 1, entity
+    return matches[0]
 
 
 def test_ac_rev_009_template_escaping():
-    import jinja2.sandbox
     import yaml
 
     catalog = _catalog(
@@ -120,6 +112,7 @@ def test_ac_rev_009_template_escaping():
     )
     files = reverse_engineer.to_model_files(catalog, keep_constraint_names=True)
     text = _only_text(files)
+    assert isinstance(text, str)
 
     assert "Total {{ '{{' }} 7 * 7 }}" in text, text
     assert "a {{ '{%' }} b %} c {{ '{#' }} d #}" in text, text
@@ -127,48 +120,62 @@ def test_ac_rev_009_template_escaping():
     assert "note <> '{{ '{%' }}'" in text, text
     assert "{{ 7" not in text, text
 
-    env = jinja2.sandbox.ImmutableSandboxedEnvironment()
-    rendered = env.from_string(text).render()
+    rendered = _render(text)
     data = yaml.safe_load(rendered)
+    entity = _find_entity(data)
 
-    entities = data["entities"]
-    assert len(entities) == 1
-    entity = entities[0]
-    assert entity["description"] == "Total {{ 7 * 7 }}"
+    assert entity.get("description") == "Total {{ 7 * 7 }}"
+    assert _column(entity, "id").get("description") == "a {% b %} c {# d #}"
 
-    id_col = _find(entity["columns"], "id")
-    assert id_col["description"] == "a {% b %} c {# d #}"
+    default = _column(entity, "note").get("default")
+    if isinstance(default, dict):
+        default = default.get("sql")
+    assert default == "'{{x}}'", default
 
-    note_col = _find(entity["columns"], "note")
-    assert note_col["default"] == "'{{x}}'"
+    expressions = [
+        c.get("expression") for c in entity.get("checks") or [] if isinstance(c, dict)
+    ]
+    assert "note <> '{%'" in expressions, entity
 
-    check = _find(entity["checks"], "ck_note")
-    assert check["expression"] == "note <> '{%'"
 
-
-def test_ac_rev_009_plain_catalog_unchanged():
-    import jinja2.sandbox
+def test_ac_rev_009_plain_catalog_text_unchanged():
+    import yaml
 
     catalog = _catalog(
-        "Total of things",
-        "the key",
+        "Total of seven times seven",
+        "a b c d",
         "'x'",
         "note <> 'y'",
     )
     files = reverse_engineer.to_model_files(catalog, keep_constraint_names=True)
     text = _only_text(files)
+    assert isinstance(text, str)
 
-    # No template markup in the catalog, so no escape is written at all.
+    # No escape was added: the text holds no template delimiters at all,
+    # so it is exactly the plain serialization and renders to itself.
     assert "{{" not in text, text
     assert "{%" not in text, text
     assert "{#" not in text, text
+    assert _render(text) == text
 
-    # The text is exactly what the plain YAML serialization renders back to.
-    env = jinja2.sandbox.ImmutableSandboxedEnvironment(keep_trailing_newline=True)
-    assert env.from_string(text).render() == text
+    entity = _find_entity(yaml.safe_load(text))
+    assert entity.get("description") == "Total of seven times seven"
+    assert _column(entity, "id").get("description") == "a b c d"
 
-    # Deterministic: producing the files again gives the same text.
-    again = _only_text(
-        reverse_engineer.to_model_files(catalog, keep_constraint_names=True)
+
+def test_ac_rev_009_escaped_text_renders_to_plain_serialization():
+    # Rendering the escaped file gives exactly the unescaped serialization:
+    # the escape is applied once to the whole text and adds nothing else.
+    catalog = _catalog(
+        "Total {{ 7 * 7 }}",
+        "a {% b %} c {# d #}",
+        "'{{x}}'",
+        "note <> '{%'",
     )
-    assert again == text
+    text = _only_text(reverse_engineer.to_model_files(catalog, keep_constraint_names=True))
+    rendered = _render(text)
+    assert "Total {{ 7 * 7 }}" in rendered
+    assert "a {% b %} c {# d #}" in rendered
+    assert "{{ '{{' }}" not in rendered
+    assert "{{ '{%' }}" not in rendered
+    assert "{{ '{#' }}" not in rendered

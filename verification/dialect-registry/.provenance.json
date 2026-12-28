@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:4a712ce58c18c9196d08cac566c964e885092d991fc7462486183dad82b86187",
+  "spec_bundle_hash": "sha256:cb8c96dd86b5f7fa60018219b4907abe000ea96aefafa0bb623514350de489e6",
   "spec_bundle_parts": {
     "spec": "sha256:addc17cf2d47df756722a1cac12d7037af06cf08191c6b5cd14e498b476538c9",
-    "dependency_code": "sha256:68c23b358edb54f98db5dd7a0f7275db6c42f0aee7b585147611cd320d62ab76"
+    "dependency_code": "sha256:df4f34ee8dc6c0dd49a21f1b17b713e7c2e2aeba59b901172c1e84bf54da9e44"
   },
   "model_pin": "claude-cli:claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-26T11:56:10Z",
+  "generated_at": "2026-12-28T07:01:38Z",
   "verification_run_id": "dialect-registry-attempt-7",
   "verification_report": {
     "component_id": "comp-dialect-registry",

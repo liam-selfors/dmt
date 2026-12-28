@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:f25d455c7a4a7a574f157d7249acfb3d749bec5bf7449b0bab747cc3c4987fea",
+  "spec_bundle_hash": "sha256:a8d837065dba2e9746a42d92c730f07535487094246275c8a08c7ba1f67674e0",
   "spec_bundle_parts": {
-    "spec": "sha256:0daddc7a5c0c55e8434024a2fae8a34a522aa60762e2fe437c4002fb52e07ea9",
-    "dependency_code": "sha256:c660d09cdea4b63d3ebc266607b58e4939d2303ebda8220f4e555ea8054f1a14"
+    "spec": "sha256:cacdcd8ec854123b7c6750c0d2c8f9abfa6088abf930d98b3e2c3fcaee913b32",
+    "dependency_code": "sha256:74cf20b04a04ec6b2bc164230109e98dfaf9864510159e0369b536d2d02dddaf"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-26T10:34:00Z",
+  "generated_at": "2026-12-27T23:44:27Z",
   "verification_run_id": "interop-task-attempt-1",
   "verification_report": {
     "component_id": "comp-interop-task",
@@ -124,6 +124,12 @@
         "covers": "R-ITASK-009",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-ITASK-015",
+        "covers": "R-ITASK-010",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -135,27 +141,29 @@
       "R-ITASK-006": "pass",
       "R-ITASK-007": "pass",
       "R-ITASK-008": "pass",
-      "R-ITASK-009": "pass"
+      "R-ITASK-009": "pass",
+      "R-ITASK-010": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8253968253968254,
+    "mutation_score": 0.8153846153846154,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 63,
-    "mutation_killed": 52,
+    "mutation_mutants": 65,
+    "mutation_killed": 53,
     "mutation_survivors": [
-      "interop_task.py:147: defaults['foreign_key'] != 'native' and 'native' in modes['foreign_key'] -> defaults['foreign_key'] != 'native' or 'native' in modes['foreign_key']",
-      "interop_task.py:42: existing_file and os.path.realpath(existing_file) == os.path.realpath(path) -> existing_file or os.path.realpath(existing_file) == os.path.realpath(path)",
-      "interop_task.py:150: False -> True",
-      "interop_task.py:151: False -> True",
-      "interop_task.py:258: False -> True",
-      "interop_task.py:64: False -> True",
-      "interop_task.py:67: False -> True",
-      "interop_task.py:100: False -> True",
-      "interop_task.py:296: 'error: %s already exists; use --overwrite to replace it' % path -> 'error: %s already exists; use --overwrite to replace it' // path",
-      "interop_task.py:282: True -> False",
-      "interop_task.py:282: True -> False"
+      "interop_task.py:174: _get(defaults, 'foreign_key') != 'native' and 'native' in _get(modes, 'foreign_key') -> _get(defaults, 'foreign_key') != 'native' or 'native' in _get(modes, 'foreign_key')",
+      "interop_task.py:53: existing_file and os.path.realpath(existing_file) == os.path.realpath(path) -> existing_file or os.path.realpath(existing_file) == os.path.realpath(path)",
+      "interop_task.py:213: False -> True",
+      "interop_task.py:214: False -> True",
+      "interop_task.py:94: False -> True",
+      "interop_task.py:97: False -> True",
+      "interop_task.py:119: True -> False",
+      "interop_task.py:130: False -> True",
+      "interop_task.py:285: True -> False",
+      "interop_task.py:338: 'error: %s already exists (use --overwrite to replace it)' % path -> 'error: %s already exists (use --overwrite to replace it)' // path",
+      "interop_task.py:323: True -> False",
+      "interop_task.py:324: True -> False"
     ],
     "assets": [
       {
@@ -288,13 +296,13 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/interop-task/interop_task.py": "sha256:45e424ae5316bf3cad38464c65ecda5d1134365b1d6fb91236b4e6eed95e83ba",
+    "gen/interop-task/interop_task.py": "sha256:4f394159c9071509a7f6fd435fd27c37142fdc3f5e51e8a2da231a8a1f91af59",
     "verification/interop-task/generated-test/test_ac_itask_001.py": "sha256:b290e2204a241fea0b05bfd8edbefb124e9e27598a94cd5cc6cb2ea0769180d3",
-    "verification/interop-task/generated-test/test_ac_itask_002.py": "sha256:bbb728b06ef6bdc8f9ed6b6a3d22c93919b25b1ee2bf44b10696ec7218726894",
+    "verification/interop-task/generated-test/test_ac_itask_002.py": "sha256:658181389b4a22a2170211fe05c36b6dd10af612fd7635ac8784f4a7cb51c54a",
     "verification/interop-task/generated-test/test_ac_itask_003.py": "sha256:0ad86221ce8f40bbe6284ff59a03aa96dbac2c4a74fc664f5842327ef2d1d0bd",
     "verification/interop-task/generated-test/test_ac_itask_004.py": "sha256:d6acafa64d853dfa512d6f891cd0c36edf3b7d542acc5374c3f4c8dd203a834c",
     "verification/interop-task/generated-test/test_ac_itask_005.py": "sha256:e9fd3e33084747468f0a2005bf8a7c86de4a1cf50b1f81934ccb5b549cb5543d",
-    "verification/interop-task/generated-test/test_ac_itask_006.py": "sha256:16d11987b411dc2d8fb3bd42950809b0aff5a554d3d044135593fbdfe3c3be00",
+    "verification/interop-task/generated-test/test_ac_itask_006.py": "sha256:718ef50f477906d8593bde625a5aa3d5a441ea3e6f3bc788eff5b7f6c583bf55",
     "verification/interop-task/generated-test/test_ac_itask_007.py": "sha256:6a9ac5d5cb068d1eafaccdc65c2e9b029ff721e486651290416670be4176f364",
     "verification/interop-task/generated-test/test_ac_itask_008.py": "sha256:d1032d4ba7306cf1e5e93e81f136a513d7913cc4f8fd2cc4d5559f8452d826b4",
     "verification/interop-task/generated-test/test_ac_itask_009.py": "sha256:f05da910e9354291f5433d0d350097c13b21111651e2ff0d138add4b8df3e67b",
@@ -302,6 +310,7 @@
     "verification/interop-task/generated-test/test_ac_itask_011.py": "sha256:7ba03ee362b060ee305b859e4db3b030bf06cebd927ed76e5240bb41376f7078",
     "verification/interop-task/generated-test/test_ac_itask_012.py": "sha256:e106bcb04b596c8d38472aff8e3f808a8d4ff5b68a1a9fee8da8809be30baa23",
     "verification/interop-task/generated-test/test_ac_itask_013.py": "sha256:6cb75ec04aef40548cf17e2188ebea637f823b6189f33e81ad13f88fe91b6236",
-    "verification/interop-task/generated-test/test_ac_itask_014.py": "sha256:4af543a9d742fe2e42ba275e8d8e8fc78aa3b35fa745f12a91b9f3805bbc4a99"
+    "verification/interop-task/generated-test/test_ac_itask_014.py": "sha256:4af543a9d742fe2e42ba275e8d8e8fc78aa3b35fa745f12a91b9f3805bbc4a99",
+    "verification/interop-task/generated-test/test_ac_itask_015.py": "sha256:0c25131550dce11605ab03b1d7198349933e50d3f88f6ca832d35d57ad0bac96"
   }
 }

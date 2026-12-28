@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:cf433240abdc4a1f0fe0e5c8b7ee87411902315a04d0153ce15b9a0b0a3a54fb
+# hotdocs-criterion: sha256:2b549ea7155cb55e0c2e0701aa3de886a273772486b16956de104994e0d0d727
+import dataclasses
 import importlib.util
 import sys
 from pathlib import Path
@@ -6,8 +7,7 @@ from pathlib import Path
 import migration_planner
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+WARNING = "drop_table changes are skipped when selecting"
 
 
 def load_module(path, module_name):
@@ -18,159 +18,131 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _gen_dir():
     return next(
         p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen"
     )
 
 
-def _load_dep(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(path, module_name)
 
 
-def _column(name, type_, nullable):
-    return {
-        "name": name,
-        "type": type_,
-        "nullable": nullable,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
+def _make_dialect(dialect_core):
+    base = dialect_core.BaseDialect
+
+    class DuckdbDialect(base):
+        name = "duckdb"
+        variant = None
+        capabilities = dataclasses.replace(base.capabilities, dialect="duckdb")
+
+    return DuckdbDialect()
 
 
-def _entity(name, columns):
-    return {
-        "unique_id": "entity.shop." + name,
-        "resource_type": "entity",
-        "package": "shop",
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/" + name + ".yml",
-    }
-
-
-def _manifest_dict(mt, nodes):
-    return {
-        "metadata": mt.new_metadata(),
-        "project_name": "shop",
-        "target_name": "dev",
-        "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n for n in nodes},
-    }
-
-
-def test_ac_plan_006_select_skips_drop_table_with_warning():
-    mt = _load_dep("manifest-types")
-    dc = _load_dep("dialect-core")
-
-    id_col = lambda: _column("id", "bigint", False)
-
-    previous = mt.manifest_from_dict(
-        _manifest_dict(
-            mt,
-            [
-                _entity("x", [id_col()]),
-                _entity("y", [id_col()]),
-            ],
-        )
-    )
-    manifest = mt.manifest_from_dict(
-        _manifest_dict(
-            mt,
-            [
-                _entity("y", [id_col(), _column("name", "string", True)]),
-            ],
-        )
+def _manifest(mt, nodes, project_name):
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
     )
 
-    catalog_dialect = dc.BaseDialect()
-    rows = {
-        "tables": [
-            {"table_schema": "core", "table_name": "x", "comment": None},
-            {"table_schema": "core", "table_name": "y", "comment": None},
-        ],
-        "columns": [
-            {
-                "table_schema": "core",
-                "table_name": "x",
-                "column_name": "id",
-                "ordinal_position": 1,
-                "data_type": "BIGINT",
-                "is_nullable": "NO",
-                "column_default": None,
-                "comment": None,
-                "is_identity": "NO",
-            },
-            {
-                "table_schema": "core",
-                "table_name": "y",
-                "column_name": "id",
-                "ordinal_position": 1,
-                "data_type": "BIGINT",
-                "is_nullable": "NO",
-                "column_default": None,
-                "comment": None,
-                "is_identity": "NO",
-            },
-        ],
-    }
-    catalog = catalog_dialect.build_catalog(rows)
 
-    dialect = dc.BaseDialect()
+def _entity(mt, name, columns):
+    return mt.Node(
+        unique_id="entity.shop." + name,
+        resource_type="entity",
+        package="shop",
+        name=name,
+        schema="core",
+        columns=columns,
+        original_file_path="models/" + name + ".yml",
+    )
+
+
+def _table(mt, name, columns):
+    return mt.Node(
+        unique_id="table.core." + name,
+        resource_type="table",
+        package=None,
+        name=name,
+        schema="core",
+        columns=columns,
+        original_file_path=None,
+    )
+
+
+def _catalog_column(mt, name, logical, physical):
+    return mt.Column(name=name, type=logical, meta={"physical_type": physical})
+
+
+def test_ac_plan_006_select_skips_drop_table_and_warns():
+    mt = _dependency("manifest-types")
+    dialect_core = _dependency("dialect-core")
+    dialect = _make_dialect(dialect_core)
+
+    desired_y = _entity(
+        mt,
+        "y",
+        [mt.Column(name="id", type="integer"), mt.Column(name="note", type="string")],
+    )
+    manifest = _manifest(mt, {"entity.shop.y": desired_y}, "shop")
+
+    catalog = _manifest(
+        mt,
+        {
+            "table.core.x": _table(
+                mt, "x", [_catalog_column(mt, "id", "integer", "INTEGER")]
+            ),
+            "table.core.y": _table(
+                mt, "y", [_catalog_column(mt, "id", "integer", "INTEGER")]
+            ),
+        },
+        None,
+    )
+
+    previous = _manifest(
+        mt,
+        {
+            "entity.shop.x": _entity(mt, "x", [mt.Column(name="id", type="integer")]),
+            "entity.shop.y": _entity(mt, "y", [mt.Column(name="id", type="integer")]),
+        },
+        "shop",
+    )
+
     p = migration_planner.plan(
-        manifest,
-        catalog,
-        dialect,
-        previous=previous,
-        select=["entity.shop.y"],
-        repo_root=str(_gen_dir().parent),
+        manifest, catalog, dialect, previous=previous, select=["entity.shop.y"]
     )
 
     steps = list(field(p, "steps"))
-    assert steps, "expected the add_column change on core.y to be planned"
+    assert steps, "expected the add_column step on core.y"
     for step in steps:
-        assert field(step, "kind") == "add_column", field(step, "kind")
+        assert field(step, "kind") == "add_column"
         assert field(step, "relation_key") == "core.y"
         assert field(step, "unique_id") == "entity.shop.y"
+        assert field(step, "kind") != "drop_table"
 
     groups = migration_planner.group_steps(steps)
     assert len(groups) == 1
     assert field(groups[0], "kind") == "add_column"
-
-    assert not any(field(s, "kind") == "drop_table" for s in steps)
+    assert field(groups[0], "unique_id") == "entity.shop.y"
 
     warnings = list(field(p, "warnings"))
-    expected = "drop_table changes are skipped when selecting"
-    assert any(expected in w for w in warnings), warnings
+    assert WARNING in warnings

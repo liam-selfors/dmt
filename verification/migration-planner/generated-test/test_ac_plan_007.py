@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:030c9a26354b7fde54825e855f0216e3a6eb62d51f3dbfb0422f1a04d7a247d0
+# hotdocs-criterion: sha256:c0b62b6733768b53160442b1ceb7fe8bcd549c8b9404b8800efaa89da8cd6b82
+import dataclasses
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ def _gen_dir():
     )
 
 
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -37,7 +38,23 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-def _customer_node():
+def _column(name, type_, nullable=True):
+    return {
+        "name": name,
+        "type": type_,
+        "nullable": nullable,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
+    }
+
+
+def _entity_node():
     return {
         "unique_id": "entity.shop.customer",
         "resource_type": "entity",
@@ -52,32 +69,8 @@ def _customer_node():
         "owner": None,
         "meta": {},
         "columns": [
-            {
-                "name": "customer_id",
-                "type": "bigint",
-                "nullable": False,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            },
-            {
-                "name": "name",
-                "type": "string",
-                "nullable": True,
-                "default": None,
-                "identity": False,
-                "description": "",
-                "classification": None,
-                "tags": [],
-                "accepted_values": None,
-                "meta": {},
-                "renamed_from": None,
-            },
+            _column("customer_id", "integer", nullable=False),
+            _column("name", "string"),
         ],
         "primary_key": {
             "name": "pk_customer",
@@ -95,32 +88,23 @@ def _customer_node():
     }
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.0.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test-invocation",
-    }
-
-
 def test_ac_plan_007_plan_to_dict_shape():
-    manifest_types = _load_dep("manifest-types")
-    dialect_core = _load_dep("dialect-core")
+    manifest_types = _load_dependency("manifest-types")
+    dialect_core = _load_dependency("dialect-core")
 
     manifest = manifest_types.manifest_from_dict(
         {
-            "metadata": _metadata(),
+            "metadata": manifest_types.new_metadata(),
             "project_name": "shop",
             "target_name": "dev",
             "adapter_type": "duckdb",
             "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {"entity.shop.customer": _customer_node()},
+            "nodes": {"entity.shop.customer": _entity_node()},
         }
     )
     catalog = manifest_types.manifest_from_dict(
         {
-            "metadata": _metadata(),
+            "metadata": manifest_types.new_metadata(),
             "project_name": None,
             "target_name": "dev",
             "adapter_type": "duckdb",
@@ -129,12 +113,18 @@ def test_ac_plan_007_plan_to_dict_shape():
         }
     )
 
-    dialect = dialect_core.BaseDialect()
+    base_caps = dialect_core.BaseDialect.capabilities
+
+    class DuckDialect(dialect_core.BaseDialect):
+        name = "duckdb"
+        variant = None
+        capabilities = dataclasses.replace(base_caps, dialect="duckdb")
+
+    dialect = DuckDialect()
 
     p = migration_planner.plan(manifest, catalog, dialect)
     d = migration_planner.plan_to_dict(p)
 
-    assert isinstance(d, dict)
     expected_keys = {
         "metadata",
         "project_name",
@@ -147,22 +137,11 @@ def test_ac_plan_007_plan_to_dict_shape():
         "warnings",
         "unmanaged",
     }
+    assert isinstance(d, dict)
     assert set(d.keys()) == expected_keys
 
-    assert d["project_name"] == "shop"
-    assert d["target_name"] == "dev"
-    assert d["adapter_type"] == "duckdb"
+    assert field(d, "enforcement") == {"entity.shop.customer": {"pk_customer": "native"}}
 
-    # enforcement holds the entity's resolved modes
-    node = manifest.nodes["entity.shop.customer"]
-    resolved = dialect_core.resolve_enforcement(node, dialect.capabilities)
-    expected_modes = field(resolved, "modes")
-    enforcement = d["enforcement"]
-    assert "entity.shop.customer" in enforcement
-    assert enforcement["entity.shop.customer"] == expected_modes
-    assert "pk_customer" in enforcement["entity.shop.customer"]
-
-    # steps are numbered from 1
-    steps = d["steps"]
+    steps = field(d, "steps")
     assert len(steps) >= 1
     assert field(steps[0], "index") == 1

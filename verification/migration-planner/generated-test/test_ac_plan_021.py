@@ -1,4 +1,5 @@
-# hotdocs-criterion: sha256:2b90f50031855b159a923c7dedad3b5e56f66572605dd5395578d0a71ae613ff
+# hotdocs-criterion: sha256:7f20590006f9cd747e9b36269dd49c63418bd3cece7bb0a884b31edb320163ba
+import dataclasses
 import importlib.util
 import sys
 from pathlib import Path
@@ -14,6 +15,10 @@ def load_module(path, module_name):
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def _gen_dir():
@@ -35,99 +40,72 @@ def _load_dependency(slug):
     return load_module(str(path), module_name)
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _column(name, type_text):
-    return {
-        "name": name,
-        "type": type_text,
-        "nullable": True,
-        "default": None,
-        "identity": False,
-        "description": "",
-        "classification": None,
-        "tags": [],
-        "accepted_values": None,
-        "meta": {},
-        "renamed_from": None,
-    }
-
-
-def _entity(name, columns):
-    return {
-        "unique_id": "entity.shop." + name,
-        "resource_type": "entity",
-        "package": "shop",
-        "name": name,
-        "database": None,
-        "schema": "core",
-        "source_name": None,
-        "description": "",
-        "subject_area": None,
-        "tags": [],
-        "owner": None,
-        "meta": {},
-        "columns": columns,
-        "primary_key": None,
-        "unique_keys": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [],
-        "physical": {},
-        "grants": [],
-        "renamed_from": None,
-        "original_file_path": "models/" + name + ".yml",
-    }
-
-
-def test_ac_plan_021_unsupported_type_on_created_tables_collected_into_plan_error():
+def test_ac_plan_021_unsupported_type_on_created_tables_collects_plan_error():
     manifest_types = _load_dependency("manifest-types")
     dialect_core = _load_dependency("dialect-core")
 
+    BaseDialect = dialect_core.BaseDialect
     UnsupportedOperation = dialect_core.UnsupportedOperation
 
-    class NoTimeDialect(dialect_core.BaseDialect):
+    base_caps = BaseDialect().capabilities
+    duckdb_caps = dataclasses.replace(base_caps, dialect="duckdb")
+
+    class NoTimeDuckDB(BaseDialect):
+        name = "duckdb"
+        variant = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.capabilities = duckdb_caps
+
         def render_type(self, type_text):
             if str(type_text).strip() == "time":
                 raise UnsupportedOperation("no type time")
             return super().render_type(type_text)
 
-    dialect = NoTimeDialect()
+    Manifest = manifest_types.Manifest
+    Node = manifest_types.Node
+    Column = manifest_types.Column
+
+    def entity(name, columns):
+        return Node(
+            unique_id="entity.shop." + name,
+            resource_type="entity",
+            package="shop",
+            name=name,
+            database=None,
+            schema="core",
+            source_name=None,
+            description="",
+            columns=columns,
+            original_file_path="models/" + name + ".yml",
+        )
 
     nodes = {
-        "entity.shop.a": _entity(
-            "a", [_column("id", "integer"), _column("t", "time")]
-        ),
-        "entity.shop.b": _entity("b", [_column("id", "integer")]),
-        "entity.shop.c": _entity(
-            "c", [_column("id", "integer"), _column("t", "time")]
-        ),
+        "entity.shop.a": entity("a", [Column(name="t", type="time")]),
+        "entity.shop.b": entity("b", [Column(name="x", type="integer")]),
+        "entity.shop.c": entity("c", [Column(name="t", type="time")]),
     }
-    manifest = manifest_types.manifest_from_dict(
-        {
-            "metadata": manifest_types.new_metadata(),
-            "project_name": "shop",
-            "target_name": "dev",
-            "adapter_type": "duckdb",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": nodes,
-        }
+
+    manifest = Manifest(
+        metadata=manifest_types.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
     )
-    catalog = manifest_types.manifest_from_dict(
-        {
-            "metadata": manifest_types.new_metadata(),
-            "project_name": None,
-            "target_name": "dev",
-            "adapter_type": "duckdb",
-            "defaults": {"enforcement": "auto", "strict_constraints": False},
-            "nodes": {},
-        }
+    catalog = Manifest(
+        metadata=manifest_types.new_metadata(),
+        project_name=None,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={},
     )
 
     with pytest.raises(migration_planner.PlanError) as excinfo:
-        migration_planner.plan(manifest, catalog, dialect)
+        migration_planner.plan(manifest, catalog, NoTimeDuckDB())
 
     messages = list(field(excinfo.value, "messages"))
     assert sorted(messages) == sorted(["core.a: no type time", "core.c: no type time"])

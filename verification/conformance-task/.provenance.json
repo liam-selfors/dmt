@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:442812dccb6a28022a6e9542d7473a46d2073360d79ae8b1cb81f949f6d8c2c3",
+  "spec_bundle_hash": "sha256:eb2dd24953727bcbd58d10b0ea6d05576982a5a3cf7be1259ba5c313d2960a78",
   "spec_bundle_parts": {
-    "spec": "sha256:fdffd46152cce8e613e2cceabc46eea3a1b4b14bb714da2510d18162e68a0e21",
-    "dependency_code": "sha256:4c2b161d17432a8893e0cc5314977a939e9fe534aae689154258048a7e8b283e"
+    "spec": "sha256:ce6a1c044dd629e60920e98264557b46769da70c42a4de2d8516b53beb3f92f0",
+    "dependency_code": "sha256:8790a525eee1fb8be6703b5fa1d9d5e1f2b4dacdbf6c46064f362f3e0be347e9"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -62,7 +62,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-27T19:55:15Z",
+  "generated_at": "2026-12-28T07:06:53Z",
   "verification_run_id": "conformance-task-attempt-3",
   "verification_report": {
     "component_id": "comp-conformance-task",
@@ -200,7 +200,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",

@@ -1,10 +1,10 @@
 {
-  "spec_bundle_hash": "sha256:f3ce4634d6df4eef7c393e54f117ce5903e0dbb8ce95de1cefd318f4e52b01ae",
+  "spec_bundle_hash": "sha256:8950610f48a312065aba9fbe4721e82c6136568a7d30f2c59f4e7bce4f39677c",
   "spec_bundle_parts": {
-    "spec": "sha256:a33588c8478a59db9349c6d109c64dbdb9e0aca7edb8a996e7b39f3a9e345a6a",
-    "dependency_code": "sha256:d617d65b2ba607a59dc7cd568efc47a5cd9b28fd707223eb073ab4f41838cb05"
+    "spec": "sha256:43882a2a0c815776e59cae3bf04a4fe28bb5d945151a01d54fa7d658a6a9bd4b",
+    "dependency_code": "sha256:ed04ab1679e92f676a60fd574d34c47baf94b1c471711fa6c23038fa9e89ca66"
   },
-  "model_pin": "claude-cli:claude-opus-5-5",
+  "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
   "retry_feedback": null,
   "generation": {
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-27T19:29:33Z",
+  "generated_at": "2026-12-27T22:34:45Z",
   "verification_run_id": "catalog-introspector-attempt-1",
   "verification_report": {
     "component_id": "comp-catalog-introspector",
@@ -64,20 +64,27 @@
         "covers": "R-INTRO-003",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-INTRO-005",
+        "covers": "R-INTRO-004",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
       "R-INTRO-001": "pass",
       "R-INTRO-002": "pass",
-      "R-INTRO-003": "pass"
+      "R-INTRO-003": "pass",
+      "R-INTRO-004": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
     "mutation_score": 1.0,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 11,
-    "mutation_killed": 11,
+    "mutation_mutants": 12,
+    "mutation_killed": 12,
     "mutation_survivors": [],
     "assets": [
       {
@@ -133,7 +140,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -210,10 +217,11 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/catalog-introspector/catalog_introspector.py": "sha256:b604cb2753ff7246b81c7ba189393c818be1ee80ca8ff06d4f2c516f2cd3ee0c",
+    "gen/catalog-introspector/catalog_introspector.py": "sha256:8994ccbbd4761bed6160a8020c301ff6b54f4198c5ff256d51c353540753631e",
     "verification/catalog-introspector/generated-test/test_ac_intro_001.py": "sha256:a2c569f21528280072dd6a0ee06701eeb8b643a0e1e9af6f9eaa682bc41fa70e",
     "verification/catalog-introspector/generated-test/test_ac_intro_002.py": "sha256:d1291629bb95c0dfb7932434bf4c64117a2f768c64286cb0bb89db02cbc6700f",
     "verification/catalog-introspector/generated-test/test_ac_intro_003.py": "sha256:98674294d9961e2eebc99d9b528333d21c2937494786971a6af64395e092a8d9",
-    "verification/catalog-introspector/generated-test/test_ac_intro_004.py": "sha256:f28d6b8274ea156bd087b8b779b409b6d836d99faf656da20d7f48672e05de19"
+    "verification/catalog-introspector/generated-test/test_ac_intro_004.py": "sha256:f28d6b8274ea156bd087b8b779b409b6d836d99faf656da20d7f48672e05de19",
+    "verification/catalog-introspector/generated-test/test_ac_intro_005.py": "sha256:0401c8adb9fff8e9310ebe0a2ceccfdbd4d6d13f3b35f07ca61635ba02f74eb8"
   }
 }

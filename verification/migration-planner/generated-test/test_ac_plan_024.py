@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:4cabd38e859bfcca476eee528219d31b44b76218aa527cf84abdeb85326fb5d7
+# hotdocs-criterion: sha256:ff35b6551f8bdf690a11c9b1635f756437b41ad92f279cffea2f11482edd7364
 import dataclasses
 import importlib.util
 import os
@@ -22,150 +22,88 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _candidate_gen_dirs():
-    seen = []
-    starts = []
-    try:
-        starts.append(Path(migration_planner.__file__).resolve())
-    except Exception:
-        pass
-    starts.append(Path(__file__).resolve())
-    starts.append(Path(os.getcwd()).resolve())
-    for start in starts:
-        chain = [start] + list(start.parents)
-        for p in chain:
-            if p.name == "gen" and p not in seen:
-                seen.append(p)
-            g = p / "gen"
-            if g.is_dir() and g not in seen:
-                seen.append(g)
-    return seen
-
-
-def _dep_path(slug):
+def _candidate_paths(slug):
     module_name = slug.replace("-", "_")
-    for gen in _candidate_gen_dirs():
-        base = gen / slug
+    here = Path(migration_planner.__file__).resolve()
+    bases = []
+    for parent in here.parents:
+        if parent.name == "gen":
+            bases.append(parent / slug)
+        bases.append(parent / "gen" / slug)
+    out = []
+    for base in bases:
         flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
         pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            return pkg
-    return None
-
-
-def _load_dep(slug):
-    module_name = slug.replace("-", "_")
-    existing = sys.modules.get(module_name)
-    path = _dep_path(slug)
-    if existing is not None and getattr(existing, "__file__", None):
-        if path is None:
-            return existing
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    if path is None:
-        pytest.fail("cannot locate dependency " + slug)
-    return load_module(str(path), module_name)
+        if flat.is_file():
+            out.append(flat)
+        elif pkg.is_file():
+            out.append(pkg)
+    return out
 
 
 _DEPS = {}
 
 
-def _deps():
-    if not _DEPS:
-        _DEPS["mt"] = _load_dep("manifest-types")
-        _DEPS["dc"] = _load_dep("dialect-core")
-    return _DEPS["mt"], _DEPS["dc"]
+def _dep(slug):
+    if slug in _DEPS:
+        return _DEPS[slug]
+    module_name = slug.replace("-", "_")
+    existing = sys.modules.get(module_name)
+    paths = _candidate_paths(slug)
+    if existing is not None and getattr(existing, "__file__", None):
+        if not paths or any(
+            os.path.realpath(existing.__file__) == os.path.realpath(str(p)) for p in paths
+        ):
+            _DEPS[slug] = existing
+            return existing
+    if not paths:
+        raise RuntimeError("cannot locate dependency " + slug)
+    mod = load_module(str(paths[0]), module_name)
+    _DEPS[slug] = mod
+    return mod
 
 
-def _make_dialect():
-    _, dc = _deps()
+def _make_lake():
+    dialect_core = _dep("dialect-core")
+    BaseDialect = dialect_core.BaseDialect
+    UnsupportedOperation = dialect_core.UnsupportedOperation
+    base_caps = getattr(BaseDialect, "capabilities", None)
+    if base_caps is None or not dataclasses.is_dataclass(base_caps):
+        base_caps = BaseDialect().capabilities
+    lake_caps = dataclasses.replace(base_caps, dialect="lake", constraint_names=False)
 
-    class LakeDialect(dc.BaseDialect):
+    class Lake(BaseDialect):
         name = "lake"
+        variant = None
 
-        def __init__(self, *, quoting=False):
-            super().__init__(quoting=quoting)
-            self.name = "lake"
-            self.capabilities = dataclasses.replace(
-                self.capabilities, dialect="lake", constraint_names=False
-            )
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.capabilities = lake_caps
 
         def drop_constraint(self, n, kind, name):
-            raise dc.UnsupportedOperation("drop_constraint is not supported on lake")
+            raise UnsupportedOperation("drop_constraint is not supported on lake")
 
-    return LakeDialect()
+    Lake.capabilities = lake_caps
+    return Lake()
 
 
-def _node(unique_id, resource_type, package, columns, checks, original_file_path):
-    mt, _ = _deps()
-    return mt.Node(
-        unique_id=unique_id,
-        resource_type=resource_type,
-        package=package,
+def _catalog():
+    mt = _dep("manifest-types")
+    node = mt.Node(
+        unique_id="table.core.t",
+        resource_type="table",
+        package=None,
         name="t",
         database=None,
         schema="core",
         source_name=None,
         description="",
-        subject_area=None,
-        tags=[],
-        owner=None,
-        meta={},
-        columns=columns,
-        primary_key=None,
-        unique_keys=[],
-        foreign_keys=[],
-        checks=checks,
-        indexes=[],
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path=original_file_path,
-    )
-
-
-def _column(name, type_, accepted_values=None, physical=None):
-    mt, _ = _deps()
-    meta = {}
-    if physical is not None:
-        meta = {"physical_type": physical}
-    return mt.Column(
-        name=name,
-        type=type_,
-        nullable=True,
-        default=None,
-        identity=False,
-        description="",
-        classification=None,
-        tags=[],
-        accepted_values=accepted_values,
-        meta=meta,
-        renamed_from=None,
-    )
-
-
-def _check(name, expression):
-    mt, _ = _deps()
-    return mt.Check(name=name, expression=expression, enforcement="auto")
-
-
-def _catalog():
-    mt, _ = _deps()
-    node = _node(
-        "table.core.t",
-        "table",
-        None,
-        [
-            _column("id", "integer", physical="INTEGER"),
-            _column("kind", "string", physical="VARCHAR"),
+        columns=[
+            mt.Column(name="id", type="integer", nullable=True),
+            mt.Column(name="kind", type="string", nullable=True),
         ],
-        [_check("t_kind_check", "(kind IN ('a', 'b'))")],
-        None,
+        checks=[mt.Check(name="t_kind_check", expression="(kind IN ('a', 'b'))")],
+        original_file_path=None,
     )
     return mt.Manifest(
         metadata=mt.new_metadata(),
@@ -178,18 +116,28 @@ def _catalog():
 
 
 def _manifest(accepted_values, include_id=True, extra_checks=None):
-    mt, _ = _deps()
+    mt = _dep("manifest-types")
     columns = []
     if include_id:
-        columns.append(_column("id", "integer"))
-    columns.append(_column("kind", "string", accepted_values=accepted_values))
-    node = _node(
-        "entity.shop.t",
-        "entity",
-        "shop",
-        columns,
-        list(extra_checks or []),
-        "models/t.yml",
+        columns.append(mt.Column(name="id", type="integer", nullable=True))
+    columns.append(
+        mt.Column(name="kind", type="string", nullable=True, accepted_values=accepted_values)
+    )
+    checks = []
+    for name, expr in extra_checks or []:
+        checks.append(mt.Check(name=name, expression=expr))
+    node = mt.Node(
+        unique_id="entity.shop.t",
+        resource_type="entity",
+        package="shop",
+        name="t",
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        columns=columns,
+        checks=checks,
+        original_file_path="models/t.yml",
     )
     return mt.Manifest(
         metadata=mt.new_metadata(),
@@ -201,42 +149,29 @@ def _manifest(accepted_values, include_id=True, extra_checks=None):
     )
 
 
-def _build_case(case):
-    if case == "narrow_to_a":
-        return _manifest(["a"])
-    if case == "a_and_c":
-        return _manifest(["a", "c"])
-    if case == "drop_accepted_values":
-        return _manifest(None)
-    if case == "widen_and_drop_id":
-        return _manifest(["a", "b", "c"], include_id=False)
-    if case == "widen_and_new_check":
-        return _manifest(["a", "b", "c"], extra_checks=[_check("t_id_check", "id > 0")])
-    raise AssertionError("unknown case " + case)
+CASES = {
+    "narrowed_to_a": lambda: _manifest(["a"]),
+    "a_and_c": lambda: _manifest(["a", "c"]),
+    "check_only_dropped": lambda: _manifest(None),
+    "widened_but_id_left_out": lambda: _manifest(["a", "b", "c"], include_id=False),
+    "widened_with_new_check": lambda: _manifest(
+        ["a", "b", "c"], extra_checks=[("ck_t_id", "id > 0")]
+    ),
+}
+
+CASE_NAMES = sorted(CASES)
 
 
-CASES = [
-    "narrow_to_a",
-    "a_and_c",
-    "drop_accepted_values",
-    "widen_and_drop_id",
-    "widen_and_new_check",
-]
-
-
-@pytest.mark.parametrize("case", CASES)
-def test_ac_plan_024_rebuild_not_widening_only_is_destructive(case):
-    manifest = _build_case(case)
+@pytest.mark.parametrize("case", CASE_NAMES)
+def test_ac_plan_024_lake_rebuilds_stay_destructive(case):
+    manifest = CASES[case]()
     catalog = _catalog()
-    dialect = _make_dialect()
-
+    dialect = _make_lake()
     p = migration_planner.plan(manifest, catalog, dialect)
 
     steps = list(field(p, "steps"))
     rebuild_steps = [s for s in steps if field(s, "kind") == "rebuild_table"]
-    assert rebuild_steps, "expected at least one rebuild_table step for " + case
+    assert rebuild_steps, (case, [(field(s, "kind"), field(s, "sql")) for s in steps])
     for s in rebuild_steps:
-        assert field(s, "classification") == "destructive", (
-            case + ": rebuild step classified " + repr(field(s, "classification"))
-        )
-    assert field(p, "has_destructive") is True
+        assert field(s, "classification") == "destructive", (case, field(s, "sql"))
+    assert field(p, "has_destructive") is True, case

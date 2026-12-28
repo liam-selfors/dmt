@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:8f5f354bfcab41aafb48597634672abb62131e2f250e4ee05966464d8f0b627e
+# hotdocs-criterion: sha256:4fdac3afc0f93671cb16086a838840be6592c2ea1b92f4db7da27039b13f514a
+"""AC-PLAN-025: rebuilds of tables run in deploy order (R-PLAN-003)."""
+
+import dataclasses
 import importlib.util
 import os
 import sys
@@ -19,100 +22,119 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen"
-    )
-
-
-def _dependency(slug):
+def _candidate_paths(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    path = base / (module_name + ".py")
-    if not path.is_file():
-        path = base / module_name / "__init__.py"
+    roots = []
+    starts = [Path(migration_planner.__file__).resolve(), Path.cwd().resolve()]
+    for start in starts:
+        for p in [start] + list(start.parents):
+            if p.name == "gen":
+                roots.append(p)
+            roots.append(p / "gen")
+    seen = set()
+    for root in roots:
+        base = root / slug
+        key = str(base)
+        if key in seen:
+            continue
+        seen.add(key)
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            yield flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            yield pkg
+
+
+def _load_dependency(slug):
+    module_name = slug.replace("-", "_")
     existing = sys.modules.get(module_name)
     if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
-                return existing
-        except Exception:
-            pass
-    return load_module(str(path), module_name)
+        return existing
+    for path in _candidate_paths(slug):
+        return load_module(str(path), module_name)
+    raise AssertionError("could not locate dependency " + slug)
 
 
-def _make_dialect(dc):
-    class LakeDialect(dc.BaseDialect):
+def _make_lake(dialect_core):
+    caps = dataclasses.replace(
+        dialect_core.BaseDialect.capabilities,
+        dialect="lake",
+        constraint_names=False,
+    )
+
+    class Lake(dialect_core.BaseDialect):
         name = "lake"
+        variant = None
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self.name = "lake"
+            self.variant = None
+            self.capabilities = caps
 
         def drop_constraint(self, n, kind, name):
-            raise dc.UnsupportedOperation("drop_constraint is not supported on lake")
+            raise dialect_core.UnsupportedOperation(
+                "drop_constraint is not supported on lake"
+            )
 
-    return LakeDialect()
+    Lake.capabilities = caps
+    return Lake()
 
 
-def _catalog(mt):
-    alpha = mt.Node(
-        unique_id="table.core.alpha",
-        resource_type="table",
-        package=None,
-        name="alpha",
-        database=None,
-        schema="core",
-        columns=[
-            mt.Column(name="id", type="integer", nullable=True,
-                      meta={"physical_type": "INTEGER"}),
-            mt.Column(name="zeta_id", type="integer", nullable=True,
-                      meta={"physical_type": "INTEGER"}),
-        ],
-        primary_key=None,
-        foreign_keys=[],
-        checks=[mt.Check(name="ck_alpha", expression="id > 0")],
-        original_file_path=None,
+def test_ac_plan_025_rebuilds_follow_deploy_order():
+    dialect_core = _load_dependency("dialect-core")
+    mt = _load_dependency("manifest-types")
+
+    def col(name):
+        return mt.Column(name=name, type="integer", nullable=True, default=None)
+
+    def entity(name, columns, primary_key=None, foreign_keys=None):
+        return mt.Node(
+            unique_id="entity.shop." + name,
+            resource_type="entity",
+            package="shop",
+            name=name,
+            database=None,
+            schema="core",
+            columns=columns,
+            primary_key=primary_key,
+            foreign_keys=foreign_keys or [],
+            original_file_path="models/" + name + ".yml",
+        )
+
+    def table(name, columns, primary_key=None, checks=None):
+        return mt.Node(
+            unique_id="table.core." + name,
+            resource_type="table",
+            package=None,
+            name=name,
+            database=None,
+            schema="core",
+            columns=columns,
+            primary_key=primary_key,
+            checks=checks or [],
+            original_file_path=None,
+        )
+
+    def manifest_of(project_name, nodes):
+        return mt.Manifest(
+            metadata=mt.new_metadata(),
+            project_name=project_name,
+            target_name="dev",
+            adapter_type="duckdb",
+            defaults={"enforcement": "auto", "strict_constraints": False},
+            nodes={n.unique_id: n for n in nodes},
+        )
+
+    zeta = entity(
+        "zeta",
+        [col("id")],
+        primary_key=mt.KeyConstraint(name="pk_zeta", columns=["id"], enforcement="auto"),
     )
-    zeta = mt.Node(
-        unique_id="table.core.zeta",
-        resource_type="table",
-        package=None,
-        name="zeta",
-        database=None,
-        schema="core",
-        columns=[
-            mt.Column(name="id", type="integer", nullable=False,
-                      meta={"physical_type": "INTEGER"}),
-        ],
-        primary_key=mt.KeyConstraint(name="pk_zeta", columns=["id"]),
-        foreign_keys=[],
-        checks=[mt.Check(name="ck_zeta", expression="id > 0")],
-        original_file_path=None,
-    )
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.alpha": alpha, "table.core.zeta": zeta},
-    )
-
-
-def _manifest(mt):
-    alpha = mt.Node(
-        unique_id="entity.shop.alpha",
-        resource_type="entity",
-        package="shop",
-        name="alpha",
-        database=None,
-        schema="core",
-        columns=[
-            mt.Column(name="id", type="integer", nullable=True),
-            mt.Column(name="zeta_id", type="integer", nullable=True),
-        ],
-        primary_key=None,
+    alpha = entity(
+        "alpha",
+        [col("id"), col("zeta_id")],
         foreign_keys=[
             mt.ForeignKey(
                 name="fk_alpha_zeta",
@@ -121,56 +143,36 @@ def _manifest(mt):
                 referenced_columns=["id"],
             )
         ],
-        checks=[],
-        original_file_path="models/alpha.yml",
     )
-    zeta = mt.Node(
-        unique_id="entity.shop.zeta",
-        resource_type="entity",
-        package="shop",
-        name="zeta",
-        database=None,
-        schema="core",
-        columns=[
-            mt.Column(name="id", type="integer", nullable=False),
-        ],
-        primary_key=mt.KeyConstraint(name="pk_zeta", columns=["id"]),
-        foreign_keys=[],
-        checks=[],
-        original_file_path="models/zeta.yml",
+    manifest = manifest_of("shop", [alpha, zeta])
+
+    cat_alpha = table(
+        "alpha",
+        [col("id"), col("zeta_id")],
+        checks=[mt.Check(name="ck_alpha", expression="id > 0", enforcement="auto")],
     )
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.alpha": alpha, "entity.shop.zeta": zeta},
+    cat_zeta = table(
+        "zeta",
+        [col("id")],
+        primary_key=mt.KeyConstraint(name="pk_zeta", columns=["id"], enforcement="auto"),
+        checks=[mt.Check(name="ck_zeta", expression="id > 0", enforcement="auto")],
     )
+    catalog = manifest_of(None, [cat_alpha, cat_zeta])
 
-
-def test_ac_plan_025_rebuild_of_referenced_table_comes_first():
-    mt = _dependency("manifest-types")
-    dc = _dependency("dialect-core")
-    dialect = _make_dialect(dc)
-
-    p = migration_planner.plan(_manifest(mt), _catalog(mt), dialect)
+    p = migration_planner.plan(manifest, catalog, _make_lake(dialect_core))
     steps = list(field(p, "steps"))
 
-    zeta_positions = [
-        i for i, s in enumerate(steps)
-        if field(s, "kind") == "rebuild_table"
-        and field(s, "unique_id") == "entity.shop.zeta"
-    ]
-    alpha_positions = [
-        i for i, s in enumerate(steps)
-        if field(s, "kind") == "rebuild_table"
-        and field(s, "unique_id") == "entity.shop.alpha"
-    ]
+    def positions(uid):
+        return [
+            i
+            for i, s in enumerate(steps)
+            if field(s, "kind") == "rebuild_table" and field(s, "unique_id") == uid
+        ]
 
-    summary = [
-        (field(s, "phase"), field(s, "kind"), field(s, "unique_id")) for s in steps
-    ]
-    assert zeta_positions, "no rebuild_table step for entity.shop.zeta: " + repr(summary)
-    assert alpha_positions, "no rebuild_table step for entity.shop.alpha: " + repr(summary)
-    assert max(zeta_positions) < min(alpha_positions), repr(summary)
+    zeta_pos = positions("entity.shop.zeta")
+    alpha_pos = positions("entity.shop.alpha")
+    summary = [(field(s, "kind"), field(s, "unique_id")) for s in steps]
+
+    assert zeta_pos, "no rebuild_table step for entity.shop.zeta: " + repr(summary)
+    assert alpha_pos, "no rebuild_table step for entity.shop.alpha: " + repr(summary)
+    assert max(zeta_pos) < min(alpha_pos), repr(summary)

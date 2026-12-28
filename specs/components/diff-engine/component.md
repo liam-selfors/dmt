@@ -66,9 +66,11 @@ None.
 - A raw default is compared with the catalog's printed default, casts included (D16, R-DIFF-005, AC-DIFF-028).
 - `default: null` means no default, a leading-zero number is refused, and numeric literal defaults compare by exact decimal value (D16).
 - An exact-spelling name match wins over a case-insensitive one (R-DIFF-017, AC-DIFF-030, #81).
+- Adding a constraint to an existing table is `safe`, like making a column NOT NULL: neither loses data (D20, AC-DIFF-037).
 - An index whose method or opclass changed is dropped and created again (D18, R-DIFF-018, AC-DIFF-031, #75).
 - An enum column matches a `string` whose `accepted_values` are its labels; what a model can't hold is left alone and listed in `unmanaged`; a generated column's type, nullability and default are never changed; a raw default that is a `serial` column's own is no identity warning; and a check written as the database prints it plans no change (D21, R-DIFF-007, R-DIFF-019, R-DIFF-020, R-DIFF-021, AC-DIFF-032 to AC-DIFF-036, #79, #80).
 - Criteria for comments, exact-spelling preference, text equivalence of checks that don't parse, and renames whose target already exists (R-DIFF-001, R-DIFF-003, R-DIFF-005, R-DIFF-007, R-DIFF-017, AC-DIFF-038 to AC-DIFF-042); the behaviour is unchanged.
 - `testing.md` gives the fixtures criteria share, and the `Change` fields, the matching of entities to catalog tables and the raw default and comment details are spelled out; AC-DIFF-018, AC-DIFF-033 and AC-DIFF-034 are reworded. The behaviour is unchanged.
+- AC-DIFF-037 gives the nullability of its columns and says the new table's check comes with its create_table; the behaviour is unchanged.
 - `testing.md` says changes are compared in the R-DIFF-012 order and that a dialect described only by its capabilities is the duckdb-named fake one; R-DIFF-020's index warning names the desired index. The behaviour is unchanged.
 - On a dialect that keeps no constraint names, a check that doesn't parse is dropped as dmt's own only when a previous check is missing from the database, and left with a warning when it can't be told apart (D21, R-DIFF-020, AC-DIFF-043).

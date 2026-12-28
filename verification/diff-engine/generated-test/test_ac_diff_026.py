@@ -1,19 +1,11 @@
-# hotdocs-criterion: sha256:38d9cb1b48b3c2a48800caf31c042c39758c77032c66dde21a556ca5c58a1454
-"""AC-DIFF-026 (R-DIFF-016): checks and indexes are matched by name the way
-the platform stores them: case-insensitively, cut to the dialect's
-max_identifier_length."""
+# hotdocs-criterion: sha256:135d6da966d214f2dc954460a2e5999b9d565d5c8a11f50e14d3f8dc5b29e388
+"""AC-DIFF-026: check and index names are matched as the platform stores them
+(case-insensitively, cut to max_identifier_length) (R-DIFF-016)."""
 
-import copy
 import dataclasses
 import importlib.util
-import os
 import sys
-from collections import Counter
-from dataclasses import dataclass, field as dc_field
 from pathlib import Path
-from typing import Any, Optional
-
-import pytest
 
 import diff_engine
 
@@ -26,7 +18,32 @@ def load_module(path, module_name):
     return module
 
 
-def _module_file(base, module_name):
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _candidate_gens():
+    starts = []
+    try:
+        starts.append(Path(diff_engine.__file__).resolve())
+    except Exception:
+        pass
+    starts.append(Path(__file__).resolve())
+    starts.append(Path.cwd().resolve())
+    seen = []
+    for start in starts:
+        for p in [start] + list(start.parents):
+            if p.name == "gen" and p not in seen:
+                seen.append(p)
+            child = p / "gen"
+            if child.is_dir() and child not in seen:
+                seen.append(child)
+    return seen
+
+
+def _dep_path(gen, slug):
+    module_name = slug.replace("-", "_")
+    base = gen / slug
     flat = base / (module_name + ".py")
     if flat.is_file():
         return flat
@@ -36,397 +53,175 @@ def _module_file(base, module_name):
     return None
 
 
-def _ancestor_roots():
-    roots = []
-    starts = []
-    try:
-        starts.append(Path(diff_engine.__file__).resolve())
-    except Exception:
-        pass
-    starts.append(Path.cwd().resolve())
-    for entry in sys.path:
-        try:
-            if entry:
-                starts.append(Path(entry).resolve())
-        except Exception:
-            pass
-    for mod in list(sys.modules.values()):
-        f = getattr(mod, "__file__", None)
-        if f and "site-packages" not in f:
-            try:
-                starts.append(Path(f).resolve())
-            except Exception:
-                pass
-    for s in starts:
-        for p in [s] + list(s.parents):
-            if p not in roots:
-                roots.append(p)
-    return roots
+_STATE = {}
 
 
-def _candidate_bases(slug):
-    bases = []
-    for p in _ancestor_roots():
-        if p.name == "gen":
-            bases.append(p / slug)
-            bases.append(p / ("comp-" + slug))
-        bases.append(p / "gen" / slug)
-        bases.append(p / "gen" / ("comp-" + slug))
-    return bases
+def _gen_dir():
+    if "gen" not in _STATE:
+        found = None
+        for g in _candidate_gens():
+            if _dep_path(g, "manifest-types") is not None and _dep_path(g, "dialect-core") is not None:
+                found = g
+                break
+        assert found is not None, "no gen directory with manifest-types and dialect-core found"
+        _STATE["gen"] = found
+    return _STATE["gen"]
 
 
-def _module_with(attrs):
-    for mod in list(sys.modules.values()):
-        try:
-            if all(hasattr(mod, a) for a in attrs):
-                return mod
-        except Exception:
-            continue
-    return None
-
-
-def _load_dependency(slug, attrs):
+def load_dependency(slug):
     module_name = slug.replace("-", "_")
+    path = _dep_path(_gen_dir(), slug)
+    assert path is not None, "dependency not found: " + slug
     existing = sys.modules.get(module_name)
-    if existing is not None and all(hasattr(existing, a) for a in attrs):
+    existing_file = getattr(existing, "__file__", None) if existing is not None else None
+    if existing_file and Path(existing_file).resolve() == path.resolve():
         return existing
-    found_mod = _module_with(attrs)
-    if found_mod is not None:
-        return found_mod
-    for base in _candidate_bases(slug):
-        try:
-            found = _module_file(base, module_name)
-        except OSError:
-            found = None
-        if found is not None:
-            return load_module(str(found), module_name)
-    return None
+    return load_module(str(path), module_name)
 
 
-# ---------------------------------------------------------------------------
-# Fallback stand-ins, shaped exactly as the documented data types, used only
-# when the real dependency modules cannot be located from this test.
-# ---------------------------------------------------------------------------
-
-@dataclass
-class _Column:
-    name: Optional[str] = None
-    type: Optional[str] = None
-    nullable: bool = True
-    default: Any = None
-    identity: bool = False
-    description: str = ""
-    classification: Any = None
-    tags: list = dc_field(default_factory=list)
-    accepted_values: Any = None
-    meta: dict = dc_field(default_factory=dict)
-    renamed_from: Any = None
+def mt():
+    return load_dependency("manifest-types")
 
 
-@dataclass
-class _Check:
-    name: Optional[str] = None
-    expression: Optional[str] = None
-    enforcement: str = "auto"
+def dc():
+    return load_dependency("dialect-core")
 
 
-@dataclass
-class _Index:
-    name: Optional[str] = None
-    columns: list = dc_field(default_factory=list)
-    unique: bool = False
+def make_dialect(max_len):
+    dialect_core = dc()
+    caps = dataclasses.replace(
+        dialect_core.BaseDialect.capabilities,
+        dialect="duckdb",
+        constraint_names=True,
+        indexes=True,
+        max_identifier_length=max_len,
+    )
 
+    class FakeDialect(dialect_core.BaseDialect):
+        name = "duckdb"
+        variant = None
+        capabilities = caps
 
-@dataclass
-class _Node:
-    unique_id: Optional[str] = None
-    resource_type: Optional[str] = None
-    package: Optional[str] = None
-    name: Optional[str] = None
-    database: Optional[str] = None
-    schema: Optional[str] = None
-    source_name: Optional[str] = None
-    description: str = ""
-    subject_area: Optional[str] = None
-    tags: list = dc_field(default_factory=list)
-    owner: Optional[str] = None
-    meta: dict = dc_field(default_factory=dict)
-    columns: list = dc_field(default_factory=list)
-    primary_key: Any = None
-    unique_keys: list = dc_field(default_factory=list)
-    foreign_keys: list = dc_field(default_factory=list)
-    checks: list = dc_field(default_factory=list)
-    indexes: list = dc_field(default_factory=list)
-    physical: dict = dc_field(default_factory=dict)
-    grants: list = dc_field(default_factory=list)
-    renamed_from: Optional[str] = None
-    original_file_path: Optional[str] = None
-
-
-@dataclass
-class _Manifest:
-    metadata: dict = dc_field(default_factory=dict)
-    project_name: Optional[str] = None
-    target_name: Optional[str] = None
-    adapter_type: Optional[str] = None
-    defaults: dict = dc_field(default_factory=dict)
-    nodes: dict = dc_field(default_factory=dict)
-
-
-class _FallbackMT:
-    Column = _Column
-    Check = _Check
-    Index = _Index
-    Node = _Node
-    Manifest = _Manifest
-
-    @staticmethod
-    def new_metadata():
-        return {"dmt_schema_version": 1, "dmt_version": "0.0.0",
-                "generated_at": "2026-01-01T00:00:00Z", "invocation_id": "x"}
-
-
-@dataclass
-class _Capabilities:
-    dialect: str = "ansi"
-    modes: dict = dc_field(default_factory=lambda: {
-        "primary_key": ["native"], "unique": ["native"],
-        "foreign_key": ["native"], "check": ["native"]})
-    defaults: dict = dc_field(default_factory=lambda: {
-        "primary_key": "native", "unique": "native",
-        "foreign_key": "native", "check": "native"})
-    inline: dict = dc_field(default_factory=lambda: {
-        "primary_key": True, "unique": True, "foreign_key": True, "check": True})
-    alter_add: dict = dc_field(default_factory=lambda: {
-        "primary_key": True, "unique": True, "foreign_key": True, "check": True})
-    fk_actions: bool = True
-    transactional_ddl: bool = True
-    indexes: bool = True
-    identity: bool = True
-    comments: bool = True
-    grants: bool = True
-    rename_column: bool = True
-    rename_table: bool = True
-    alter_type: bool = True
-    constraint_names: bool = True
-    drop_constraint: bool = True
-    index_blocks_alter: bool = False
-    not_valid: bool = False
-    max_identifier_length: int = 63
-
-
-class _FallbackDialect:
-    name = "ansi"
-    variant = None
-    quote_open = '"'
-    quote_close = '"'
-
-    def __init__(self, *, quoting=False):
-        self.capabilities = _Capabilities()
-        self.physical_aliases = {}
-
-    def bind(self, manifest):
-        return self
-
-    def quote_identifier(self, name):
-        return name
-
-    def normalize_physical(self, text):
-        import re
-        t = re.sub(r"\s+", " ", str(text).upper()).strip()
-        return re.sub(r"\s*([(),])\s*", r"\1", t)
-
-    def logical_type(self, physical):
-        return self.normalize_physical(physical).lower()
-
-    def normalize_default(self, raw):
-        return None if raw is None else str(raw).strip()
-
-    def accepted_value_checks(self, n):
-        return []
-
-
-class _FallbackDC:
-    BaseDialect = _FallbackDialect
-    Capabilities = _Capabilities
-
-
-@pytest.fixture(scope="module")
-def deps():
-    mt = _load_dependency("manifest-types",
-                          ["Manifest", "Node", "Check", "Index", "Column"])
-    dc = _load_dependency("dialect-core", ["BaseDialect", "Capabilities"])
-    return (mt or _FallbackMT), (dc or _FallbackDC)
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-UID = "entity.shop.t"
-CK_FULL = "ck_t_amount_positive"
-IX_FULL = "ix_t_amount_first"
-CK_CAT = "CK_T_AMOUN"
-IX_CAT = "ix_t_amoun"
-
-
-def make_dialect(dc, max_len):
-    base = dc.BaseDialect
-
-    class FakeDialect(base):
-        def __init__(self):
-            super().__init__(quoting=False)
-            caps = copy.deepcopy(self.capabilities)
-            if dataclasses.is_dataclass(caps):
-                caps = dataclasses.replace(caps, constraint_names=True,
-                                           indexes=True,
-                                           max_identifier_length=max_len)
-            else:
-                caps.constraint_names = True
-                caps.indexes = True
-                caps.max_identifier_length = max_len
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
             self.capabilities = caps
 
     return FakeDialect()
 
 
-def _new_metadata(mt):
-    fn = getattr(mt, "new_metadata", None)
-    if fn is not None:
-        return fn()
-    return _FallbackMT.new_metadata()
+def columns(names):
+    manifest_types = mt()
+    return [manifest_types.Column(name=n, type="integer") for n in names]
 
 
-def entity_column(mt, name):
-    return mt.Column(name=name, type="integer", nullable=True)
-
-
-def catalog_column(mt, name):
-    return mt.Column(name=name, type="integer", nullable=True,
-                     meta={"physical_type": "INTEGER"})
-
-
-def make_manifest(mt, check_expr, index_columns, with_other):
-    columns = [entity_column(mt, "amount")]
-    if with_other:
-        columns.append(entity_column(mt, "other"))
-    node = mt.Node(
-        unique_id=UID,
+def entity_node(col_names, check_expr, index_cols):
+    manifest_types = mt()
+    return manifest_types.Node(
+        unique_id="entity.shop.t",
         resource_type="entity",
         package="shop",
         name="t",
         database=None,
         schema="core",
-        columns=columns,
-        checks=[mt.Check(name=CK_FULL, expression=check_expr)],
-        indexes=[mt.Index(name=IX_FULL, columns=list(index_columns))],
+        source_name=None,
+        columns=columns(col_names),
+        checks=[manifest_types.Check(name="ck_t_amount_positive", expression=check_expr)],
+        indexes=[manifest_types.Index(name="ix_t_amount_first", columns=list(index_cols))],
         original_file_path="models/t.yml",
     )
-    return mt.Manifest(
-        metadata=_new_metadata(mt),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={UID: node},
-    )
 
 
-def make_catalog(mt, with_other):
-    columns = [catalog_column(mt, "amount")]
-    if with_other:
-        columns.append(catalog_column(mt, "other"))
-    node = mt.Node(
+def catalog_node(col_names):
+    manifest_types = mt()
+    return manifest_types.Node(
         unique_id="table.core.t",
         resource_type="table",
         package=None,
         name="t",
         database=None,
         schema="core",
-        columns=columns,
-        checks=[mt.Check(name=CK_CAT, expression="(amount > 0)")],
-        indexes=[mt.Index(name=IX_CAT, columns=["amount"])],
+        source_name=None,
+        columns=columns(col_names),
+        checks=[manifest_types.Check(name="CK_T_AMOUN", expression="(amount > 0)")],
+        indexes=[manifest_types.Index(name="ix_t_amoun", columns=["amount"])],
         original_file_path=None,
     )
-    return mt.Manifest(
-        metadata=_new_metadata(mt),
-        project_name=None,
+
+
+def manifest_of(node, project_name="shop"):
+    manifest_types = mt()
+    return manifest_types.Manifest(
+        metadata=manifest_types.new_metadata(),
+        project_name=project_name,
         target_name="dev",
-        adapter_type="postgres",
+        adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.t": node},
+        nodes={field(node, "unique_id"): node},
     )
 
 
-MODES = {UID: {CK_FULL: "native"}}
+MODES = {"entity.shop.t": {"ck_t_amount_positive": "native"}}
 
 
-def changes_of(change_set):
-    return list(field(change_set, "changes"))
+def first_case():
+    manifest = manifest_of(entity_node(["amount"], "amount > 0", ["amount"]))
+    catalog = manifest_of(catalog_node(["amount"]), project_name=None)
+    return manifest, catalog, manifest
 
 
-def change_name(change):
-    kind = field(change, "kind")
-    detail = field(change, "detail") or {}
-    if kind in ("drop_constraint", "drop_index"):
-        if isinstance(detail, dict) and detail.get("name"):
-            return detail["name"]
-        if not isinstance(detail, dict) and getattr(detail, "name", None):
-            return getattr(detail, "name")
-    if kind == "add_index":
-        if isinstance(detail, dict) and detail.get("name"):
-            return detail["name"]
-    return field(change, "constraint")
+def second_case():
+    manifest = manifest_of(entity_node(["amount", "other"], "amount >= 0", ["amount", "other"]))
+    previous = manifest_of(entity_node(["amount", "other"], "amount > 0", ["amount", "other"]))
+    catalog = manifest_of(catalog_node(["amount", "other"]), project_name=None)
+    return manifest, catalog, previous
 
 
-def summarize(changes):
-    return Counter((field(c, "kind"), change_name(c)) for c in changes)
+def run(case, max_len):
+    manifest, catalog, previous = case
+    return diff_engine.diff(
+        manifest, catalog, make_dialect(max_len), MODES,
+        previous=previous, repo_root=str(_gen_dir().parent),
+    )
 
 
-EXPECTED_FOUR = Counter([
-    ("drop_constraint", CK_CAT),
-    ("add_constraint", CK_FULL),
-    ("drop_index", IX_CAT),
-    ("add_index", IX_FULL),
+def summary(change_set):
+    return sorted(
+        (field(c, "kind"), field(c, "constraint"), field(c, "constraint_kind"))
+        for c in field(change_set, "changes")
+    )
+
+
+EXPECTED = sorted([
+    ("drop_constraint", "CK_T_AMOUN", "check"),
+    ("add_constraint", "ck_t_amount_positive", "check"),
+    ("drop_index", "ix_t_amoun", "index"),
+    ("add_index", "ix_t_amount_first", "index"),
 ])
 
 
-def _describe(changes):
-    return [(field(c, "kind"), field(c, "constraint"), field(c, "detail"))
-            for c in changes]
+def assert_four_changes(change_set):
+    assert summary(change_set) == EXPECTED
+    for c in field(change_set, "changes"):
+        assert field(c, "relation_key") == "core.t"
+        assert field(c, "unique_id") == "entity.shop.t"
+        kind = field(c, "kind")
+        detail = field(c, "detail")
+        if kind == "drop_constraint":
+            assert field(detail, "name") == "CK_T_AMOUN"
+        if kind == "drop_index":
+            assert field(detail, "name") == "ix_t_amoun"
 
 
-def test_cut_names_match_and_give_no_changes(deps):
-    mt, dc = deps
-    manifest = make_manifest(mt, "amount > 0", ["amount"], with_other=False)
-    previous = copy.deepcopy(manifest)
-    catalog = make_catalog(mt, with_other=False)
-    result = diff_engine.diff(manifest, catalog, make_dialect(dc, 10), MODES,
-                              previous=previous)
-    changes = changes_of(result)
-    assert changes == [], _describe(changes)
+def test_cut_names_match_and_give_no_changes():
+    result = run(first_case(), 10)
+    assert list(field(result, "changes")) == []
 
 
-def test_changed_objects_report_catalog_name_on_drop_and_full_name_on_add(deps):
-    mt, dc = deps
-    manifest = make_manifest(mt, "amount >= 0", ["amount", "other"], with_other=True)
-    previous = copy.deepcopy(manifest)
-    previous.nodes[UID].checks[0].expression = "amount > 0"
-    catalog = make_catalog(mt, with_other=True)
-    result = diff_engine.diff(manifest, catalog, make_dialect(dc, 10), MODES,
-                              previous=previous)
-    changes = changes_of(result)
-    assert summarize(changes) == EXPECTED_FOUR, _describe(changes)
-    assert len(changes) == 4
+def test_changed_objects_use_full_desired_and_catalog_names():
+    result = run(second_case(), 10)
+    assert_four_changes(result)
 
 
-def test_full_names_differ_within_63_characters(deps):
-    mt, dc = deps
-    manifest = make_manifest(mt, "amount > 0", ["amount"], with_other=False)
-    previous = copy.deepcopy(manifest)
-    catalog = make_catalog(mt, with_other=False)
-    result = diff_engine.diff(manifest, catalog, make_dialect(dc, 63), MODES,
-                              previous=previous)
-    changes = changes_of(result)
-    assert summarize(changes) == EXPECTED_FOUR, _describe(changes)
-    assert len(changes) == 4
+def test_full_names_differ_within_63_characters():
+    result = run(first_case(), 63)
+    assert_four_changes(result)

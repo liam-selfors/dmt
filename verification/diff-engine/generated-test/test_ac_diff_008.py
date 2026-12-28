@@ -1,8 +1,7 @@
-# hotdocs-criterion: sha256:e7777097a1fa6e6565eaef653d6cf7762f26ec5193a010a973007b831de6720c
-"""AC-DIFF-008: a foreign key of mode test matching a catalog foreign key, and a
-catalog unique key not declared in the model, are both dropped; nothing is added."""
-
+# hotdocs-criterion: sha256:b6742f0a47e1d2d4f5d4d4357eedecf239d65347911595eca513e09d6722e03f
+import dataclasses
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -17,127 +16,131 @@ def load_module(path, module_name):
     return module
 
 
+def _dep_path(slug):
+    module_name = slug.replace("-", "_")
+    here = Path(diff_engine.__file__).resolve()
+    candidates = []
+    for p in here.parents:
+        if p.name == "gen":
+            candidates.append(p / slug)
+    for p in here.parents:
+        candidates.append(p / "gen" / slug)
+    candidates.append(Path(os.getcwd()) / "gen" / slug)
+    for base in candidates:
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    raise AssertionError("cannot find dependency " + slug)
+
+
+def _dep(slug):
+    module_name = slug.replace("-", "_")
+    path = _dep_path(slug)
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(str(path), module_name)
+
+
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
+def _make_dialect(dc):
+    class FakeDuckdb(dc.BaseDialect):
+        name = "duckdb"
+        variant = None
 
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.name = "duckdb"
+            self.variant = None
+            self.capabilities = dataclasses.replace(
+                dc.BaseDialect.capabilities, dialect="duckdb",
+                drop_constraint=True)
 
-def load_dep(slug):
-    module_name = slug.replace("-", "_")
-    gen = _gen_dir()
-    path = None
-    for s in (slug, "comp-" + slug):
-        base = gen / s
-        flat = base / (module_name + ".py")
-        pkg = base / module_name / "__init__.py"
-        if flat.is_file():
-            path = flat
-            break
-        if pkg.is_file():
-            path = pkg
-            break
-    assert path is not None, "dependency " + slug + " not found under " + str(gen)
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and Path(f).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), module_name)
-
-
-def _columns(mt):
-    return [
-        mt.Column(name="id", type="bigint", nullable=False),
-        mt.Column(name="customer_id", type="bigint", nullable=True),
-        mt.Column(name="code", type="string", nullable=True),
-    ]
-
-
-def _catalog_columns(mt):
-    return [
-        mt.Column(name="id", type="bigint", nullable=False, meta={"physical_type": "BIGINT"}),
-        mt.Column(name="customer_id", type="bigint", nullable=True, meta={"physical_type": "BIGINT"}),
-        mt.Column(name="code", type="string", nullable=True, meta={"physical_type": "VARCHAR"}),
-    ]
+    return FakeDuckdb()
 
 
 def test_ac_diff_008_test_mode_fk_and_stray_unique_are_dropped():
-    mt = load_dep("manifest-types")
-    dc = load_dep("dialect-core")
+    mt = _dep("manifest-types")
+    dc = _dep("dialect-core")
 
-    defaults = {"enforcement": "auto", "strict_constraints": False}
+    def col(name):
+        return mt.Column(name=name, type="integer", nullable=True,
+                         default=None, identity=False, description="")
 
-    # Desired manifest
-    customers = mt.Node(
-        unique_id="entity.shop.customers", resource_type="entity", package="shop",
-        name="customers", schema="core",
-        columns=[mt.Column(name="customer_id", type="bigint", nullable=False)],
-        original_file_path="models/customers.yml",
-    )
-    orders = mt.Node(
-        unique_id="entity.shop.orders", resource_type="entity", package="shop",
-        name="orders", schema="core",
-        columns=_columns(mt),
+    def entity(name, columns, **kw):
+        return mt.Node(
+            unique_id="entity.shop." + name, resource_type="entity",
+            package="shop", name=name, database=None, schema="core",
+            source_name=None, description="", columns=columns,
+            original_file_path="models/" + name + ".yml", **kw)
+
+    def table(name, columns, **kw):
+        return mt.Node(
+            unique_id="table.core." + name, resource_type="table",
+            package=None, name=name, database=None, schema="core",
+            source_name=None, description="", columns=columns,
+            original_file_path=None, **kw)
+
+    def manifest_of(nodes, project_name):
+        return mt.Manifest(
+            metadata=mt.new_metadata(), project_name=project_name,
+            target_name="dev", adapter_type="duckdb",
+            defaults={"enforcement": "auto", "strict_constraints": False},
+            nodes={n.unique_id: n for n in nodes})
+
+    customer = entity(
+        "customer", [col("customer_id")],
+        primary_key=mt.KeyConstraint(name="pk_c", columns=["customer_id"],
+                                     enforcement="auto"))
+    orders = entity(
+        "orders", [col("order_id"), col("customer_id"), col("code")],
         foreign_keys=[mt.ForeignKey(
             name="fk_o_c", columns=["customer_id"],
-            ref_unique_id="entity.shop.customers", referenced_columns=["customer_id"],
-            enforcement="test",
-        )],
-        original_file_path="models/orders.yml",
-    )
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(), project_name="shop", target_name="dev",
-        adapter_type="duckdb", defaults=defaults,
-        nodes={"entity.shop.customers": customers, "entity.shop.orders": orders},
-    )
+            ref_unique_id="entity.shop.customer",
+            referenced_columns=["customer_id"], enforcement="test")])
+    manifest = manifest_of([customer, orders], "shop")
 
-    # Catalog
-    cat_customers = mt.Node(
-        unique_id="table.core.customers", resource_type="table", package=None,
-        name="customers", schema="core",
-        columns=[mt.Column(name="customer_id", type="bigint", nullable=False,
-                           meta={"physical_type": "BIGINT"})],
-        original_file_path=None,
-    )
-    cat_orders = mt.Node(
-        unique_id="table.core.orders", resource_type="table", package=None,
-        name="orders", schema="core",
-        columns=_catalog_columns(mt),
-        unique_keys=[mt.KeyConstraint(name="stray", columns=["code"], enforcement="auto")],
+    cat_customer = table(
+        "customer", [col("customer_id")],
+        primary_key=mt.KeyConstraint(name="pk_c", columns=["customer_id"],
+                                     enforcement="auto"))
+    cat_orders = table(
+        "orders", [col("order_id"), col("customer_id"), col("code")],
         foreign_keys=[mt.ForeignKey(
             name="o_c_fkey", columns=["customer_id"],
-            ref_unique_id="table.core.customers", referenced_columns=["customer_id"],
-        )],
-        original_file_path=None,
-    )
-    catalog = mt.Manifest(
-        metadata=mt.new_metadata(), project_name=None, target_name="dev",
-        adapter_type="duckdb", defaults=defaults,
-        nodes={"table.core.customers": cat_customers, "table.core.orders": cat_orders},
-    )
-
-    dialect = dc.BaseDialect()
-    assert field(field(dialect, "capabilities"), "drop_constraint") is True
+            ref_unique_id="table.core.customer",
+            referenced_columns=["customer_id"])],
+        unique_keys=[mt.KeyConstraint(name="stray", columns=["code"],
+                                      enforcement="auto")])
+    catalog = manifest_of([cat_customer, cat_orders], None)
 
     modes = {
-        "entity.shop.customers": {},
+        "entity.shop.customer": {"pk_c": "native"},
         "entity.shop.orders": {"fk_o_c": "test"},
     }
 
-    result = diff_engine.diff(manifest, catalog, dialect, modes)
+    result = diff_engine.diff(manifest, catalog, _make_dialect(dc), modes)
     changes = list(field(result, "changes"))
 
     drops = [c for c in changes if field(c, "kind") == "drop_constraint"]
-    dropped_names = [field(field(c, "detail"), "name") for c in drops]
-    assert "o_c_fkey" in dropped_names, changes
-    assert "stray" in dropped_names, changes
+    dropped = sorted(field(c, "constraint") for c in drops)
+    assert dropped == ["o_c_fkey", "stray"], changes
     for c in drops:
-        if field(field(c, "detail"), "name") in ("o_c_fkey", "stray"):
-            assert field(c, "relation_key") == "core.orders"
-            assert field(c, "classification") == "safe"
+        assert field(c, "relation_key") == "core.orders"
+        assert field(c, "detail")["name"] == field(c, "constraint")
+    kinds = {field(c, "constraint"): field(c, "constraint_kind") for c in drops}
+    assert kinds["o_c_fkey"] == "foreign_key"
+    assert kinds["stray"] == "unique"
 
     adds = [c for c in changes if field(c, "kind") == "add_constraint"]
-    assert adds == [], adds
+    assert adds == [], changes

@@ -1,10 +1,8 @@
-# hotdocs-criterion: sha256:5230921598f1803d26f2b5772a458d58b8b20a6ec438d16597a1e3c9491c1029
+# hotdocs-criterion: sha256:1ba93e4dbae6bed0942263934797c3fc6d20a6ddb5e943d6e872b203fffdfe20
 import importlib.util
 import os
 import sys
 from pathlib import Path
-
-import dialect_core
 
 
 def load_module(path, module_name):
@@ -19,46 +17,37 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _manifest_types():
+def _manifest_types(dialect_core):
     here = Path(dialect_core.__file__).resolve()
-    gen = None
-    for p in here.parents:
-        if p.name == "gen":
-            gen = p
-            break
-    candidates = []
+    gen = next((p for p in here.parents if p.name == "gen"), None)
+    roots = []
     if gen is not None:
-        base = gen / "manifest-types"
-        candidates.append(base / "manifest_types.py")
-        candidates.append(base / "manifest_types" / "__init__.py")
+        roots.append(gen.parent / "gen")
+        roots.append(gen)
+    roots.append(Path.cwd() / "gen")
     path = None
-    for c in candidates:
-        if c.is_file():
-            path = c
+    for root in roots:
+        base = root / "manifest-types"
+        flat = base / "manifest_types.py"
+        pkg = base / "manifest_types" / "__init__.py"
+        if flat.is_file():
+            path = flat.resolve()
+            break
+        if pkg.is_file():
+            path = pkg.resolve()
             break
     existing = sys.modules.get("manifest_types")
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if path is None:
+        if path is None and existing_file:
             return existing
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(
-            str(path)
-        ):
+        if existing_file and path is not None and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
-    assert path is not None, "manifest-types module not found"
+    assert path is not None, "manifest-types not found"
     return load_module(str(path), "manifest_types")
 
 
-def _make_angle():
-    class Angle(dialect_core.BaseDialect):
-        def string_literal(self, v):
-            return "<" + v + ">"
-
-    return Angle
-
-
-def _node():
-    mt = _manifest_types()
+def _node(mt):
     col = mt.Column(
         name="status",
         type="string",
@@ -98,38 +87,49 @@ def _node():
     )
 
 
-def _assert_single_check(checks, expression):
-    checks = list(checks)
-    assert len(checks) == 1
-    ck = checks[0]
-    assert field(ck, "name") == "ck_orders_status_values"
-    assert field(ck, "expression") == expression
-    assert field(ck, "enforcement") == "auto"
+def _check_tuple(check):
+    return (
+        field(check, "name"),
+        field(check, "expression"),
+        field(check, "enforcement"),
+    )
 
 
-def test_ac_dcore_014_string_literal_hook_overrides_every_renderer():
-    Angle = _make_angle()
-    o = _node()
+def test_ac_dcore_014_string_literal_hook_flows_through_renderers():
+    import dialect_core
+
+    class Angle(dialect_core.BaseDialect):
+        def string_literal(self, v):
+            return "<" + v + ">"
+
+    mt = _manifest_types(dialect_core)
+    o = _node(mt)
     base = dialect_core.BaseDialect()
     angle = Angle()
 
     # BaseDialect
     assert base.string_literal("it's") == "'it''s'"
     assert list(base.comment_table(o)) == ["COMMENT ON TABLE core.orders IS 'Orders'"]
-    _assert_single_check(base.accepted_value_checks(o), "status IN ('new', 'it''s')")
+    base_checks = list(base.accepted_value_checks(o))
+    assert len(base_checks) == 1
+    assert _check_tuple(base_checks[0]) == (
+        "ck_orders_status_values",
+        "status IN ('new', 'it''s')",
+        "auto",
+    )
 
     # Angle
     assert angle.string_literal("it's") == "<it's>"
     assert list(angle.comment_table(o)) == ["COMMENT ON TABLE core.orders IS <Orders>"]
     angle_checks = list(angle.accepted_value_checks(o))
-    _assert_single_check(angle_checks, "status IN (<new>, <it's>)")
+    assert len(angle_checks) == 1
+    assert _check_tuple(angle_checks[0]) == (
+        "ck_orders_status_values",
+        "status IN (<new>, <it's>)",
+        "auto",
+    )
 
     # Module function with literal=Angle().string_literal
-    module_checks = list(
-        dialect_core.accepted_value_checks(o, literal=Angle().string_literal)
-    )
-    _assert_single_check(module_checks, "status IN (<new>, <it's>)")
-    assert len(angle_checks) == len(module_checks)
-    for a, m in zip(angle_checks, module_checks):
-        for name in ("name", "expression", "enforcement"):
-            assert field(a, name) == field(m, name)
+    mod_checks = list(dialect_core.accepted_value_checks(o, literal=Angle().string_literal))
+    assert len(mod_checks) == 1
+    assert _check_tuple(mod_checks[0]) == _check_tuple(angle_checks[0])

@@ -1,9 +1,8 @@
-# hotdocs-criterion: sha256:f76600db0c5b383cd116f2fe6873f3797de9e8a41c94008f8eba7cadea08f01b
+# hotdocs-criterion: sha256:aadcf81aca8008643ca09cdeda83592774a0bf1169650c8bee214dd0eb3b37a3
+import dataclasses
 import importlib.util
 import sys
 from pathlib import Path
-
-import pytest
 
 import diff_engine
 
@@ -16,62 +15,16 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _gen_dir():
+    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
 
 
-def _candidate_gen_dirs():
-    seen = []
-
-    def add(p):
-        try:
-            p = p.resolve()
-        except OSError:
-            return
-        if p.is_dir() and p not in seen:
-            seen.append(p)
-
-    here = Path(diff_engine.__file__).resolve()
-    for p in here.parents:
-        if p.name == "gen":
-            add(p)
-    for p in here.parents:
-        add(p / "gen")
-    add(Path.cwd() / "gen")
-    for entry in sys.path:
-        if not entry:
-            continue
-        ep = Path(entry)
-        if ep.name == "gen":
-            add(ep)
-        for p in [ep] + list(ep.parents):
-            if p.name == "gen":
-                add(p)
-            add(p / "gen")
-    return seen
-
-
-def _dep_path(slug):
+def _load_dep(slug):
     module_name = slug.replace("-", "_")
-    for gen in _candidate_gen_dirs():
-        base = gen / slug
-        flat = base / (module_name + ".py")
-        if flat.is_file():
-            return flat
-        pkg = base / module_name / "__init__.py"
-        if pkg.is_file():
-            return pkg
-    return None
-
-
-def _dep(slug):
-    module_name = slug.replace("-", "_")
-    path = _dep_path(slug)
+    base = _gen_dir() / slug
+    flat = base / (module_name + ".py")
+    path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if path is None:
-        if existing is not None:
-            return existing
-        pytest.fail("cannot locate dependency " + slug)
     if existing is not None and getattr(existing, "__file__", None):
         try:
             if Path(existing.__file__).resolve() == path.resolve():
@@ -81,99 +34,131 @@ def _dep(slug):
     return load_module(str(path), module_name)
 
 
-@pytest.fixture(scope="module")
-def deps():
-    mt = _dep("manifest-types")
-    dc = _dep("dialect-core")
-    return mt, dc
+_DEPS = {}
 
 
-def _col(mt, name, type_text, physical=None, nullable=False):
-    meta = {}
-    if physical is not None:
-        meta = {"physical_type": physical}
-    return mt.Column(name=name, type=type_text, nullable=nullable, meta=meta)
+def _deps():
+    if not _DEPS:
+        _DEPS["mt"] = _load_dep("manifest-types")
+        _DEPS["dc"] = _load_dep("dialect-core")
+    return _DEPS["mt"], _DEPS["dc"]
 
 
-def _desired_manifest(mt):
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
+def _dialect():
+    _, dc = _deps()
+
+    class FakeDuckDB(dc.BaseDialect):
+        name = "duckdb"
+        variant = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.name = "duckdb"
+            self.variant = None
+            base_caps = dc.BaseDialect.capabilities
+            if isinstance(base_caps, property) or not dataclasses.is_dataclass(base_caps):
+                base_caps = dc.BaseDialect().capabilities
+            self.capabilities = dataclasses.replace(
+                base_caps,
+                dialect="duckdb",
+                modes={
+                    "primary_key": ["native"],
+                    "unique": ["native", "informational"],
+                    "foreign_key": ["native"],
+                    "check": ["native"],
+                },
+            )
+
+    return FakeDuckDB()
+
+
+def _col(name):
+    mt, _ = _deps()
+    return mt.Column(name=name, type="integer")
+
+
+def _manifest(nodes, project_name):
+    mt, _ = _deps()
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={n.unique_id: n for n in nodes},
+    )
+
+
+def _desired():
+    mt, _ = _deps()
+    customer = mt.Node(
+        unique_id="entity.shop.customer",
+        resource_type="entity",
+        package="shop",
+        name="customer",
+        schema="core",
+        columns=[_col("id")],
+        primary_key=mt.KeyConstraint(name="pk_customer", columns=["id"]),
+        original_file_path="models/customer.yml",
+    )
     orders = mt.Node(
         unique_id="entity.shop.orders",
         resource_type="entity",
         package="shop",
         name="orders",
         schema="core",
-        columns=[
-            _col(mt, "id", "bigint"),
-            _col(mt, "ref", "string"),
-            _col(mt, "customer_id", "bigint"),
-        ],
-        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"], enforcement="native"),
-        unique_keys=[
-            mt.KeyConstraint(name="uq_orders_ref", columns=["ref"], enforcement="informational")
-        ],
+        columns=[_col("id"), _col("ref"), _col("customer_id")],
+        primary_key=mt.KeyConstraint(name="pk_orders", columns=["id"]),
+        unique_keys=[mt.KeyConstraint(name="uq_orders_ref", columns=["ref"])],
         foreign_keys=[
             mt.ForeignKey(
                 name="fk_orders_customer",
                 columns=["customer_id"],
-                ref_unique_id="source.shop.core.customer",
+                ref_unique_id="entity.shop.customer",
                 referenced_columns=["id"],
-                enforcement="native",
             )
         ],
         original_file_path="models/orders.yml",
     )
+    return _manifest([customer, orders], "shop")
+
+
+def _catalog(fk_ref):
+    mt, _ = _deps()
     customer = mt.Node(
-        unique_id="source.shop.core.customer",
-        resource_type="source",
-        package="shop",
+        unique_id="table.core.customer",
+        resource_type="table",
+        package=None,
         name="customer",
         schema="core",
-        source_name="core",
-        columns=[_col(mt, "id", "bigint")],
-        original_file_path="models/sources.yml",
+        columns=[_col("id")],
+        primary_key=mt.KeyConstraint(name="pk_customer", columns=["id"]),
+        original_file_path=None,
     )
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={orders.unique_id: orders, customer.unique_id: customer},
-    )
-
-
-def _catalog(mt, ref_table):
     orders = mt.Node(
         unique_id="table.core.orders",
         resource_type="table",
         package=None,
         name="orders",
         schema="core",
-        columns=[
-            _col(mt, "id", "bigint", "BIGINT"),
-            _col(mt, "ref", "string", "VARCHAR"),
-            _col(mt, "customer_id", "bigint", "BIGINT"),
-        ],
+        columns=[_col("id"), _col("ref"), _col("customer_id")],
         primary_key=mt.KeyConstraint(name="orders_id_pkey", columns=["ID"]),
         unique_keys=[mt.KeyConstraint(name="orders_ref_key", columns=["ref"])],
         foreign_keys=[
             mt.ForeignKey(
                 name="x_fk",
                 columns=["customer_id"],
-                ref_unique_id="table.core." + ref_table,
+                ref_unique_id=fk_ref,
                 referenced_columns=["id"],
             )
         ],
         original_file_path=None,
     )
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={orders.unique_id: orders},
-    )
+    return _manifest([customer, orders], None)
 
 
 MODES = {
@@ -181,47 +166,64 @@ MODES = {
         "pk_orders": "native",
         "uq_orders_ref": "informational",
         "fk_orders_customer": "native",
-    }
+    },
+    "entity.shop.customer": {"pk_customer": "native"},
 }
 
-CONSTRAINT_KINDS = {"add_constraint", "drop_constraint", "validate_constraint"}
+CONSTRAINT_KINDS = ("add_constraint", "drop_constraint", "validate_constraint")
+KEY_KINDS = ("primary_key", "unique", "foreign_key", "check")
 
 
-def _constraint_changes(change_set):
-    return [c for c in field(change_set, "changes") if field(c, "kind") in CONSTRAINT_KINDS]
+def _constraint_changes(cs):
+    return [
+        c
+        for c in field(cs, "changes")
+        if field(c, "kind") in CONSTRAINT_KINDS
+        or field(c, "constraint_kind") in KEY_KINDS
+    ]
 
 
-def _summary(changes):
-    return [(field(c, "kind"), field(c, "constraint"), field(c, "detail")) for c in changes]
+def _detail_get(change, key):
+    detail = field(change, "detail")
+    if detail is None:
+        return None
+    if isinstance(detail, dict):
+        return detail.get(key)
+    return getattr(detail, key, None)
 
 
-def test_structurally_matched_constraints_produce_no_changes(deps):
-    mt, dc = deps
-    result = diff_engine.diff(_desired_manifest(mt), _catalog(mt, "customer"), dc.BaseDialect(), MODES)
-    changes = _constraint_changes(result)
-    assert changes == [], _summary(changes)
+def test_ac_diff_006_structural_match_no_changes():
+    cs = diff_engine.diff(_desired(), _catalog("table.core.customer"), _dialect(), MODES)
+    assert _constraint_changes(cs) == []
 
 
-def test_foreign_key_with_different_referenced_table_is_replaced(deps):
-    mt, dc = deps
-    result = diff_engine.diff(_desired_manifest(mt), _catalog(mt, "client"), dc.BaseDialect(), MODES)
-    changes = _constraint_changes(result)
-    summary = _summary(changes)
+def test_ac_diff_006_fk_different_reference_add_and_drop():
+    cs = diff_engine.diff(_desired(), _catalog("table.core.client"), _dialect(), MODES)
+    changes = _constraint_changes(cs)
 
     adds = [
-        c for c in changes
-        if field(c, "kind") == "add_constraint" and field(c, "constraint") == "fk_orders_customer"
+        c
+        for c in changes
+        if field(c, "kind") == "add_constraint"
+        and field(c, "constraint") == "fk_orders_customer"
     ]
-    assert len(adds) == 1, summary
-    assert field(adds[0], "detail")["mode"] == "native", summary
+    assert len(adds) == 1
+    add = adds[0]
+    assert field(add, "relation_key") == "core.orders"
+    assert field(add, "constraint_kind") == "foreign_key"
+    assert _detail_get(add, "mode") == "native"
 
     drops = [
-        c for c in changes
-        if field(c, "kind") == "drop_constraint" and field(c, "detail").get("name") == "x_fk"
+        c
+        for c in changes
+        if field(c, "kind") == "drop_constraint" and _detail_get(c, "name") == "x_fk"
     ]
-    assert len(drops) == 1, summary
+    assert len(drops) == 1
+    drop = drops[0]
+    assert field(drop, "relation_key") == "core.orders"
+    assert field(drop, "constraint") == "x_fk"
+    assert field(drop, "constraint_kind") == "foreign_key"
 
-    for c in changes:
-        assert field(c, "constraint") not in ("pk_orders", "uq_orders_ref"), summary
-        if field(c, "kind") == "drop_constraint":
-            assert field(c, "detail").get("name") not in ("orders_id_pkey", "orders_ref_key"), summary
+    # The primary and unique keys still match structurally.
+    others = [c for c in changes if c is not add and c is not drop]
+    assert others == []

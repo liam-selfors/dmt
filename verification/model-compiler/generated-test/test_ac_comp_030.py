@@ -1,9 +1,14 @@
-# hotdocs-criterion: sha256:95c11e6c0f8de581f5f4ea65063b0890913a845217fa590782b010a75d3cc25a
+# hotdocs-criterion: sha256:d93ddd85496beb2c2e87ca36dae34fdb29090e7193b9116a6b6b5ef4adb8f31e
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,23 +19,22 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
-def _gen_dir():
-    return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
-
-
-def _load_dep(slug):
+def _dep_path(slug):
+    gen = next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    base = gen / slug
     flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
-    resolved = str(path.resolve())
+    if flat.is_file():
+        return flat, module_name
+    return base / module_name / "__init__.py", module_name
+
+
+def load_dep(slug):
+    path, module_name = _dep_path(slug)
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        if str(Path(existing.__file__).resolve()) == resolved:
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
@@ -41,9 +45,8 @@ A_YML = (
     "  - name: customer\n"
     "    schema: core\n"
     "    columns:\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "    primary_key: [customer_id]\n"
+    "      - name: id\n"
+    "        type: integer\n"
 )
 
 B_YML = (
@@ -54,46 +57,43 @@ B_YML = (
     "  - name: Customer\n"
     "    schema: core\n"
     "    columns:\n"
-    "      - name: customer_id\n"
-    "        type: bigint\n"
-    "    primary_key: [customer_id]\n"
+    "      - name: id\n"
+    "        type: integer\n"
 )
 
 
 def test_ac_comp_030_duplicate_entity_case_insensitive(tmp_path):
-    project_config = _load_dep("project-config")
-    model_file_loader = _load_dep("model-file-loader")
+    project_config = load_dep("project-config")
+    model_file_loader = load_dep("model-file-loader")
 
-    project_dir = tmp_path / "proj"
-    models_dir = project_dir / "models"
-    models_dir.mkdir(parents=True)
+    project_dir = tmp_path / "shop"
+    (project_dir / "models").mkdir(parents=True)
     (project_dir / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
-    (models_dir / "a.yml").write_text(A_YML)
-    (models_dir / "b.yml").write_text(B_YML)
+    (project_dir / "models" / "a.yml").write_text(A_YML)
+    (project_dir / "models" / "b.yml").write_text(B_YML)
 
     project = project_config.load_project(str(project_dir))
     target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
-        schema="core",
+        schema="main",
         database=None,
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
+    defaults = field(project, "defaults")
+    if defaults.get("schema") is None:
+        defaults["schema"] = "main"
+    if defaults.get("audit_schema") is None:
+        defaults["audit_schema"] = "main"
 
-    docs = []
-    for name in ("a.yml", "b.yml"):
-        ref = model_file_loader.ModelFileRef(
-            package="shop",
-            path=str((models_dir / name).resolve()),
-            rel_path="models/" + name,
-            model_path="models",
-            rel_dir="",
-        )
-        docs.append(model_file_loader.load_file(ref, project, target=target))
+    docs = model_file_loader.load_all(project, target=target)
+    docs = sorted(docs, key=lambda d: field(field(d, "ref"), "rel_path"))
+    rel_paths = [field(field(d, "ref"), "rel_path") for d in docs]
+    assert rel_paths == ["models/a.yml", "models/b.yml"]
 
-    # Sanity: the declarations are where the criterion says.
+    # Sanity: the declarations are on the lines the criterion names.
     assert model_file_loader.line_of(docs[0], "/entities/0/name") == 3
     assert model_file_loader.line_of(docs[1], "/entities/0/name") == 5
 

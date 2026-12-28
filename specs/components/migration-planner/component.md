@@ -72,4 +72,7 @@ None.
 - Where an index blocks an ALTER, a change of a table with an index the model can't hold is refused when it is planned (D21, R-PLAN-023, AC-PLAN-040, #80).
 - Opclasses are resolved only when the catalog's platform has `postgres`, so a catalog with only `views` leaves them as written (D18, D21, R-PLAN-020, AC-PLAN-044).
 - Criteria for the order of drops and validations, an opclass of another method, and a rebuild that drops an unrelated check (R-PLAN-003, R-PLAN-016, R-PLAN-020, AC-PLAN-046 to AC-PLAN-048); the behaviour is unchanged.
+- Every step says whether existing rows can make it fail, in `can_be_refused`, and a constraint added to an existing table counts as `safe` (D20, R-PLAN-024, AC-PLAN-003, AC-PLAN-018, AC-PLAN-041, AC-PLAN-042).
+- The foreign keys that a cycle moves out of `create_table` stay `additive`, with `can_be_refused` false, since their table is new (D20, R-PLAN-004, AC-PLAN-045).
 - `testing.md` gives the fixtures criteria share (`Pg`, `Lake`) and how statements, steps and groups relate; the extension step, the order of validations and where `unmanaged` and `warnings` come from are spelled out, and AC-PLAN-003, AC-PLAN-034, AC-PLAN-036, AC-PLAN-038, AC-PLAN-043, AC-PLAN-044, AC-PLAN-047 and AC-PLAN-048 are reworded. The behaviour is unchanged.
+- AC-PLAN-042 uses `Lake` from testing.md and is split into one scenario per dialect, and AC-PLAN-045 says why both keys of the cycle are added; the behaviour is unchanged.

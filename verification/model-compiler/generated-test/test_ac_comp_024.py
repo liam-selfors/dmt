@@ -1,9 +1,17 @@
-# hotdocs-criterion: sha256:4cd3d254043db08b335ba6976f3b530b010e88f4e4e428fe6ba86fda44b82460
+# hotdocs-criterion: sha256:b12d6ae22f54f7c1dae5f879206e5e20f29e96f4aef2805619bf5eeca4a079fe
+"""AC-COMP-024: unnamed unique keys and indexes get default names that use
+each column's declared spelling (R-COMP-008, R-COMP-014)."""
+
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import model_compiler
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -14,21 +22,22 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _tool_root():
+    here = Path(model_compiler.__file__).resolve()
+    for p in here.parents:
+        if p.name == "gen":
+            return p.parent
+    return None
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen"
-    )
-
-
-def _load_dep(slug):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
+    root = _tool_root()
+    assert root is not None, "could not locate the tool's gen directory"
+    base = root / "gen" / slug
     flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    pkg = base / module_name / "__init__.py"
+    path = flat if flat.is_file() else pkg
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
@@ -37,63 +46,61 @@ def _load_dep(slug):
     return load_module(str(path), module_name)
 
 
-MODEL_YAML = (
-    "version: 1\n"
-    "entities:\n"
-    "  - name: t\n"
-    "    columns:\n"
-    "      - name: Email\n"
-    "        type: string\n"
-    "    unique_keys:\n"
-    "      - columns: [EMAIL]\n"
-    "    indexes:\n"
-    "      - columns: [email]\n"
-)
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def test_ac_comp_024_unnamed_keys_use_declared_column_spelling(tmp_path):
-    project_config = _load_dep("project-config")
-
+def test_ac_comp_024_default_names_use_declared_column_spelling(tmp_path):
     project_dir = tmp_path / "proj"
-    (project_dir / "models").mkdir(parents=True)
-    (project_dir / "dmt_project.yml").write_text(
-        "name: shop\nconfig-version: 1\n", encoding="utf-8"
+    project_dir.mkdir()
+    _write(
+        project_dir / "dmt_project.yml",
+        "name: shop\n" + "config-version: 1\n",
     )
-    (project_dir / "models" / "t.yml").write_text(MODEL_YAML, encoding="utf-8")
+    model_text = (
+        "version: 1\n"
+        + "entities:\n"
+        + "  - name: t\n"
+        + "    columns:\n"
+        + "      - name: Email\n"
+        + "        type: string\n"
+        + "    unique_keys:\n"
+        + "      - columns: [EMAIL]\n"
+        + "    indexes:\n"
+        + "      - columns: [email]\n"
+    )
+    _write(project_dir / "models" / "t.yml", model_text)
 
+    project_config = _load_dependency("project-config")
     project = project_config.load_project(str(project_dir))
-    defaults = field(project, "defaults")
-    if isinstance(defaults, dict):
-        if defaults.get("schema") is None:
-            defaults["schema"] = "public"
-        if defaults.get("audit_schema") is None:
-            defaults["audit_schema"] = "public"
-
     target = project_config.TargetConfig(
         profile_name="shop",
         target_name="dev",
-        type="postgres",
-        schema="public",
-        database="db",
+        type="duckdb",
+        schema="main",
+        database=None,
         threads=4,
-        credentials={"host": "localhost", "user": "u", "dbname": "db"},
+        credentials={"path": os.path.join(str(tmp_path), "dev.duckdb")},
     )
 
     result = model_compiler.compile_project(project, target)
 
     diagnostics = field(result, "diagnostics")
-    assert field(result, "ok") is True, [str(d) for d in diagnostics]
+    assert field(result, "ok"), "compile failed: " + repr([str(d) for d in diagnostics])
     manifest = field(result, "manifest")
     assert manifest is not None
 
     nodes = field(manifest, "nodes")
-    assert "entity.shop.t" in nodes, list(nodes)
-    node = nodes["entity.shop.t"]
+    node = None
+    for uid, n in nodes.items():
+        if field(n, "resource_type") == "entity" and str(field(n, "name")).lower() == "t":
+            node = n
+            break
+    assert node is not None, "entity t not found in manifest nodes: " + repr(list(nodes))
 
-    unique_keys = field(node, "unique_keys")
-    uk_names = [field(uk, "name") for uk in unique_keys]
-    assert uk_names == ["uq_t_Email"], uk_names
+    uq_names = [field(k, "name") for k in field(node, "unique_keys")]
+    ix_names = [field(i, "name") for i in field(node, "indexes")]
 
-    indexes = field(node, "indexes")
-    ix_names = [field(ix, "name") for ix in indexes]
-    assert ix_names == ["ix_t_Email"], ix_names
+    assert uq_names == ["uq_t_Email"]
+    assert ix_names == ["ix_t_Email"]

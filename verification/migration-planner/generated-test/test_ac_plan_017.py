@@ -1,10 +1,15 @@
-# hotdocs-criterion: sha256:cf5643037cf4983d8c29bff64831ab7a7a3e6a880b2aee51d0b3e2ca0d5dab2f
+# hotdocs-criterion: sha256:26b8c2a6a0c6f9bb32fd009d5cee5af6f1bce7e3e3fec4978b9c0c7ad452c38f
 import importlib.util
+import os
 import re
 import sys
 from pathlib import Path
 
 import migration_planner
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -15,153 +20,119 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
-
-
 def _gen_dir():
     return next(p for p in Path(migration_planner.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dep(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        f = getattr(existing, "__file__", None)
+        if f and os.path.realpath(f) == os.path.realpath(str(path)):
+            return existing
     return load_module(str(path), module_name)
 
 
-def _column(name):
-    return {
-        "name": name, "type": "bigint", "nullable": True, "default": None,
+def _column(name, catalog=False):
+    c = {
+        "name": name, "type": "integer", "nullable": True, "default": None,
         "identity": False, "description": "", "classification": None, "tags": [],
         "accepted_values": None, "meta": {}, "renamed_from": None,
     }
+    if catalog:
+        c["meta"] = {"physical_type": "INTEGER"}
+    return c
 
 
-def _metadata():
-    return {"dmt_schema_version": 1, "dmt_version": "0.0.0",
-            "generated_at": "2026-11-16T10:00:00Z", "invocation_id": "x"}
-
-
-def _manifest(manifest_types):
-    node = {
-        "unique_id": "entity.shop.orders", "resource_type": "entity", "package": "shop",
+def _node(unique_id, resource_type, package, indexes, catalog):
+    return {
+        "unique_id": unique_id, "resource_type": resource_type, "package": package,
         "name": "orders", "database": None, "schema": "core", "source_name": None,
         "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
-        "columns": [_column("id"), _column("amount"), _column("customer_id")],
+        "columns": [_column(n, catalog) for n in ("id", "amount", "customer_id")],
         "primary_key": None, "unique_keys": [], "foreign_keys": [], "checks": [],
-        "indexes": [
-            {"name": "ix_amt", "columns": ["amount", "customer_id"], "unique": False},
-            {"name": "ix_cust", "columns": ["customer_id"], "unique": False},
-        ],
-        "physical": {}, "grants": [], "renamed_from": None,
-        "original_file_path": "models/orders.yml",
+        "indexes": indexes, "physical": {}, "grants": [], "renamed_from": None,
+        "original_file_path": None if catalog else "models/orders.yml",
     }
-    d = {
-        "metadata": _metadata(), "project_name": "shop", "target_name": "dev",
-        "adapter_type": "duckdb",
+
+
+def _manifest(mt, project_name, nodes):
+    return mt.manifest_from_dict({
+        "metadata": mt.new_metadata(),
+        "project_name": project_name, "target_name": "dev", "adapter_type": "duckdb",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.orders": node},
-    }
-    return manifest_types.manifest_from_dict(d)
-
-
-def _catalog(dialect):
-    cols = []
-    for pos, name in enumerate(["id", "amount", "customer_id"], start=1):
-        cols.append({
-            "table_schema": "core", "table_name": "orders", "column_name": name,
-            "ordinal_position": pos, "data_type": "BIGINT", "is_nullable": "YES",
-            "column_default": None, "comment": None, "is_identity": "NO",
-        })
-    rows = {
-        "tables": [{"table_schema": "core", "table_name": "orders", "comment": None}],
-        "columns": cols,
-        "key_constraints": [],
-        "foreign_keys": [],
-        "checks": [],
-        "indexes": [
-            {"table_schema": "core", "table_name": "orders", "index_name": "ix_amt",
-             "is_unique": False, "column_name": "amount", "ordinal_position": 1},
-            {"table_schema": "core", "table_name": "orders", "index_name": "ix_gone",
-             "is_unique": False, "column_name": "customer_id", "ordinal_position": 1},
-        ],
-    }
-    return dialect.build_catalog(rows)
-
-
-def _sql_text(step):
-    sql = field(step, "sql")
-    if isinstance(sql, (list, tuple)):
-        sql = "\n".join(sql)
-    return sql or ""
-
-
-def _strip_quotes(name):
-    return name.strip().strip('"').strip("`").strip("[]")
+        "nodes": nodes,
+    })
 
 
 def _index_name(step):
-    sql = _sql_text(step)
-    m = re.search(r"CREATE\s+(?:UNIQUE\s+)?INDEX\s+(\S+)\s+ON", sql, re.IGNORECASE)
-    if m:
-        return _strip_quotes(m.group(1).split(".")[-1])
-    m = re.search(r"DROP\s+INDEX\s+(?:IF\s+EXISTS\s+)?(\S+)", sql, re.IGNORECASE)
-    if m:
-        return _strip_quotes(m.group(1).split(".")[-1])
-    return None
+    sql = field(step, "sql")
+    kind = field(step, "kind")
+    if kind == "drop_index":
+        m = re.search(r"DROP\s+INDEX\s+(?:\S+\.)?\"?([A-Za-z_][A-Za-z0-9_]*)\"?", sql, re.I)
+    else:
+        m = re.search(r"CREATE\s+(?:UNIQUE\s+)?INDEX\s+\"?([A-Za-z_][A-Za-z0-9_]*)\"?", sql, re.I)
+    assert m, sql
+    return m.group(1)
 
 
 def _index_columns(step):
-    sql = _sql_text(step)
-    m = re.search(r"ON\s+\S+\s*\(([^)]*)\)", sql, re.IGNORECASE)
-    assert m, "no column list in " + repr(sql)
-    return [_strip_quotes(c) for c in m.group(1).split(",")]
+    sql = field(step, "sql")
+    m = re.search(r"\(([^)]*)\)\s*$", sql.strip())
+    assert m, sql
+    return [c.strip().strip('"') for c in m.group(1).split(",")]
 
 
 def test_ac_plan_017_replaced_index_dropped_before_recreated():
-    manifest_types = _load_dep("manifest-types")
-    dialect_core = _load_dep("dialect-core")
+    mt = _dep("manifest-types")
+    dc = _dep("dialect-core")
 
-    dialect = dialect_core.BaseDialect()
-    catalog = _catalog(dialect_core.BaseDialect())
-    manifest = _manifest(manifest_types)
+    catalog = _manifest(mt, None, {
+        "table.core.orders": _node(
+            "table.core.orders", "table", None,
+            [
+                {"name": "ix_amt", "columns": ["amount"], "unique": False},
+                {"name": "ix_gone", "columns": ["customer_id"], "unique": False},
+            ],
+            True,
+        ),
+    })
+    manifest = _manifest(mt, "shop", {
+        "entity.shop.orders": _node(
+            "entity.shop.orders", "entity", "shop",
+            [
+                {"name": "ix_amt", "columns": ["amount", "customer_id"], "unique": False},
+                {"name": "ix_cust", "columns": ["customer_id"], "unique": False},
+            ],
+            False,
+        ),
+    })
 
-    p = migration_planner.plan(manifest, catalog, dialect)
-    steps = list(field(p, "steps"))
-
-    orders = [
-        s for s in steps
-        if field(s, "unique_id") in ("entity.shop.orders", "table.core.orders")
+    p = migration_planner.plan(manifest, catalog, dc.BaseDialect())
+    steps = [
+        s for s in field(p, "steps")
+        if field(s, "unique_id") == "entity.shop.orders"
         or field(s, "relation_key") == "core.orders"
     ]
 
-    observed = [(field(s, "kind"), _index_name(s), field(s, "phase")) for s in orders]
-    expected = [
-        ("drop_index", "ix_amt", "drop_constraint"),
-        ("add_index", "ix_amt", "index"),
-        ("add_index", "ix_cust", "index"),
-        ("drop_index", "ix_gone", "drop"),
-    ]
-    assert observed == expected, observed
+    got = [(field(s, "phase"), field(s, "kind"), _index_name(s)) for s in steps]
+    assert got == [
+        ("drop_constraint", "drop_index", "ix_amt"),
+        ("index", "add_index", "ix_amt"),
+        ("index", "add_index", "ix_cust"),
+        ("drop", "drop_index", "ix_gone"),
+    ], got
 
-    # ix_amt is re-created on the new column list
-    assert _index_columns(orders[1]) == ["amount", "customer_id"]
-    assert _index_columns(orders[2]) == ["customer_id"]
+    by_name = {}
+    for i, s in enumerate(steps):
+        by_name.setdefault((field(s, "kind"), _index_name(s)), []).append(i)
+    assert len(by_name[("drop_index", "ix_amt")]) == 1
+    assert len(by_name[("add_index", "ix_amt")]) == 1
+    assert by_name[("drop_index", "ix_amt")][0] < by_name[("add_index", "ix_amt")][0]
 
-    # ix_amt dropped exactly once and created exactly once, drop first (whole plan)
-    amt_drops = [i for i, s in enumerate(steps)
-                 if field(s, "kind") == "drop_index" and _index_name(s) == "ix_amt"]
-    amt_creates = [i for i, s in enumerate(steps)
-                   if field(s, "kind") == "add_index" and _index_name(s) == "ix_amt"]
-    assert len(amt_drops) == 1, amt_drops
-    assert len(amt_creates) == 1, amt_creates
-    assert amt_drops[0] < amt_creates[0]
+    assert _index_columns(steps[1]) == ["amount", "customer_id"]
+    assert _index_columns(steps[2]) == ["customer_id"]

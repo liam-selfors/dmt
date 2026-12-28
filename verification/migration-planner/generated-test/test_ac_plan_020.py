@@ -1,17 +1,7 @@
-# hotdocs-criterion: sha256:ceff43dd1168dca707d02de6a0720dae830311fa4a79101f5ecf114247da8283
-"""AC-PLAN-020: a rename and a rebuild of one table.
-
-Given the postgres dialect, an entity orders in schema core with renamed_from
-was_orders and physical {"postgres": {"fillfactor": 70}}, the same entity
-without physical options as previous, and a catalog holding core.was_orders
-with the same columns and no core.orders, plan() renames core.was_orders to
-orders before every statement of the rebuild; the rebuild's INSERT selects
-from core.orders and its DROP TABLE drops core.orders; and no statement after
-the rename mentions was_orders.
-"""
-
+# hotdocs-criterion: sha256:81d8957fcaa1f2a6fb17dedf7c8781e7c1a8eb15083e7cc1b543e18dc1bed37f
+import dataclasses
 import importlib.util
-import inspect
+import os
 import re
 import sys
 from pathlib import Path
@@ -31,117 +21,106 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(
-        p for p in Path(migration_planner.__file__).resolve().parents
-        if p.name == "gen"
-    )
-
-
-def _load_dependency(slug):
-    gen = _gen_dir()
+def _dependency_path(slug):
     module_name = slug.replace("-", "_")
-    base = gen / slug
-    flat = base / (module_name + ".py")
-    pkg = base / module_name / "__init__.py"
-    path = flat if flat.is_file() else pkg
+    starts = [Path(migration_planner.__file__).resolve(), Path.cwd().resolve()]
+    seen = []
+    for start in starts:
+        for p in [start] + list(start.parents):
+            if p in seen:
+                continue
+            seen.append(p)
+            gens = [p] if p.name == "gen" else [p / "gen"]
+            for g in gens:
+                base = g / slug
+                flat = base / (module_name + ".py")
+                if flat.is_file():
+                    return flat
+                pkg = base / module_name / "__init__.py"
+                if pkg.is_file():
+                    return pkg
+    raise AssertionError("cannot locate dependency " + slug)
+
+
+def load_dependency(slug):
+    module_name = slug.replace("-", "_")
+    path = _dependency_path(slug)
     existing = sys.modules.get(module_name)
     if existing is not None and getattr(existing, "__file__", None):
         try:
-            if Path(existing.__file__).resolve() == path.resolve():
+            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
                 return existing
         except OSError:
             pass
     return load_module(str(path), module_name)
 
 
-def _try_real_postgres_dialect():
-    gen = _gen_dir()
-    candidates = []
-    for slug in ("dialect-postgres", "postgres-dialect", "dialect-postgresql"):
-        if (gen / slug).is_dir():
-            candidates.append(slug)
-    for d in sorted(gen.iterdir()):
-        if d.is_dir() and "postgres" in d.name and d.name not in candidates:
-            candidates.append(d.name)
-    for slug in candidates:
-        module_name = slug.replace("-", "_")
-        flat = gen / slug / (module_name + ".py")
-        pkg = gen / slug / module_name / "__init__.py"
-        if not (flat.is_file() or pkg.is_file()):
-            continue
-        try:
-            module = _load_dependency(slug)
-        except Exception:
-            continue
-        for attr in dir(module):
-            obj = getattr(module, attr)
-            if inspect.isclass(obj) and getattr(obj, "__module__", None) == module.__name__:
-                if getattr(obj, "name", None) == "postgres":
-                    try:
-                        inst = obj()
-                    except Exception:
-                        continue
-                    if getattr(inst, "name", None) == "postgres":
-                        return inst
-        for attr in ("dialect", "get_dialect", "make_dialect", "create_dialect"):
-            fn = getattr(module, attr, None)
-            if callable(fn):
+def _make_pg(dc):
+    class Pg(dc.BaseDialect):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            for attr, value in (("name", "postgres"), ("variant", None)):
                 try:
-                    inst = fn()
-                except Exception:
-                    continue
-                if getattr(inst, "name", None) == "postgres":
-                    return inst
-    return None
+                    setattr(self, attr, value)
+                except AttributeError:
+                    pass
+            self.capabilities = dataclasses.replace(
+                dc.BaseDialect.capabilities, dialect="postgres", indexes=True
+            )
 
+        def fold_identifier(self, name):
+            return name.lower()
 
-def _postgres_dialect():
-    real = _try_real_postgres_dialect()
-    if real is not None:
-        return real
-    dialect_core = _load_dependency("dialect-core")
-    base = dialect_core.BaseDialect()
-    caps = base.capabilities
-    caps_cls = type(caps)
-    kwargs = {}
-    for name in caps.__dataclass_fields__:
-        kwargs[name] = getattr(caps, name)
-    kwargs["dialect"] = "postgres"
-    kwargs["not_valid"] = True
-    pg_caps = caps_cls(**kwargs)
+        def create_extension(self, name, schema):
+            return [
+                "CREATE EXTENSION IF NOT EXISTS " + name
+                + (" SCHEMA " + schema if schema else "")
+            ]
 
-    class PostgresLike(dialect_core.BaseDialect):
-        name = "postgres"
-        variant = None
-
-        def __init__(self, *, quoting=False):
-            super().__init__(quoting=quoting)
-            self.name = "postgres"
-            self.variant = None
-            self.capabilities = pg_caps
+        def create_index(self, n, i):
+            pg = None
+            if isinstance(i, dict):
+                pg = i.get("postgres")
+            else:
+                pg = getattr(i, "postgres", None)
+            opclasses = []
+            if pg:
+                opclasses = (
+                    pg.get("opclass") if isinstance(pg, dict) else getattr(pg, "opclass", None)
+                ) or []
+            cols = []
+            for pos, col in enumerate(field(i, "columns")):
+                text = self.quote_identifier(col)
+                if pos < len(opclasses) and opclasses[pos]:
+                    text = text + " " + opclasses[pos]
+                cols.append(text)
+            unique = "UNIQUE " if field(i, "unique") else ""
+            return [
+                "CREATE " + unique + "INDEX " + self.quote_identifier(field(i, "name"))
+                + " ON " + self.relation(n) + " (" + ", ".join(cols) + ")"
+            ]
 
         def validate_physical(self, options):
             return [
-                "unknown physical option " + k
+                "unknown physical option " + str(k)
                 for k in (options or {})
                 if k != "fillfactor"
             ]
 
-        def table_options(self, node):
-            opts = (node.physical or {}).get("postgres") or {}
-            if "fillfactor" in opts:
-                return " WITH (fillfactor=" + str(opts["fillfactor"]) + ")"
-            return ""
-
-    return PostgresLike()
+    Pg.name = "postgres"
+    Pg.variant = None
+    return Pg
 
 
-def _entity_columns(mt):
-    return [
-        mt.Column(name="id", type="bigint", nullable=False),
-        mt.Column(name="qty", type="integer", nullable=True),
-    ]
+def _columns(mt, catalog=False):
+    specs = [("id", "integer", "INTEGER"), ("amount", "bigint", "BIGINT")]
+    cols = []
+    for name, typ, phys in specs:
+        kwargs = dict(name=name, type=typ, nullable=True, default=None)
+        if catalog:
+            kwargs["meta"] = {"physical_type": phys}
+        cols.append(mt.Column(**kwargs))
+    return cols
 
 
 def _entity(mt, physical):
@@ -152,108 +131,67 @@ def _entity(mt, physical):
         name="orders",
         database=None,
         schema="core",
-        columns=_entity_columns(mt),
+        columns=_columns(mt),
         physical=physical,
         renamed_from="was_orders",
         original_file_path="models/orders.yml",
     )
 
 
-def _manifest(mt, node):
+def _manifest(mt, nodes, project_name="shop"):
     return mt.Manifest(
         metadata=mt.new_metadata(),
-        project_name="shop",
+        project_name=project_name,
         target_name="dev",
         adapter_type="postgres",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={node.unique_id: node},
+        nodes=nodes,
     )
 
 
-def _catalog(mt):
-    node = mt.Node(
+def test_ac_plan_020_rename_before_rebuild():
+    mt = load_dependency("manifest-types")
+    dc = load_dependency("dialect-core")
+    Pg = _make_pg(dc)
+
+    manifest = _manifest(mt, {"entity.shop.orders": _entity(mt, {"postgres": {"fillfactor": 70}})})
+    previous = _manifest(mt, {"entity.shop.orders": _entity(mt, {})})
+    catalog_node = mt.Node(
         unique_id="table.core.was_orders",
         resource_type="table",
         package=None,
         name="was_orders",
         database=None,
         schema="core",
-        columns=[
-            mt.Column(name="id", type="bigint", nullable=False,
-                      meta={"physical_type": "BIGINT"}),
-            mt.Column(name="qty", type="integer", nullable=True,
-                      meta={"physical_type": "INTEGER"}),
-        ],
-        physical={},
+        columns=_columns(mt, catalog=True),
         original_file_path=None,
     )
-    return mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={node.unique_id: node},
-    )
+    catalog = _manifest(mt, {"table.core.was_orders": catalog_node}, project_name=None)
 
-
-Q = '"?'
-REL_WAS = Q + "core" + Q + r"\." + Q + "was_orders" + Q
-REL_ORDERS = Q + "core" + Q + r"\." + Q + "orders" + Q
-
-
-def test_ac_plan_020_rename_then_rebuild_uses_new_name():
-    mt = _load_dependency("manifest-types")
-    dialect = _postgres_dialect()
-
-    manifest = _manifest(mt, _entity(mt, {"postgres": {"fillfactor": 70}}))
-    previous = _manifest(mt, _entity(mt, {}))
-    catalog = _catalog(mt)
-
-    p = migration_planner.plan(manifest, catalog, dialect, previous=previous)
+    p = migration_planner.plan(manifest, catalog, Pg(), previous=previous)
     steps = list(field(p, "steps"))
-    sqls = [field(s, "sql") for s in steps]
-    assert sqls, "plan has no steps"
+    sqls = [" ".join(str(field(s, "sql")).split()) for s in steps]
+    kinds = [field(s, "kind") for s in steps]
 
-    rename_re = re.compile(
-        r"^\s*ALTER TABLE\s+" + REL_WAS + r"\s+RENAME TO\s+" + Q + "orders" + Q + r"\s*;?\s*$",
-        re.IGNORECASE,
-    )
-    rename_idx = [i for i, s in enumerate(sqls) if rename_re.match(s)]
-    assert len(rename_idx) == 1, (
-        "expected exactly one rename of core.was_orders to orders, got: " + repr(sqls)
-    )
+    rename_idx = [
+        i for i, sql in enumerate(sqls)
+        if re.search(r"ALTER TABLE core\.was_orders RENAME TO orders\b(?!__)", sql)
+    ]
+    assert len(rename_idx) == 1, sqls
     r = rename_idx[0]
 
-    rebuild_idx = [
-        i for i, s in enumerate(steps)
-        if field(s, "phase") == "rebuild" or field(s, "kind") == "rebuild_table"
-    ]
-    assert rebuild_idx, "plan has no rebuild statements: " + repr(sqls)
-    assert all(r < i for i in rebuild_idx), (
-        "rename must precede every rebuild statement: " + repr(sqls)
-    )
+    rebuild_idx = [i for i, k in enumerate(kinds) if k == "rebuild_table"]
+    assert rebuild_idx, (kinds, sqls)
+    assert all(r < i for i in rebuild_idx), (kinds, sqls)
 
     rebuild_sqls = [sqls[i] for i in rebuild_idx]
+    inserts = [s for s in rebuild_sqls if s.upper().startswith("INSERT")]
+    assert len(inserts) == 1, rebuild_sqls
+    assert re.search(r"\bFROM core\.orders\b(?!__)", inserts[0]), inserts[0]
 
-    insert_re = re.compile(
-        r"^\s*INSERT INTO\b.*\bFROM\s+" + REL_ORDERS + r"\s*;?\s*$",
-        re.IGNORECASE | re.DOTALL,
-    )
-    inserts = [s for s in rebuild_sqls if s.lstrip().upper().startswith("INSERT")]
-    assert inserts, "rebuild has no INSERT: " + repr(rebuild_sqls)
-    assert all(insert_re.match(s) for s in inserts), (
-        "rebuild INSERT must select from core.orders: " + repr(inserts)
-    )
+    drops = [s for s in rebuild_sqls if s.upper().startswith("DROP TABLE")]
+    assert len(drops) == 1, rebuild_sqls
+    assert drops[0] == "DROP TABLE core.orders", drops[0]
 
-    drop_re = re.compile(r"^\s*DROP TABLE\s+" + REL_ORDERS + r"\s*;?\s*$", re.IGNORECASE)
-    drops = [s for s in rebuild_sqls if s.lstrip().upper().startswith("DROP TABLE")]
-    assert drops, "rebuild has no DROP TABLE: " + repr(rebuild_sqls)
-    assert all(drop_re.match(s) for s in drops), (
-        "rebuild DROP TABLE must drop core.orders: " + repr(drops)
-    )
-
-    for s in sqls[r + 1:]:
-        assert "was_orders" not in s, (
-            "statement after the rename mentions was_orders: " + repr(s)
-        )
+    for sql in sqls[r + 1:]:
+        assert "was_orders" not in sql.lower(), sql

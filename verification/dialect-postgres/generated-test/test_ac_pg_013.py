@@ -1,15 +1,7 @@
-# hotdocs-criterion: sha256:39d3bbe6ffc7d29b87682e6fa29233eee33dc721f72c371dafe2ec71a50da415
-"""AC-PG-013: every PostgreSQL introspection query ends in a deterministic ORDER BY.
-
-Given dialect() and introspection_queries(["core"])
-When each of the six queries is parsed with sqlglot.parse_one(sql, read="postgres")
-Then each has an ORDER BY at its top level, with 2 sort expressions for tables,
-3 for columns and checks, and 4 for key_constraints, foreign_keys and indexes,
-and the first two sort expressions of every query are the schema name and the
-table name it selects.
-"""
-
-import re
+# hotdocs-criterion: sha256:7f15efa82520050704c5e0738b7040775cb8452d566767c4c73036695240a77f
+"""AC-PG-013: every core introspection query ends in a top-level ORDER BY of
+the schema name, the table name, then the constraint or index name, then the
+ordinal position when it has one."""
 
 import pytest
 import sqlglot
@@ -18,7 +10,7 @@ from sqlglot import exp
 import dialect_postgres
 
 
-EXPECTED_SORT_COUNTS = {
+EXPECTED_COUNTS = {
     "tables": 2,
     "columns": 3,
     "checks": 3,
@@ -28,96 +20,91 @@ EXPECTED_SORT_COUNTS = {
 }
 
 
-def _norm(expression):
-    text = expression.sql(dialect="postgres")
-    return re.sub(r"\s+", "", text).lower()
+def _queries():
+    d = dialect_postgres.dialect()
+    queries = d.introspection_queries(["core"])
+    assert isinstance(queries, dict)
+    return queries
 
 
-def _projections(tree):
-    selects = getattr(tree, "selects", None)
-    if selects:
-        return list(selects)
-    # Fall back to the left-most SELECT of a set operation.
-    node = tree
-    while isinstance(node, exp.SetOperation if hasattr(exp, "SetOperation") else exp.Union):
-        node = node.this
-    return list(getattr(node, "selects", []) or [])
+def _projections(node):
+    """The select-list expressions of the outermost query (left arm of a set op)."""
+    current = node
+    while isinstance(current, (exp.Union, exp.Except, exp.Intersect)):
+        current = current.this
+    while isinstance(current, exp.Subquery):
+        current = current.this
+    if isinstance(current, exp.Select):
+        return list(current.expressions)
+    return []
 
 
-def _projection_index(projections, name):
-    for i, proj in enumerate(projections):
-        if (proj.alias_or_name or "").lower() == name:
-            return i
-    return None
+def _norm(e):
+    return e.sql(dialect="postgres").strip().lower()
 
 
-def _sort_matches(sort_item, projections, name):
-    target = sort_item.this if isinstance(sort_item, exp.Ordered) else sort_item
-    idx = _projection_index(projections, name)
-    assert idx is not None, "query does not select a column named " + repr(name)
-    proj = projections[idx]
-
-    # Positional reference: ORDER BY 1, 2, ...
-    if isinstance(target, exp.Literal) and not target.is_string:
+def _refers_to(sort_expr, output_name, projections):
+    """True when sort_expr is the output column named output_name, by alias,
+    ordinal, or the projection's own expression."""
+    target = output_name.lower()
+    if isinstance(sort_expr, exp.Ordered):
+        sort_expr = sort_expr.this
+    # By name (alias reference, or a column of that name).
+    if isinstance(sort_expr, exp.Column) and sort_expr.name.lower() == target:
+        return True
+    # By ordinal position.
+    if isinstance(sort_expr, exp.Literal) and not sort_expr.is_string:
         try:
-            return int(target.this) == idx + 1
+            idx = int(sort_expr.this) - 1
         except ValueError:
-            return False
-
-    # Reference to the output column by its name/alias.
-    if isinstance(target, exp.Column) and not target.table and target.name.lower() == name:
-        return True
-
-    # The very expression the projection selects.
-    underlying = proj.unalias() if isinstance(proj, exp.Alias) else proj
-    if _norm(target) == _norm(underlying):
-        return True
+            idx = -1
+        if 0 <= idx < len(projections):
+            return (projections[idx].alias_or_name or "").lower() == target
+        return False
+    # By the projection's underlying expression.
+    for proj in projections:
+        if (proj.alias_or_name or "").lower() != target:
+            continue
+        underlying = proj.this if isinstance(proj, exp.Alias) else proj
+        if _norm(underlying) == _norm(sort_expr):
+            return True
     return False
 
 
-@pytest.fixture(scope="module")
-def queries():
-    d = dialect_postgres.dialect()
-    result = d.introspection_queries(["core"])
-    assert isinstance(result, dict)
-    return result
-
-
-def test_all_six_queries_present(queries):
-    for name in EXPECTED_SORT_COUNTS:
-        assert name in queries, "missing introspection query " + repr(name)
-
-
-@pytest.mark.parametrize("query_name", sorted(EXPECTED_SORT_COUNTS))
-def test_top_level_order_by(queries, query_name):
-    sql = queries[query_name]
+def _parse(name):
+    queries = _queries()
+    assert name in queries, "missing query " + repr(name)
+    sql = queries[name]
     assert isinstance(sql, str) and sql.strip()
-    tree = sqlglot.parse_one(sql, read="postgres")
+    parsed = sqlglot.parse_one(sql, read="postgres")
+    assert parsed is not None
+    return parsed
 
-    order = tree.args.get("order")
-    assert order is not None, query_name + " has no top-level ORDER BY:\n" + sql
 
-    sort_items = list(order.expressions)
-    assert len(sort_items) == EXPECTED_SORT_COUNTS[query_name], (
-        query_name
-        + " ORDER BY has "
-        + repr(len(sort_items))
-        + " sort expressions, expected "
-        + repr(EXPECTED_SORT_COUNTS[query_name])
-        + ": "
-        + order.sql(dialect="postgres")
+@pytest.mark.parametrize("name", sorted(EXPECTED_COUNTS))
+def test_top_level_order_by_has_expected_sort_count(name):
+    parsed = _parse(name)
+    order = parsed.args.get("order")
+    assert order is not None, name + " has no top-level ORDER BY"
+    sort_exprs = list(order.expressions)
+    assert len(sort_exprs) == EXPECTED_COUNTS[name], (
+        name + ": " + repr([_norm(e) for e in sort_exprs])
     )
 
-    projections = _projections(tree)
-    assert projections, query_name + " selects no columns"
 
-    assert _sort_matches(sort_items[0], projections, "table_schema"), (
-        query_name
-        + " first sort expression is not the selected schema name: "
-        + sort_items[0].sql(dialect="postgres")
+@pytest.mark.parametrize("name", sorted(EXPECTED_COUNTS))
+def test_first_two_sort_expressions_are_schema_and_table(name):
+    parsed = _parse(name)
+    order = parsed.args.get("order")
+    assert order is not None, name + " has no top-level ORDER BY"
+    sort_exprs = list(order.expressions)
+    assert len(sort_exprs) >= 2
+    projections = _projections(parsed)
+    assert _refers_to(sort_exprs[0], "table_schema", projections), (
+        name + ": first sort expression " + repr(_norm(sort_exprs[0]))
+        + " is not the selected schema name"
     )
-    assert _sort_matches(sort_items[1], projections, "table_name"), (
-        query_name
-        + " second sort expression is not the selected table name: "
-        + sort_items[1].sql(dialect="postgres")
+    assert _refers_to(sort_exprs[1], "table_name", projections), (
+        name + ": second sort expression " + repr(_norm(sort_exprs[1]))
+        + " is not the selected table name"
     )

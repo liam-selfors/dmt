@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:df6e2693e0ce0fafb8a0222e88f5b1a29c46504ea47d14ded731072917978c19
+# hotdocs-criterion: sha256:7ce443764bcaa253866a89d190f73cf15f99d7c15b269aae20cf9ac12ef2ae2e
+"""AC-COMP-018: source tables become `source` nodes with parsed column types
+and their declared primary key."""
+
 import importlib.util
 import os
 import sys
@@ -25,7 +28,7 @@ def _gen_dir():
     )
 
 
-def _dep(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
@@ -33,44 +36,44 @@ def _dep(slug):
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
             return existing
     return load_module(str(path), module_name)
 
 
-def _positions(value, pointer, out, counter):
-    out[pointer] = counter[0]
-    counter[0] += 1
-    if isinstance(value, dict):
-        for k, v in value.items():
-            esc = str(k).replace("~", "~0").replace("/", "~1")
-            _positions(v, pointer + "/" + esc, out, counter)
-    elif isinstance(value, list):
-        for i, v in enumerate(value):
-            _positions(v, pointer + "/" + str(i), out, counter)
-    return out
+def _positions(data):
+    positions = {}
+    counter = [1]
+
+    def escape(segment):
+        return str(segment).replace("~", "~0").replace("/", "~1")
+
+    def walk(value, pointer):
+        positions[pointer] = counter[0]
+        if isinstance(value, dict):
+            for key, child in value.items():
+                counter[0] += 1
+                walk(child, pointer + "/" + escape(key))
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                counter[0] += 1
+                walk(child, pointer + "/" + str(index))
+
+    walk(data, "")
+    return positions
 
 
-def test_ac_comp_018_source_table_becomes_source_node(tmp_path):
-    project_config = _dep("project-config")
-    loader = _dep("model-file-loader")
+def test_source_table_becomes_source_node(tmp_path):
+    project_config = _dependency("project-config")
+    model_file_loader = _dependency("model-file-loader")
 
-    project_dir = str(tmp_path.resolve())
-    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    project_dir = tmp_path / "proj"
+    (project_dir / "models").mkdir(parents=True)
 
-    target = project_config.TargetConfig(
-        profile_name="shop",
-        target_name="dev",
-        type="duckdb",
-        schema="main",
-        database=None,
-        threads=4,
-        credentials={"path": "dev.duckdb"},
-    )
     project = project_config.ProjectConfig(
         name="shop",
         version="0.1.0",
-        project_dir=project_dir,
+        project_dir=str(project_dir),
         profile="shop",
         model_paths=["models"],
         fixture_paths=["fixtures"],
@@ -90,6 +93,16 @@ def test_ac_comp_018_source_table_becomes_source_node(tmp_path):
         quoting={"identifier": False},
         on_apply_start=[],
         on_apply_end=[],
+        postgres={"extensions": []},
+    )
+    target = project_config.TargetConfig(
+        profile_name="shop",
+        target_name="dev",
+        type="duckdb",
+        schema="main",
+        database=None,
+        threads=4,
+        credentials={"path": "dev.duckdb"},
     )
 
     data = {
@@ -112,30 +125,45 @@ def test_ac_comp_018_source_table_becomes_source_node(tmp_path):
             }
         ],
     }
-    abs_path = os.path.join(project_dir, "models", "sources.yml")
-    ref = loader.ModelFileRef(
+    rel_path = "models/sources.yml"
+    model_path = project_dir / "models" / "sources.yml"
+    model_path.write_text(
+        "version: 1\n"
+        "sources:\n"
+        "  - name: erp\n"
+        "    schema: erp_raw\n"
+        "    database: lake\n"
+        "    tables:\n"
+        "      - name: regions\n"
+        "        columns:\n"
+        "          - {name: region_id, type: int}\n"
+        "          - {name: name, type: varchar(50)}\n"
+        "        primary_key: [region_id]\n"
+    )
+    ref = model_file_loader.ModelFileRef(
         package="shop",
-        path=abs_path,
-        rel_path="models/sources.yml",
+        path=str(model_path),
+        rel_path=rel_path,
         model_path="models",
         rel_dir="",
     )
-    doc = loader.RawDocument(
-        ref=ref, data=data, positions=_positions(data, "", {}, [1])
+    doc = model_file_loader.RawDocument(
+        ref=ref,
+        data=data,
+        positions=_positions(data),
+        scalar_texts={},
     )
 
     result = model_compiler.compile_documents([doc], project, target)
 
     diagnostics = field(result, "diagnostics")
-    errors = [d for d in diagnostics if field(d, "severity") == "error"]
-    assert errors == [], [str(d) for d in errors]
-
+    assert field(result, "ok") is True, [str(d) for d in diagnostics]
     manifest = field(result, "manifest")
     assert manifest is not None
+
     nodes = field(manifest, "nodes")
-    uid = "source.shop.erp.regions"
-    assert uid in nodes, list(nodes)
-    node = nodes[uid]
+    assert "source.shop.erp.regions" in nodes
+    node = nodes["source.shop.erp.regions"]
 
     assert field(node, "resource_type") == "source"
     assert field(node, "source_name") == "erp"
@@ -150,5 +178,3 @@ def test_ac_comp_018_source_table_becomes_source_node(tmp_path):
     assert pk is not None
     assert field(pk, "name") == "pk_regions"
     assert list(field(pk, "columns")) == ["region_id"]
-
-    assert list(field(node, "foreign_keys")) == []

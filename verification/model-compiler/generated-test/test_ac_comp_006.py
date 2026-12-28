@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:bef66426afaee045080f3d1a7bd7a0c834d077558e886b719a2fc9e2dcb99e77
+# hotdocs-criterion: sha256:6434a5be3c0253eae9015c4afe17ccc5185a8accfaef3e86b313bf3d2d9f6e66
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,15 +24,16 @@ def _gen_dir():
     )
 
 
-def _load_dep(slug):
+def _dep(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
+    path = path.resolve()
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
+        if existing_file and Path(existing_file).resolve() == path:
             return existing
     return load_module(str(path), module_name)
 
@@ -61,6 +62,7 @@ def _project(project_config, project_dir):
         quoting={"identifier": False},
         on_apply_start=[],
         on_apply_end=[],
+        postgres={"extensions": []},
     )
 
 
@@ -76,33 +78,26 @@ def _target(project_config):
     )
 
 
-def _doc(loader, project_dir, columns):
-    # Layout of the (virtual) YAML file:
+def _document(loader, project_dir, types):
+    # Layout of the (virtual) model file:
     # 1 version: 1
     # 2 entities:
     # 3   - name: things
     # 4     columns:
-    # 5       - name: <col0>
-    # 6         type: <type0>
-    # 7       - name: <col1>
-    # 8         type: <type1>
+    # 5       - name: c0
+    # 6         type: <types[0]>
+    # 7       - name: c1
+    # 8         type: <types[1]>
     # ...
+    rel_path = "models/things.yml"
     ref = loader.ModelFileRef(
         package="shop",
-        path=str(Path(project_dir) / "models" / "things.yml"),
-        rel_path="models/things.yml",
+        path=str(Path(project_dir) / rel_path),
+        rel_path=rel_path,
         model_path="models",
         rel_dir="",
     )
-    data = {
-        "version": 1,
-        "entities": [
-            {
-                "name": "things",
-                "columns": [{"name": n, "type": t} for n, t in columns],
-            }
-        ],
-    }
+    columns = []
     positions = {
         "": 1,
         "/version": 1,
@@ -112,46 +107,53 @@ def _doc(loader, project_dir, columns):
         "/entities/0/columns": 5,
     }
     line = 5
-    for i, _ in enumerate(columns):
+    for i, t in enumerate(types):
+        columns.append({"name": "c" + str(i), "type": t})
         positions["/entities/0/columns/" + str(i)] = line
         positions["/entities/0/columns/" + str(i) + "/name"] = line
         positions["/entities/0/columns/" + str(i) + "/type"] = line + 1
         line += 2
-    return loader.RawDocument(ref=ref, data=data, positions=positions)
+    data = {"version": 1, "entities": [{"name": "things", "columns": columns}]}
+    return loader.RawDocument(ref=ref, data=data, positions=positions, scalar_texts={})
 
 
-def test_ac_comp_006_column_types_parsed_and_bad_type_is_e205(tmp_path):
-    loader = _load_dep("model-file-loader")
-    project_config = _load_dep("project-config")
-    (tmp_path / "models").mkdir()
-    project = _project(project_config, tmp_path)
+def _find_node(manifest, name):
+    nodes = field(manifest, "nodes")
+    for uid, node in nodes.items():
+        if field(node, "name") == name:
+            return node
+    raise AssertionError("no node named " + repr(name) + " in " + repr(list(nodes)))
+
+
+def test_ac_comp_006_column_types_parsed_and_bad_type_gives_e205(tmp_path):
+    project_config = _dep("project-config")
+    loader = _dep("model-file-loader")
+
+    project_dir = tmp_path / "proj"
+    (project_dir / "models").mkdir(parents=True)
+    project = _project(project_config, project_dir)
     target = _target(project_config)
 
     # The two valid types are stored in canonical form.
-    good_doc = _doc(
-        loader, tmp_path, [("a", "VARCHAR(20)"), ("b", "number(10,2)")]
-    )
-    good = model_compiler.compile_documents([good_doc], project, target)
-    good_diags = list(field(good, "diagnostics"))
-    assert not [d for d in good_diags if field(d, "severity") == "error"], [
-        str(d) for d in good_diags
-    ]
-    manifest = field(good, "manifest")
+    doc_ok = _document(loader, project_dir, ["VARCHAR(20)", "number(10,2)"])
+    result_ok = model_compiler.compile_documents([doc_ok], project, target)
+    diags_ok = field(result_ok, "diagnostics")
+    assert field(result_ok, "ok") is True, [str(d) for d in diags_ok]
+    manifest = field(result_ok, "manifest")
     assert manifest is not None
-    nodes = field(manifest, "nodes")
-    node = nodes["entity.shop.things"]
-    cols = {field(c, "name"): field(c, "type") for c in field(node, "columns")}
-    assert cols["a"] == "string(20)"
-    assert cols["b"] == "decimal(10,2)"
+    node = _find_node(manifest, "things")
+    cols = field(node, "columns")
+    by_name = {field(c, "name"): field(c, "type") for c in cols}
+    assert by_name["c0"] == "string(20)"
+    assert by_name["c1"] == "decimal(10,2)"
 
     # With the misspelled third type, E205 is reported at its type line.
-    bad_doc = _doc(
-        loader,
-        tmp_path,
-        [("a", "VARCHAR(20)"), ("b", "number(10,2)"), ("c", "integr")],
-    )
-    bad = model_compiler.compile_documents([bad_doc], project, target)
-    diags = list(field(bad, "diagnostics"))
+    doc_bad = _document(loader, project_dir, ["VARCHAR(20)", "number(10,2)", "integr"])
+    result_bad = model_compiler.compile_documents([doc_bad], project, target)
+    diags = field(result_bad, "diagnostics")
+    assert field(result_bad, "ok") is False
+    assert field(result_bad, "manifest") is None
+
     e205 = [d for d in diags if field(d, "code") == "E205"]
     assert len(e205) == 1, [str(d) for d in diags]
     d = e205[0]
@@ -159,5 +161,6 @@ def test_ac_comp_006_column_types_parsed_and_bad_type_is_e205(tmp_path):
     assert field(d, "line") == 10
     assert field(d, "path") == "models/things.yml"
     assert "integr" in field(d, "message")
-    assert field(bad, "manifest") is None
-    assert field(bad, "ok") is False
+
+    # The first two types gave no E205.
+    assert not any(field(x, "line") in (6, 8) for x in e205)

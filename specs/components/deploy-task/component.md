@@ -64,4 +64,5 @@ None.
 - A failed extension step says what to ask for (D18, R-DTASK-019, AC-DTASK-034, #75).
 - A refused schema says which right to grant; the extension hint only on a permission error; convergence after `--select` says it covers the selection; singular preflight counts (D19, R-DTASK-010, R-DTASK-012, R-DTASK-019, R-DTASK-020, AC-DTASK-019, AC-DTASK-020, AC-DTASK-021, AC-DTASK-034, AC-DTASK-035).
 - `dmt plan` and `dmt apply` of a project with no entities say so and point to the import, before they connect (D21, R-DTASK-021, AC-DTASK-036, liam-selfors/dmt#89).
+- The plan summary says how many changes existing rows can refuse (D20, R-DTASK-004, AC-DTASK-037).
 - AC-DTASK-001's project has one entity, since a project with none isn't planned (#89); the behaviour is unchanged.

@@ -1,11 +1,18 @@
-# hotdocs-criterion: sha256:6cdd1c5f21425be9a9d97dadcbc27cd35164b8558274c9f74b4bd84ac5805814
+# hotdocs-criterion: sha256:82eba8229e8d6fa32595092da4e277ea3d2e225116bb02662cf288f5cf61a0fa
+"""AC-PLAN-031 (R-PLAN-016): an identity add_column rebuild on duckdb is safe."""
+
 import importlib.util
-import inspect
-import json
+import os
 import sys
 from pathlib import Path
 
+import pytest
+
 import migration_planner
+
+
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -16,175 +23,200 @@ def load_module(path, module_name):
     return module
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _gen_dirs():
+    starts = []
+    mf = getattr(migration_planner, "__file__", None)
+    if mf:
+        starts.append(Path(mf).resolve())
+    starts.append(Path(__file__).resolve())
+    starts.append(Path(os.getcwd()).resolve())
+    found = []
+    for start in starts:
+        for p in [start] + list(start.parents):
+            if p.name == "gen" and p.is_dir() and p not in found:
+                found.append(p)
+            cand = p / "gen"
+            if cand.is_dir() and cand not in found:
+                found.append(cand)
+    return found
 
 
-def gen_dir():
-    here = Path(migration_planner.__file__).resolve()
-    for p in here.parents:
-        if p.name == "gen":
-            return p
-    for p in here.parents:
-        if (p / "gen").is_dir():
-            return p / "gen"
-    return Path.cwd() / "gen"
+def _dep_path(slug):
+    module_name = slug.replace("-", "_")
+    for gen in _gen_dirs():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
+    return None
 
 
 def load_dep(slug):
     module_name = slug.replace("-", "_")
-    base = gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    path = _dep_path(slug)
     existing = sys.modules.get(module_name)
     if existing is not None and getattr(existing, "__file__", None):
+        if path is None:
+            return existing
         try:
             if Path(existing.__file__).resolve() == path.resolve():
                 return existing
         except OSError:
             pass
+    if path is None:
+        pytest.fail("could not locate dependency " + slug)
     return load_module(path, module_name)
 
 
 def duckdb_dialect():
-    registry_dir = gen_dir() / "dialect-registry"
-    if registry_dir.is_dir():
-        try:
-            reg = load_dep("dialect-registry")
-        except Exception:
-            reg = None
-        if reg is not None:
-            for fname in ("get_dialect", "dialect_for", "load_dialect", "make_dialect", "get"):
-                fn = getattr(reg, fname, None)
-                if callable(fn):
-                    try:
-                        d = fn("duckdb")
-                    except Exception:
-                        continue
-                    if d is not None and getattr(d, "name", None) == "duckdb":
-                        return d
-    mod = load_dep("dialect-duckdb")
-    for fname in ("dialect", "get_dialect", "make_dialect"):
-        fn = getattr(mod, fname, None)
-        if callable(fn) and not inspect.isclass(fn):
-            try:
-                d = fn()
-                if getattr(d, "name", None) == "duckdb":
-                    return d
-            except Exception:
-                pass
-    for _, obj in list(vars(mod).items()):
-        if inspect.isclass(obj) and hasattr(obj, "rebuild_table") and hasattr(obj, "add_column"):
-            try:
-                d = obj()
-            except Exception:
+    errors = []
+    try:
+        reg = load_dep("dialect-registry")
+    except BaseException as e:  # noqa: BLE001
+        reg = None
+        errors.append("dialect-registry: " + repr(e))
+    names = ("get_dialect", "dialect_for", "load_dialect", "make_dialect",
+             "resolve_dialect", "create_dialect", "dialect_for_adapter",
+             "dialect_for_target", "dialect")
+    if reg is not None:
+        for fname in names:
+            fn = getattr(reg, fname, None)
+            if not callable(fn):
                 continue
-            if getattr(d, "name", None) == "duckdb":
-                return d
-    raise AssertionError("could not obtain the duckdb dialect")
+            for arg in ("duckdb", {"type": "duckdb"}, {"type": "duckdb", "schema": "main"}):
+                try:
+                    d = fn(arg)
+                except Exception as e:  # try the next shape
+                    errors.append(fname + ": " + repr(e))
+                    continue
+                if d is not None and getattr(d, "name", None) == "duckdb":
+                    return d
+    try:
+        duck = load_dep("dialect-duckdb")
+    except BaseException as e:  # noqa: BLE001
+        pytest.fail("could not obtain the duckdb dialect: " + "; ".join(errors + [repr(e)]))
+    for attr in dir(duck):
+        obj = getattr(duck, attr)
+        if isinstance(obj, type) and getattr(obj, "name", None) == "duckdb":
+            try:
+                return obj()
+            except Exception as e:
+                errors.append(attr + ": " + repr(e))
+    pytest.fail("could not obtain the duckdb dialect: " + "; ".join(errors))
 
 
-def column(name, type_, nullable, identity=False, physical=None):
-    c = {
-        "name": name, "type": type_, "nullable": nullable, "default": None,
-        "identity": identity, "description": "", "classification": None, "tags": [],
-        "accepted_values": None, "meta": {}, "renamed_from": None,
-    }
-    if physical is not None:
-        c["meta"] = {"physical_type": physical}
-    return c
+def column(name, type_, nullable=True, identity=False, physical=None):
+    return {"name": name, "type": type_, "nullable": nullable, "default": None,
+            "identity": identity, "description": "", "classification": None,
+            "tags": [], "accepted_values": None,
+            "meta": ({"physical_type": physical} if physical else {}),
+            "renamed_from": None}
 
 
-def node(unique_id, resource_type, package, columns, file_path):
-    return {
-        "unique_id": unique_id, "resource_type": resource_type, "package": package,
-        "name": "t", "database": None, "schema": "main", "source_name": None,
-        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
-        "columns": columns,
-        "primary_key": {"name": "pk_t", "columns": ["id"], "enforcement": "auto"},
-        "unique_keys": [], "foreign_keys": [], "checks": [], "indexes": [],
-        "physical": {}, "grants": [], "renamed_from": None,
-        "original_file_path": file_path,
-    }
-
-
-def manifest_dict(mt, project_name, n):
-    return {
-        "metadata": mt.new_metadata(),
-        "project_name": project_name, "target_name": "dev", "adapter_type": "duckdb",
-        "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {n["unique_id"]: n},
-    }
+def node(unique_id, resource_type, package, columns, path):
+    return {"unique_id": unique_id, "resource_type": resource_type, "package": package,
+            "name": "t", "database": None, "schema": "main", "source_name": None,
+            "description": "", "subject_area": None, "tags": [], "owner": None,
+            "meta": {}, "columns": columns,
+            "primary_key": {"name": "pk_t", "columns": ["id"], "enforcement": "auto"},
+            "unique_keys": [], "foreign_keys": [], "checks": [], "indexes": [],
+            "physical": {}, "grants": [], "renamed_from": None,
+            "original_file_path": path}
 
 
 def build(seq_nullable):
     mt = load_dep("manifest-types")
-    desired = node(
-        "entity.shop.t", "entity", "shop",
-        [column("id", "bigint", False), column("name", "string", True),
-         column("seq", "bigint", seq_nullable, identity=True)],
-        "models/t.yml",
-    )
-    actual = node(
-        "table.main.t", "table", None,
-        [column("id", "bigint", False, physical="BIGINT"),
-         column("name", "string", True, physical="VARCHAR")],
-        None,
-    )
-    manifest = mt.manifest_from_dict(manifest_dict(mt, "shop", desired))
-    catalog = mt.manifest_from_dict(manifest_dict(mt, None, actual))
+    desired_node = node("entity.shop.t", "entity", "shop", [
+        column("id", "bigint", nullable=False),
+        column("name", "string"),
+        column("seq", "bigint", nullable=seq_nullable, identity=True),
+    ], "models/t.yml")
+    catalog_node = node("table.main.t", "table", None, [
+        column("id", "bigint", nullable=False, physical="BIGINT"),
+        column("name", "string", physical="VARCHAR"),
+    ], None)
+    manifest = mt.manifest_from_dict({
+        "metadata": mt.new_metadata(), "project_name": "shop", "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {"entity.shop.t": desired_node},
+    })
+    catalog = mt.manifest_from_dict({
+        "metadata": mt.new_metadata(), "project_name": None, "target_name": "dev",
+        "adapter_type": "duckdb",
+        "defaults": {"enforcement": "auto", "strict_constraints": False},
+        "nodes": {"table.main.t": catalog_node},
+    })
     return manifest, catalog
 
 
-def steps_of(p):
-    return list(field(p, "steps"))
-
-
-def step_text(step):
-    parts = [str(field(step, "description") or "")]
+def _reason_texts(step):
+    texts = [str(field(step, "description"))]
     try:
-        parts.append(json.dumps(field(step, "reasons"), default=str))
-    except Exception:
-        parts.append(str(field(step, "reasons")))
-    return " ".join(parts)
+        reasons = field(step, "reasons") or []
+    except (KeyError, AttributeError):
+        reasons = []
+    for r in reasons:
+        texts.append(str(field(r, "message")))
+        texts.append(repr(field(r, "detail")))
+    return texts
 
 
 def test_identity_not_null_add_column_rebuild_is_safe():
     manifest, catalog = build(seq_nullable=False)
     p = migration_planner.plan(manifest, catalog, duckdb_dialect())
-    steps = [s for s in steps_of(p) if field(s, "relation_key") == "main.t"]
-    rebuild = [s for s in steps if field(s, "kind") == "rebuild_table"]
-    assert rebuild, [field(s, "kind") for s in steps_of(p)]
+    steps = list(field(p, "steps"))
+    groups = migration_planner.group_steps(steps)
 
-    groups = [g for g in migration_planner.group_steps(steps_of(p))
-              if field(g, "kind") == "rebuild_table"]
-    assert len(groups) == 1
-    assert field(groups[0], "classification") == "safe"
+    rebuilds = [g for g in groups if field(g, "kind") == "rebuild_table"]
+    assert len(rebuilds) == 1, [(field(s, "kind"), field(s, "sql")) for s in steps]
+    g = rebuilds[0]
+    assert field(g, "unique_id") == "entity.shop.t"
+    assert field(g, "classification") == "safe"
 
-    for s in rebuild:
+    rebuild_steps = [s for s in steps if field(s, "kind") == "rebuild_table"]
+    assert rebuild_steps
+    for s in rebuild_steps:
         assert field(s, "classification") == "safe"
-    assert any("add_column not supported on duckdb" in step_text(s) for s in rebuild), \
-        [step_text(s) for s in rebuild]
-    assert not any(field(s, "kind") == "add_column" for s in steps)
+        assert field(s, "relation_key") == "main.t"
+        assert field(s, "unique_id") == "entity.shop.t"
+    for s in field(g, "steps"):
+        assert field(s, "classification") == "safe"
+
+    reason = "add_column not supported on duckdb"
+    texts = []
+    for s in rebuild_steps:
+        texts += _reason_texts(s)
+    texts += [str(w) for w in field(p, "warnings")]
+    assert any(reason in t for t in texts), texts
+
     assert field(p, "has_destructive") is False
+    assert not any(field(s, "classification") == "destructive" for s in steps)
 
 
 def test_identity_nullable_add_column_is_not_rebuilt():
     manifest, catalog = build(seq_nullable=True)
     p = migration_planner.plan(manifest, catalog, duckdb_dialect())
-    steps = [s for s in steps_of(p) if field(s, "relation_key") == "main.t"]
-    assert not any(field(s, "kind") == "rebuild_table" for s in steps_of(p))
+    steps = list(field(p, "steps"))
+
+    assert not any(field(s, "kind") == "rebuild_table" for s in steps), \
+        [(field(s, "kind"), field(s, "sql")) for s in steps]
 
     add = [s for s in steps if field(s, "kind") == "add_column"]
-    assert add, [field(s, "kind") for s in steps_of(p)]
-    statements = []
+    sqls = [field(s, "sql") for s in add]
+    assert len(add) == 2, sqls
     for s in add:
-        for part in str(field(s, "sql")).split(";"):
-            if part.strip():
-                statements.append(part.strip())
-    assert len(statements) == 2, statements
-    assert statements[0].upper().startswith("CREATE SEQUENCE"), statements
-    second = statements[1]
-    assert second.upper().startswith("ALTER TABLE"), statements
-    assert "ADD COLUMN" in second.upper(), statements
-    assert "seq" in second.lower(), statements
+        assert field(s, "relation_key") == "main.t"
+        assert field(s, "unique_id") == "entity.shop.t"
+    assert sqls[0].strip().upper().startswith("CREATE SEQUENCE"), sqls
+    second = sqls[1].strip().upper()
+    assert second.startswith("ALTER TABLE"), sqls
+    assert "ADD COLUMN" in second, sqls
+    assert "SEQ" in second, sqls
+
+    groups = migration_planner.group_steps(steps)
+    add_groups = [g for g in groups if field(g, "kind") == "add_column"]
+    assert len(add_groups) == 1

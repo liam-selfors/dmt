@@ -1,14 +1,18 @@
-# hotdocs-criterion: sha256:d38598e75ce71394b6829ef9cffe8847d6eebec8e9ed9aed0d1907fcdc51000e
+# hotdocs-criterion: sha256:cee6d53585a06b8a91ea1ebdf4261cd4747fdf2672c0986e9f8c8d5aa7277cd5
+"""AC-DIFF-023 (R-DIFF-005): an identity difference gives a warning and no change.
+
+Given a column id integer that is not identity and has no default, and a
+catalog column id that is identity with default "nextval('s')", when diff
+is called, then there is no change, and warnings holds
+"cannot change identity of core.orders.id".
+"""
+
+import dataclasses
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
 import diff_engine
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,97 +23,140 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _dep(slug):
+def _dependency_path(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
+    starts = []
+    try:
+        starts.append(Path(diff_engine.__file__).resolve())
+    except Exception:
+        pass
+    starts.append(Path(__file__).resolve())
+    starts.append(Path.cwd().resolve())
+    seen = set()
+    for start in starts:
+        for parent in [start] + list(start.parents):
+            candidates = []
+            if parent.name == "gen":
+                candidates.append(parent)
+            candidates.append(parent / "gen")
+            for gen in candidates:
+                if gen in seen:
+                    continue
+                seen.add(gen)
+                base = gen / slug
+                flat = base / (module_name + ".py")
+                if flat.is_file():
+                    return flat, module_name
+                pkg = base / module_name / "__init__.py"
+                if pkg.is_file():
+                    return pkg, module_name
+    raise RuntimeError("cannot find dependency " + slug)
+
+
+def _load_dependency(slug):
+    path, module_name = _dependency_path(slug)
     existing = sys.modules.get(module_name)
     if existing is not None:
         existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.0.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test",
-    }
+def _make_dialect(dc):
+    class FakeDuckDBDialect(dc.BaseDialect):
+        name = "duckdb"
+        variant = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.capabilities = dataclasses.replace(
+                self.capabilities, dialect="duckdb"
+            )
+
+    return FakeDuckDBDialect()
+
+
+def _manifest(mt, nodes, project_name):
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
+    )
+
+
+def _node(mt, unique_id, resource_type, package, columns, original_file_path):
+    return mt.Node(
+        unique_id=unique_id,
+        resource_type=resource_type,
+        package=package,
+        name="orders",
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=columns,
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=[],
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path=original_file_path,
+    )
 
 
 def test_ac_diff_023_identity_difference_warns_and_makes_no_change():
-    mt = _dep("manifest-types")
-    dc = _dep("dialect-core")
+    mt = _load_dependency("manifest-types")
+    dc = _load_dependency("dialect-core")
 
     desired_col = mt.Column(
         name="id",
         type="integer",
-        nullable=False,
+        nullable=True,
         default=None,
         identity=False,
+        description="",
     )
-    entity = mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        columns=[desired_col],
-        original_file_path="models/orders.yml",
-    )
-    manifest = mt.Manifest(
-        metadata=_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.orders": entity},
-    )
-
     catalog_col = mt.Column(
         name="id",
         type="integer",
-        nullable=False,
+        nullable=True,
         default="nextval('s')",
         identity=True,
-        meta={"physical_type": "INTEGER"},
+        description="",
     )
     catalog_col.default_printed = "nextval('s')"
-    table = mt.Node(
-        unique_id="table.core.orders",
-        resource_type="table",
-        package=None,
-        name="orders",
-        database=None,
-        schema="core",
-        columns=[catalog_col],
-        original_file_path=None,
-    )
-    catalog = mt.Manifest(
-        metadata=_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.orders": table},
-    )
 
-    dialect = dc.BaseDialect()
+    entity = _node(
+        mt, "entity.shop.orders", "entity", "shop", [desired_col], "models/orders.yml"
+    )
+    table = _node(mt, "table.core.orders", "table", None, [catalog_col], None)
+
+    manifest = _manifest(mt, {"entity.shop.orders": entity}, "shop")
+    catalog = _manifest(mt, {"table.core.orders": table}, None)
     modes = {"entity.shop.orders": {}}
 
-    result = diff_engine.diff(manifest, catalog, dialect, modes)
+    result = diff_engine.diff(manifest, catalog, _make_dialect(dc), modes)
 
     changes = list(field(result, "changes"))
-    warnings = list(field(result, "warnings"))
-
     assert changes == [], "expected no change, got " + repr(changes)
-    assert "cannot change identity of core.orders.id" in warnings, repr(warnings)
+
+    warnings = list(field(result, "warnings"))
+    expected = "cannot change identity of core.orders.id"
+    assert any(expected in str(w) for w in warnings), (
+        "warnings " + repr(warnings) + " do not hold " + repr(expected)
+    )

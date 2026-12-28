@@ -11,7 +11,8 @@ Dataclasses, fields in this order; `plan.json` is `plan_to_dict`:
             "description": "create table core.customer",
             "reasons": [{"kind": "create_table", "column": null, "constraint": null,
                          "constraint_kind": null, "detail": {},
-                         "message": "create table core.customer"}]}],
+                         "message": "create table core.customer"}],
+            "can_be_refused": false}],
  "summary": {"additive": 1, "safe": 0, "destructive": 0},
  "has_destructive": false,
  "enforcement": {"entity.shop.customer": {"pk_customer": "native"}},
@@ -27,6 +28,12 @@ the catalog foreign key drops before a drop or rebuild, the foreign keys
 R-PLAN-004 adds, R-PLAN-010's index drops
 and re-creations, R-PLAN-013's validations) have `[]`. `read_plan` gives `[]` to a step without
 `reasons` (a plan.json written by an older dmt).
+
+`can_be_refused` says whether a row that already exists can make the step
+fail (R-PLAN-024, D20). The class says what a step can do to the data, and
+this says whether the data can stop the step, so a CI gate can hold back
+`safe` steps that rows might refuse. It is the last field of `PlanStep`
+and defaults to `False`, which `read_plan` also gives to a step without it.
 
 A step that renders one diff change has that change's `kind`,
 `classification`, `unique_id` and `relation_key`, and its `message` as

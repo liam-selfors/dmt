@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:4bf8804a2dc8ddebeb750af2a5e3a42266aa661d40b4b051563d3f039806b0b8
+# hotdocs-criterion: sha256:41cb6919b2d83802e8a5b42a3d2961f78240287db8b43af9795bdcc4e9bfd210
 """CS-MPD-002: on a synapse target, an offline plan renders no FOREIGN KEY
 and lists the orders-to-customer foreign key with enforcement mode "test"."""
 
@@ -17,11 +17,13 @@ def _write(path, text):
         fh.write(text)
 
 
-def _make_project(root):
-    project_dir = str(root)
-    _write(os.path.join(project_dir, "dmt_project.yml"),
-           "name: shop\nconfig-version: 1\n")
-    dev_path = os.path.join(project_dir, "dev.duckdb")
+def _make_project(project_dir):
+    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    _write(
+        os.path.join(project_dir, "dmt_project.yml"),
+        "name: shop\nconfig-version: 1\n",
+    )
+    duckdb_path = os.path.join(project_dir, "dev.duckdb")
     _write(
         os.path.join(project_dir, "profiles.yml"),
         "shop:\n"
@@ -29,31 +31,24 @@ def _make_project(root):
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
-        "      path: " + json.dumps(dev_path) + "\n"
+        "      path: " + json.dumps(duckdb_path) + "\n"
         "      schema: main\n"
         "    synapse:\n"
         "      type: synapse\n"
         "      schema: main\n",
     )
-    models = os.path.join(project_dir, "models")
-    os.makedirs(models)
     _write(
-        os.path.join(models, "shop.yml"),
+        os.path.join(project_dir, "models", "shop.yml"),
         "version: 1\n"
         "entities:\n"
         "  - name: customer\n"
-        "    description: Customers\n"
         "    columns:\n"
         "      - name: id\n"
         "        type: bigint\n"
         "        primary_key: true\n"
         "      - name: email\n"
         "        type: string(320)\n"
-        "        nullable: false\n"
-        "      - name: created_at\n"
-        "        type: timestamp_tz\n"
         "  - name: orders\n"
-        "    description: Orders\n"
         "    columns:\n"
         "      - name: id\n"
         "        type: bigint\n"
@@ -65,50 +60,56 @@ def _make_project(root):
         "      - name: amount\n"
         "        type: \"decimal(12,2)\"\n",
     )
-    return project_dir
 
 
-def test_cs_mpd_002_synapse_foreign_key_is_test_mode(tmp_path, capsys):
-    project_dir = _make_project(tmp_path)
+def test_cs_mpd_002_synapse_foreign_key_is_test_mode(tmp_path, monkeypatch):
+    project_dir = str(tmp_path / "project")
+    os.makedirs(project_dir)
+    _make_project(project_dir)
+    monkeypatch.chdir(project_dir)
 
     rc = deploy_task.main(
-        ["plan", "--offline", "--project-dir", project_dir,
-         "--profiles-dir", project_dir]
+        [
+            "plan",
+            "--offline",
+            "--project-dir",
+            project_dir,
+            "--profiles-dir",
+            project_dir,
+        ]
     )
-    out = capsys.readouterr()
-    output = out.out + out.err
-    assert rc == 0, output
+    assert rc == 0, "dmt plan --offline exited " + repr(rc)
 
     plan_path = os.path.join(project_dir, "target", "plan.json")
-    assert os.path.isfile(plan_path), output
+    assert os.path.isfile(plan_path), "plan.json was not written"
     with open(plan_path, encoding="utf-8") as fh:
         plan = json.load(fh)
 
     assert field(plan, "adapter_type") == "synapse"
 
     steps = field(plan, "steps")
-    assert steps, "plan has no steps"
-    statements = [field(s, "sql") or "" for s in steps]
-    # Both tables are created.
-    joined = "\n".join(statements).upper()
-    assert "CUSTOMER" in joined and "ORDERS" in joined
-
-    for sql in statements:
-        assert "FOREIGN KEY" not in sql.upper(), sql
-
-    sql_path = os.path.join(project_dir, "target", "plan.sql")
-    if os.path.isfile(sql_path):
-        with open(sql_path, encoding="utf-8") as fh:
-            assert "FOREIGN KEY" not in fh.read().upper()
+    assert steps, "the plan has no steps"
+    for step in steps:
+        sql = field(step, "sql") or ""
+        assert "FOREIGN KEY" not in sql.upper(), (
+            "statement contains FOREIGN KEY: " + sql
+        )
 
     enforcement = field(plan, "enforcement")
-    orders_keys = [k for k in enforcement if k.split(".")[-1] == "orders"]
-    assert orders_keys, enforcement
-    orders_modes = enforcement[orders_keys[0]]
-
-    fk_entries = {
-        name: mode for name, mode in orders_modes.items()
-        if "customer" in name.lower()
-    }
-    assert fk_entries, orders_modes
-    assert all(mode == "test" for mode in fk_entries.values()), orders_modes
+    orders_ids = [uid for uid in enforcement if uid.split(".")[-1] == "orders"]
+    assert orders_ids, "orders is missing from the plan's enforcement: " + repr(
+        sorted(enforcement)
+    )
+    orders_modes = enforcement[orders_ids[0]]
+    fk_names = [
+        name
+        for name in orders_modes
+        if "customer" in name.lower() and not name.lower().startswith("pk")
+    ]
+    assert fk_names, (
+        "the orders-to-customer foreign key is not listed: " + repr(orders_modes)
+    )
+    for name in fk_names:
+        assert orders_modes[name] == "test", (
+            "foreign key " + name + " has mode " + repr(orders_modes[name])
+        )

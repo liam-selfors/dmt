@@ -1,133 +1,57 @@
-# hotdocs-criterion: sha256:f251a979579649e858a78928a25653128adcf6376760b51bdcf2f30867db5d1b
-"""CS-MAC-006: a PostgreSQL extension in a schema that needs quotes, and an
-index with a PostgreSQL access method and operator class from it.
+# hotdocs-criterion: sha256:a9e3d6f428183e1c9dc89b201f19afd9e9c0ed794ecdea6665b3398a686f854f
+"""CS-MAC-006: PostgreSQL extensions in a quoted schema and index method/opclass
+options, plus their portability warnings on duckdb.
 
-Exercises the public `dmt` command line (dmt_cli.main) only.
+Covers: P-MODEL-AS-CODE
 """
 
-import importlib
-import json
 import os
 import uuid
+from pathlib import Path
 
 import pytest
 
+import compile_task  # noqa: F401  (component under test, loaded for side effects)
 import dmt_cli
-
-
-CONVERGED = "Converged: a fresh plan has no changes."
-
-
-# ---------------------------------------------------------------- helpers
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _pg_driver():
-    for name in ("psycopg", "psycopg2"):
-        try:
-            return name, importlib.import_module(name)
-        except Exception:
-            continue
-    return None, None
+def yq(text):
+    """YAML single-quoted scalar."""
+    return "'" + str(text).replace("'", "''") + "'"
 
 
-def _connect(dsn):
-    name, mod = _pg_driver()
-    if mod is None:
-        pytest.skip("no PostgreSQL driver (psycopg or psycopg2) is installed")
-    if name == "psycopg":
-        return mod.connect(dsn, autocommit=True)
-    conn = mod.connect(dsn)
-    conn.autocommit = True
-    return conn
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
 
 
-def _dsn_with_dbname(dsn, dbname):
-    name, mod = _pg_driver()
-    if name == "psycopg":
-        conninfo = importlib.import_module("psycopg.conninfo")
-        return conninfo.make_conninfo(dsn, dbname=dbname)
-    if name == "psycopg2":
-        extensions = importlib.import_module("psycopg2.extensions")
-        return extensions.make_dsn(dsn, dbname=dbname)
-    raise AssertionError("no PostgreSQL driver")
-
-
-def _query(dsn, sql, params=None):
-    conn = _connect(dsn)
+def run_dmt(capsys, argv):
+    capsys.readouterr()
     try:
-        cur = conn.cursor()
-        cur.execute(sql, params)
-        rows = cur.fetchall()
-        cur.close()
-        return rows
-    finally:
-        conn.close()
+        code = dmt_cli.main(list(argv))
+    except SystemExit as exc:  # argparse or explicit exit
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+    captured = capsys.readouterr()
+    return code, captured.out + "\n" + captured.err
 
 
-def _q(s):
-    return '"' + s.replace('"', '""') + '"'
+def common_args(project_dir, target):
+    return [
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
+        "--target",
+        target,
+    ]
 
 
-def run_dmt(capfd, args):
-    capfd.readouterr()
-    try:
-        code = dmt_cli.main(list(args))
-    except SystemExit as exc:  # pragma: no cover - defensive
-        code = exc.code if isinstance(exc.code, int) else 1
-    captured = capfd.readouterr()
-    return code, captured.out + captured.err
-
-
-def _y(value):
-    # A JSON string is a valid YAML double-quoted scalar.
-    return json.dumps(value)
-
-
-def write_project(project_dir, ext_schema, pg_dsn, pg_schema, duck_path,
-                  method, opclass):
-    os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
-    project_yml = (
-        "name: cs_mac_006\n"
-        "config-version: 1\n"
-        "profile: cs_mac_006\n"
-        "postgres:\n"
-        "  extensions:\n"
-        "    - name: pg_trgm\n"
-        "      schema: " + _y(ext_schema) + "\n"
-    )
-    with open(os.path.join(project_dir, "dmt_project.yml"), "w") as fh:
-        fh.write(project_yml)
-
-    outputs = ""
-    if pg_dsn is not None:
-        outputs += (
-            "    pg:\n"
-            "      type: postgres\n"
-            "      dsn: " + _y(pg_dsn) + "\n"
-            "      schema: " + _y(pg_schema) + "\n"
-        )
-    outputs += (
-        "    duck:\n"
-        "      type: duckdb\n"
-        "      path: " + _y(duck_path) + "\n"
-        "      schema: main\n"
-    )
-    profiles_yml = (
-        "cs_mac_006:\n"
-        "  target: duck\n"
-        "  outputs:\n" + outputs
-    )
-    with open(os.path.join(project_dir, "profiles.yml"), "w") as fh:
-        fh.write(profiles_yml)
-    write_model(project_dir, method, opclass)
-
-
-def write_model(project_dir, method, opclass):
-    model_yml = (
+def model_text(method, opclass):
+    return (
         "version: 1\n"
         "entities:\n"
         "  - name: candidate\n"
@@ -142,200 +66,253 @@ def write_model(project_dir, method, opclass):
         "      - name: ix_label\n"
         "        columns: [label]\n"
         "        postgres:\n"
-        "          method: " + _y(method) + "\n"
-        "          opclass: [" + _y(opclass) + "]\n"
+        "          method: " + method + "\n"
+        "          opclass: [" + opclass + "]\n"
     )
-    with open(os.path.join(project_dir, "models", "candidate.yml"), "w") as fh:
-        fh.write(model_yml)
 
 
-def common(project_dir, target):
-    return ["--project-dir", project_dir, "--profiles-dir", project_dir,
-            "--target", target]
+def write_project(project_dir, ext_schema, outputs_text, default_target):
+    project_dir = Path(project_dir)
+    (project_dir / "models").mkdir(parents=True, exist_ok=True)
+    (project_dir / "dmt_project.yml").write_text(
+        "name: trgm_proj\n"
+        "config-version: 1\n"
+        "postgres:\n"
+        "  extensions:\n"
+        "    - name: pg_trgm\n"
+        "      schema: " + yq(ext_schema) + "\n"
+    )
+    (project_dir / "profiles.yml").write_text(
+        "trgm_proj:\n"
+        "  target: " + default_target + "\n"
+        "  outputs:\n" + outputs_text
+    )
+    (project_dir / "models" / "candidate.yml").write_text(model_text("gin", "gin_trgm_ops"))
 
 
-@pytest.fixture
-def clean_env(monkeypatch):
-    monkeypatch.delenv("DMT_TARGET", raising=False)
-    monkeypatch.delenv("DMT_PROFILES_DIR", raising=False)
+# ---------------------------------------------------------------------------
+# postgres connection helpers (psycopg 3)
+# ---------------------------------------------------------------------------
+
+
+def _psycopg():
+    return pytest.importorskip("psycopg")
+
+
+def pg_connect(dsn):
+    psycopg = _psycopg()
+    return psycopg.connect(dsn, autocommit=True)
+
+
+def dsn_with_dbname(dsn, dbname):
+    psycopg = _psycopg()
+    return psycopg.conninfo.make_conninfo(dsn, dbname=dbname)
+
+
+def pg_query(conn, sql, params=None):
+    cur = conn.cursor()
+    try:
+        cur.execute(sql, params)
+        try:
+            return cur.fetchall()
+        except Exception:
+            return []
+    finally:
+        cur.close()
 
 
 @pytest.fixture
 def scenario_database():
-    admin_dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
-    if not admin_dsn:
+    base_dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
+    if not base_dsn:
         pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
+    _psycopg()
+    import psycopg.conninfo  # noqa: F401
+    admin = pg_connect(base_dsn)
+    dbname = "dmt_cs_mac_006_" + uuid.uuid4().hex[:12]
+    created = False
     try:
-        rows = _query(
-            admin_dsn,
-            "SELECT rolcreatedb OR rolsuper FROM pg_roles "
-            "WHERE rolname = current_user",
+        rows = pg_query(
+            admin,
+            "select rolcreatedb or rolsuper from pg_roles where rolname = current_user",
         )
-    except pytest.skip.Exception:
-        raise
-    except Exception as exc:
-        pytest.skip("cannot connect to DMT_TEST_POSTGRES_DSN: " + str(exc))
-    if not rows or not rows[0][0]:
-        pytest.skip("the role cannot create databases")
-
-    dbname = "dmt_cs_mac_006_" + uuid.uuid4().hex[:10]
-    conn = _connect(admin_dsn)
-    try:
-        cur = conn.cursor()
+        if not rows or not rows[0][0]:
+            pytest.skip("the DMT_TEST_POSTGRES_DSN role cannot create databases")
         try:
-            cur.execute("CREATE DATABASE " + _q(dbname))
-        except Exception as exc:
-            if "permission denied" in str(exc).lower():
-                pytest.skip("the role cannot create databases")
-            raise
-        cur.close()
-    finally:
-        conn.close()
-
-    try:
-        yield _dsn_with_dbname(admin_dsn, dbname)
-    finally:
-        conn = _connect(admin_dsn)
+            pg_query(admin, 'CREATE DATABASE "' + dbname + '"')
+            created = True
+        except Exception as exc:  # permission or similar
+            pytest.skip("cannot create a scenario database: " + str(exc))
+        db_dsn = dsn_with_dbname(base_dsn, dbname)
+        check = pg_connect(db_dsn)
         try:
-            cur = conn.cursor()
+            avail = pg_query(
+                check, "select 1 from pg_available_extensions where name = 'pg_trgm'"
+            )
+        finally:
+            check.close()
+        if not avail:
+            pytest.skip("pg_trgm is not available on the DMT_TEST_POSTGRES_DSN server")
+        yield db_dsn
+    finally:
+        if created:
             try:
-                cur.execute("DROP DATABASE IF EXISTS " + _q(dbname)
-                            + " WITH (FORCE)")
-            except Exception:
-                cur.execute(
-                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                    "WHERE datname = %s AND pid <> pg_backend_pid()",
+                pg_query(
+                    admin,
+                    "select pg_terminate_backend(pid) from pg_stat_activity "
+                    "where datname = %s and pid <> pg_backend_pid()",
                     (dbname,),
                 )
-                cur.execute("DROP DATABASE IF EXISTS " + _q(dbname))
-            cur.close()
-        finally:
-            conn.close()
+            except Exception:
+                pass
+            try:
+                pg_query(admin, 'DROP DATABASE IF EXISTS "' + dbname + '" WITH (FORCE)')
+            except Exception:
+                try:
+                    pg_query(admin, 'DROP DATABASE IF EXISTS "' + dbname + '"')
+                except Exception:
+                    pass
+        admin.close()
 
 
-def _index_info(dsn, table_schema):
-    rows = _query(
-        dsn,
-        "SELECT am.amname, pg_get_indexdef(i.indexrelid), opc.opcname, "
-        "opcns.nspname "
-        "FROM pg_index i "
-        "JOIN pg_class c ON c.oid = i.indexrelid "
-        "JOIN pg_namespace n ON n.oid = c.relnamespace "
-        "JOIN pg_am am ON am.oid = c.relam "
-        "JOIN pg_opclass opc ON opc.oid = i.indclass[0] "
-        "JOIN pg_namespace opcns ON opcns.oid = opc.opcnamespace "
-        "WHERE c.relname = 'ix_label' AND n.nspname = %s",
-        (table_schema,),
-    )
-    assert len(rows) == 1, rows
-    return rows[0]
+def index_def(dsn, schema):
+    conn = pg_connect(dsn)
+    try:
+        rows = pg_query(
+            conn,
+            "select indexdef from pg_indexes where schemaname = %s and indexname = 'ix_label'",
+            (schema,),
+        )
+    finally:
+        conn.close()
+    assert len(rows) == 1, "expected exactly one index ix_label in " + schema + ", got " + repr(rows)
+    return rows[0][0]
 
 
-# ------------------------------------------------------------------ tests
+def lines_with(text, needle):
+    return [ln for ln in text.splitlines() if needle.lower() in ln.lower()]
 
 
-def test_cs_mac_006_postgres_extension_schema_and_index_opclass(
-        tmp_path, capfd, monkeypatch, clean_env, scenario_database):
+# ---------------------------------------------------------------------------
+# PostgreSQL part
+# ---------------------------------------------------------------------------
+
+
+def test_cs_mac_006_postgres_extension_schema_and_index_opclass(tmp_path, capsys, scenario_database):
+    db_dsn = scenario_database
     suffix = uuid.uuid4().hex[:8]
     ext_schema = "Trgm Ext " + suffix
-    pg_schema = "cs_mac_006_" + suffix
-    project_dir = str(tmp_path / "proj")
-    os.makedirs(project_dir)
-    write_project(project_dir, ext_schema, scenario_database, pg_schema,
-                  str(tmp_path / "duck.duckdb"), "gin", "gin_trgm_ops")
-    monkeypatch.chdir(project_dir)
-    pg = common(project_dir, "pg")
-
-    # When "dmt apply" runs, then "dmt plan --detailed-exitcode"
-    code, out = run_dmt(capfd, ["apply"] + pg)
-    assert code == 0, out
-    assert CONVERGED in out, out
-
-    rows = _query(
-        scenario_database,
-        "SELECT n.nspname FROM pg_extension e "
-        "JOIN pg_namespace n ON n.oid = e.extnamespace "
-        "WHERE e.extname = 'pg_trgm'",
+    target_schema = "dmt_cs006_" + suffix
+    project = tmp_path / "proj"
+    outputs = (
+        "    pg:\n"
+        "      type: postgres\n"
+        "      dsn: " + yq(db_dsn) + "\n"
+        "      schema: " + target_schema + "\n"
     )
-    assert rows == [(ext_schema,)], rows
+    write_project(project, ext_schema, outputs, "pg")
+    args = common_args(project, "pg")
 
-    amname, indexdef, opcname, opcns = _index_info(scenario_database,
-                                                   pg_schema)
-    assert amname == "gin", indexdef
-    assert opcname == "gin_trgm_ops", indexdef
-    assert opcns == ext_schema, indexdef
-    assert _q(ext_schema) + ".gin_trgm_ops" in indexdef, indexdef
+    # apply, then plan --detailed-exitcode
+    code, out = run_dmt(capsys, ["apply"] + args)
+    assert code == 0, out
+    assert "Converged: a fresh plan has no changes." in out, out
 
-    code, out = run_dmt(capfd, ["plan"] + pg + ["--detailed-exitcode"])
+    conn = pg_connect(db_dsn)
+    try:
+        rows = pg_query(
+            conn,
+            "select n.nspname from pg_extension e join pg_namespace n "
+            "on n.oid = e.extnamespace where e.extname = 'pg_trgm'",
+        )
+    finally:
+        conn.close()
+    assert rows and rows[0][0] == ext_schema, rows
+
+    idef = index_def(db_dsn, target_schema)
+    assert "USING gin" in idef, idef
+    assert '"' + ext_schema + '".gin_trgm_ops' in idef, idef
+
+    code, out = run_dmt(capsys, ["plan", "--detailed-exitcode"] + args)
     assert code == 0, out
 
-    # When the index's postgres becomes {method: gist, opclass: [gist_trgm_ops]}
-    write_model(project_dir, "gist", "gist_trgm_ops")
-    code, out = run_dmt(capfd, ["plan"] + pg)
+    # switch the index to gist
+    (project / "models" / "candidate.yml").write_text(model_text("gist", "gist_trgm_ops"))
+    code, out = run_dmt(capsys, ["plan"] + args)
     assert code == 0, out
-    low = out.lower()
-    assert "ix_label" in low, out
-    assert "drop" in low, out
-    assert "create" in low, out
-    assert "safe" in low, out
-    plan_sql_path = os.path.join(project_dir, "target", "plan.sql")
-    assert os.path.isfile(plan_sql_path)
-    with open(plan_sql_path) as fh:
-        plan_sql = fh.read().lower()
-    assert "drop index" in plan_sql, plan_sql
-    assert "create index" in plan_sql, plan_sql
-    assert "gist" in plan_sql, plan_sql
+    ix_lines = lines_with(out, "ix_label")
+    assert ix_lines, out
+    assert "safe" in out.lower(), out
+    for ln in ix_lines:
+        assert "destructive" not in ln.lower(), out
+    plan_sql_path = project / "target" / "plan.sql"
+    combined = out
+    if plan_sql_path.is_file():
+        combined = combined + "\n" + plan_sql_path.read_text()
+    drop_lines = [ln for ln in lines_with(combined, "ix_label") if "drop" in ln.lower()]
+    create_lines = [ln for ln in lines_with(combined, "ix_label") if "create" in ln.lower()]
+    assert drop_lines, combined
+    assert create_lines, combined
 
-    code, out = run_dmt(capfd, ["apply"] + pg)
+    code, out = run_dmt(capsys, ["apply"] + args)
     assert code == 0, out
-    amname, indexdef, opcname, opcns = _index_info(scenario_database,
-                                                   pg_schema)
-    assert amname == "gist", indexdef
-    assert opcname == "gist_trgm_ops", indexdef
-    assert opcns == ext_schema, indexdef
-
-    code, out = run_dmt(capfd, ["plan"] + pg + ["--detailed-exitcode"])
+    code, out = run_dmt(capsys, ["plan", "--detailed-exitcode"] + args)
     assert code == 0, out
 
+    idef = index_def(db_dsn, target_schema)
+    assert "USING gist" in idef, idef
+    assert '"' + ext_schema + '".gist_trgm_ops' in idef, idef
 
-def test_cs_mac_006_duckdb_ignores_postgres_options(
-        tmp_path, capfd, monkeypatch, clean_env):
+
+# ---------------------------------------------------------------------------
+# duckdb part
+# ---------------------------------------------------------------------------
+
+
+def test_cs_mac_006_duckdb_ignores_postgres_options(tmp_path, capsys):
     duckdb = pytest.importorskip("duckdb")
     suffix = uuid.uuid4().hex[:8]
     ext_schema = "Trgm Ext " + suffix
-    project_dir = str(tmp_path / "proj")
-    os.makedirs(project_dir)
-    duck_path = str(tmp_path / "warehouse.duckdb")
-    write_project(project_dir, ext_schema, None, None, duck_path,
-                  "gin", "gin_trgm_ops")
-    monkeypatch.chdir(project_dir)
-    duck = common(project_dir, "duck")
+    project = tmp_path / "proj"
+    db_path = tmp_path / "cs006.duckdb"
+    outputs = (
+        "    duck:\n"
+        "      type: duckdb\n"
+        "      path: " + yq(str(db_path)) + "\n"
+        "      schema: main\n"
+    )
+    write_project(project, ext_schema, outputs, "duck")
+    args = common_args(project, "duck")
 
-    code, out = run_dmt(capfd, ["plan"] + duck)
+    code, out = run_dmt(capsys, ["plan"] + args)
     assert code == 0, out
     low = out.lower()
-    assert "extension" in low, out
+    ext_warn = [
+        ln for ln in out.splitlines()
+        if "extensions" in ln.lower() and "postgresql" in ln.lower()
+    ]
+    assert ext_warn, out
     assert "dmt_project.yml" in low, out
-    assert "postgresql" in low, out
-    assert "ix_label" in low, out
-    assert "duckdb" in low, out
+    idx_warn = [
+        ln for ln in out.splitlines()
+        if "ix_label" in ln.lower() and "postgres" in ln.lower() and "duckdb" in ln.lower()
+    ]
+    assert idx_warn, out
 
-    code, out = run_dmt(capfd, ["apply"] + duck)
+    code, out = run_dmt(capsys, ["apply"] + args)
     assert code == 0, out
 
-    conn = duckdb.connect(duck_path)
+    con = duckdb.connect(str(db_path), read_only=True)
     try:
-        rows = conn.execute(
-            "SELECT index_name, sql FROM duckdb_indexes() "
-            "WHERE lower(index_name) = 'ix_label'"
+        rows = con.execute(
+            "select index_name, table_name, sql from duckdb_indexes() where index_name = 'ix_label'"
         ).fetchall()
     finally:
-        conn.close()
+        con.close()
     assert len(rows) == 1, rows
-    sql = (rows[0][1] or "").lower()
-    assert "gin" not in sql.replace("ix_label", ""), sql
-    assert "trgm" not in sql, sql
-    assert "using" not in sql, sql
+    assert rows[0][1] == "candidate", rows
+    sql = (rows[0][2] or "").lower()
+    assert "gin" not in sql and "gist" not in sql and "trgm" not in sql, sql
 
-    code, out = run_dmt(capfd, ["plan"] + duck + ["--detailed-exitcode"])
+    code, out = run_dmt(capsys, ["plan", "--detailed-exitcode"] + args)
     assert code == 0, out

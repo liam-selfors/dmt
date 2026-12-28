@@ -1,55 +1,40 @@
-# hotdocs-criterion: sha256:a9037d32253dc7e7b409130ae78b92f6199ed9e4dcf222669a6ff51c7bed3ebf
-import copy
+# hotdocs-criterion: sha256:da1091b73a959e4076e989ae47b04bbbc787acba28a7d70daa5d7d7cc7122acc
 import dataclasses
+import importlib
 
 
 def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _with(caps, **changes):
-    try:
-        return dataclasses.replace(caps, **changes)
-    except Exception:
-        new = copy.copy(caps)
-        for key, val in changes.items():
-            if isinstance(new, dict):
-                new[key] = val
-            else:
-                object.__setattr__(new, key, val)
-        return new
+def _make_classes():
+    dialect_core = importlib.import_module("dialect_core")
+    base = dialect_core.BaseDialect
+    base_caps = base.__dict__.get("capabilities", None)
+    if base_caps is None:
+        base_caps = getattr(base, "capabilities")
+    assert dataclasses.is_dataclass(base_caps) and not isinstance(base_caps, type), (
+        "BaseDialect.capabilities must be a Capabilities class attribute, got "
+        + repr(base_caps)
+    )
 
+    nv_caps = dataclasses.replace(base_caps, not_valid=True)
 
-def _base_capabilities(BaseDialect):
-    caps = BaseDialect.__dict__.get("capabilities", None)
-    if caps is None:
-        caps = getattr(BaseDialect, "capabilities", None)
-    if isinstance(caps, property) or caps is None or not (
-        dataclasses.is_dataclass(caps) or isinstance(caps, dict)
-    ):
-        caps = BaseDialect().capabilities
-    return caps
-
-
-def test_ac_dcore_021_capabilities_overridable_by_property_or_class_attribute():
-    import dialect_core
-
-    BaseDialect = dialect_core.BaseDialect
-    base_caps = _base_capabilities(BaseDialect)
-
-    nv_caps = _with(base_caps, not_valid=True)
-    nf_caps = _with(base_caps, fk_actions=False)
-
-    class Nv(BaseDialect):
+    class Nv(base):
         @property
         def capabilities(self):
             return nv_caps
 
-    class Nf(BaseDialect):
-        capabilities = nf_caps
+    class Nf(base):
+        capabilities = dataclasses.replace(base_caps, fk_actions=False)
 
-    # Construction raises nothing (a read-only property would make an
-    # assignment of self.capabilities in __init__ raise AttributeError).
+    return Nv, Nf
+
+
+def test_ac_dcore_021_capabilities_overridable_by_property_or_class_attribute():
+    Nv, Nf = _make_classes()
+
+    # Construction raises nothing.
     nv = Nv()
     nf = Nf()
 
@@ -63,3 +48,14 @@ def test_ac_dcore_021_capabilities_overridable_by_property_or_class_attribute():
     assert field(Nf().capabilities, "fk_actions") is False
     assert "capabilities" not in vars(Nv())
     assert "capabilities" not in vars(Nf())
+
+
+def test_ac_dcore_021_construction_with_quoting_keyword():
+    Nv, Nf = _make_classes()
+
+    nv = Nv(quoting=True)
+    nf = Nf(quoting=True)
+    assert field(nv.capabilities, "not_valid") is True
+    assert field(nf.capabilities, "fk_actions") is False
+    assert "capabilities" not in vars(nv)
+    assert "capabilities" not in vars(nf)

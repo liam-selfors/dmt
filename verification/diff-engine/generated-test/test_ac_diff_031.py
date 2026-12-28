@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:c9ab5afd85fe69ec7ce3fcd2ac09805b69b84c91d93dc7d74127fc701e395cf2
+# hotdocs-criterion: sha256:e2e4e21b249f5d957b55a69abe8ffb788d6bcea63f8d08feaf340e39e7acd12f
 import importlib.util
 import os
 import sys
@@ -19,114 +19,125 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_dir():
-    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
+def _gen_candidates():
+    seen = []
+    try:
+        for p in Path(diff_engine.__file__).resolve().parents:
+            if p.name == "gen":
+                seen.append(p)
+            if (p / "gen").is_dir():
+                seen.append(p / "gen")
+    except Exception:
+        pass
+    for p in [Path(__file__).resolve()] + list(Path(__file__).resolve().parents):
+        if (p / "gen").is_dir():
+            seen.append(p / "gen")
+    if (Path.cwd() / "gen").is_dir():
+        seen.append(Path.cwd() / "gen")
+    return seen
 
 
 def _dep(slug):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and os.path.realpath(f) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        return existing
+    for gen in _gen_candidates():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        pkg = base / module_name / "__init__.py"
+        for path in (flat, pkg):
+            if path.is_file():
+                existing = sys.modules.get(module_name)
+                if existing is not None and getattr(existing, "__file__", None):
+                    try:
+                        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+                            return existing
+                    except Exception:
+                        pass
+                return load_module(str(path), module_name)
+    raise AssertionError("cannot locate dependency " + slug)
 
 
-def _columns(mt):
-    return [
-        mt.Column(name="id", type="bigint", nullable=False),
-        mt.Column(name="label", type="string", nullable=True),
-    ]
+def _manifest(mt, nodes, project_name):
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="postgres",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
+    )
 
 
-def test_ac_diff_031_postgres_index_options_rebuild():
+def test_ac_diff_031_postgres_index_options_compared():
     mt = _dep("manifest-types")
     dc = _dep("dialect-core")
 
     dialect = dc.BaseDialect()
     assert dialect.capabilities.indexes is True
 
-    catalog_node = mt.Node(
-        unique_id="table.core.t",
-        resource_type="table",
-        package=None,
-        name="t",
-        database=None,
-        schema="core",
-        columns=_columns(mt),
-        indexes=[
-            mt.Index(name="ix_a", columns=["label"], unique=False,
-                     postgres={"method": "gin", "opclass": ["gin_trgm_ops"]}),
-            mt.Index(name="ix_b", columns=["id"], unique=False, postgres=None),
-            mt.Index(name="ix_c", columns=["label"], unique=False,
-                     postgres={"method": "btree", "opclass": [None]}),
-        ],
-        original_file_path=None,
-    )
-    catalog = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.t": catalog_node},
-    )
+    def columns():
+        return [
+            mt.Column(name="id", type="integer"),
+            mt.Column(name="label", type="integer"),
+        ]
 
-    desired_node = mt.Node(
+    catalog_indexes = [
+        mt.Index(name="ix_a", columns=["label"], unique=False,
+                 postgres={"method": "gin", "opclass": ["gin_trgm_ops"]}),
+        mt.Index(name="ix_b", columns=["id"], unique=False, postgres=None),
+        mt.Index(name="ix_c", columns=["label"], unique=False,
+                 postgres={"method": "btree", "opclass": [None]}),
+    ]
+    desired_indexes = [
+        mt.Index(name="ix_a", columns=["label"], unique=False,
+                 postgres={"method": "GIN", "opclass": ["gin_trgm_ops"]}),
+        mt.Index(name="ix_b", columns=["id"], unique=False,
+                 postgres={"method": "btree", "opclass": [None]}),
+        mt.Index(name="ix_c", columns=["label"], unique=False,
+                 postgres={"method": "gist", "opclass": ["gist_trgm_ops"]}),
+    ]
+
+    entity = mt.Node(
         unique_id="entity.shop.t",
         resource_type="entity",
         package="shop",
         name="t",
-        database=None,
         schema="core",
-        columns=_columns(mt),
-        indexes=[
-            mt.Index(name="ix_a", columns=["label"], unique=False,
-                     postgres={"method": "GIN", "opclass": ["gin_trgm_ops"]}),
-            mt.Index(name="ix_b", columns=["id"], unique=False,
-                     postgres={"method": "btree", "opclass": [None]}),
-            mt.Index(name="ix_c", columns=["label"], unique=False,
-                     postgres={"method": "gist", "opclass": ["gist_trgm_ops"]}),
-        ],
+        columns=columns(),
+        indexes=desired_indexes,
         original_file_path="models/t.yml",
     )
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.t": desired_node},
+    table = mt.Node(
+        unique_id="table.core.t",
+        resource_type="table",
+        package=None,
+        name="t",
+        schema="core",
+        columns=columns(),
+        indexes=catalog_indexes,
+        original_file_path=None,
     )
 
+    manifest = _manifest(mt, {"entity.shop.t": entity}, "shop")
+    catalog = _manifest(mt, {"table.core.t": table}, None)
     modes = {"entity.shop.t": {}}
+
     result = diff_engine.diff(manifest, catalog, dialect, modes)
+    changes = list(field(result, "changes"))
 
-    changes = field(result, "changes")
-    index_changes = [c for c in changes
-                     if field(c, "kind") in ("add_index", "drop_index")]
-
-    kinds = sorted(field(c, "kind") for c in index_changes)
-    assert kinds == ["add_index", "drop_index"], [
-        (field(c, "kind"), field(c, "detail"), field(c, "message")) for c in index_changes
+    index_changes = [
+        c for c in changes
+        if field(c, "kind") in ("add_index", "drop_index")
+        or field(c, "constraint_kind") == "index"
     ]
+    got = [(field(c, "kind"), field(c, "constraint")) for c in index_changes]
+    assert sorted(got) == [("add_index", "ix_c"), ("drop_index", "ix_c")], got
 
-    drop = next(c for c in index_changes if field(c, "kind") == "drop_index")
-    add = next(c for c in index_changes if field(c, "kind") == "add_index")
+    for c in index_changes:
+        assert field(c, "relation_key") == "core.t"
 
-    drop_detail = field(drop, "detail")
-    assert drop_detail["name"] == "ix_c"
-
-    add_constraint = field(add, "constraint")
-    add_message = field(add, "message") or ""
-    assert add_constraint == "ix_c" or "ix_c" in add_message
-    for other in ("ix_a", "ix_b"):
-        assert other not in add_message
-        assert add_constraint != other
-
-    add_detail = field(add, "detail")
-    assert add_detail.get("rebuild") == "index"
+    add = [c for c in index_changes if field(c, "kind") == "add_index"][0]
+    detail = field(add, "detail")
+    assert field(detail, "rebuild") == "index"

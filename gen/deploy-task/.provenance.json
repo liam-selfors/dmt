@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:2939a43693aaf8bf1ac7558c01aef85b98b51285c148631def74115de4ef8e14",
+  "spec_bundle_hash": "sha256:188487f2f029e062184acfc52ae63c542779baa2de589be2f01719f22eab378c",
   "spec_bundle_parts": {
-    "spec": "sha256:7ac98d2ede745f6b3c2caf2862ee95c3b8efefd8c0e5e6a894255206de3bb4ba",
-    "dependency_code": "sha256:c23ff0441e91674ee375f7640b480ddce19ae795a48d3901c40dcea0ccfe4db0"
+    "spec": "sha256:738630e05d3f7a1faaece80c56e2f88bc2cb3d7ab202a6681061cf605c3d8dbd",
+    "dependency_code": "sha256:2a0f5268841cf4fb91ce9fca2d810020a18a4d8016d6f1bdfc35136399a21856"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-27T19:52:47Z",
+  "generated_at": "2026-12-28T06:48:33Z",
   "verification_run_id": "deploy-task-attempt-1",
   "verification_report": {
     "component_id": "comp-deploy-task",
@@ -244,6 +244,18 @@
         "covers": "R-DTASK-020",
         "kind": "generated-test",
         "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-036",
+        "covers": "R-DTASK-021",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DTASK-037",
+        "covers": "R-DTASK-004",
+        "kind": "generated-test",
+        "result": "pass"
       }
     ],
     "requirement_results": {
@@ -266,43 +278,32 @@
       "R-DTASK-017": "pass",
       "R-DTASK-018": "pass",
       "R-DTASK-019": "pass",
-      "R-DTASK-020": "pass"
+      "R-DTASK-020": "pass",
+      "R-DTASK-021": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.889795918367347,
+    "mutation_score": 0.9056603773584906,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 245,
-    "mutation_killed": 218,
+    "mutation_mutants": 159,
+    "mutation_killed": 144,
     "mutation_survivors": [
-      "deploy_task.py:37: False -> True",
-      "deploy_task.py:40: True -> False",
-      "deploy_task.py:402: cnode is not None -> cnode is None",
-      "deploy_task.py:445: dnode is not None -> dnode is None",
-      "deploy_task.py:552: status == 'error' -> status != 'error'",
-      "deploy_task.py:749: \"{{ '\" + m.group(0) + \"' }}\" -> \"{{ '\" + m.group(0) - \"' }}\"",
-      "deploy_task.py:758: _g(detail, 'sql') is True and _g(detail, 'from') is not None -> _g(detail, 'sql') is True or _g(detail, 'from') is not None",
-      "deploy_task.py:905: uid not in chosen -> uid in chosen",
-      "deploy_task.py:355: col is not None -> col is None",
-      "deploy_task.py:412: ref_dn is None or ref_cat is None -> ref_dn is None and ref_cat is None",
-      "deploy_task.py:519: kind == 'rebuild_table' -> kind != 'rebuild_table'",
-      "deploy_task.py:734: _g(result, 'description') or '' -> _g(result, 'description') and ''",
-      "deploy_task.py:749: \"{{ '\" + m.group(0) -> \"{{ '\" - m.group(0)",
-      "deploy_task.py:523: _g(nodes.get(uid), 'columns') or [] -> _g(nodes.get(uid), 'columns') and []",
-      "deploy_task.py:553: 'Preflight: could not check %s on %s: %s' % (constraint, rkey, _g(result, 'message')) -> 'Preflight: could not check %s on %s: %s' // (constraint, rkey, _g(result, 'message'))",
-      "deploy_task.py:808: _g(saved, 'steps') or [] -> _g(saved, 'steps') and []",
-      "deploy_task.py:907: False -> True",
-      "deploy_task.py:939: 'ERROR %s: %s' % (_g(r, 'name'), _g(r, 'message')) -> 'ERROR %s: %s' // (_g(r, 'name'), _g(r, 'message'))",
-      "deploy_task.py:984: 'ERROR %s: %s' % (_g(r, 'name'), _g(r, 'message')) -> 'ERROR %s: %s' // (_g(r, 'name'), _g(r, 'message'))",
-      "deploy_task.py:401: _g(step, 'relation_key') or '' -> _g(step, 'relation_key') and ''",
-      "deploy_task.py:426: _g(step, 'relation_key') or '' -> _g(step, 'relation_key') and ''",
-      "deploy_task.py:460: odn is not None -> odn is None",
-      "deploy_task.py:521: mode == 'native' -> mode != 'native'",
-      "deploy_task.py:759: False -> True",
-      "deploy_task.py:455: _g(fk, 'name') or '' -> _g(fk, 'name') and ''",
-      "deploy_task.py:471: _g(fk, 'ref_unique_id') or '' -> _g(fk, 'ref_unique_id') and ''",
-      "deploy_task.py:473: _g(fk, 'name') or '' -> _g(fk, 'name') and ''"
+      "deploy_task.py:53: path == package -> path != package",
+      "deploy_task.py:340: [c.lower() for c in _g(fk, 'columns')] == columns and _g(fk, 'ref_unique_id') == ref_uid -> [c.lower() for c in _g(fk, 'columns')] == columns or _g(fk, 'ref_unique_id') == ref_uid",
+      "deploy_task.py:355: _g(s, 'kind') == 'drop_table' -> _g(s, 'kind') != 'drop_table'",
+      "deploy_task.py:481: status == 'error' -> status != 'error'",
+      "deploy_task.py:516: \"{{ '\" + m.group(0) + \"' }}\" -> \"{{ '\" + m.group(0) - \"' }}\"",
+      "deploy_task.py:523: _g(reason, 'kind') == 'alter_column_default' and _g(detail, 'sql') is True and (_g(detail, 'from') is not None) -> _g(reason, 'kind') == 'alter_column_default' or _g(detail, 'sql') is True or _g(detail, 'from') is not None",
+      "deploy_task.py:762: _g(node, 'resource_type') == 'entity' and (select is None or uid in select) -> _g(node, 'resource_type') == 'entity' or (select is None or uid in select)",
+      "deploy_task.py:155: False -> True",
+      "deploy_task.py:516: \"{{ '\" + m.group(0) -> \"{{ '\" - m.group(0)",
+      "deploy_task.py:760: False -> True",
+      "deploy_task.py:762: uid in select -> uid not in select",
+      "deploy_task.py:381: desired or other -> desired and other",
+      "deploy_task.py:368: True -> False",
+      "deploy_task.py:456: mode == 'native' -> mode != 'native'",
+      "deploy_task.py:526: False -> True"
     ],
     "assets": [
       {
@@ -358,7 +359,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -435,10 +436,10 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/deploy-task/deploy_task.py": "sha256:271bfe3da520c5c632b98b62a3eeb24aecf0688dc27aa0a0601eb01810f857f2",
-    "verification/deploy-task/generated-test/test_ac_dtask_001.py": "sha256:0df5543352c91447ca4e3a9aaab8b342fb016bf78f827367d2633c72bb206ba7",
+    "gen/deploy-task/deploy_task.py": "sha256:119ef28499d32e564326d87923f78ec8d4df20700d5b09f306afc538ad46b0bd",
+    "verification/deploy-task/generated-test/test_ac_dtask_001.py": "sha256:2edcf7d31c4550b9828e83c70f39c99e18c21bb23d3857671d3629eedbad71a4",
     "verification/deploy-task/generated-test/test_ac_dtask_002.py": "sha256:eb831f1a623b4668eb9e555e5873211eb7635a0772059ed827d39be03eac4c13",
-    "verification/deploy-task/generated-test/test_ac_dtask_003.py": "sha256:34a9c428a9b181d7dffc10fbc64819812ed4f9e95c650185cb8a9d56008a0ebe",
+    "verification/deploy-task/generated-test/test_ac_dtask_003.py": "sha256:2bdf58ff56076b869bc4858687649b26474bbd4b4179630a9fdd2149b87edf4f",
     "verification/deploy-task/generated-test/test_ac_dtask_004.py": "sha256:a3ae2f11295f0a20645ff86f6b8b267db0d0b5028dace80c0586e2ea642d2018",
     "verification/deploy-task/generated-test/test_ac_dtask_005.py": "sha256:d74d11763d44365b7f16fb9da782009f757b60eb559e081851a513fb18a2b73e",
     "verification/deploy-task/generated-test/test_ac_dtask_006.py": "sha256:7ddc6817bb96453d792a954025324dd4164bb2688c159bb906c485474fb107d8",
@@ -446,14 +447,14 @@
     "verification/deploy-task/generated-test/test_ac_dtask_008.py": "sha256:7c35c2e37f115f371a7754dcd54596be1866339c3baba29ec24259ab1cf7d7a4",
     "verification/deploy-task/generated-test/test_ac_dtask_009.py": "sha256:7c32efe07d44efa6011b9c3ec38988dc5406cbfd04b3cb06dbae832660b669d3",
     "verification/deploy-task/generated-test/test_ac_dtask_010.py": "sha256:6abe508cb3b51639160402c59d00fa4e0b2a7c9f1a09e4b9250834bdc75364d9",
-    "verification/deploy-task/generated-test/test_ac_dtask_011.py": "sha256:aad30a4b8730cf380edde924bb1bb0ffe9aae939d286378a06b331c32d095c3d",
+    "verification/deploy-task/generated-test/test_ac_dtask_011.py": "sha256:23cae3592aa03343329749a7c4d75aca469d3b92506e10766c5706b000aae710",
     "verification/deploy-task/generated-test/test_ac_dtask_012.py": "sha256:d11bb8fbc72e867b60c16a6ccd6c7364157760cbbf693c0815c59f90106a3ac3",
     "verification/deploy-task/generated-test/test_ac_dtask_013.py": "sha256:de9212546651a4f14f8e782791bab980bf8e5b5b06ec53b06036d12f0b8d4e7a",
     "verification/deploy-task/generated-test/test_ac_dtask_014.py": "sha256:48b2ce9c15984a1ccd2a4dc0edbcec98df12fce3478c66329a5c6d2daef9456b",
     "verification/deploy-task/generated-test/test_ac_dtask_015.py": "sha256:7f759363ce9a0104f627380ada03d38aaff9179eddcfa8ce84727cf153c3ff8f",
     "verification/deploy-task/generated-test/test_ac_dtask_016.py": "sha256:89d1f2c9073f80165a6ab68e83a4cfb6ca0b5feb001255a360a99a8d2f843837",
     "verification/deploy-task/generated-test/test_ac_dtask_017.py": "sha256:1acbd5a36e0aece246da4fa0496d9cacb3d85d5866ed28545138e0dae0ddcd1e",
-    "verification/deploy-task/generated-test/test_ac_dtask_018.py": "sha256:3690ccfa495f684ea70c8be84d312a657f2fa15b53fb191a08423418b6397df7",
+    "verification/deploy-task/generated-test/test_ac_dtask_018.py": "sha256:a920fc1a7dcf996a8df5ffc63e721a8e84ec99a5b1e1eb8d26d3358f90f38b2e",
     "verification/deploy-task/generated-test/test_ac_dtask_019.py": "sha256:50d481a004c8925cc53810112d426817b854cea7fef002610a2aedc5da8d3052",
     "verification/deploy-task/generated-test/test_ac_dtask_020.py": "sha256:81de10d7a32f6605100a21a4a095e6df19c9f065b4289d39b75a50d24a9bd369",
     "verification/deploy-task/generated-test/test_ac_dtask_021.py": "sha256:8865d1070c2813ded32b66e393596a8bfa422624f62d12cadda4ca89c8b918a7",
@@ -469,6 +470,8 @@
     "verification/deploy-task/generated-test/test_ac_dtask_032.py": "sha256:11ff381090817dee9d2962d55c2b3aee7cb69f7cdc1a0ad2387fef503a9818ac",
     "verification/deploy-task/generated-test/test_ac_dtask_033.py": "sha256:9a415d34a4eedda5adb12e3ed9720a9e450dea041efadbeed364e4381ff9a1bd",
     "verification/deploy-task/generated-test/test_ac_dtask_034.py": "sha256:8641940b5b7a0db51bf64d2f11c0e50080e1ba348f6b4bb70031eab27a6d36fa",
-    "verification/deploy-task/generated-test/test_ac_dtask_035.py": "sha256:bac444cf88d46891fc08163e0103e2e5aebd7fe0aa73fe2ce0d24c8f3055c083"
+    "verification/deploy-task/generated-test/test_ac_dtask_035.py": "sha256:bac444cf88d46891fc08163e0103e2e5aebd7fe0aa73fe2ce0d24c8f3055c083",
+    "verification/deploy-task/generated-test/test_ac_dtask_036.py": "sha256:a8d768bb01b9288e782540073804309b3966828242c7c8e5544085152aa075a6",
+    "verification/deploy-task/generated-test/test_ac_dtask_037.py": "sha256:bf1b7490ffff1f77bd1a2bde4350d561543e7f98fd8fef9ada009cb8ce7dff6a"
   }
 }

@@ -1,7 +1,8 @@
-# hotdocs-criterion: sha256:fccd3838f88f94a9f4230d730df9c537f55f3581b962691603ce058e1e5ca1a6
+# hotdocs-criterion: sha256:ee85ccb2156d9bacb48ec70f5a08bc6016900abc4f04ccbadf547f923960b22c
+import dataclasses
 import importlib.util
+import os
 import sys
-import types
 from pathlib import Path
 
 import pytest
@@ -21,81 +22,58 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _module_from_engine_globals(module_name, required_attr):
-    # diff_engine may already hold its loaded dependency as a global.
-    for value in list(vars(diff_engine).values()):
-        if isinstance(value, types.ModuleType):
-            if getattr(value, "__name__", None) == module_name and hasattr(
-                value, required_attr
-            ):
-                return value
-    for value in list(vars(diff_engine).values()):
-        if isinstance(value, types.ModuleType) and hasattr(value, required_attr):
-            if module_name.split("_")[-1] in (getattr(value, "__name__", "") or ""):
-                return value
-    return None
-
-
-def _candidate_roots():
-    roots = []
-
-    def add_chain(start):
-        try:
-            start = Path(start).resolve()
-        except Exception:
-            return
-        for p in [start] + list(start.parents):
-            if p not in roots:
-                roots.append(p)
-
-    module_file = getattr(diff_engine, "__file__", None)
-    if module_file:
-        add_chain(Path(module_file).parent)
-    add_chain(Path(__file__).parent)
-    add_chain(Path.cwd())
-    for entry in sys.path:
-        if entry:
-            add_chain(entry)
-    return roots
-
-
 def _dependency_path(slug):
     module_name = slug.replace("-", "_")
-    for root in _candidate_roots():
-        bases = []
-        if root.name == "gen":
-            bases.append(root / slug)
-        bases.append(root / "gen" / slug)
-        bases.append(root / slug)
-        for base in bases:
-            flat = base / (module_name + ".py")
-            if flat.is_file():
-                return flat.resolve()
-            pkg = base / module_name / "__init__.py"
-            if pkg.is_file():
-                return pkg.resolve()
+    roots = []
+    here = Path(diff_engine.__file__).resolve()
+    for p in here.parents:
+        if p.name == "gen":
+            roots.append(p)
+    for p in here.parents:
+        roots.append(p / "gen")
+    cwd = Path(os.getcwd()).resolve()
+    roots.append(cwd / "gen")
+    for p in cwd.parents:
+        roots.append(p / "gen")
+    for root in roots:
+        base = root / slug
+        flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
+        pkg = base / module_name / "__init__.py"
+        if pkg.is_file():
+            return pkg
     return None
 
 
-def _load_dependency(slug, required_attr):
+def _load_dependency(slug):
     module_name = slug.replace("-", "_")
-    from_engine = _module_from_engine_globals(module_name, required_attr)
-    if from_engine is not None:
-        return from_engine
-    existing = sys.modules.get(module_name)
-    if existing is not None and hasattr(existing, required_attr):
-        return existing
     path = _dependency_path(slug)
     if path is None:
-        pytest.fail("could not locate dependency " + repr(slug))
+        pytest.fail("cannot locate dependency " + slug)
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
+            return existing
     return load_module(str(path), module_name)
 
 
-@pytest.fixture
-def deps():
-    manifest_types = _load_dependency("manifest-types", "Manifest")
-    dialect_core = _load_dependency("dialect-core", "BaseDialect")
-    return manifest_types, dialect_core
+def _make_dialect_class(dialect_core):
+    class UpperFakeDialect(dialect_core.BaseDialect):
+        name = "duckdb"
+        variant = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.capabilities = dataclasses.replace(
+                dialect_core.BaseDialect.capabilities, dialect="duckdb"
+            )
+
+        def render_type(self, type_text):
+            return type_text.upper()
+
+    return UpperFakeDialect
 
 
 def _column(mt, name, type_text, meta=None):
@@ -114,12 +92,12 @@ def _column(mt, name, type_text, meta=None):
     )
 
 
-def _node(mt, unique_id, resource_type, package, columns, original_file_path):
+def _node(mt, unique_id, resource_type, columns, original_file_path):
     return mt.Node(
         unique_id=unique_id,
         resource_type=resource_type,
-        package=package,
-        name="orders",
+        package="shop" if resource_type == "entity" else None,
+        name="t",
         database=None,
         schema="core",
         source_name=None,
@@ -148,22 +126,32 @@ def _manifest(mt, project_name, nodes):
         target_name="dev",
         adapter_type="duckdb",
         defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={field(n, "unique_id"): n for n in nodes},
+        nodes=nodes,
     )
 
 
-def test_ac_diff_004_column_type_changes_are_classified(deps):
-    mt, dialect_core = deps
+def test_ac_diff_004_type_changes_classified():
+    mt = _load_dependency("manifest-types")
+    dialect_core = _load_dependency("dialect-core")
+    UpperFakeDialect = _make_dialect_class(dialect_core)
 
-    class UpperCaseDialect(dialect_core.BaseDialect):
-        def render_type(self, type_text):
-            return type_text.upper()
-
-    catalog_node = _node(
+    entity = _node(
         mt,
-        "table.core.orders",
+        "entity.shop.t",
+        "entity",
+        [
+            _column(mt, "a", "string(40)"),
+            _column(mt, "b", "decimal(8,2)"),
+            _column(mt, "c", "integer"),
+            _column(mt, "d", "integer"),
+        ],
+        "models/t.yml",
+    )
+    rel = mt.relation_key(entity)
+    table = _node(
+        mt,
+        "table." + rel,
         "table",
-        None,
         [
             _column(mt, "a", "string(20)", {"physical_type": "VARCHAR(20)"}),
             _column(mt, "b", "decimal(10,2)"),
@@ -172,63 +160,33 @@ def test_ac_diff_004_column_type_changes_are_classified(deps):
         ],
         None,
     )
-    desired_node = _node(
-        mt,
-        "entity.shop.orders",
-        "entity",
-        "shop",
-        [
-            _column(mt, "a", "string(40)"),
-            _column(mt, "b", "decimal(8,2)"),
-            _column(mt, "c", "integer"),
-            _column(mt, "d", "integer"),
-        ],
-        "models/orders.yml",
-    )
-    catalog = _manifest(mt, None, [catalog_node])
-    manifest = _manifest(mt, "shop", [desired_node])
+    manifest = _manifest(mt, "shop", {"entity.shop.t": entity})
+    catalog = _manifest(mt, None, {"table." + rel: table})
+    modes = {"entity.shop.t": {}}
 
-    dialect = UpperCaseDialect(quoting=False)
-    result = diff_engine.diff(
-        manifest, catalog, dialect, {"entity.shop.orders": {}}
-    )
-    changes = list(field(result, "changes"))
+    result = diff_engine.diff(manifest, catalog, UpperFakeDialect(), modes)
+    changes = field(result, "changes")
 
-    def type_changes(column):
-        return [
-            ch
-            for ch in changes
-            if field(ch, "kind") == "alter_column_type"
-            and field(ch, "column") == column
-        ]
+    def for_column(name):
+        return [ch for ch in changes if field(ch, "column") == name]
 
-    # a: widening -> safe
-    a = type_changes("a")
-    assert len(a) == 1, changes
+    a = for_column("a")
+    assert len(a) == 1, a
+    assert field(a[0], "kind") == "alter_column_type"
     assert field(a[0], "classification") == "safe"
-    assert field(a[0], "unique_id") == "entity.shop.orders"
-    a_detail = field(a[0], "detail")
-    assert a_detail["change"] == "widening"
-    assert a_detail["from_type"] == "VARCHAR(20)"
-    assert a_detail["to_type"] == "STRING(40)"
+    assert field(field(a[0], "detail"), "change") == "widening"
 
-    # b: narrowing -> destructive
-    b = type_changes("b")
-    assert len(b) == 1, changes
+    b = for_column("b")
+    assert len(b) == 1, b
+    assert field(b[0], "kind") == "alter_column_type"
     assert field(b[0], "classification") == "destructive"
-    b_detail = field(b[0], "detail")
-    assert b_detail["change"] == "narrowing"
-    assert b_detail["from_type"] == "DECIMAL(10,2)"
-    assert b_detail["to_type"] == "DECIMAL(8,2)"
+    assert field(field(b[0], "detail"), "change") == "narrowing"
 
-    # c: identical -> no change at all
-    assert [ch for ch in changes if field(ch, "column") == "c"] == []
+    c = for_column("c")
+    assert c == [], c
 
-    # d: unparsable catalog type -> incompatible, destructive
-    d = type_changes("d")
-    assert len(d) == 1, changes
+    d = for_column("d")
+    assert len(d) == 1, d
+    assert field(d[0], "kind") == "alter_column_type"
     assert field(d[0], "classification") == "destructive"
-    d_detail = field(d[0], "detail")
-    assert d_detail["change"] == "incompatible"
-    assert d_detail["from_type"] == "WEIRD"
-    assert d_detail["to_type"] == "INTEGER"
+    assert field(field(d[0], "detail"), "change") == "incompatible"

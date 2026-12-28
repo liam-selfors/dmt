@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:85ddc7cd38a55c5c268adcea48afbfa771c9d67e5f14f947d61183c9bc1f0e43
+# hotdocs-criterion: sha256:248d3cc753824d9373aa0716537a98df1ba3261aafaa16a33f2ca6272698d9fd
 import importlib.util
 import sys
 from pathlib import Path
@@ -14,51 +14,42 @@ def load_module(path, module_name):
     return module
 
 
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
+
+
 def _gen_dir():
     return next(p for p in Path(model_compiler.__file__).resolve().parents if p.name == "gen")
 
 
-def _load_dep(slug):
+def load_dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
     if existing is not None:
-        f = getattr(existing, "__file__", None)
-        if f and Path(f).resolve() == path.resolve():
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
             return existing
     return load_module(str(path), module_name)
 
 
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
+def _positions(value, pointer, positions, counter):
+    positions[pointer] = counter[0]
+    counter[0] += 1
+    if isinstance(value, dict):
+        for key, item in value.items():
+            seg = str(key).replace("~", "~0").replace("/", "~1")
+            _positions(item, pointer + "/" + seg, positions, counter)
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _positions(item, pointer + "/" + str(index), positions, counter)
 
 
-def _escape(seg):
-    return str(seg).replace("~", "~0").replace("/", "~1")
-
-
-def _positions(data):
-    positions = {}
-    counter = [1]
-
-    def walk(value, pointer):
-        positions[pointer] = counter[0]
-        counter[0] += 1
-        if isinstance(value, dict):
-            for k, v in value.items():
-                walk(v, pointer + "/" + _escape(k))
-        elif isinstance(value, list):
-            for i, v in enumerate(value):
-                walk(v, pointer + "/" + str(i))
-
-    walk(data, "")
-    return positions
-
-
-def _project(pc, tmp_path):
-    return pc.ProjectConfig(
+def make_project(tmp_path):
+    pc = load_dependency("project-config")
+    project = pc.ProjectConfig(
         name="shop",
         version="0.1.0",
         project_dir=str(tmp_path),
@@ -70,10 +61,10 @@ def _project(pc, tmp_path):
         vars={},
         cli_vars={},
         defaults={
-            "schema": "main",
+            "schema": None,
             "enforcement": "auto",
             "strict_constraints": False,
-            "audit_schema": "main",
+            "audit_schema": None,
             "constraint_validation": "immediate",
         },
         models={},
@@ -81,11 +72,9 @@ def _project(pc, tmp_path):
         quoting={"identifier": False},
         on_apply_start=[],
         on_apply_end=[],
+        postgres={"extensions": []},
     )
-
-
-def _target(pc):
-    return pc.TargetConfig(
+    target = pc.TargetConfig(
         profile_name="shop",
         target_name="dev",
         type="duckdb",
@@ -94,65 +83,84 @@ def _target(pc):
         threads=4,
         credentials={"path": "dev.duckdb"},
     )
+    return project, target
 
 
-def _doc(mfl, tmp_path, filename, data):
-    models = tmp_path / "models"
-    models.mkdir(parents=True, exist_ok=True)
-    fpath = models / filename
-    fpath.write_text("version: 1\n")
+def make_doc(tmp_path, entities, file_name):
+    mfl = load_dependency("model-file-loader")
+    models_dir = tmp_path / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    file_path = models_dir / file_name
+    file_path.write_text("version: 1\n")
+    data = {"version": 1, "entities": entities}
+    positions = {}
+    _positions(data, "", positions, [1])
     ref = mfl.ModelFileRef(
         package="shop",
-        path=str(fpath.resolve()),
-        rel_path="models/" + filename,
+        path=str(file_path),
+        rel_path="models/" + file_name,
         model_path="models",
         rel_dir="",
     )
-    return mfl.RawDocument(ref=ref, data=data, positions=_positions(data))
+    return mfl.RawDocument(ref=ref, data=data, positions=positions, scalar_texts={})
 
 
-def _codes(result):
+def entity_a():
+    return {
+        "name": "a",
+        "columns": [
+            {"name": "id", "type": "integer", "primary_key": True},
+            {"name": "label", "type": "string"},
+        ],
+    }
+
+
+def entity_b():
+    return {
+        "name": "b",
+        "columns": [
+            {"name": "x", "type": "integer"},
+            {"name": "y", "type": "integer"},
+            {"name": "note", "type": "string"},
+        ],
+        "primary_key": {"columns": ["x", "y"], "name": "pk_bee"},
+    }
+
+
+def entity_c():
+    return {
+        "name": "c",
+        "columns": [
+            {"name": "id", "type": "integer", "primary_key": True},
+            {"name": "v", "type": "string"},
+        ],
+        "primary_key": ["id"],
+    }
+
+
+def entity_d():
+    return {
+        "name": "d",
+        "columns": [
+            {"name": "k", "type": "integer", "nullable": True},
+            {"name": "v", "type": "string"},
+        ],
+        "primary_key": ["k"],
+    }
+
+
+def codes(result):
     return [field(d, "code") for d in field(result, "diagnostics")]
 
 
-def _column(node, name):
-    for c in field(node, "columns"):
-        if field(c, "name") == name:
-            return c
-    raise AssertionError("column " + repr(name) + " not found")
+def error_codes(result):
+    return [field(d, "code") for d in field(result, "diagnostics") if field(d, "severity") == "error"]
 
 
-def test_ac_comp_007_primary_key_forms(tmp_path):
-    mfl = _load_dep("model-file-loader")
-    pc = _load_dep("project-config")
-    project = _project(pc, tmp_path)
-    target = _target(pc)
-
-    # a and b: valid primary keys
-    good = {
-        "version": 1,
-        "entities": [
-            {
-                "name": "a",
-                "columns": [
-                    {"name": "id", "type": "bigint", "primary_key": True},
-                    {"name": "label", "type": "string"},
-                ],
-            },
-            {
-                "name": "b",
-                "columns": [
-                    {"name": "x", "type": "bigint"},
-                    {"name": "y", "type": "bigint"},
-                    {"name": "z", "type": "string"},
-                ],
-                "primary_key": {"columns": ["x", "y"], "name": "pk_bee"},
-            },
-        ],
-    }
-    result = model_compiler.compile_documents(
-        [_doc(mfl, tmp_path, "good.yml", good)], project, target
-    )
+def test_primary_key_forms_name_and_nullability(tmp_path):
+    project, target = make_project(tmp_path)
+    doc = make_doc(tmp_path, [entity_a(), entity_b()], "ab.yml")
+    result = model_compiler.compile_documents([doc], project, target)
     assert field(result, "ok") is True, [str(d) for d in field(result, "diagnostics")]
     manifest = field(result, "manifest")
     assert manifest is not None
@@ -163,53 +171,43 @@ def test_ac_comp_007_primary_key_forms(tmp_path):
     assert pk_a is not None
     assert field(pk_a, "name") == "pk_a"
     assert list(field(pk_a, "columns")) == ["id"]
-    assert field(_column(a, "id"), "nullable") is False
+    id_col = next(c for c in field(a, "columns") if field(c, "name") == "id")
+    assert field(id_col, "nullable") is False
 
     b = nodes["entity.shop.b"]
     pk_b = field(b, "primary_key")
     assert pk_b is not None
     assert field(pk_b, "name") == "pk_bee"
     assert list(field(pk_b, "columns")) == ["x", "y"]
-    assert field(_column(b, "x"), "nullable") is False
-    assert field(_column(b, "y"), "nullable") is False
+    for col in field(b, "columns"):
+        if field(col, "name") in ("x", "y"):
+            assert field(col, "nullable") is False
 
-    # c: both forms -> E214
-    both = {
-        "version": 1,
-        "entities": [
-            {
-                "name": "c",
-                "columns": [
-                    {"name": "id", "type": "bigint", "primary_key": True},
-                    {"name": "v", "type": "string"},
-                ],
-                "primary_key": ["id"],
-            }
-        ],
-    }
-    result_c = model_compiler.compile_documents(
-        [_doc(mfl, tmp_path, "both.yml", both)], project, target
-    )
-    assert field(result_c, "ok") is False
-    assert field(result_c, "manifest") is None
-    assert "E214" in _codes(result_c), [str(d) for d in field(result_c, "diagnostics")]
 
-    # d: key column explicitly nullable true -> E212
-    nullable_key = {
-        "version": 1,
-        "entities": [
-            {
-                "name": "d",
-                "columns": [
-                    {"name": "k", "type": "bigint", "primary_key": True, "nullable": True},
-                    {"name": "v", "type": "string"},
-                ],
-            }
-        ],
-    }
-    result_d = model_compiler.compile_documents(
-        [_doc(mfl, tmp_path, "nullable.yml", nullable_key)], project, target
-    )
-    assert field(result_d, "ok") is False
-    assert field(result_d, "manifest") is None
-    assert "E212" in _codes(result_d), [str(d) for d in field(result_d, "diagnostics")]
+def test_both_forms_is_e214(tmp_path):
+    project, target = make_project(tmp_path)
+    doc = make_doc(tmp_path, [entity_c()], "c.yml")
+    result = model_compiler.compile_documents([doc], project, target)
+    assert field(result, "ok") is False
+    assert field(result, "manifest") is None
+    assert "E214" in error_codes(result), codes(result)
+
+
+def test_nullable_key_column_is_e212(tmp_path):
+    project, target = make_project(tmp_path)
+    doc = make_doc(tmp_path, [entity_d()], "d.yml")
+    result = model_compiler.compile_documents([doc], project, target)
+    assert field(result, "ok") is False
+    assert field(result, "manifest") is None
+    assert "E212" in error_codes(result), codes(result)
+
+
+def test_all_four_entities_together(tmp_path):
+    project, target = make_project(tmp_path)
+    doc = make_doc(tmp_path, [entity_a(), entity_b(), entity_c(), entity_d()], "all.yml")
+    result = model_compiler.compile_documents([doc], project, target)
+    assert field(result, "ok") is False
+    assert field(result, "manifest") is None
+    errs = error_codes(result)
+    assert "E214" in errs, codes(result)
+    assert "E212" in errs, codes(result)

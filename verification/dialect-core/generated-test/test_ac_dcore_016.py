@@ -1,4 +1,7 @@
-# hotdocs-criterion: sha256:e7262705b95b44a1ce86f68f9ad1db7756ddf1fa039723efe87752004bb37247
+# hotdocs-criterion: sha256:f7b6993213641a6d92bbc903074de1a39b1de1341980fb46537506669f527a20
+"""AC-DCORE-016 (covers R-DCORE-010): NOT VALID / VALIDATE CONSTRAINT rendering,
+capabilities.not_valid, and meta.unvalidated_constraints in build_catalog."""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -20,73 +23,113 @@ def load_module(path, module_name):
 
 def _manifest_types():
     gen = next(p for p in Path(dialect_core.__file__).resolve().parents if p.name == "gen")
-    candidates = []
-    repo_gen = gen.parent / "gen"
-    for g in (repo_gen, gen):
-        base = g / "manifest-types"
-        candidates.append(base / "manifest_types.py")
-        candidates.append(base / "manifest_types" / "__init__.py")
-    path = next(c for c in candidates if c.is_file())
+    base = gen / "manifest-types"
+    flat = base / "manifest_types.py"
+    path = flat if flat.is_file() else base / "manifest_types" / "__init__.py"
     existing = sys.modules.get("manifest_types")
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
-    return load_module(path, "manifest_types")
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
+    return load_module(str(path), "manifest_types")
 
 
 def _column(name, type_, nullable=False):
     return {
-        "name": name, "type": type_, "nullable": nullable, "default": None,
-        "identity": False, "description": "", "classification": None, "tags": [],
-        "accepted_values": None, "meta": {}, "renamed_from": None,
+        "name": name,
+        "type": type_,
+        "nullable": nullable,
+        "default": None,
+        "identity": False,
+        "description": "",
+        "classification": None,
+        "tags": [],
+        "accepted_values": None,
+        "meta": {},
+        "renamed_from": None,
     }
 
 
-def _node(name, columns, primary_key=None, foreign_keys=None, checks=None):
+def _node(unique_id, name, columns, primary_key=None, foreign_keys=None, checks=None):
     return {
-        "unique_id": "entity.shop." + name, "resource_type": "entity", "package": "shop",
-        "name": name, "database": None, "schema": "core", "source_name": None,
-        "description": "", "subject_area": None, "tags": [], "owner": None, "meta": {},
-        "columns": columns, "primary_key": primary_key, "unique_keys": [],
-        "foreign_keys": foreign_keys or [], "checks": checks or [], "indexes": [],
-        "physical": {}, "grants": [], "renamed_from": None,
+        "unique_id": unique_id,
+        "resource_type": "entity",
+        "package": "shop",
+        "name": name,
+        "database": None,
+        "schema": "core",
+        "source_name": None,
+        "description": "",
+        "subject_area": None,
+        "tags": [],
+        "owner": None,
+        "meta": {},
+        "columns": columns,
+        "primary_key": primary_key,
+        "unique_keys": [],
+        "foreign_keys": foreign_keys or [],
+        "checks": checks or [],
+        "indexes": [],
+        "physical": {},
+        "grants": [],
+        "renamed_from": None,
         "original_file_path": "models/" + name + ".yml",
     }
 
 
-def _build_manifest():
+def _bound_manifest():
     mt = _manifest_types()
     customer = _node(
+        "entity.shop.customer",
         "customer",
         [_column("id", "bigint")],
         primary_key={"name": "pk_customer", "columns": ["id"], "enforcement": "auto"},
     )
     orders = _node(
+        "entity.shop.orders",
         "orders",
-        [_column("id", "bigint"), _column("customer_id", "bigint"), _column("amount", "integer")],
+        [
+            _column("id", "bigint"),
+            _column("customer_id", "bigint"),
+            _column("amount", "integer"),
+        ],
         primary_key={"name": "pk_orders", "columns": ["id"], "enforcement": "auto"},
-        foreign_keys=[{
-            "name": "fk_orders_customer", "columns": ["customer_id"],
-            "ref_unique_id": "entity.shop.customer", "referenced_columns": ["id"],
-            "on_delete": "no_action", "on_update": "no_action",
-            "cardinality": "many_to_one", "optional": False, "enforcement": "auto",
-        }],
+        foreign_keys=[
+            {
+                "name": "fk_orders_customer",
+                "columns": ["customer_id"],
+                "ref_unique_id": "entity.shop.customer",
+                "referenced_columns": ["id"],
+                "on_delete": "no_action",
+                "on_update": "no_action",
+                "cardinality": "many_to_one",
+                "optional": False,
+                "enforcement": "auto",
+            }
+        ],
         checks=[{"name": "ck_orders_1", "expression": "amount >= 0", "enforcement": "auto"}],
     )
     d = {
-        "metadata": mt.new_metadata(),
-        "project_name": "shop", "target_name": "dev", "adapter_type": "duckdb",
+        "metadata": {
+            "dmt_schema_version": 1,
+            "dmt_version": "0.0.0",
+            "generated_at": "2026-11-16T10:00:00Z",
+            "invocation_id": "test",
+        },
+        "project_name": "shop",
+        "target_name": "dev",
+        "adapter_type": "postgres",
         "defaults": {"enforcement": "auto", "strict_constraints": False},
-        "nodes": {"entity.shop.orders": orders, "entity.shop.customer": customer},
+        "nodes": {
+            "entity.shop.orders": orders,
+            "entity.shop.customer": customer,
+        },
     }
     return mt.manifest_from_dict(d)
 
 
-def test_ac_dcore_016_not_valid_rendering_and_capability():
-    manifest = _build_manifest()
+def test_not_valid_and_validate_constraint_rendering():
+    manifest = _bound_manifest()
     dialect = dialect_core.BaseDialect()
     bound = dialect.bind(manifest)
     assert bound is dialect
@@ -102,26 +145,30 @@ def test_ac_dcore_016_not_valid_rendering_and_capability():
     val_sql = dialect.validate_constraint(orders, "foreign_key", "fk_orders_customer")
 
     assert list(fk_sql) == [
-        "ALTER TABLE core.orders ADD CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) "
-        "REFERENCES core.customer (id) NOT VALID"
+        "ALTER TABLE core.orders ADD CONSTRAINT fk_orders_customer "
+        "FOREIGN KEY (customer_id) REFERENCES core.customer (id) NOT VALID"
     ]
     assert list(ck_sql) == ["ALTER TABLE core.orders ADD CONSTRAINT ck_orders_1 CHECK (amount >= 0)"]
     assert list(val_sql) == ["ALTER TABLE core.orders VALIDATE CONSTRAINT fk_orders_customer"]
 
-    caps = field(dialect, "capabilities")
-    assert field(caps, "not_valid") is False
+    assert field(dialect.capabilities, "not_valid") is False
 
 
 def _col_row(table, name, pos):
     return {
-        "table_schema": "core", "table_name": table, "column_name": name,
-        "ordinal_position": pos, "data_type": "INTEGER", "is_nullable": "NO",
-        "column_default": None, "comment": None, "is_identity": "NO",
+        "table_schema": "core",
+        "table_name": table,
+        "column_name": name,
+        "ordinal_position": pos,
+        "data_type": "INTEGER",
+        "is_nullable": "NO",
+        "column_default": None,
+        "comment": None,
+        "is_identity": "NO",
     }
 
 
-def test_ac_dcore_016_build_catalog_unvalidated_constraints():
-    dialect = dialect_core.BaseDialect()
+def test_build_catalog_records_unvalidated_constraints():
     rows = {
         "tables": [
             {"table_schema": "core", "table_name": "orders", "comment": None},
@@ -133,40 +180,64 @@ def test_ac_dcore_016_build_catalog_unvalidated_constraints():
             _col_row("orders", "amount", 3),
             _col_row("customer", "id", 1),
         ],
-        "key_constraints": [],
+        "key_constraints": [
+            {
+                "table_schema": "core",
+                "table_name": "customer",
+                "constraint_name": "pk_customer",
+                "constraint_type": "PRIMARY KEY",
+                "column_name": "id",
+                "ordinal_position": 1,
+            },
+        ],
         "foreign_keys": [
             {
-                "table_schema": "core", "table_name": "orders",
-                "constraint_name": "fk_orders_customer", "column_name": "customer_id",
-                "ordinal_position": 1, "ref_schema": "core", "ref_table": "customer",
-                "ref_column": "id", "on_delete": "NO ACTION", "on_update": "NO ACTION",
+                "table_schema": "core",
+                "table_name": "orders",
+                "constraint_name": "fk_orders_customer",
+                "column_name": "customer_id",
+                "ordinal_position": 1,
+                "ref_schema": "core",
+                "ref_table": "customer",
+                "ref_column": "id",
+                "on_delete": "NO ACTION",
+                "on_update": "NO ACTION",
                 "is_validated": False,
             },
         ],
         "checks": [
             {
-                "table_schema": "core", "table_name": "orders",
-                "constraint_name": "ck_orders_2", "check_clause": "amount < 1000000",
+                "table_schema": "core",
+                "table_name": "orders",
+                "constraint_name": "ck_orders_2",
+                "check_clause": "amount < 1000000",
                 "is_validated": "NO",
             },
             {
-                "table_schema": "core", "table_name": "orders",
-                "constraint_name": "ck_orders_1", "check_clause": "amount >= 0",
+                "table_schema": "core",
+                "table_name": "orders",
+                "constraint_name": "ck_orders_1",
+                "check_clause": "amount >= 0",
                 "is_validated": True,
             },
             {
-                "table_schema": "core", "table_name": "customer",
-                "constraint_name": "ck_customer_1", "check_clause": "id > 0",
+                "table_schema": "core",
+                "table_name": "customer",
+                "constraint_name": "ck_customer_1",
+                "check_clause": "id > 0",
             },
         ],
-        "indexes": [],
     }
+
+    dialect = dialect_core.BaseDialect()
     catalog = dialect.build_catalog(rows)
     nodes = field(catalog, "nodes")
-    assert "table.core.orders" in nodes
-    assert "table.core.customer" in nodes
 
-    orders_meta = field(nodes["table.core.orders"], "meta")
-    customer_meta = field(nodes["table.core.customer"], "meta")
+    orders = nodes["table.core.orders"]
+    customer = nodes["table.core.customer"]
+
+    orders_meta = field(orders, "meta")
     assert list(orders_meta["unvalidated_constraints"]) == ["fk_orders_customer", "ck_orders_2"]
+
+    customer_meta = field(customer, "meta")
     assert "unvalidated_constraints" not in customer_meta

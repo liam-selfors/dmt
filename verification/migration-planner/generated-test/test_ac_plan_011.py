@@ -1,8 +1,8 @@
-# hotdocs-criterion: sha256:06ff5d9209b5898e252fcfd8f9de5cf6303174f7955dae5ae310692ae22451e0
-import copy
+# hotdocs-criterion: sha256:aab75024424389913a59d7bf57589da0d11e574b2fb640f17ae4510258c6da94
 import dataclasses
 import importlib.util
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -21,193 +21,262 @@ def load_module(path, module_name):
     return module
 
 
-def _candidate_paths(slug):
-    module_name = slug.replace("-", "_")
-    here = Path(migration_planner.__file__).resolve()
-    bases = []
-    for p in here.parents:
-        if p.name == "gen":
-            bases.append(p / slug)
-        bases.append(p / "gen" / slug)
-    out = []
-    for base in bases:
-        flat = base / (module_name + ".py")
-        pkg = base / module_name / "__init__.py"
-        if flat.is_file():
-            out.append(flat)
-        elif pkg.is_file():
-            out.append(pkg)
-    return out
-
-
-def load_dep(slug):
-    module_name = slug.replace("-", "_")
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        return existing
-    paths = _candidate_paths(slug)
-    assert paths, "cannot locate dependency " + slug
-    return load_module(str(paths[0]), module_name)
+def _candidate_gens():
+    seen = []
+    starts = []
+    mp_file = getattr(migration_planner, "__file__", None)
+    if mp_file:
+        starts.append(Path(mp_file).resolve())
+    starts.append(Path(os.getcwd()).resolve() / "x")
+    starts.append(Path(__file__).resolve())
+    for start in starts:
+        for p in start.parents:
+            if p.name == "gen" and p not in seen:
+                seen.append(p)
+            g = p / "gen"
+            if g.is_dir() and g not in seen:
+                seen.append(g)
+    return seen
 
 
 _DEPS = {}
 
 
-def deps():
-    if not _DEPS:
-        _DEPS["dialect_core"] = load_dep("dialect-core")
-        _DEPS["manifest_types"] = load_dep("manifest-types")
-    return _DEPS["dialect_core"], _DEPS["manifest_types"]
+def _dep(slug):
+    if slug in _DEPS:
+        return _DEPS[slug]
+    module_name = slug.replace("-", "_")
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        _DEPS[slug] = existing
+        return existing
+    for gen in _candidate_gens():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        pkg = base / module_name / "__init__.py"
+        for path in (flat, pkg):
+            if path.is_file():
+                mod = load_module(str(path), module_name)
+                _DEPS[slug] = mod
+                return mod
+    raise RuntimeError("cannot locate dependency " + slug)
 
 
-PHYS = {"integer": "INTEGER", "string": "VARCHAR"}
+def _types():
+    mt = _dep("manifest-types")
+    return mt, mt.Manifest, mt.Node, mt.Column, mt.Index
+
+
+def _base_dialect_cls():
+    return _dep("dialect-core").BaseDialect
 
 
 def make_dx():
-    dialect_core, _ = deps()
-    base_cls = dialect_core.BaseDialect
+    BaseDialect = _base_dialect_cls()
 
-    class Dx(base_cls):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            caps = base_cls().capabilities
-            try:
-                new_caps = dataclasses.replace(caps, index_blocks_alter=True)
-            except TypeError:
-                new_caps = copy.deepcopy(caps)
-                if isinstance(new_caps, dict):
-                    new_caps["index_blocks_alter"] = True
-                else:
-                    new_caps.index_blocks_alter = True
-            self.capabilities = new_caps
+    class Dx(BaseDialect):
+        name = "dx"
+        variant = None
 
-    return Dx()
+    d = Dx()
+    base_caps = getattr(BaseDialect, "capabilities", None)
+    if base_caps is None or not dataclasses.is_dataclass(base_caps):
+        base_caps = BaseDialect().capabilities
+    d.name = "dx"
+    d.variant = None
+    d.capabilities = dataclasses.replace(base_caps, dialect="dx", index_blocks_alter=True)
+    return d
 
 
-def build_inputs():
-    _, mt = deps()
-    Manifest, Node, Column, Index = mt.Manifest, mt.Node, mt.Column, mt.Index
+def make_base():
+    return _base_dialect_cls()()
 
-    def col(name, type_, catalog=False, renamed_from=None):
-        meta = {"physical_type": PHYS[type_]} if catalog else {}
-        return Column(name=name, type=type_, nullable=True, default=None, identity=False,
-                      description="", meta=meta, renamed_from=renamed_from)
 
-    def entity(name, columns, indexes):
-        return Node(unique_id="entity.shop." + name, resource_type="entity", package="shop",
-                    name=name, database=None, schema="core", source_name=None,
-                    description="", columns=columns, indexes=indexes, renamed_from=None,
-                    original_file_path="models/" + name + ".yml")
-
-    def table(name, columns, indexes):
-        return Node(unique_id="table.core." + name, resource_type="table", package=None,
-                    name=name, database=None, schema="core", source_name=None,
-                    description="", columns=columns, indexes=indexes, renamed_from=None,
-                    original_file_path=None)
-
-    def manifest(project_name, nodes):
-        return Manifest(metadata=mt.new_metadata(), project_name=project_name,
-                        target_name="dev", adapter_type="duckdb",
-                        defaults={"enforcement": "auto", "strict_constraints": False},
-                        nodes={n.unique_id: n for n in nodes})
-
-    orders = entity(
-        "orders",
-        [col("id", "integer"), col("memo", "string", renamed_from="note")],
-        [Index(name="ix_note", columns=["memo"], unique=False),
-         Index(name="ix_new", columns=["id"], unique=False)],
+def _node(unique_id, resource_type, package, name, columns, indexes, original_file_path):
+    _, _, Node, _, _ = _types()
+    return Node(
+        unique_id=unique_id,
+        resource_type=resource_type,
+        package=package,
+        name=name,
+        database=None,
+        schema="core",
+        source_name=None,
+        description="",
+        subject_area=None,
+        tags=[],
+        owner=None,
+        meta={},
+        columns=columns,
+        primary_key=None,
+        unique_keys=[],
+        foreign_keys=[],
+        checks=[],
+        indexes=indexes,
+        physical={},
+        grants=[],
+        renamed_from=None,
+        original_file_path=original_file_path,
     )
-    items = entity(
-        "items",
-        [col("id", "integer"), col("sku", "string"), col("qty", "integer")],
-        [Index(name="ix_sku", columns=["sku"], unique=False)],
+
+
+def _cat_col(name):
+    _, _, _, Column, _ = _types()
+    return Column(name=name, type="integer", nullable=True, default=None,
+                  meta={"physical_type": "INTEGER"})
+
+
+def _col(name, renamed_from=None):
+    _, _, _, Column, _ = _types()
+    return Column(name=name, type="integer", nullable=True, default=None,
+                  renamed_from=renamed_from)
+
+
+def _ix(name, cols):
+    _, _, _, _, Index = _types()
+    return Index(name=name, columns=list(cols), unique=False)
+
+
+def build_catalog():
+    mt, Manifest, _, _, _ = _types()
+    orders = _node(
+        "table.core.orders", "table", None, "orders",
+        [_cat_col("id"), _cat_col("note"), _cat_col("legacy")],
+        [_ix("ix_note", ["note"]), _ix("ix_old", ["legacy"])],
+        None,
     )
-    c_orders = table(
-        "orders",
-        [col("id", "integer", catalog=True), col("note", "string", catalog=True),
-         col("legacy", "string", catalog=True)],
-        [Index(name="ix_note", columns=["note"], unique=False),
-         Index(name="ix_old", columns=["legacy"], unique=False)],
+    items = _node(
+        "table.core.items", "table", None, "items",
+        [_cat_col("id"), _cat_col("sku")],
+        [_ix("ix_sku", ["sku"])],
+        None,
     )
-    c_items = table(
-        "items",
-        [col("id", "integer", catalog=True), col("sku", "string", catalog=True)],
-        [Index(name="ix_sku", columns=["sku"], unique=False)],
+    return Manifest(
+        metadata=mt.new_metadata(),
+        project_name=None,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={orders.unique_id: orders, items.unique_id: items},
     )
-    return manifest("shop", [orders, items]), manifest(None, [c_orders, c_items])
 
 
-def _steps_for(p, relation_key):
-    return [s for s in field(p, "steps") if field(s, "relation_key") == relation_key]
+def build_manifest():
+    mt, Manifest, _, _, _ = _types()
+    orders = _node(
+        "entity.shop.orders", "entity", "shop", "orders",
+        [_col("id"), _col("memo", renamed_from="note")],
+        [_ix("ix_note", ["memo"]), _ix("ix_new", ["id"])],
+        "models/orders.yml",
+    )
+    items = _node(
+        "entity.shop.items", "entity", "shop", "items",
+        [_col("id"), _col("sku"), _col("qty")],
+        [_ix("ix_sku", ["sku"])],
+        "models/items.yml",
+    )
+    return Manifest(
+        metadata=mt.new_metadata(),
+        project_name="shop",
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes={orders.unique_id: orders, items.unique_id: items},
+    )
 
 
-INDEX_NAMES = ["ix_note", "ix_old", "ix_new", "ix_sku"]
+def _steps_for(p, unique_id):
+    return [s for s in field(p, "steps") if field(s, "unique_id") == unique_id]
 
 
-def _names(step):
-    sql = field(step, "sql")
-    return [c for c in INDEX_NAMES if c in sql]
+def _names(sql, name):
+    return re.search(r"\b" + re.escape(name) + r"\b", sql) is not None
 
 
-def test_index_blocks_alter_drops_and_recreates_orders_indexes():
-    manifest, catalog = build_inputs()
-    p = migration_planner.plan(manifest, catalog, make_dx())
-    orders = _steps_for(p, "core.orders")
-    shape = [(field(s, "phase"), field(s, "kind")) for s in orders]
-    assert shape == [
-        ("drop_constraint", "drop_index"),
-        ("drop_constraint", "drop_index"),
-        ("rename", "rename_column"),
-        ("index", "add_index"),
-        ("index", "add_index"),
-        ("drop", "drop_column"),
-    ], shape
+def _index_steps(steps):
+    return [s for s in steps if field(s, "kind") in ("add_index", "drop_index")]
 
-    drops = [_names(s) for s in orders[0:2]]
-    assert drops == [["ix_note"], ["ix_old"]], drops
 
-    rename_sql = field(orders[2], "sql")
-    assert "note" in rename_sql and "memo" in rename_sql
+def _describe(steps):
+    return [(field(s, "kind"), field(s, "phase"), field(s, "sql")) for s in steps]
 
-    adds = [_names(s) for s in orders[3:5]]
-    assert adds == [["ix_note"], ["ix_new"]], adds
-    assert "memo" in field(orders[3], "sql")
 
-    assert "legacy" in field(orders[5], "sql")
+def test_dx_drops_and_recreates_orders_indexes():
+    p = migration_planner.plan(build_manifest(), build_catalog(), make_dx())
+    orders = _steps_for(p, "entity.shop.orders")
+    kinds = [field(s, "kind") for s in orders]
+    assert kinds == ["drop_index", "drop_index", "rename_column",
+                     "add_index", "add_index", "drop_column"], _describe(orders)
 
-    for s in orders[0:2] + orders[3:5]:
+    d1, d2, ren, a1, a2, dropcol = orders
+
+    assert field(d1, "phase") == "drop_constraint"
+    assert _names(field(d1, "sql"), "ix_note")
+    assert field(d1, "description") == "drop index ix_note on core.orders"
+    assert field(d2, "phase") == "drop_constraint"
+    assert _names(field(d2, "sql"), "ix_old")
+    assert field(d2, "description") == "drop index ix_old on core.orders"
+    for s in (d1, d2):
+        assert field(s, "classification") == "safe"
+        assert field(s, "relation_key") == "core.orders"
         assert list(field(s, "reasons")) == []
 
-    items = _steps_for(p, "core.items")
-    assert [field(s, "kind") for s in items] == ["add_column"], items
-    assert "qty" in field(items[0], "sql")
+    assert field(ren, "phase") == "rename"
+    assert _names(field(ren, "sql"), "note") and _names(field(ren, "sql"), "memo")
+
+    assert field(a1, "phase") == "index"
+    assert _names(field(a1, "sql"), "ix_note")
+    assert re.search(r"\(\s*memo\s*\)", field(a1, "sql")), field(a1, "sql")
+    assert field(a1, "description") == "create index ix_note on core.orders"
+    assert field(a2, "phase") == "index"
+    assert _names(field(a2, "sql"), "ix_new")
+    assert field(a2, "description") == "create index ix_new on core.orders"
+    for s in (a1, a2):
+        assert field(s, "classification") == "safe"
+        assert field(s, "relation_key") == "core.orders"
+        assert list(field(s, "reasons")) == []
+
+    assert field(dropcol, "phase") == "drop"
+    assert _names(field(dropcol, "sql"), "legacy")
+
+    items = _steps_for(p, "entity.shop.items")
+    assert [field(s, "kind") for s in items] == ["add_column"], _describe(items)
+    assert _names(field(items[0], "sql"), "qty")
 
 
-def test_base_dialect_takes_index_steps_from_diff():
-    dialect_core, _ = deps()
-    manifest, catalog = build_inputs()
-    p = migration_planner.plan(manifest, catalog, dialect_core.BaseDialect())
-    orders = _steps_for(p, "core.orders")
-    index_steps = [s for s in orders if field(s, "kind") in ("add_index", "drop_index")]
-    shape = [(field(s, "phase"), field(s, "kind"), tuple(_names(s))) for s in index_steps]
-    assert len(shape) == 4, shape
-    assert shape[0] == ("drop_constraint", "drop_index", ("ix_note",)), shape
-    assert sorted(shape[1:3]) == sorted([
-        ("index", "add_index", ("ix_note",)),
-        ("index", "add_index", ("ix_new",)),
-    ]), shape
-    assert shape[3] == ("drop", "drop_index", ("ix_old",)), shape
+def test_base_dialect_uses_diff_index_changes():
+    p = migration_planner.plan(build_manifest(), build_catalog(), make_base())
+    all_steps = list(field(p, "steps"))
+    orders = _steps_for(p, "entity.shop.orders")
+    idx = _index_steps(orders)
 
-    add_note = [s for s in index_steps
-                if field(s, "kind") == "add_index" and _names(s) == ["ix_note"]]
-    assert "memo" in field(add_note[0], "sql")
+    def find(kind, name):
+        return [s for s in idx if field(s, "kind") == kind and _names(field(s, "sql"), name)]
 
-    for s in index_steps:
-        assert len(list(field(s, "reasons"))) == 1
+    drop_note = find("drop_index", "ix_note")
+    add_note = find("add_index", "ix_note")
+    add_new = find("add_index", "ix_new")
+    drop_old = find("drop_index", "ix_old")
+    assert len(drop_note) == 1, _describe(idx)
+    assert len(add_note) == 1, _describe(idx)
+    assert len(add_new) == 1, _describe(idx)
+    assert len(drop_old) == 1, _describe(idx)
+    assert len(idx) == 4, _describe(idx)
 
-    kinds = [field(s, "kind") for s in orders]
-    assert "rename_column" in kinds
-    rename_pos = kinds.index("rename_column")
-    for i, s in enumerate(orders):
-        if field(s, "kind") == "drop_index" and _names(s) == ["ix_old"]:
-            assert i > rename_pos
+    assert field(drop_note[0], "phase") == "drop_constraint"
+    assert field(add_note[0], "phase") == "index"
+    assert re.search(r"\(\s*memo\s*\)", field(add_note[0], "sql")), field(add_note[0], "sql")
+    assert field(add_new[0], "phase") == "index"
+    assert field(drop_old[0], "phase") == "drop"
+
+    pos = {id(s): i for i, s in enumerate(all_steps)}
+    assert pos[id(drop_note[0])] < pos[id(add_note[0])] < pos[id(drop_old[0])]
+    assert pos[id(add_new[0])] < pos[id(drop_old[0])]
+
+    renames = [s for s in orders if field(s, "kind") == "rename_column"]
+    assert len(renames) == 1, _describe(orders)
+    rename_pos = pos[id(renames[0])]
+    for s in all_steps[:rename_pos]:
+        assert not (field(s, "kind") == "drop_index" and _names(field(s, "sql"), "ix_old")), \
+            _describe(all_steps)
+    assert pos[id(drop_old[0])] > rename_pos

@@ -1,8 +1,8 @@
 {
-  "spec_bundle_hash": "sha256:d948edd066d13843828dc70e0a99343bbc63fb3394ced19fd790c6174783b6b0",
+  "spec_bundle_hash": "sha256:51ca409cc8b2201007547b7f520895942d4f5e1045f3c38d7810c4afa804a4ae",
   "spec_bundle_parts": {
-    "spec": "sha256:937613981db8071ce472d1b5b17786bb6215ac0ffeae034e30ee3efb13d0f2e9",
-    "dependency_code": "sha256:46f604ab150dfc0d6bdee6fbe16bfaf693808248274e442a7af99267e33a6b2e"
+    "spec": "sha256:6ff7b77fa40b0581ceccfdabd72066fc36671e4b4d335c6bd79fc9b6956664fb",
+    "dependency_code": "sha256:92b302b550939de10e05107404ff509b7c89c42b59ff66ac2ff1068122d2cd9e"
   },
   "model_pin": "claude-opus-5-5",
   "prompt_version": "v12",
@@ -36,7 +36,7 @@
     "generator": "generator@3.2.0+v12"
   },
   "provenance_hit": false,
-  "generated_at": "2026-12-27T19:25:27Z",
+  "generated_at": "2026-12-28T03:46:16Z",
   "verification_run_id": "diff-engine-attempt-1",
   "verification_report": {
     "component_id": "comp-diff-engine",
@@ -159,7 +159,13 @@
         "id": "AC-DIFF-020",
         "covers": "R-DIFF-006",
         "kind": "generated-test",
-        "result": "pass"
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
       },
       {
         "id": "AC-DIFF-021",
@@ -225,6 +231,90 @@
         "id": "AC-DIFF-031",
         "covers": "R-DIFF-018",
         "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DIFF-032",
+        "covers": "R-DIFF-019",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-033",
+        "covers": "R-DIFF-020",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-034",
+        "covers": "R-DIFF-021",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-035",
+        "covers": "R-DIFF-007",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-036",
+        "covers": "R-DIFF-020",
+        "kind": "generated-test",
+        "result": "pass",
+        "test_authoring": {
+          "model": "claude-opus-5-5",
+          "seed": 0,
+          "prompt_version": "v12",
+          "cache_hit": false
+        }
+      },
+      {
+        "id": "AC-DIFF-037",
+        "covers": "R-DIFF-006",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-038",
+        "covers": "R-DIFF-005",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-039",
+        "covers": "R-DIFF-017",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-040",
+        "covers": "R-DIFF-007",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-041",
+        "covers": "R-DIFF-001",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-042",
+        "covers": "R-DIFF-003",
+        "kind": "generated-test",
+        "result": "pass"
+      },
+      {
+        "id": "AC-DIFF-043",
+        "covers": "R-DIFF-020",
+        "kind": "generated-test",
         "result": "pass"
       }
     ],
@@ -246,51 +336,37 @@
       "R-DIFF-015": "pass",
       "R-DIFF-016": "pass",
       "R-DIFF-017": "pass",
-      "R-DIFF-018": "pass"
+      "R-DIFF-018": "pass",
+      "R-DIFF-019": "pass",
+      "R-DIFF-020": "pass",
+      "R-DIFF-021": "pass"
     },
     "interface_drift": false,
     "interface_drift_findings": [],
-    "mutation_score": 0.8128342245989305,
+    "mutation_score": 0.9162790697674419,
     "mutation_error": null,
     "mutation_threshold": 0.8,
-    "mutation_mutants": 187,
-    "mutation_killed": 152,
+    "mutation_mutants": 215,
+    "mutation_killed": 197,
     "mutation_survivors": [
-      "diff_engine.py:132: existing is not None -> existing is None",
-      "diff_engine.py:239: False -> True",
-      "diff_engine.py:247: s.startswith('(') and s.endswith(')') -> s.startswith('(') or s.endswith(')')",
-      "diff_engine.py:255: ta is None or tb is None -> ta is None and tb is None",
-      "diff_engine.py:267: isinstance(v, exp.Neg) and isinstance(v.this, exp.Literal) and (not v.this.is_string) -> isinstance(v, exp.Neg) or isinstance(v.this, exp.Literal) or (not v.this.is_string)",
-      "diff_engine.py:276: tree.args.get('query') or tree.args.get('unnest') or tree.args.get('field') -> tree.args.get('query') and tree.args.get('unnest') and tree.args.get('field')",
-      "diff_engine.py:296: desired is None or catalog is None -> desired is None and catalog is None",
-      "diff_engine.py:134: f and os.path.realpath(f) == real -> f or os.path.realpath(f) == real",
-      "diff_engine.py:241: ch == \"'\" -> ch != \"'\"",
-      "diff_engine.py:297: desired is None and catalog is None -> desired is None or catalog is None",
-      "diff_engine.py:134: os.path.realpath(f) == real -> os.path.realpath(f) != real",
-      "diff_engine.py:163: ci not in used -> ci in used",
-      "diff_engine.py:383: cat is None and _g(e, 'renamed_from') -> cat is None or _g(e, 'renamed_from')",
-      "diff_engine.py:430: _g(e, 'description') or '' -> _g(e, 'description') and ''",
-      "diff_engine.py:431: _g(cat, 'description') or '' -> _g(cat, 'description') and ''",
-      "diff_engine.py:523: _g(cc, 'description') or '' -> _g(cc, 'description') and ''",
-      "diff_engine.py:535: dtext is None or ctext is None -> dtext is None and ctext is None",
-      "diff_engine.py:561: False -> True",
-      "diff_engine.py:563: False -> True",
-      "diff_engine.py:609: kind == 'check' and _g(self.caps, 'constraint_names') and (prev is not None) -> kind == 'check' or _g(self.caps, 'constraint_names') or prev is not None",
-      "diff_engine.py:162: n or '' -> n and ''",
-      "diff_engine.py:186: _g(d, 'name') or '' -> _g(d, 'name') and ''",
-      "diff_engine.py:229: False -> True",
-      "diff_engine.py:409: c.column is not None -> c.column is None",
-      "diff_engine.py:410: name or '' -> name and ''",
-      "diff_engine.py:450: i not in match and _g(dcols[i], 'renamed_from') -> i not in match or _g(dcols[i], 'renamed_from')",
-      "diff_engine.py:536: dtext is None and ctext is None -> dtext is None or ctext is None",
-      "diff_engine.py:190: _g(c, 'name') or '' -> _g(c, 'name') and ''",
-      "diff_engine.py:191: level == 0 -> level != 0",
-      "diff_engine.py:191: dn != cn -> dn == cn",
-      "diff_engine.py:193: level == 1 -> level != 1",
-      "diff_engine.py:193: dn.lower() != cn.lower() -> dn.lower() == cn.lower()",
-      "diff_engine.py:536: dtext is None -> dtext is not None",
-      "diff_engine.py:536: ctext is None -> ctext is not None",
-      "diff_engine.py:673: _g(c, 'name') or '' -> _g(c, 'name') and ''"
+      "diff_engine.py:104: existing_file and os.path.realpath(existing_file) == real -> existing_file or os.path.realpath(existing_file) == real",
+      "diff_engine.py:182: a is None or b is None -> a is None and b is None",
+      "diff_engine.py:104: os.path.realpath(existing_file) == real -> os.path.realpath(existing_file) != real",
+      "diff_engine.py:183: a is None and b is None -> a is None or b is None",
+      "diff_engine.py:272: ta is None or tb is None -> ta is None and tb is None",
+      "diff_engine.py:567: want is None or have is None -> want is None and have is None",
+      "diff_engine.py:375: _g(node, 'description') or '' -> _g(node, 'description') and ''",
+      "diff_engine.py:403: _g(p, 'primary_key') is not None -> _g(p, 'primary_key') is None",
+      "diff_engine.py:568: want is None and have is None -> want is None or have is None",
+      "diff_engine.py:578: (_g(col, 'name') or '').lower() == name.lower() -> (_g(col, 'name') or '').lower() != name.lower()",
+      "diff_engine.py:433: j not in used and _g(c, 'name').lower() == old.lower() -> j not in used or _g(c, 'name').lower() == old.lower()",
+      "diff_engine.py:540: False -> True",
+      "diff_engine.py:568: want is None -> want is not None",
+      "diff_engine.py:568: have is None -> have is not None",
+      "diff_engine.py:579: _g(col, 'default') is not None -> _g(col, 'default') is None",
+      "diff_engine.py:683: False -> True",
+      "diff_engine.py:133: False -> True",
+      "diff_engine.py:578: _g(col, 'name') or '' -> _g(col, 'name') and ''"
     ],
     "assets": [
       {
@@ -346,7 +422,7 @@
     "matches": [],
     "notified": false,
     "notification_delivery_error": null,
-    "cache_hit": true
+    "cache_hit": false
   },
   "secret_scan": {
     "scope": "full",
@@ -423,37 +499,49 @@
   ],
   "drivers": [],
   "code_files": {
-    "gen/diff-engine/diff_engine.py": "sha256:3c46d0e56a06b746fc46c91ddb17c486e2e63c55786918e135776ad29b95510f",
-    "verification/diff-engine/generated-test/test_ac_diff_001.py": "sha256:bbdc0cff912bd8486aafe43ca72791b57a84459f70b662a7e4403dad70da77bd",
-    "verification/diff-engine/generated-test/test_ac_diff_002.py": "sha256:09997bca2127f1b087a06b455d6cd07f959bad0dbe0bf1e6447c1798e538c68f",
-    "verification/diff-engine/generated-test/test_ac_diff_003.py": "sha256:f0874130e47acdd6f887e53f58a5331dd2c8d1ecdaea80c0ca0fd2ebe80fc3e9",
-    "verification/diff-engine/generated-test/test_ac_diff_004.py": "sha256:d2524403fdd834081e1fef276102010bf1a40d72c387e0231b0b52d5a8378702",
-    "verification/diff-engine/generated-test/test_ac_diff_005.py": "sha256:5d5f63615be76fbc9ccdf8b7d6cb680eb7eea638c02310eafb5083c8d71c52d5",
-    "verification/diff-engine/generated-test/test_ac_diff_006.py": "sha256:254dd9f02ccdf6084ab151000662a032d188f9f687550fd13ab11055157970c2",
-    "verification/diff-engine/generated-test/test_ac_diff_007.py": "sha256:d22d943fb89e963f8b6177aa34922141d5071663ce3c6e9a2364fc9d59a65994",
-    "verification/diff-engine/generated-test/test_ac_diff_008.py": "sha256:058db839835974002cfbe9f993f94cfd5af5c58336e4b21d1caa2ba80bbafad9",
-    "verification/diff-engine/generated-test/test_ac_diff_009.py": "sha256:00b2731bd9c0ea804840bc19193319f9a8b0c37d5282b3e0a8c3de0109102be2",
-    "verification/diff-engine/generated-test/test_ac_diff_010.py": "sha256:aabac95b2b60dec4b7abbff26edc875cd1db46c856bb504db21bc5b8a1f38856",
-    "verification/diff-engine/generated-test/test_ac_diff_011.py": "sha256:2ef0ad27b61160f392a5e82206fb68c928491de2cf11338acb50779d3253f460",
-    "verification/diff-engine/generated-test/test_ac_diff_012.py": "sha256:e615344c3767304534ecf1a30658419de9bbb9b43feb555d958ab3b99cf696cd",
-    "verification/diff-engine/generated-test/test_ac_diff_013.py": "sha256:003946553f6c828a41ea6d8eb17de73d7d86d9cebc19d109eb5f4c77941f2e70",
-    "verification/diff-engine/generated-test/test_ac_diff_014.py": "sha256:7cd9ac7d2e34915c88688c06142473416e81edb017e4fd71318cc1fcebd40272",
-    "verification/diff-engine/generated-test/test_ac_diff_015.py": "sha256:6d480e1a7e9b3595b5a89fddc3c7eba1ced6f7c3804c9a9bed8966b949c056b6",
-    "verification/diff-engine/generated-test/test_ac_diff_016.py": "sha256:a166bf10e25a0fab0d2184b22be445d92a69f915978fae72f02e18b114712d54",
-    "verification/diff-engine/generated-test/test_ac_diff_017.py": "sha256:7af6180999bfd348399ad7461e71998679367d5aa228562f229f29831823ecdd",
-    "verification/diff-engine/generated-test/test_ac_diff_018.py": "sha256:a057f2987f715bd10010526fd0ecb2b8f8e3eb6a219e288e620dbe0b3bb172a0",
-    "verification/diff-engine/generated-test/test_ac_diff_019.py": "sha256:ef951f802ef7489fe4f405b82a24bb7ea1f86149780e2923f248f12fb5496f11",
-    "verification/diff-engine/generated-test/test_ac_diff_020.py": "sha256:5b43ab9744726b4fc1f376d859e2a9e249062a869bb642929ee4159480871c3a",
-    "verification/diff-engine/generated-test/test_ac_diff_021.py": "sha256:486fbd7a7915df17b31eb8aa3770c437ddf02497d7f212c4bbd2c6f5e6c11f14",
-    "verification/diff-engine/generated-test/test_ac_diff_022.py": "sha256:8afd82191c71fa316e6170733cf03177e389d0be52548b9660c4f150d5c4fbd0",
-    "verification/diff-engine/generated-test/test_ac_diff_023.py": "sha256:1b97cf5a49ffb27c79cc5b45b5f4ce2cbbfa2077a2416771e0e9cde6ce2abeca",
-    "verification/diff-engine/generated-test/test_ac_diff_024.py": "sha256:0f681a11980e4dc8c7a32198aa63356686f92bd6e4403603e6810aa98addd31c",
-    "verification/diff-engine/generated-test/test_ac_diff_025.py": "sha256:3be338a7c803884cb9dd43c9d8591ba9b6f17392b7c72482d7162511b36746f1",
-    "verification/diff-engine/generated-test/test_ac_diff_026.py": "sha256:f01f0fb61b554ac0367b0da654c6ad70e40fc87816913acb129fcf9173af3f03",
-    "verification/diff-engine/generated-test/test_ac_diff_027.py": "sha256:3b5fc67b6452c36ac8204bc70b61a67335bf0a2ca5f8179deea2854c4dd1a415",
-    "verification/diff-engine/generated-test/test_ac_diff_028.py": "sha256:39d48d1097273833f8b618ec364367c9f31ef45a727d3c11981e7a2feb911d47",
-    "verification/diff-engine/generated-test/test_ac_diff_029.py": "sha256:7b7c590772712a45b5f858b68117fc82c698bbf1be162e3efd6c06a9043d469b",
-    "verification/diff-engine/generated-test/test_ac_diff_030.py": "sha256:f3d366385b87040e4bce36086fdc15b6db411b07cfbb8a859a475183c0ee5a33",
-    "verification/diff-engine/generated-test/test_ac_diff_031.py": "sha256:23df2151894e759018ee783795d8a1ee1c05bc3ce33bcc4c21d17bf6e52b20cd"
+    "gen/diff-engine/diff_engine.py": "sha256:a5d34241c1fbca7547324342220902c219e00afde79f9cd5d846c5111df9f121",
+    "verification/diff-engine/generated-test/test_ac_diff_001.py": "sha256:1fc0e03e045ed660585ae925a5d6d0e46fa8890c84008477f602603fcd67583d",
+    "verification/diff-engine/generated-test/test_ac_diff_002.py": "sha256:e286d0d731af61e5c33e712bd6275a44a45c79a1fd475214f20b2acb713fd3bf",
+    "verification/diff-engine/generated-test/test_ac_diff_003.py": "sha256:3dc8f18ee7311c00384a42ee24599084af5e44cfc1c2b0b26f404f5016134e71",
+    "verification/diff-engine/generated-test/test_ac_diff_004.py": "sha256:a15deaa9de09cc2a7dec489182ff90857cc0102eef29c82248a643b5093cd1b1",
+    "verification/diff-engine/generated-test/test_ac_diff_005.py": "sha256:6787f9126e172f73a902a1a90116a5322de09f2573999ebf5cbd6fb95351ef16",
+    "verification/diff-engine/generated-test/test_ac_diff_006.py": "sha256:0292e56e08cb2d4dfe9847e784de9754525d9e4c3e79ae543464e1ce044f58f9",
+    "verification/diff-engine/generated-test/test_ac_diff_007.py": "sha256:f29c0733bf8469537ab50fbba77475e27009a9b8bdf508bc1e4fbb15dc4ece6b",
+    "verification/diff-engine/generated-test/test_ac_diff_008.py": "sha256:c755bdb4927852e508681d109ce90b34f96c77c32f8e7b6016cde13b2958df3b",
+    "verification/diff-engine/generated-test/test_ac_diff_009.py": "sha256:17462bafd9aac406156d0efb84d0acce6c723e59e6cb9dd7df9e1a21bafc2a21",
+    "verification/diff-engine/generated-test/test_ac_diff_010.py": "sha256:c84d9b17fd49364b04fc12ae713c8135d14edffb2c3aa56ba2a972ade7ef4034",
+    "verification/diff-engine/generated-test/test_ac_diff_011.py": "sha256:ac638aa2f24434329a05b9e1885772b7fd3b1383168274d50aa5dafc67541657",
+    "verification/diff-engine/generated-test/test_ac_diff_012.py": "sha256:02d702cbf6fdf0af1b068509c30b54fac6edb60826a03b378b9b880a1f52fbe4",
+    "verification/diff-engine/generated-test/test_ac_diff_013.py": "sha256:0ac7c25da860a66934fd9599a3a18755778d6d4fd3f0def7f27fdbd202965427",
+    "verification/diff-engine/generated-test/test_ac_diff_014.py": "sha256:8c474ee9ec6ef6aff61025c426c470df47f5f072c84eb49b92a6330291897902",
+    "verification/diff-engine/generated-test/test_ac_diff_015.py": "sha256:c0bea681ff166999a029e5993d2e89cb6ae7968e3d3b116f9aed8030e334642a",
+    "verification/diff-engine/generated-test/test_ac_diff_016.py": "sha256:6d04efd1ab035ba14d77315cbc7347788bf6f42430b8683cc888550927991f8f",
+    "verification/diff-engine/generated-test/test_ac_diff_017.py": "sha256:cffe8d0d5ca0925110d8bc8ce9cfab675aec73baa893935454246d95694b8ac1",
+    "verification/diff-engine/generated-test/test_ac_diff_018.py": "sha256:c43b3c7a1f885b99b0159bd0b3934db57ad3a78086f8fa98e6bf271375bba952",
+    "verification/diff-engine/generated-test/test_ac_diff_019.py": "sha256:fb840335e3bfb28ca7b2b7149631f4762a36adfbe379898fae73da0ce1b3eca6",
+    "verification/diff-engine/generated-test/test_ac_diff_020.py": "sha256:76fe92438bc03fdabe63557c3d290810db3a6a549e39c5e978e6310c9803eb58",
+    "verification/diff-engine/generated-test/test_ac_diff_021.py": "sha256:566dde4d08f928c08f36a616bebdf32f603ebe158d2312f23e4a25fd5e40000e",
+    "verification/diff-engine/generated-test/test_ac_diff_022.py": "sha256:0b746a54fa53121b4c8a128a381ece93ab3bb22e0b181d7b2c29b0421bd48e5f",
+    "verification/diff-engine/generated-test/test_ac_diff_023.py": "sha256:661d1f8d1cdb0a847ca82dbabd440c56a8eb831d185c8569dacb4ecc31698826",
+    "verification/diff-engine/generated-test/test_ac_diff_024.py": "sha256:d89faaa0d9892c60919a53d3779824ab0664fcd8ccd384b5a0649ee2c6841886",
+    "verification/diff-engine/generated-test/test_ac_diff_025.py": "sha256:e3fba6a134f07ce7f2f596cbf319a9d7db37ccf65b2003f1bee61da8e2402272",
+    "verification/diff-engine/generated-test/test_ac_diff_026.py": "sha256:c255f9d781c8c7a432385006fdfb3a42c11624f726f4c749ee68ef011c5b9ef9",
+    "verification/diff-engine/generated-test/test_ac_diff_027.py": "sha256:efc6ba776278aa791293aa622ed16371cd3e790691f24c3d61f8620e524ff800",
+    "verification/diff-engine/generated-test/test_ac_diff_028.py": "sha256:0293539d31e7fdc1a48b3a26c1dd2b5b96288823f5c084326ed169ccb909f443",
+    "verification/diff-engine/generated-test/test_ac_diff_029.py": "sha256:946ec33f36e8b8765f5e9344ac39e71d2f04ca5c80a82d0e50796119bc3f6eab",
+    "verification/diff-engine/generated-test/test_ac_diff_030.py": "sha256:f23d77bbff4e2f529a2dbb6890838de8b7f7538d40dcdf69ad3d0f74f66d338f",
+    "verification/diff-engine/generated-test/test_ac_diff_031.py": "sha256:1d1cfab28dfc90442a3da43e08e9457adbb9791b9c997759dadb889ddd052d06",
+    "verification/diff-engine/generated-test/test_ac_diff_032.py": "sha256:597e42b78b86a245714e578fee9f41e7310944b3884b19f366eaa2648108326d",
+    "verification/diff-engine/generated-test/test_ac_diff_033.py": "sha256:0b9106f61f854503464d7ee6d177c5bb79faa5ccf196e6e9b38e42b8d7e0d447",
+    "verification/diff-engine/generated-test/test_ac_diff_034.py": "sha256:4c267a68e01f3cb06fb7027bdf5b58fbff99dffb44ea16568b23d3a29f46a515",
+    "verification/diff-engine/generated-test/test_ac_diff_035.py": "sha256:ac84d03ae8278f4374e8cd88f9e1125f984edbe51ac78160344dc84df896ff2d",
+    "verification/diff-engine/generated-test/test_ac_diff_036.py": "sha256:9f34c4a8f595dcebb7ee861ef2b77060a24ff1fc9bc6d7716057d2cded748d75",
+    "verification/diff-engine/generated-test/test_ac_diff_037.py": "sha256:c8988aed85332aa0bdd26625d6e6dd7c9a22069304717bf2f8d9afcd7a1c8c68",
+    "verification/diff-engine/generated-test/test_ac_diff_038.py": "sha256:f7b4ea40c94c5d2e36178b16752d7bf40545fe1ec81b0d6a7bb0f9ddd166c091",
+    "verification/diff-engine/generated-test/test_ac_diff_039.py": "sha256:199e17b6e273907011b15fafb0741acf9302fb24245f885cb5d484f8a0e0bc1e",
+    "verification/diff-engine/generated-test/test_ac_diff_040.py": "sha256:3aefb9c3d8ce8748c650c7fc90db2bb64ab0ed19e5d67575e41264ecd4606569",
+    "verification/diff-engine/generated-test/test_ac_diff_041.py": "sha256:75e1f8dce4cd5fad9c7cd922a18e6e18a5c25ca8e408e0702989fdc9dc912c43",
+    "verification/diff-engine/generated-test/test_ac_diff_042.py": "sha256:34584a07000c75b30e9de5cdbc4d0bb2f4a68b7e679a744af83f872f96aace27",
+    "verification/diff-engine/generated-test/test_ac_diff_043.py": "sha256:547f0c8782d37e845d5cdc1a13797a37ec7cb714a5cd35f829e1922f0d594240"
   }
 }

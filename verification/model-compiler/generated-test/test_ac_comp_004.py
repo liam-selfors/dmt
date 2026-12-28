@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:b01f43c2c3793c521e31f0a916689f8ec202923d1fd6d87301285061ce6ba1e3
+# hotdocs-criterion: sha256:2d1d4bef9fc114e6ff831c22ec4d1fa808ab92580ef17797fedbc8d1022261f1
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,21 +24,49 @@ def _gen_dir():
     )
 
 
-def _load_dep(slug):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
     base = _gen_dir() / slug
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
+    path = path.resolve()
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path:
+                return existing
+        except OSError:
+            pass
     return load_module(str(path), module_name)
 
 
-def _configs(tmp_path):
-    pc = _load_dep("project-config")
+def _positions(data):
+    positions = {"": 1}
+    counter = [1]
+
+    def esc(seg):
+        return str(seg).replace("~", "~0").replace("/", "~1")
+
+    def walk(value, pointer):
+        if isinstance(value, dict):
+            for k, v in value.items():
+                counter[0] += 1
+                p = pointer + "/" + esc(k)
+                positions[p] = counter[0]
+                walk(v, p)
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                counter[0] += 1
+                p = pointer + "/" + str(i)
+                positions[p] = counter[0]
+                walk(v, p)
+
+    walk(data, "")
+    return positions
+
+
+def _project(tmp_path):
+    pc = _dependency("project-config")
     project = pc.ProjectConfig(
         name="shop",
         version="0.1.0",
@@ -62,6 +90,7 @@ def _configs(tmp_path):
         quoting={"identifier": False},
         on_apply_start=[],
         on_apply_end=[],
+        postgres={"extensions": []},
     )
     target = pc.TargetConfig(
         profile_name="shop",
@@ -75,20 +104,33 @@ def _configs(tmp_path):
     return project, target
 
 
-def _doc(tmp_path, data, positions):
-    mfl = _load_dep("model-file-loader")
+def _doc(tmp_path, data):
+    mfl = _dependency("model-file-loader")
+    models = tmp_path / "models"
+    models.mkdir(parents=True, exist_ok=True)
+    file_path = models / "customer.yml"
+    file_path.write_text("version: 1\n")
     ref = mfl.ModelFileRef(
         package="shop",
-        path=str(tmp_path / "models" / "customer.yml"),
+        path=str(file_path),
         rel_path="models/customer.yml",
         model_path="models",
         rel_dir="",
     )
-    return mfl.RawDocument(ref=ref, data=data, positions=positions)
+    return mfl.RawDocument(
+        ref=ref, data=data, positions=_positions(data), scalar_texts={}
+    )
 
 
-def _base_data(extra_entities=()):
-    data = {
+def _data(with_nope):
+    columns = [
+        {"name": "customer_id", "type": "bigint"},
+        {"name": "email", "domain": "email"},
+        {"name": "backup_email", "domain": "email", "classification": "confidential"},
+    ]
+    if with_nope:
+        columns.append({"name": "other", "domain": "nope"})
+    return {
         "version": 1,
         "domains": [
             {
@@ -101,97 +143,51 @@ def _base_data(extra_entities=()):
         "entities": [
             {
                 "name": "customer",
-                "columns": [
-                    {"name": "email", "domain": "email"},
-                    {
-                        "name": "backup_email",
-                        "domain": "email",
-                        "classification": "confidential",
-                    },
-                ],
+                "primary_key": ["customer_id"],
+                "columns": columns,
             }
-        ]
-        + list(extra_entities),
+        ],
     }
-    positions = {
-        "": 1,
-        "/version": 1,
-        "/domains": 3,
-        "/domains/0": 3,
-        "/domains/0/name": 3,
-        "/domains/0/type": 4,
-        "/domains/0/classification": 5,
-        "/domains/0/checks": 7,
-        "/domains/0/checks/0": 7,
-        "/entities": 9,
-        "/entities/0": 9,
-        "/entities/0/name": 9,
-        "/entities/0/columns": 11,
-        "/entities/0/columns/0": 11,
-        "/entities/0/columns/0/name": 11,
-        "/entities/0/columns/0/domain": 12,
-        "/entities/0/columns/1": 13,
-        "/entities/0/columns/1/name": 13,
-        "/entities/0/columns/1/domain": 14,
-        "/entities/0/columns/1/classification": 15,
-    }
-    if extra_entities:
-        positions.update(
-            {
-                "/entities/1": 16,
-                "/entities/1/name": 16,
-                "/entities/1/columns": 18,
-                "/entities/1/columns/0": 18,
-                "/entities/1/columns/0/name": 18,
-                "/entities/1/columns/0/domain": 19,
-            }
-        )
-    return data, positions
 
 
-def _codes(result):
-    return [field(d, "code") for d in field(result, "diagnostics")]
-
-
-def test_domain_adoption_and_checks(tmp_path):
-    project, target = _configs(tmp_path)
-    data, positions = _base_data()
-    doc = _doc(tmp_path, data, positions)
+def test_ac_comp_004_domain_adoption(tmp_path):
+    project, target = _project(tmp_path)
+    doc = _doc(tmp_path, _data(with_nope=False))
 
     result = model_compiler.compile_documents([doc], project, target)
-
-    assert "E203" not in _codes(result), [str(d) for d in field(result, "diagnostics")]
-    assert result.ok, [str(d) for d in field(result, "diagnostics")]
+    diags = field(result, "diagnostics")
+    assert field(result, "ok"), [str(d) for d in diags]
     manifest = field(result, "manifest")
     assert manifest is not None
+
     nodes = field(manifest, "nodes")
     node = nodes["entity.shop.customer"]
-    columns = {field(c, "name"): c for c in field(node, "columns")}
+    cols = {field(c, "name"): c for c in field(node, "columns")}
 
-    email = columns["email"]
+    email = cols["email"]
     assert field(email, "type") == "string(320)"
     assert field(email, "classification") == "pii"
 
-    backup = columns["backup_email"]
+    backup = cols["backup_email"]
     assert field(backup, "type") == "string(320)"
     assert field(backup, "classification") == "confidential"
 
-    checks = {field(c, "name"): c for c in field(node, "checks")}
-    assert "ck_customer_email_1" in checks, list(checks)
-    assert field(checks["ck_customer_email_1"], "expression") == "email like '%@%'"
+    checks = {field(c, "name"): field(c, "expression") for c in field(node, "checks")}
+    assert "ck_customer_email_1" in checks, checks
+    assert checks["ck_customer_email_1"] == "email like '%@%'"
 
 
-def test_unknown_domain_is_e203(tmp_path):
-    project, target = _configs(tmp_path)
-    extra = {"name": "other", "columns": [{"name": "x", "domain": "nope"}]}
-    data, positions = _base_data([extra])
-    doc = _doc(tmp_path, data, positions)
+def test_ac_comp_004_unknown_domain_is_e203(tmp_path):
+    project, target = _project(tmp_path)
+    doc = _doc(tmp_path, _data(with_nope=True))
 
     result = model_compiler.compile_documents([doc], project, target)
-
     diags = field(result, "diagnostics")
+    assert not field(result, "ok")
+    assert field(result, "manifest") is None
     e203 = [d for d in diags if field(d, "code") == "E203"]
     assert e203, [str(d) for d in diags]
-    assert field(e203[0], "severity") == "error"
-    assert not result.ok
-    assert field(result, "manifest") is None
+    assert any(field(d, "severity") == "error" for d in e203)
+    assert any("nope" in (field(d, "message") or "") for d in e203), [
+        str(d) for d in e203
+    ]

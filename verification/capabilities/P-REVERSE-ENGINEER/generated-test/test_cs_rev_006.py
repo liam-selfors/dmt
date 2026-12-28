@@ -1,12 +1,10 @@
-# hotdocs-criterion: sha256:ce6e32ab7d93783d53bcd6f72adb75fe4fae72b31fd9b928fd0ee625edea373f
-"""CS-REV-006: a hand-made mixed-case postgres table, imported and then
-extended with a column and a new referencing entity, applies, converges,
-plans clean and tests clean (liam-selfors/dmt#81)."""
+# hotdocs-criterion: sha256:0219efbbb34768a3e351b52ea4d8092844567aeb951f6c664aef49d048716044
+"""CS-REV-006: a hand-made mixed-case postgres table, imported, extended and
+applied with quoting off, converges and stays converged (liam-selfors/dmt#81)."""
 
 import importlib.util
 import json
 import os
-import re
 import sys
 import uuid
 from pathlib import Path
@@ -21,7 +19,7 @@ import interop_task
 import reverse_engineer
 
 
-CONVERGED = "Converged: a fresh plan has no changes."
+DSN_ENV = "DMT_TEST_POSTGRES_DSN"
 
 
 def field(value, name):
@@ -38,222 +36,193 @@ def load_module(path, module_name):
 
 def _gen_dir():
     return next(
-        p for p in Path(interop_task.__file__).resolve().parents if p.name == "gen"
+        p
+        for p in Path(catalog_introspector.__file__).resolve().parents
+        if p.name == "gen"
     )
 
 
-def _component_path(slug):
-    base = _gen_dir() / slug
-    flat = base / (slug.replace("-", "_") + ".py")
-    if flat.is_file():
-        return flat
-    pkg = base / slug.replace("-", "_") / "__init__.py"
-    if pkg.is_file():
-        return pkg
-    return None
+def _load_dmt_cli():
+    base = _gen_dir() / "dmt-cli"
+    flat = base / "dmt_cli.py"
+    path = flat if flat.is_file() else base / "dmt_cli" / "__init__.py"
+    if not path.is_file():
+        pytest.skip("dmt-cli is not generated")
+    existing = sys.modules.get("dmt_cli")
+    if existing is not None and getattr(existing, "__file__", None):
+        try:
+            if Path(existing.__file__).resolve() == path.resolve():
+                return existing
+        except OSError:
+            pass
+    return load_module(str(path), "dmt_cli")
 
 
-def _load_component(slug):
-    path = _component_path(slug)
-    if path is None:
-        return None
-    module_name = slug.replace("-", "_")
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and Path(existing_file).resolve() == path.resolve():
-            return existing
-    return load_module(str(path), module_name)
+def _common(project_dir):
+    return ["--project-dir", str(project_dir), "--profiles-dir", str(project_dir)]
 
 
-_VERB_FALLBACKS = {
-    "plan": ["deploy-task", "plan-task"],
-    "apply": ["deploy-task", "apply-task"],
-    "test": ["test-task"],
-    "compile": ["compile-task"],
-}
+def _run(main, argv, project_dir, capfd):
+    capfd.readouterr()
+    code = main(list(argv) + _common(project_dir))
+    captured = capfd.readouterr()
+    return code, captured.out, captured.err
 
 
-def _main_for(verb):
-    if verb in ("import", "dbt"):
-        return interop_task.main
-    cli = _load_component("dmt-cli")
-    if cli is not None and hasattr(cli, "main"):
-        return cli.main
-    for slug in _VERB_FALLBACKS.get(verb, []):
-        mod = _load_component(slug)
-        if mod is not None and hasattr(mod, "main"):
-            return mod.main
-    raise AssertionError("no component found that owns the verb " + repr(verb))
+def _indent(line):
+    return len(line) - len(line.lstrip(" "))
 
 
-def run_dmt(capsys, project, verb, *args):
-    main = _main_for(verb)
-    capsys.readouterr()
-    argv = [verb] + list(args) + [
-        "--project-dir", str(project), "--profiles-dir", str(project),
+def _add_phone_column(text):
+    lines = text.splitlines(keepends=True)
+    candidates = [
+        (_indent(line), i)
+        for i, line in enumerate(lines)
+        if line.strip() == "columns:"
     ]
-    rc = main(argv)
-    captured = capsys.readouterr()
-    return rc, captured.out + captured.err
-
-
-def _entity_name(text):
-    for line in text.splitlines():
-        m = re.match(r"^\s*(?:-\s+)?name:\s*(.+?)\s*$", line)
-        if m:
-            value = m.group(1)
-            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-                value = value[1:-1]
-            return value
-    return None
-
-
-def _add_column(text, col_name, col_type):
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        stripped = line.lstrip()
-        indent = len(line) - len(stripped)
-        m = re.match(r"^(-\s+)?columns:\s*(.*)$", stripped)
-        if not m:
+    assert candidates, "imported Customer file has no block-style columns list:\n" + text
+    _key_indent, ci = min(candidates)
+    dash_indent = None
+    end = len(lines)
+    for j in range(ci + 1, len(lines)):
+        line = lines[j]
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
             continue
-        rest = m.group(2).strip()
-        if rest.startswith("["):
-            assert rest.endswith("]"), "unsupported columns layout: " + repr(line)
-            head = line[: len(line) - len(line.rstrip())] if False else line.rstrip()
-            new_line = head[:-1].rstrip() + ", {name: " + col_name + ", type: " + col_type + "}]"
-            lines[i] = new_line
-            return "\n".join(lines) + "\n"
-        assert rest == "", "unsupported columns layout: " + repr(line)
-        j = i + 1
-        while j < len(lines) and not lines[j].strip():
-            j += 1
-        assert j < len(lines), "columns list is empty"
-        first = lines[j]
-        item_indent = len(first) - len(first.lstrip())
-        assert first.lstrip().startswith("- "), "unsupported columns layout: " + repr(first)
-        last_nonblank = j
-        k = j + 1
-        while k < len(lines):
-            cur = lines[k]
-            if not cur.strip():
-                k += 1
-                continue
-            cur_indent = len(cur) - len(cur.lstrip())
-            if cur_indent > item_indent or (
-                cur_indent == item_indent and cur.lstrip().startswith("- ")
-            ):
-                last_nonblank = k
-                k += 1
-                continue
+        ind = _indent(line)
+        if dash_indent is None:
+            assert stripped.startswith("-"), "unexpected columns layout:\n" + text
+            dash_indent = ind
+            continue
+        if ind < dash_indent or (ind == dash_indent and not stripped.startswith("-")):
+            end = j
             break
-        new_item = [
-            " " * item_indent + "- name: " + col_name,
-            " " * (item_indent + 2) + "type: " + col_type,
-        ]
-        lines[last_nonblank + 1:last_nonblank + 1] = new_item
-        return "\n".join(lines) + "\n"
-    raise AssertionError("no columns list found in imported model file")
+    assert dash_indent is not None, "columns list is empty:\n" + text
+    while end - 1 > ci and not lines[end - 1].strip():
+        end -= 1
+    if end > 0 and not lines[end - 1].endswith("\n"):
+        lines[end - 1] = lines[end - 1] + "\n"
+    pad = " " * dash_indent
+    lines[end:end] = [pad + "- name: phone\n", pad + "  type: string\n"]
+    return "".join(lines)
 
 
-def test_cs_rev_006_mixed_case_import_extends_and_converges(tmp_path, capsys, monkeypatch):
-    dsn = os.environ.get("DMT_TEST_POSTGRES_DSN")
+@pytest.fixture
+def pg_schema():
+    dsn = os.environ.get(DSN_ENV)
     if not dsn:
-        pytest.skip("DMT_TEST_POSTGRES_DSN is not set")
+        pytest.skip(DSN_ENV + " is not set")
     psycopg = pytest.importorskip("psycopg")
-
-    schema = "dmt_cs_rev_006_" + uuid.uuid4().hex[:12]
-    admin = psycopg.connect(dsn, autocommit=True)
+    schema = "dmt_cs_rev_006_" + uuid.uuid4().hex[:10]
+    conn = psycopg.connect(dsn, autocommit=True)
     try:
-        admin.execute("CREATE SCHEMA " + schema)
-        admin.execute(
-            "CREATE TABLE " + schema
-            + '."Customer" (id bigint primary key, "Email" text)'
+        conn.execute('create schema "' + schema + '"')
+        conn.execute(
+            'create table "' + schema + '"."Customer" '
+            '(id bigint primary key, "Email" text)'
         )
-
-        project = tmp_path / "project"
-        project.mkdir()
-        (project / "models").mkdir()
-        (project / "dmt_project.yml").write_text(
-            "name: shop\nconfig-version: 1\n", encoding="utf-8"
-        )
-        (project / "profiles.yml").write_text(
-            "shop:\n"
-            "  target: dev\n"
-            "  outputs:\n"
-            "    dev:\n"
-            "      type: postgres\n"
-            "      dsn: " + json.dumps(dsn) + "\n"
-            "      schema: " + json.dumps(schema) + "\n",
-            encoding="utf-8",
-        )
-        monkeypatch.chdir(project)
-
-        # Import
-        rc, out = run_dmt(
-            capsys, project, "import", "warehouse",
-            "--schema", schema, "--out", "models",
-        )
-        assert rc == 0, out
-
-        models = project / "models"
-        imported = [p for p in models.rglob("*.yml") if p.is_file()]
-        assert imported, "import wrote no model files: " + out
-        customer_files = []
-        for p in imported:
-            text = p.read_text(encoding="utf-8")
-            name = _entity_name(text)
-            if name is not None and name.lower() == "customer":
-                customer_files.append((p, text, name))
-        assert len(customer_files) == 1, [str(p) for p in imported]
-        customer_path, customer_text, customer_name = customer_files[0]
-
-        # Add column phone (string) to the imported Customer entity
-        customer_path.write_text(
-            _add_column(customer_text, "phone", "string"), encoding="utf-8"
-        )
-
-        # Add entity Order_Line with a native foreign key to Customer's id
-        (models / "order_line.yml").write_text(
-            "version: 1\n"
-            "entities:\n"
-            "  - name: Order_Line\n"
-            "    columns:\n"
-            "      - name: id\n"
-            "        type: bigint\n"
-            "        primary_key: true\n"
-            "      - name: customer_id\n"
-            "        type: bigint\n"
-            "        references: \"ref(" + repr(customer_name) + ")\"\n",
-            encoding="utf-8",
-        )
-
-        # Apply
-        rc, out = run_dmt(capsys, project, "apply")
-        assert rc == 0, out
-        assert CONVERGED in out, out
-
-        rows = admin.execute(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = %s AND table_name = %s",
-            (schema, "Customer"),
-        ).fetchall()
-        assert {r[0] for r in rows} == {"id", "Email", "phone"}
-
-        rows = admin.execute(
-            "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema = %s AND table_name = %s",
-            (schema, "order_line"),
-        ).fetchall()
-        assert len(rows) == 1, "table order_line does not exist"
-
-        rc, out = run_dmt(capsys, project, "plan", "--detailed-exitcode")
-        assert rc == 0, out
-
-        rc, out = run_dmt(capsys, project, "test")
-        assert rc == 0, out
+        yield dsn, schema, conn
     finally:
         try:
-            admin.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
+            conn.execute('drop schema if exists "' + schema + '" cascade')
         finally:
-            admin.close()
+            conn.close()
+
+
+def _columns_of(conn, schema, table):
+    rows = conn.execute(
+        "select column_name from information_schema.columns "
+        "where table_schema = %s and table_name = %s",
+        (schema, table),
+    ).fetchall()
+    return {r[0] for r in rows}
+
+
+def _table_exists(conn, schema, table):
+    rows = conn.execute(
+        "select 1 from information_schema.tables "
+        "where table_schema = %s and table_name = %s",
+        (schema, table),
+    ).fetchall()
+    return len(rows) > 0
+
+
+def test_cs_rev_006_import_extend_apply_converges_with_quoting_off(
+    pg_schema, tmp_path, capfd
+):
+    dsn, schema, conn = pg_schema
+    project = tmp_path / "project"
+    project.mkdir()
+
+    (project / "dmt_project.yml").write_text("name: shop\nconfig-version: 1\n")
+    (project / "profiles.yml").write_text(
+        "shop:\n"
+        "  target: dev\n"
+        "  outputs:\n"
+        "    dev:\n"
+        "      type: postgres\n"
+        "      dsn: " + json.dumps(dsn) + "\n"
+        "      schema: " + json.dumps(schema) + "\n"
+    )
+
+    dmt_cli = _load_dmt_cli()
+
+    # dmt import warehouse
+    code, out, err = _run(
+        interop_task.main,
+        ["import", "warehouse", "--schema", schema, "--out", "models"],
+        project,
+        capfd,
+    )
+    assert code == 0, "import failed:\n" + out + "\n" + err
+
+    models = project / "models"
+    customer_files = [
+        p for p in models.rglob("*.yml") if p.stem.lower() == "customer"
+    ]
+    assert len(customer_files) == 1, (
+        "expected one imported Customer file, got "
+        + repr(sorted(str(p) for p in models.rglob("*")))
+    )
+    customer_file = customer_files[0]
+    original = customer_file.read_text()
+    assert "Customer" in original, original
+
+    # add the column phone (string) to the imported Customer entity
+    customer_file.write_text(_add_phone_column(original))
+
+    # add the entity Order_Line with a native foreign key to Customer's id
+    (models / "Order_Line.yml").write_text(
+        "version: 1\n"
+        "entities:\n"
+        "  - name: Order_Line\n"
+        "    columns:\n"
+        "      - name: id\n"
+        "        type: bigint\n"
+        "        primary_key: true\n"
+        "      - name: customer_id\n"
+        "        type: bigint\n"
+        "        references: " + json.dumps("ref('Customer')") + "\n"
+    )
+
+    # dmt apply
+    code, out, err = _run(dmt_cli.main, ["apply"], project, capfd)
+    combined = out + "\n" + err
+    assert code == 0, "apply failed:\n" + combined
+    assert "Converged: a fresh plan has no changes." in combined, combined
+
+    # database state
+    assert _columns_of(conn, schema, "Customer") == {"id", "Email", "phone"}
+    assert _table_exists(conn, schema, "order_line"), (
+        "table order_line missing in schema " + schema
+    )
+
+    # dmt plan --detailed-exitcode
+    code, out, err = _run(
+        dmt_cli.main, ["plan", "--detailed-exitcode"], project, capfd
+    )
+    assert code == 0, "plan not converged:\n" + out + "\n" + err
+
+    # dmt test
+    code, out, err = _run(dmt_cli.main, ["test"], project, capfd)
+    assert code == 0, "test failed:\n" + out + "\n" + err

@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:e84ebcd28bef21afc2ee72803de87971d996416bdc49a7a259e06faafba0c07d
+# hotdocs-criterion: sha256:d2e8aae448794fe16c2530c892c509d01f88270246ff6c4e737f95b8ccb08305
 import importlib.util
 import sys
 from pathlib import Path
@@ -25,63 +25,69 @@ def _load_dependency(slug):
     flat = base / (module_name + ".py")
     path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None and getattr(existing, "__file__", None):
-        try:
-            if Path(existing.__file__).resolve() == path.resolve():
-                return existing
-        except OSError:
-            pass
+    if existing is not None:
+        existing_file = getattr(existing, "__file__", None)
+        if existing_file and Path(existing_file).resolve() == path.resolve():
+            return existing
     return load_module(str(path), module_name)
 
 
-def test_ac_comp_019_manifest_top_level_fields_and_original_file_path(tmp_path):
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_ac_comp_019_manifest_header_and_original_file_path(tmp_path):
     project_dir = tmp_path / "shop"
     project_dir.mkdir()
-    (project_dir / "dmt_project.yml").write_text(
+
+    _write(
+        project_dir / "dmt_project.yml",
         "name: shop\n"
         "config-version: 1\n"
         "defaults:\n"
-        "  strict_constraints: true\n"
+        "  strict_constraints: true\n",
     )
-    (project_dir / "profiles.yml").write_text(
+    _write(
+        project_dir / "profiles.yml",
         "shop:\n"
         "  target: dev\n"
         "  outputs:\n"
         "    dev:\n"
         "      type: duckdb\n"
         "      schema: main\n"
-        "      path: dev.duckdb\n"
+        "      path: dev.duckdb\n",
     )
-    models = project_dir / "models"
-    models.mkdir()
-    (models / "a.yml").write_text(
+    _write(
+        project_dir / "models" / "a.yml",
         "version: 1\n"
         "entities:\n"
         "  - name: orders\n"
         "    columns:\n"
-        "      - name: id\n"
+        "      - name: order_id\n"
         "        type: integer\n"
         "      - name: note\n"
-        "        type: string\n"
+        "        type: string\n",
     )
 
     project_config = _load_dependency("project-config")
     project = project_config.load_project(str(project_dir))
-    target = project_config.load_target(project, profiles_dir=str(project_dir), target="dev")
+    target = project_config.load_target(
+        project, profiles_dir=str(project_dir), target="dev"
+    )
 
     result = model_compiler.compile_project(project, target)
 
-    diags = field(result, "diagnostics")
-    assert result.ok is True, [str(d) for d in diags]
+    diagnostics = field(result, "diagnostics")
+    assert field(result, "ok") is True, [str(d) for d in diagnostics]
+
     manifest = field(result, "manifest")
     assert manifest is not None
 
     assert field(manifest, "project_name") == "shop"
     assert field(manifest, "target_name") == "dev"
     assert field(manifest, "adapter_type") == "duckdb"
-
-    defaults = field(manifest, "defaults")
-    assert dict(defaults) == {
+    assert dict(field(manifest, "defaults")) == {
         "enforcement": "auto",
         "strict_constraints": True,
         "constraint_validation": "immediate",

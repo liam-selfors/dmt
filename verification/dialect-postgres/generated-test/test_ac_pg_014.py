@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:23fc1a0a7af720dbb9bf6f4d41be1738915c5cf4b97a5e8365f29344a412bee0
+# hotdocs-criterion: sha256:2f489680be214e1e0a1d5d2ba13e274ac1a18d5cc9b67b8fc0cdfd0120bd0cfb
 import pytest
 
 import dialect_postgres
@@ -19,15 +19,15 @@ CASES = [
 ]
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def d():
     return dialect_postgres.dialect()
 
 
-@pytest.mark.parametrize("raw,expected", CASES, ids=[c[0] for c in CASES])
-def test_ac_pg_014_normalize_default(d, raw, expected):
+@pytest.mark.parametrize("raw,expected", CASES)
+def test_normalize_default_maps_text(d, raw, expected):
     assert d.normalize_default(raw) == expected
 
 
-def test_ac_pg_014_normalize_default_none(d):
+def test_normalize_default_none_returns_none(d):
     assert d.normalize_default(None) is None
