@@ -1,14 +1,10 @@
-# hotdocs-criterion: sha256:13d26ada165a7cdf7fbe44f5a8a1d42f5f6dd943155124663cd2d7ead51f22c3
+# hotdocs-criterion: sha256:20114fcea6540487f57bc29957b27fad07cc6b450051eca951c4e2469896f437
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
 import diff_engine
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,46 +15,97 @@ def load_module(path, module_name):
     return module
 
 
-def _gen_dir():
-    return next(p for p in Path(diff_engine.__file__).resolve().parents if p.name == "gen")
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _load_dependency(slug):
+def _candidate_gen_dirs():
+    dirs = []
+    try:
+        here = Path(diff_engine.__file__).resolve()
+        for p in here.parents:
+            if p.name == "gen":
+                dirs.append(p)
+            if (p / "gen").is_dir():
+                dirs.append(p / "gen")
+    except Exception:
+        pass
+    try:
+        for p in [Path.cwd()] + list(Path.cwd().parents):
+            if (p / "gen").is_dir():
+                dirs.append(p / "gen")
+    except Exception:
+        pass
+    try:
+        for p in Path(__file__).resolve().parents:
+            if p.name == "gen":
+                dirs.append(p)
+            if (p / "gen").is_dir():
+                dirs.append(p / "gen")
+    except Exception:
+        pass
+    seen = []
+    for d in dirs:
+        if d not in seen:
+            seen.append(d)
+    return seen
+
+
+def _dep(slug, required_attr):
     module_name = slug.replace("-", "_")
-    base = _gen_dir() / slug
-    flat = base / (module_name + ".py")
-    path = flat if flat.is_file() else base / module_name / "__init__.py"
     existing = sys.modules.get(module_name)
-    if existing is not None:
-        existing_file = getattr(existing, "__file__", None)
-        if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-            return existing
-    return load_module(str(path), module_name)
+    if existing is not None and hasattr(existing, required_attr):
+        return existing
+    for gen in _candidate_gen_dirs():
+        base = gen / slug
+        flat = base / (module_name + ".py")
+        pkg = base / module_name / "__init__.py"
+        for path in (flat, pkg):
+            if path.is_file():
+                existing = sys.modules.get(module_name)
+                if existing is not None and getattr(existing, "__file__", None):
+                    try:
+                        if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+                            return existing
+                    except Exception:
+                        pass
+                return load_module(str(path), module_name)
+    for mod in list(sys.modules.values()):
+        if mod is not None and hasattr(mod, required_attr) and module_name in getattr(mod, "__name__", ""):
+            return mod
+    raise RuntimeError("cannot locate dependency " + slug)
 
 
-def _manifest_types():
-    return _load_dependency("manifest-types")
+def _manifest(mt, nodes, project_name):
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="duckdb",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
+    )
 
 
-def _dialect_core():
-    return _load_dependency("dialect-core")
+def test_ac_diff_012_changes_sorted_and_messages_name_relation():
+    mt = _dep("manifest-types", "Manifest")
+    dc = _dep("dialect-core", "BaseDialect")
 
-
-def _build_inputs():
-    mt = _manifest_types()
+    class FakeDuckDialect(dc.BaseDialect):
+        name = "duckdb"
+        variant = None
 
     entity_a = mt.Node(
         unique_id="entity.shop.a",
         resource_type="entity",
         package="shop",
         name="a",
-        database=None,
         schema="core",
         columns=[
-            mt.Column(name="id", type="bigint", nullable=True),
-            mt.Column(name="z", type="bigint", nullable=True),
+            mt.Column(name="id", type="integer"),
+            mt.Column(name="z", type="integer"),
         ],
-        checks=[mt.Check(name="ck_a_pos", expression="id >= 0", enforcement="auto")],
+        unique_keys=[mt.KeyConstraint(name="uq_a_id", columns=["id"])],
         original_file_path="models/a.yml",
     )
     entity_b = mt.Node(
@@ -66,75 +113,50 @@ def _build_inputs():
         resource_type="entity",
         package="shop",
         name="b",
-        database=None,
         schema="core",
-        columns=[mt.Column(name="id", type="bigint", nullable=True)],
+        columns=[mt.Column(name="id", type="integer")],
         original_file_path="models/b.yml",
     )
-    manifest = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.a": entity_a, "entity.shop.b": entity_b},
-    )
+    manifest = _manifest(mt, {"entity.shop.a": entity_a, "entity.shop.b": entity_b}, "shop")
 
     table_a = mt.Node(
         unique_id="table.core.a",
         resource_type="table",
         package=None,
         name="a",
-        database=None,
         schema="core",
         columns=[
-            mt.Column(name="id", type="bigint", nullable=True,
-                      meta={"physical_type": "BIGINT"}),
-            mt.Column(name="a", type="bigint", nullable=True,
-                      meta={"physical_type": "BIGINT"}),
+            mt.Column(name="id", type="integer"),
+            mt.Column(name="a", type="integer"),
         ],
         original_file_path=None,
     )
-    catalog = mt.Manifest(
-        metadata=mt.new_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="duckdb",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.a": table_a},
-    )
+    catalog = _manifest(mt, {"table.core.a": table_a}, None)
 
-    modes = {
-        "entity.shop.a": {"ck_a_pos": "native"},
-        "entity.shop.b": {},
-    }
-    return manifest, catalog, modes
+    modes = {"entity.shop.a": {"uq_a_id": "native"}, "entity.shop.b": {}}
 
-
-def test_ac_diff_012_changes_sorted_and_messages_name_relation():
-    manifest, catalog, modes = _build_inputs()
-    dialect = _dialect_core().BaseDialect()
-
-    result = diff_engine.diff(manifest, catalog, dialect, modes)
+    result = diff_engine.diff(manifest, catalog, FakeDuckDialect(), modes)
     changes = list(field(result, "changes"))
 
-    observed = [(field(c, "relation_key"), field(c, "kind")) for c in changes]
-    assert observed == [
+    summary = [(field(c, "relation_key"), field(c, "kind")) for c in changes]
+    assert summary == [
         ("core.a", "add_column"),
         ("core.a", "drop_column"),
         ("core.a", "add_constraint"),
         ("core.b", "create_table"),
-    ], observed
+    ], summary
 
-    add_col, drop_col, add_con, create = changes
-    assert field(add_col, "column") == "z"
-    assert field(drop_col, "column") == "a"
-    assert field(add_con, "constraint") == "ck_a_pos"
+    assert field(changes[0], "column") == "z"
+    assert field(changes[1], "column") == "a"
+    assert field(changes[2], "constraint") == "uq_a_id"
+    assert field(changes[3], "unique_id") == "entity.shop.b"
 
-    for change in changes:
-        message = field(change, "message")
-        assert isinstance(message, str)
-        assert field(change, "relation_key") in message, message
-
-    assert "z" in field(add_col, "message")
-    assert "ck_a_pos" in field(add_con, "message")
+    for c in changes:
+        msg = field(c, "message")
+        assert field(c, "relation_key") in msg, msg
+        col = field(c, "column")
+        if col is not None:
+            assert col in msg, msg
+        con = field(c, "constraint")
+        if con is not None:
+            assert con in msg, msg

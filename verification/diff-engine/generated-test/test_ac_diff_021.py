@@ -1,14 +1,14 @@
-# hotdocs-criterion: sha256:dceb83ef32346b36362a0fd8921dc88456187dbeea91a381ce4b7dd4f1bac765
+# hotdocs-criterion: sha256:9edf515b337c519f280a879cd8fed39d7b8b6831007bbb8f592d34bc611f5c1c
+"""AC-DIFF-021: a renamed entity whose physical options changed gets
+exactly one rename_table followed by one rebuild_table (R-DIFF-011)."""
+
+import dataclasses
 import importlib.util
 import os
 import sys
 from pathlib import Path
 
 import diff_engine
-
-
-def field(value, name):
-    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
 def load_module(path, module_name):
@@ -19,148 +19,129 @@ def load_module(path, module_name):
     return module
 
 
-def _candidate_dirs(slug):
-    seen = []
+def _gen_dirs():
+    dirs = []
     here = Path(diff_engine.__file__).resolve()
     for p in here.parents:
-        for cand in (p / slug, p / "gen" / slug):
-            if cand.is_dir() and cand not in seen:
-                seen.append(cand)
-    cwd_cand = Path.cwd() / "gen" / slug
-    if cwd_cand.is_dir() and cwd_cand not in seen:
-        seen.append(cwd_cand)
-    return seen
+        if p.name == "gen" and p.is_dir():
+            dirs.append(p)
+    for p in here.parents:
+        cand = p / "gen"
+        if cand.is_dir() and cand not in dirs:
+            dirs.append(cand)
+    cwd_gen = Path(os.getcwd()).resolve() / "gen"
+    if cwd_gen.is_dir() and cwd_gen not in dirs:
+        dirs.append(cwd_gen)
+    return dirs
 
 
-def _dep(slug, required_attr):
+def _dependency(slug):
     module_name = slug.replace("-", "_")
+    for gen in _gen_dirs():
+        for dirname in (slug, "comp-" + slug):
+            base = gen / dirname
+            flat = base / (module_name + ".py")
+            pkg = base / module_name / "__init__.py"
+            if flat.is_file():
+                path = flat
+            elif pkg.is_file():
+                path = pkg
+            else:
+                continue
+            existing = sys.modules.get(module_name)
+            if existing is not None and getattr(existing, "__file__", None):
+                if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
+                    return existing
+            return load_module(str(path), module_name)
     existing = sys.modules.get(module_name)
-    if existing is not None and hasattr(existing, required_attr):
+    if existing is not None:
         return existing
-    for base in _candidate_dirs(slug):
-        flat = base / (module_name + ".py")
-        pkg = base / module_name / "__init__.py"
-        path = flat if flat.is_file() else pkg
-        if not path.is_file():
-            continue
-        existing = sys.modules.get(module_name)
-        if existing is not None:
-            existing_file = getattr(existing, "__file__", None)
-            if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-                return existing
-        return load_module(str(path), module_name)
-    raise AssertionError("dependency not found: " + slug)
+    raise AssertionError("dependency " + slug + " not found")
 
 
-def _make_dialect(dc):
-    class FakeDuckDialect(dc.BaseDialect):
-        def validate_physical(self, options):
-            return []
-
-    dialect = FakeDuckDialect(quoting=False)
-    for attr, value in (("name", "duckdb"), ("variant", None)):
-        try:
-            setattr(dialect, attr, value)
-        except Exception:
-            try:
-                setattr(FakeDuckDialect, attr, value)
-            except Exception:
-                pass
-    return dialect
+def field(value, name):
+    return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.0.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test",
-    }
-
-
-def _defaults():
-    return {"enforcement": "auto", "strict_constraints": False}
-
-
-def _entity(mt, physical):
-    return mt.Node(
-        unique_id="entity.shop.orders",
-        resource_type="entity",
-        package="shop",
-        name="orders",
-        database=None,
-        schema="core",
-        source_name=None,
-        description="",
-        columns=[
-            mt.Column(name="id", type="bigint", nullable=False),
-            mt.Column(name="amount", type="decimal(10,2)", nullable=True),
-        ],
-        primary_key=None,
-        physical=physical,
-        grants=[],
-        renamed_from="was_orders",
-        original_file_path="models/orders.yml",
+def _fake_dialect(dialect_core):
+    caps = dataclasses.replace(
+        dialect_core.BaseDialect.capabilities, dialect="duckdb"
     )
 
+    class FakeDialect(dialect_core.BaseDialect):
+        name = "duckdb"
+        variant = None
+        capabilities = caps
 
-def _catalog_table(mt):
-    return mt.Node(
-        unique_id="table.core.was_orders",
-        resource_type="table",
-        package=None,
-        name="was_orders",
-        database=None,
-        schema="core",
-        source_name=None,
-        description="",
-        columns=[
-            mt.Column(name="id", type="bigint", nullable=False,
-                      meta={"physical_type": "BIGINT"}),
-            mt.Column(name="amount", type="decimal(10,2)", nullable=True,
-                      meta={"physical_type": "DECIMAL(10,2)"}),
-        ],
-        primary_key=None,
-        physical={},
-        grants=[],
-        renamed_from=None,
-        original_file_path=None,
-    )
+    return FakeDialect()
 
 
-def _manifest(mt, nodes, project_name="shop"):
-    return mt.Manifest(
-        metadata=_metadata(),
+def _manifest(manifest_types, nodes, project_name):
+    return manifest_types.Manifest(
+        metadata=manifest_types.new_metadata(),
         project_name=project_name,
         target_name="dev",
         adapter_type="duckdb",
-        defaults=_defaults(),
+        defaults={"enforcement": "auto", "strict_constraints": False},
         nodes=nodes,
     )
 
 
-def test_ac_diff_021_renamed_entity_with_changed_physical_options_is_renamed_then_rebuilt():
-    mt = _dep("manifest-types", "Manifest")
-    dc = _dep("dialect-core", "BaseDialect")
-    dialect = _make_dialect(dc)
+def _entity(manifest_types, name, physical, renamed_from):
+    return manifest_types.Node(
+        unique_id="entity.shop.orders",
+        resource_type="entity",
+        package="shop",
+        name=name,
+        schema="core",
+        columns=[manifest_types.Column(name="id", type="integer")],
+        physical=physical,
+        renamed_from=renamed_from,
+        original_file_path="models/orders.yml",
+    )
 
-    desired = _entity(mt, {"duckdb": {"option_a": "new"}})
-    prev_node = _entity(mt, {"duckdb": {"option_a": "old"}})
 
-    manifest = _manifest(mt, {"entity.shop.orders": desired})
-    previous = _manifest(mt, {"entity.shop.orders": prev_node})
-    catalog = _manifest(mt, {"table.core.was_orders": _catalog_table(mt)}, project_name=None)
+def test_ac_diff_021_renamed_entity_physical_options_changed():
+    manifest_types = _dependency("manifest-types")
+    dialect_core = _dependency("dialect-core")
+
+    desired = _entity(
+        manifest_types, "orders", {"duckdb": {"sorted_by": "id"}}, "was_orders"
+    )
+    manifest = _manifest(manifest_types, {"entity.shop.orders": desired}, "shop")
+
+    prev_node = _entity(
+        manifest_types, "was_orders", {"duckdb": {"sorted_by": "other"}}, None
+    )
+    previous = _manifest(manifest_types, {"entity.shop.orders": prev_node}, "shop")
+
+    table = manifest_types.Node(
+        unique_id="table.core.was_orders",
+        resource_type="table",
+        name="was_orders",
+        schema="core",
+        columns=[manifest_types.Column(name="id", type="integer")],
+        original_file_path=None,
+    )
+    catalog = _manifest(manifest_types, {"table.core.was_orders": table}, None)
 
     modes = {"entity.shop.orders": {}}
 
-    result = diff_engine.diff(manifest, catalog, dialect, modes, previous=previous)
+    result = diff_engine.diff(
+        manifest, catalog, _fake_dialect(dialect_core), modes, previous=previous
+    )
 
     changes = list(field(result, "changes"))
-    kinds = [field(c, "kind") for c in changes]
-    assert kinds == ["rename_table", "rebuild_table"], kinds
-
-    rename, rebuild = changes
-    assert dict(field(rename, "detail")) == {"from": "was_orders", "to": "orders"}
-    assert dict(field(rebuild, "detail")) == {"reason": "physical options changed"}
+    summary = [
+        (field(c, "kind"), field(c, "unique_id"), field(c, "relation_key"),
+         dict(field(c, "detail")))
+        for c in changes
+    ]
+    assert summary == [
+        ("rename_table", "entity.shop.orders", "core.orders",
+         {"from": "was_orders", "to": "orders"}),
+        ("rebuild_table", "entity.shop.orders", "core.orders",
+         {"reason": "physical options changed"}),
+    ]
 
     assert list(field(result, "unmanaged")) == []

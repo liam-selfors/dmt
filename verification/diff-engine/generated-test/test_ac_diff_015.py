@@ -1,4 +1,4 @@
-# hotdocs-criterion: sha256:68a636de289fb0d451ec3cd237c7eebbeefc3adb48ad3df498b4e5378e6ea0a7
+# hotdocs-criterion: sha256:41d3f6d32358e03c23bd2f559aeeda768bebf38c0875a950571870d14508165d
 import dataclasses
 import importlib.util
 import os
@@ -28,6 +28,7 @@ def _candidate_gen_dirs():
     except Exception:
         pass
     starts.append(Path(os.getcwd()).resolve() / "_")
+    starts.append(Path(__file__).resolve())
     for start in starts:
         for p in start.parents:
             if p.name == "gen" and p not in seen:
@@ -38,40 +39,58 @@ def _candidate_gen_dirs():
     return seen
 
 
-def _load_dependency(slug, required_attr):
+def _dependency_path(slug):
     module_name = slug.replace("-", "_")
-    existing = sys.modules.get(module_name)
-    if existing is not None and hasattr(existing, required_attr):
-        return existing
     for gen in _candidate_gen_dirs():
         base = gen / slug
         flat = base / (module_name + ".py")
+        if flat.is_file():
+            return flat
         pkg = base / module_name / "__init__.py"
-        path = flat if flat.is_file() else pkg
-        if not path.is_file():
-            continue
-        existing = sys.modules.get(module_name)
-        if existing is not None:
-            existing_file = getattr(existing, "__file__", None)
-            if existing_file and os.path.realpath(existing_file) == os.path.realpath(str(path)):
-                return existing
-        return load_module(str(path), module_name)
-    raise AssertionError("could not locate dependency " + repr(slug))
+        if pkg.is_file():
+            return pkg
+    return None
 
 
-QUARTER_EXPR = "quarter IN (1, 2, 3, 4)"
-LABEL_EXPR = "label <> 'say \"hi\"'"
-CAT_QUARTER_EXPR = "(\"quarter\" IN (1, 2, 3, 4))"
-CAT_LABEL_EXPR = "(label <> 'say hi')"
+def _load_dependency(slug):
+    module_name = slug.replace("-", "_")
+    existing = sys.modules.get(module_name)
+    if existing is not None and getattr(existing, "__file__", None):
+        return existing
+    path = _dependency_path(slug)
+    assert path is not None, "cannot locate dependency " + repr(slug)
+    return load_module(str(path), module_name)
 
 
-def _make_dialect(dialect_core):
-    class NoConstraintNamesDialect(dialect_core.BaseDialect):
-        def __init__(self, *, quoting=False):
-            super().__init__(quoting=quoting)
-            self.capabilities = dataclasses.replace(self.capabilities, constraint_names=False)
+def _deps():
+    mt = _load_dependency("manifest-types")
+    dc = _load_dependency("dialect-core")
+    return mt, dc
 
-    return NoConstraintNamesDialect()
+
+def _make_dialect(dc):
+    class NoNamesDialect(dc.BaseDialect):
+        name = "duckdb"
+        variant = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            base_caps = getattr(dc.BaseDialect, "capabilities", None)
+            if base_caps is None or isinstance(base_caps, property):
+                base_caps = dc.BaseDialect().capabilities
+            self.capabilities = dataclasses.replace(
+                base_caps,
+                dialect="duckdb",
+                constraint_names=False,
+            )
+
+    return NoNamesDialect()
+
+
+DESIRED_QUARTER = "quarter IN (1, 2, 3, 4)"
+DESIRED_LABEL = "label <> 'say \"hi\"'"
+CATALOG_QUARTER = "(\"quarter\" IN (1, 2, 3, 4))"
+CATALOG_LABEL = "(label <> 'say hi')"
 
 
 def _columns(mt):
@@ -81,22 +100,21 @@ def _columns(mt):
     ]
 
 
-def _build(mt):
+def _manifest(mt):
     entity = mt.Node(
         unique_id="entity.shop.dim_date",
         resource_type="entity",
         package="shop",
         name="dim_date",
-        database=None,
         schema="core",
         columns=_columns(mt),
         checks=[
-            mt.Check(name="ck_dim_date_quarter", expression=QUARTER_EXPR, enforcement="native"),
-            mt.Check(name="ck_dim_date_label", expression=LABEL_EXPR, enforcement="native"),
+            mt.Check(name="ck_dim_date_quarter", expression=DESIRED_QUARTER, enforcement="native"),
+            mt.Check(name="ck_dim_date_label", expression=DESIRED_LABEL, enforcement="native"),
         ],
         original_file_path="models/dim_date.yml",
     )
-    manifest = mt.Manifest(
+    return mt.Manifest(
         metadata=mt.new_metadata(),
         project_name="shop",
         target_name="dev",
@@ -104,21 +122,23 @@ def _build(mt):
         defaults={"enforcement": "auto", "strict_constraints": False},
         nodes={"entity.shop.dim_date": entity},
     )
+
+
+def _catalog(mt):
     table = mt.Node(
         unique_id="table.core.dim_date",
         resource_type="table",
         package=None,
         name="dim_date",
-        database=None,
         schema="core",
         columns=_columns(mt),
         checks=[
-            mt.Check(name="dim_date_quarter_check", expression=CAT_QUARTER_EXPR),
-            mt.Check(name="dim_date_label_check", expression=CAT_LABEL_EXPR),
+            mt.Check(name="dim_date_quarter_check", expression=CATALOG_QUARTER),
+            mt.Check(name="dim_date_label_check", expression=CATALOG_LABEL),
         ],
         original_file_path=None,
     )
-    catalog = mt.Manifest(
+    return mt.Manifest(
         metadata=mt.new_metadata(),
         project_name=None,
         target_name="dev",
@@ -126,40 +146,44 @@ def _build(mt):
         defaults={"enforcement": "auto", "strict_constraints": False},
         nodes={"table.core.dim_date": table},
     )
-    modes = {"entity.shop.dim_date": {"ck_dim_date_quarter": "native", "ck_dim_date_label": "native"}}
-    return manifest, catalog, modes
 
 
 def test_ac_diff_015_double_quotes_inside_string_literal_are_kept():
-    mt = _load_dependency("manifest-types", "Manifest")
-    dialect_core = _load_dependency("dialect-core", "BaseDialect")
-
-    manifest, catalog, modes = _build(mt)
-    dialect = _make_dialect(dialect_core)
+    mt, dc = _deps()
+    dialect = _make_dialect(dc)
     assert dialect.capabilities.constraint_names is False
+    assert dialect.capabilities.dialect == dialect.name
+    modes = {
+        "entity.shop.dim_date": {
+            "ck_dim_date_quarter": "native",
+            "ck_dim_date_label": "native",
+        }
+    }
 
-    result = diff_engine.diff(manifest, catalog, dialect, modes)
+    result = diff_engine.diff(_manifest(mt), _catalog(mt), dialect, modes)
     changes = list(field(result, "changes"))
 
-    adds = [c for c in changes if field(c, "kind") == "add_constraint"]
-    drops = [c for c in changes if field(c, "kind") == "drop_constraint"]
+    mine = [c for c in changes if field(c, "relation_key") == "core.dim_date"]
 
-    add_exprs = [field(c, "detail").get("expression") for c in adds]
-    drop_names = [field(c, "detail").get("name") for c in drops]
+    # The quarter check (equivalent expression) gives no change.
+    for c in mine:
+        assert field(c, "constraint") not in ("ck_dim_date_quarter", "dim_date_quarter_check"), c
 
-    # The quarter check is equivalent: no change.
-    assert QUARTER_EXPR not in add_exprs, changes
-    assert "dim_date_quarter_check" not in drop_names, changes
+    kinds = [field(c, "kind") for c in mine]
+    assert kinds == ["drop_constraint", "add_constraint"], mine
 
-    # The label check differs: add the desired, drop the catalog one.
-    label_adds = [c for c in adds if field(c, "detail").get("expression") == LABEL_EXPR]
-    assert len(label_adds) == 1, changes
-    assert field(label_adds[0], "detail").get("mode") == "native"
+    drop, add = mine
 
-    label_drops = [c for c in drops if field(c, "detail").get("name") == "dim_date_label_check"]
-    assert len(label_drops) == 1, changes
-    assert field(label_drops[0], "detail").get("expression") == CAT_LABEL_EXPR
+    assert field(drop, "constraint") == "dim_date_label_check"
+    assert field(drop, "constraint_kind") == "check"
+    assert field(drop, "unique_id") == "entity.shop.dim_date"
+    drop_detail = field(drop, "detail")
+    assert drop_detail["name"] == "dim_date_label_check"
+    assert drop_detail["expression"] == CATALOG_LABEL
 
-    # Only those two constraint changes.
-    assert len(adds) == 1, changes
-    assert len(drops) == 1, changes
+    assert field(add, "constraint") == "ck_dim_date_label"
+    assert field(add, "constraint_kind") == "check"
+    assert field(add, "unique_id") == "entity.shop.dim_date"
+    add_detail = field(add, "detail")
+    assert add_detail["mode"] == "native"
+    assert add_detail["expression"] == DESIRED_LABEL

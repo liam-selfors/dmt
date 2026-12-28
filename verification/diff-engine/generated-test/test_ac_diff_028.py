@@ -1,8 +1,15 @@
-# hotdocs-criterion: sha256:543424e0a1ae58ac43e440a900376c8d75b91d6fd6aba56cd76754bba10f28af
+# hotdocs-criterion: sha256:c5ebf2e4a5c4a85dc231a1b776cfb085b1052fe618185a4ea60c9b64980e9580
+"""AC-DIFF-028: raw-SQL defaults (default_sql) compared with default_printed
+by expression equivalence, casts counting, against a postgres-named dialect."""
+
+import dataclasses
 import importlib.util
 import os
 import sys
+import types
 from pathlib import Path
+
+import pytest
 
 import diff_engine
 
@@ -19,28 +26,26 @@ def field(value, name):
     return value[name] if isinstance(value, dict) else getattr(value, name)
 
 
-def _gen_candidates():
-    seen = []
-    here = Path(diff_engine.__file__).resolve()
-    for p in here.parents:
-        if p.name == "gen":
-            seen.append(p)
-    cwd = Path(os.getcwd()).resolve()
-    for p in [cwd] + list(cwd.parents):
-        g = p / "gen"
-        if g.is_dir():
-            seen.append(g)
-    test_here = Path(__file__).resolve()
-    for p in test_here.parents:
-        g = p / "gen"
-        if g.is_dir():
-            seen.append(g)
-    return seen
+def _gen_dirs():
+    dirs = []
+    try:
+        here = Path(diff_engine.__file__).resolve()
+        for p in here.parents:
+            if p.name == "gen":
+                dirs.append(p)
+    except Exception:
+        pass
+    for start in (Path(__file__).resolve(), Path.cwd().resolve()):
+        for p in [start] + list(start.parents):
+            cand = p / "gen"
+            if cand.is_dir() and cand not in dirs:
+                dirs.append(cand)
+    return dirs
 
 
-def _dep_path(slug):
+def _dep_file(slug):
     module_name = slug.replace("-", "_")
-    for gen in _gen_candidates():
+    for gen in _gen_dirs():
         base = gen / slug
         flat = base / (module_name + ".py")
         if flat.is_file():
@@ -51,80 +56,107 @@ def _dep_path(slug):
     return None
 
 
-_CACHE = {}
+def _from_diff_engine(attr):
+    for value in list(vars(diff_engine).values()):
+        if isinstance(value, types.ModuleType) and hasattr(value, attr):
+            return value
+    return None
 
 
-def _load_dep(slug):
-    if slug in _CACHE:
-        return _CACHE[slug]
+def _load_dep(slug, marker_attr):
     module_name = slug.replace("-", "_")
+    # Prefer the very module diff_engine itself loaded, so classes are shared.
+    found = _from_diff_engine(marker_attr)
+    if found is not None:
+        return found
+    path = _dep_file(slug)
     existing = sys.modules.get(module_name)
-    path = _dep_path(slug)
-    if existing is not None and getattr(existing, "__file__", None):
-        if path is None:
-            _CACHE[slug] = existing
+    if existing is not None and hasattr(existing, marker_attr):
+        existing_file = getattr(existing, "__file__", None)
+        if path is None or (
+            existing_file
+            and os.path.realpath(existing_file) == os.path.realpath(str(path))
+        ):
             return existing
-        try:
-            if os.path.realpath(existing.__file__) == os.path.realpath(str(path)):
-                _CACHE[slug] = existing
-                return existing
-        except Exception:
-            pass
-    assert path is not None, "cannot locate dependency " + slug
-    mod = load_module(str(path), module_name)
-    _CACHE[slug] = mod
-    return mod
+    if path is None:
+        pytest.fail("cannot locate dependency " + repr(slug))
+    return load_module(str(path), module_name)
 
 
-def _pg():
-    dc = _load_dep("dialect-core")
+_DEPS = {}
 
-    class Pg(dc.BaseDialect):
+
+def _deps():
+    if not _DEPS:
+        _DEPS["mt"] = _load_dep("manifest-types", "Manifest")
+        _DEPS["dc"] = _load_dep("dialect-core", "BaseDialect")
+    return _DEPS["mt"], _DEPS["dc"]
+
+
+def _make_pg():
+    _, dc = _deps()
+    BaseDialect = dc.BaseDialect
+    base_caps = BaseDialect.capabilities
+    if not dataclasses.is_dataclass(base_caps) or isinstance(base_caps, type):
+        base_caps = BaseDialect().capabilities
+    pg_caps = dataclasses.replace(base_caps, dialect="postgres")
+
+    class Pg(BaseDialect):
         name = "postgres"
+        variant = None
+        capabilities = pg_caps
 
-    pg = Pg()
-    try:
-        pg.name = "postgres"
-    except Exception:
-        pass
-    return pg
+    return Pg()
 
 
-CATALOG_SPEC = [
-    ("a", "uuid", "gen_random_uuid()"),
-    ("b", "integer", "(1 + 1)"),
-    ("c", "string", "lower('X'::text)"),
-    ("d", "boolean", "true"),
-    ("e", "date", "('2020-01-01'::date + 1)"),
-    ("f", "decimal(10,2)", "(5 / 2)"),
-    ("g", "string", "'a'::text"),
+TYPES = {
+    "a": "uuid",
+    "b": "integer",
+    "c": "string",
+    "d": "boolean",
+    "e": "date",
+    "f": "decimal(18,2)",
+    "g": "string",
+}
+
+PRINTED = [
+    ("a", "gen_random_uuid()"),
+    ("b", "(1 + 1)"),
+    ("c", "lower('X'::text)"),
+    ("d", "true"),
+    ("e", "('2020-01-01'::date + 1)"),
+    ("f", "(5 / 2)"),
+    ("g", "'a'::text"),
 ]
 
-DESIRED_SPEC = [
-    ("a", "uuid", "GEN_RANDOM_UUID ( )"),
-    ("b", "integer", "1+1"),
-    ("c", "string", "lower('X')"),
-    ("d", "boolean", "true"),
-    ("e", "date", "'2020-01-01'::date + 1"),
-    ("f", "decimal(10,2)", "'5'::numeric / 2"),
-    ("g", "string", "'a'"),
+DESIRED = [
+    ("a", "GEN_RANDOM_UUID ( )"),
+    ("b", "1+1"),
+    ("c", "lower('X')"),
+    ("d", "true"),
+    ("e", "'2020-01-01'::date + 1"),
+    ("f", "'5'::numeric / 2"),
+    ("g", "'a'"),
 ]
 
 
-def _metadata():
-    return {
-        "dmt_schema_version": 1,
-        "dmt_version": "0.0.0",
-        "generated_at": "2026-11-16T10:00:00Z",
-        "invocation_id": "test",
-    }
+def _manifest(nodes, project_name):
+    mt, _ = _deps()
+    return mt.Manifest(
+        metadata=mt.new_metadata(),
+        project_name=project_name,
+        target_name="dev",
+        adapter_type="postgres",
+        defaults={"enforcement": "auto", "strict_constraints": False},
+        nodes=nodes,
+    )
 
 
 def _desired_manifest():
-    mt = _load_dep("manifest-types")
+    mt, _ = _deps()
     cols = [
-        mt.Column(name=n, type=t, default=d, default_sql=True)
-        for (n, t, d) in DESIRED_SPEC
+        mt.Column(name=n, type=TYPES[n], nullable=True, default=d, default_sql=True)
+        for n, d in DESIRED
     ]
     node = mt.Node(
         unique_id="entity.shop.t",
@@ -135,28 +167,20 @@ def _desired_manifest():
         columns=cols,
         original_file_path="models/t.yml",
     )
-    return mt.Manifest(
-        metadata=_metadata(),
-        project_name="shop",
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"entity.shop.t": node},
-    )
+    return _manifest({"entity.shop.t": node}, "shop")
 
 
-def _catalog_manifest(dialect, with_printed=True):
-    mt = _load_dep("manifest-types")
+def _catalog(dialect, with_printed):
+    mt, _ = _deps()
     cols = []
-    for (n, t, printed) in CATALOG_SPEC:
-        physical = dialect.normalize_physical(dialect.render_type(t))
+    for n, printed in PRINTED:
         cols.append(
             mt.Column(
                 name=n,
-                type=t,
+                type=TYPES[n],
+                nullable=True,
                 default=dialect.normalize_default(printed),
                 default_printed=printed if with_printed else None,
-                meta={"physical_type": physical},
             )
         )
     node = mt.Node(
@@ -168,49 +192,37 @@ def _catalog_manifest(dialect, with_printed=True):
         columns=cols,
         original_file_path=None,
     )
-    return mt.Manifest(
-        metadata=_metadata(),
-        project_name=None,
-        target_name="dev",
-        adapter_type="postgres",
-        defaults={"enforcement": "auto", "strict_constraints": False},
-        nodes={"table.core.t": node},
-    )
+    return _manifest({"table.core.t": node}, None)
 
 
-def _default_changes(cs):
-    return [ch for ch in field(cs, "changes") if field(ch, "kind") == "alter_column_default"]
+def _modes():
+    return {"entity.shop.t": {}}
 
 
-def test_ac_diff_028_raw_sql_defaults_compared_as_expressions():
-    pg = _pg()
-    cs = diff_engine.diff(
-        _desired_manifest(), _catalog_manifest(pg), pg, {"entity.shop.t": {}}
-    )
-    changes = _default_changes(cs)
-    by_col = {field(ch, "column"): ch for ch in changes}
-    assert len(changes) == 3, [
-        (field(ch, "column"), field(ch, "detail")) for ch in changes
-    ]
-    assert set(by_col) == {"c", "f", "g"}
-    assert dict(field(by_col["c"], "detail")) == {
-        "from": "lower('X'::text)", "to": "lower('X')", "sql": True,
+def test_ac_diff_028_raw_sql_defaults_compared_with_printed_defaults():
+    pg = _make_pg()
+    result = diff_engine.diff(_desired_manifest(), _catalog(pg, True), pg, _modes())
+    changes = list(field(result, "changes"))
+    summary = [(field(c, "kind"), field(c, "column")) for c in changes]
+    assert summary == [
+        ("alter_column_default", "c"),
+        ("alter_column_default", "f"),
+        ("alter_column_default", "g"),
+    ], summary
+    expected = {
+        "c": {"from": "lower('X'::text)", "to": "lower('X')", "sql": True},
+        "f": {"from": "(5 / 2)", "to": "'5'::numeric / 2", "sql": True},
+        "g": {"from": "'a'::text", "to": "'a'", "sql": True},
     }
-    assert dict(field(by_col["f"], "detail")) == {
-        "from": "(5 / 2)", "to": "'5'::numeric / 2", "sql": True,
-    }
-    assert dict(field(by_col["g"], "detail")) == {
-        "from": "'a'::text", "to": "'a'", "sql": True,
-    }
+    for c in changes:
+        assert field(c, "relation_key") == "core.t"
+        assert field(c, "unique_id") == "entity.shop.t"
+        assert dict(field(c, "detail")) == expected[field(c, "column")]
 
 
 def test_ac_diff_028_falls_back_to_default_when_printed_is_none():
-    pg = _pg()
-    cs = diff_engine.diff(
-        _desired_manifest(),
-        _catalog_manifest(pg, with_printed=False),
-        pg,
-        {"entity.shop.t": {}},
-    )
-    e_changes = [ch for ch in _default_changes(cs) if field(ch, "column") == "e"]
-    assert e_changes == [], [field(ch, "detail") for ch in e_changes]
+    pg = _make_pg()
+    result = diff_engine.diff(_desired_manifest(), _catalog(pg, False), pg, _modes())
+    changes = list(field(result, "changes"))
+    for_e = [c for c in changes if field(c, "column") == "e"]
+    assert for_e == [], [(field(c, "kind"), field(c, "detail")) for c in for_e]
