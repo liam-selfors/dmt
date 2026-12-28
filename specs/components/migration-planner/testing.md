@@ -7,7 +7,8 @@ BaseDialect" and "a BaseDialect subclass named X" are subclasses of
 BaseDialect's unless the criterion overrides it. `BaseDialect.capabilities`
 is one `Capabilities` object that every instance shares, so a dialect
 whose capabilities differ sets its own copy with
-`dataclasses.replace(BaseDialect.capabilities, <field>=<value>, ...)`; a
+`dataclasses.replace(BaseDialect.capabilities, dialect=<its name>,
+<field>=<value>, ...)`, so `capabilities.dialect` and `name` agree; a
 test never changes the shared object. These are used by name:
 
 - `Pg`: a BaseDialect subclass named `postgres`, capabilities `indexes`
