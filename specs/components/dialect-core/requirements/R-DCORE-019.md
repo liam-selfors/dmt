@@ -1,0 +1,3 @@
+# R-DCORE-019
+
+**R-DCORE-019** — `build_catalog` MUST read the optional `enum_labels` and `generated` of the `columns` rows, and the default of an identity column, exactly as the last part of `interface/data/CatalogRows.md` states. When the rows have a non-empty `views`, the catalog's `platform` MUST also have the key `views`, a list of `{"schema": <table_schema>, "name": <table_name>, "kind": <kind>}` in row order, next to `postgres` when that is there, and alone otherwise; with no `views` rows the platform is exactly what R-DCORE-018 says. Rows without these keys give the same catalog as before (D21).

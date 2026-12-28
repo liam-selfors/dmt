@@ -106,8 +106,10 @@ models/*.yml ──compile──▶ target/manifest.json
   refusals. `--check` exits 1 when the committed app is stale. The app
   runs without dmt.
 - **Adoption**: `dmt import warehouse` reverse-engineers YAML from a live
-  schema and `dmt import ddl` from DDL files. `dmt lint` applies
-  configurable governance rules.
+  schema and `dmt import ddl` from DDL files. An imported schema compiles
+  and plans no changes, and the import names each thing it can't describe
+  ([what it writes and leaves out](https://github.com/liam-selfors/dmt/blob/main/docs/importing.md)).
+  `dmt lint` applies configurable governance rules.
 
 ## Install
 
@@ -200,10 +202,10 @@ under `postgres: extensions` yourself.
 `dmt plan` must print `No changes.` before the model is trusted. A step
 in that first plan means the model and the database disagree, and
 applying it would change a table that was fine. Edit the model until the
-plan is empty, and don't use `--allow-destructive` to get past it. Some
-things the import can't describe yet are listed in the issues (for
-example [#79](https://github.com/liam-selfors/dmt/issues/79) and
-[#80](https://github.com/liam-selfors/dmt/issues/80)).
+plan is empty, and don't use `--allow-destructive` to get past it. The
+import prints a line for each thing it can't describe, such as a
+generated column or a partial index, and the plan leaves those alone; see
+[docs/importing.md](https://github.com/liam-selfors/dmt/blob/main/docs/importing.md).
 
 The first `dmt apply` has nothing to change, but it creates the
 `dmt_audit` and `dmt_deploy_lock` tables and records the model there.

@@ -6,6 +6,43 @@ alpha (`0.1.0aN`), any release may change command-line options, the
 model file format or `plan.json`, and each such change is called out
 below.
 
+## Unreleased
+
+### Changed
+- A plan no longer drops or changes what a model can't describe: a
+  generated column, a column of a type dmt has no logical type for, an
+  expression or partial index, and the keys, checks and foreign keys that
+  need one. `plan.json` lists them under `unmanaged`. Before, leaving such
+  a column out of the model planned a destructive drop. What dmt deployed
+  itself is still dropped when the model no longer has it, and a rebuild
+  that would lose one is destructive and says so (D21).
+  On a database that keeps no constraint names, such as DuckDB, a check
+  that doesn't parse is dropped only when it takes the place of a check
+  dmt deployed; when dmt can't tell which one that is, the plan leaves
+  them and warns that an old check may still be enforced.
+- A PostgreSQL `serial` column counts as an identity column, so a model
+  with `identity: true` plans it without a warning (#80).
+- On a `postgres` target, a check may use PostgreSQL's own operators, such
+  as `~`, and two tables may each have a check or foreign key of the same
+  name.
+- `dmt plan` and `dmt apply` of a project with no entities exit 1 and
+  point to `dmt import warehouse`. On PostgreSQL they failed with a raw
+  SQL error, and on DuckDB the plan said "No changes." (#89).
+
+### Fixed
+- `dmt import warehouse` writes models that always compile, and a plan
+  right after it has no changes. `serial` becomes `identity: true`, a
+  default such as `gen_random_uuid()` becomes `{sql: ...}`, an enum type
+  becomes `string` with `accepted_values` while the column keeps its type,
+  and each thing left out, such as a generated column, a view or a partial
+  index, is named on standard error (D21, #80). A partial index used to
+  be imported as a plain one.
+- A check that dmt made from `accepted_values` is imported as
+  `accepted_values`, and a check written exactly as the database prints it
+  plans no change (#79).
+- A text default is written as `default: "'new'"`, no longer as
+  `default: '''new'''`.
+
 ## 0.1.0a15 (2026-12-27)
 
 ### Changed

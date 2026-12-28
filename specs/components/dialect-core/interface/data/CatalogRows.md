@@ -9,14 +9,15 @@ requested schemas.
 | Query | Columns |
 | --- | --- |
 | `tables` | `table_schema`, `table_name`, `comment` |
-| `columns` | `table_schema`, `table_name`, `column_name`, `ordinal_position`, `data_type` (full physical text, e.g. `VARCHAR(20)`), `is_nullable` (`YES`/`NO` or bool), `column_default`, `comment`, `is_identity` (`YES`/`NO` or bool) |
+| `columns` | `table_schema`, `table_name`, `column_name`, `ordinal_position`, `data_type` (full physical text, e.g. `VARCHAR(20)`), `is_nullable` (`YES`/`NO` or bool), `column_default`, `comment`, `is_identity` (`YES`/`NO` or bool), and optionally `enum_labels` (for a column whose type is an enum, the list of its labels in the type's order; else null) and `generated` (the expression of a generated column; else null) (D21) |
 | `key_constraints` | `table_schema`, `table_name`, `constraint_name`, `constraint_type` (`PRIMARY KEY` or `UNIQUE`), `column_name`, `ordinal_position` |
 | `foreign_keys` | `table_schema`, `table_name`, `constraint_name`, `column_name`, `ordinal_position`, `ref_schema`, `ref_table`, `ref_column`, `on_delete`, `on_update`, and optionally `is_validated` |
-| `checks` | `table_schema`, `table_name`, `constraint_name`, `check_clause`, and optionally `is_validated` |
-| `indexes` | `table_schema`, `table_name`, `index_name`, `is_unique`, `column_name`, `ordinal_position`, and optionally `method` and `opclass` (D18) |
+| `checks` | `table_schema`, `table_name`, `constraint_name`, `check_clause`, and optionally `is_validated` and `columns` (the list of the columns the check names, D21) |
+| `indexes` | `table_schema`, `table_name`, `index_name`, `is_unique`, `column_name` (null for a key that is an expression), `ordinal_position`, and optionally `method` and `opclass` (D18) and `unmodelled` (why no model can hold this index, the same text on each of its rows; else null) (D21) |
 | `extensions` (optional) | `name`, `schema` |
 | `opclasses` (optional) | `name`, `schema`, `method`, `is_visible` |
 | `schemas` (optional) | `schema_name`: every schema in the database, empty ones too, as stored (D19) |
+| `views` (optional) | `table_schema`, `table_name`, `kind` (`view`, `materialized view` or `foreign table`) (D21) |
 
 `build_catalog` returns a `Manifest` with `project_name` `null` and one
 `table` node per `tables` row, unique id `table.<relation_key>`, columns
@@ -40,3 +41,17 @@ a missing or null value means validated. A table node with at least
 one such check or foreign key gets `meta.unvalidated_constraints`: their
 names, foreign keys first, each kind sorted by name; other table nodes
 have no such key.
+
+Three kinds of column read differently (D21):
+
+- an **enum** column, whose `enum_labels` is a non-empty list, has `type`
+  `string`, `accepted_values` the labels in their order, and
+  `meta.enum_type` = `data_type` with surrounding whitespace removed;
+- a **generated** column, whose `generated` is not null, has `default` and
+  `default_printed` `None`, whatever its `column_default`, and
+  `meta.generated` = that expression with surrounding whitespace removed;
+- an **identity** column has `default` `None`; its `default_printed` is
+  still its `column_default`, so a PostgreSQL `serial` column keeps its
+  `nextval(...)` there.
+
+What a model can't hold is recorded as `Unmodelled.md` states.

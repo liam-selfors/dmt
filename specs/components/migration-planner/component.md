@@ -68,3 +68,8 @@ None.
 - An opclass that declared extensions in different schemas could provide gets its own message (D18, R-PLAN-020, AC-PLAN-037).
 - No `create_schema` step for a schema that exists on PostgreSQL (D19, R-PLAN-019, R-PLAN-021, AC-PLAN-038).
 - A schema exists only when `stored_name` of the modelled name is in the catalog's list, so `Sales` rendered unquoted no longer matches a stored `"Sales"`; the same rule decides whether an extension is installed in its declared schema (D19, R-PLAN-019, R-PLAN-021, AC-PLAN-043).
+- A rebuild that would lose something the model can't hold is never `safe`, and a warning names what it loses (D21, R-PLAN-016, R-PLAN-022, AC-PLAN-039, #80).
+- Where an index blocks an ALTER, a change of a table with an index the model can't hold is refused when it is planned (D21, R-PLAN-023, AC-PLAN-040, #80).
+- Opclasses are resolved only when the catalog's platform has `postgres`, so a catalog with only `views` leaves them as written (D18, D21, R-PLAN-020, AC-PLAN-044).
+- Criteria for the order of drops and validations, an opclass of another method, and a rebuild that drops an unrelated check (R-PLAN-003, R-PLAN-016, R-PLAN-020, AC-PLAN-046 to AC-PLAN-048); the behaviour is unchanged.
+- `testing.md` gives the fixtures criteria share (`Pg`, `Lake`) and how statements, steps and groups relate; the extension step, the order of validations and where `unmanaged` and `warnings` come from are spelled out, and AC-PLAN-003, AC-PLAN-034, AC-PLAN-036, AC-PLAN-038, AC-PLAN-043, AC-PLAN-044, AC-PLAN-047 and AC-PLAN-048 are reworded. The behaviour is unchanged.

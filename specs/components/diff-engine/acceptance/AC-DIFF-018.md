@@ -3,7 +3,7 @@
 Covers: R-DIFF-014
 Kind: generated-test
 
-Entity `orders` in schema `core` has columns `id` integer (primary key `pk_orders`), `customer_id` integer and `amount` integer, foreign key `fk_orders_customer` [`customer_id`] to `customer` (schema `core`, primary key `pk_customer` [`id`]) [`id`], and check `ck_orders_1` `amount >= 0`. The dialect has `constraint_names` true; previous equals the manifest. The catalog holds both tables with the same columns and constraints, and its `core.orders` node has `meta.unvalidated_constraints` `["fk_orders_customer", "CK_ORDERS_1"]`.
+Entity `orders` in schema `core` has columns `id` integer (primary key `pk_orders`), `customer_id` integer and `amount` integer, foreign key `fk_orders_customer` [`customer_id`] to `customer` (schema `core`, primary key `pk_customer` [`id`]) [`id`], and check `ck_orders_1` `amount >= 0`. The dialect has `constraint_names` true; previous equals the manifest. The catalog holds both tables with the same columns and constraints, except that its `core.orders` check is spelled `CK_ORDERS_1`, and its `core.orders` node has `meta.unvalidated_constraints` `["fk_orders_customer", "CK_ORDERS_1"]`.
 
 ```gherkin
 Given modes native for every constraint

@@ -61,3 +61,4 @@ None.
 - E201 names where the first declaration is (R-COMP-002, AC-COMP-030).
 - `default: null` means no default, a leading-zero number is refused, and numeric literal defaults compare by exact decimal value (D16).
 - Index `postgres` options, E220, E221 and the manifest `platform` (D18, R-COMP-024, AC-COMP-032, #75).
+- Checks are parsed in the target's dialect first; on PostgreSQL two tables may have a check or foreign key of the same name; `check_problem` and `default_problem` tell an importer what the compiler would refuse (D21, R-COMP-015, R-COMP-017, R-COMP-025, AC-COMP-033, AC-COMP-034, AC-COMP-035, #80).

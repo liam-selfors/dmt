@@ -1,0 +1,3 @@
+# R-DTASK-021
+
+**R-DTASK-021** — When the project compiles and its manifest has no `entity` node, `dmt plan` (with or without `--offline`) and `dmt apply` (with or without `--plan`) MUST print to stderr `error: the project has no entities to plan. To start from an existing database, run dmt import warehouse --schema <schema> --out models; otherwise add a model file`, `<schema>` being the target's schema, and return 1. As for a project that doesn't compile, that happens before any connection is opened, no plan is printed and no artifact is written. The other verbs are unchanged. Entities of installed packages count, and disabled ones don't, since they aren't in the manifest (D21, liam-selfors/dmt#89).

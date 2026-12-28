@@ -51,3 +51,4 @@ None.
 ## Change log
 
 - Initial draft.
+- With no schemas nothing is queried and the catalog is empty (R-INTRO-004, AC-INTRO-005, liam-selfors/dmt#89).
