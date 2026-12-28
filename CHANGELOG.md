@@ -24,6 +24,10 @@ below.
   a column out of the model planned a destructive drop. What dmt deployed
   itself is still dropped when the model no longer has it, and a rebuild
   that would lose one is destructive and says so (D21).
+  On a database that keeps no constraint names, such as DuckDB, a check
+  that doesn't parse is dropped only when it takes the place of a check
+  dmt deployed; when dmt can't tell which one that is, the plan leaves
+  them and warns that an old check may still be enforced.
 - A PostgreSQL `serial` column counts as an identity column, so a model
   with `identity: true` plans it without a warning (#80).
 - On a `postgres` target, a check may use PostgreSQL's own operators, such
